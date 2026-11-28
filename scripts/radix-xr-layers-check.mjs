@@ -23,6 +23,24 @@ import {createRadixBackend} from '../../src/rendering/radix';
 import {blankProject,newScene,ProjectSchema} from '../../shared/project.mjs';
 import {plainTextDocument} from '../../shared/rich-text.mjs';
 const state=window.test={sessions:[],layers:[],errors:[],statuses:[],time:performance.now(),head:new THREE.Vector3(0,1.6,0),orientation:new THREE.Quaternion(),ready:false};
+const native=new URL(location.href).searchParams.has('native');
+if(native)globalThis.XRGPUBinding=class {
+ constructor(session,device){this.device=device;}
+ getPreferredColorFormat(){return navigator.gpu.getPreferredCanvasFormat();}
+ createProjectionLayer(init){
+  const layer={textureWidth:320,textureHeight:240,textureArrayLength:2,init};
+  layer.texture=this.allocate(layer);
+  state.layers.push(layer);
+  state.replaceTexture=()=>{const previous=layer.texture;layer.texture=this.allocate(layer);previous.destroy();};
+  return layer;
+ }
+ allocate(layer){return this.device.createTexture({size:[layer.textureWidth,layer.textureHeight,2],format:layer.init.colorFormat,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC|GPUTextureUsage.TEXTURE_BINDING});}
+ getViewSubImage(layer,view){
+  if(state.failAllLayers||(state.failedLayer===layer&&view.eye==='right'))throw new DOMException("Failed to execute 'getViewSubImage' on 'XRGPUBinding': Unable to acquire the WebGPU projection layer texture.",'OperationError');
+  if(state.failOneFrame){state.failOneFrame=false;throw new DOMException('Unable to acquire the WebGPU projection layer texture.','OperationError');}
+  return{colorTexture:layer.texture,viewport:{x:0,y:0,width:layer.textureWidth,height:layer.textureHeight},getViewDescriptor:()=>({dimension:'2d',baseArrayLayer:view.eye==='left'?0:1,arrayLayerCount:1})};
+ }
+};
 globalThis.XRWebGLBinding=class {
  constructor(session,gl){this.session=session;this.gl=gl;}
  createProjectionLayer(init){
@@ -39,17 +57,35 @@ globalThis.XRWebGLBinding=class {
  getViewSubImage(layer,view){return{colorTexture:layer.texture,depthStencilTexture:layer.depth,imageIndex:view.eye==='left'?0:1,viewport:{x:layer.array?0:view.eye==='left'?0:Math.floor(layer.textureWidth/2),y:0,width:layer.array?layer.textureWidth:Math.floor(layer.textureWidth/2),height:layer.textureHeight}};}
 };
 class Session extends EventTarget {
- inputSources=[];enabledFeatures=['local-floor','layers'];environmentBlendMode='opaque';visibilityState='visible';referenceSpace=new EventTarget();renderState={};callback=null;ended=0;
+ inputSources=[];enabledFeatures=native?['local-floor','layers','webgpu']:['local-floor','layers'];environmentBlendMode='opaque';visibilityState='visible';referenceSpace=new EventTarget();renderState={};callback=null;ended=0;
  requestAnimationFrame(callback){this.callback=callback;return 1;}cancelAnimationFrame(){this.callback=null;}updateRenderState(value){Object.assign(this.renderState,value);}async requestReferenceSpace(){return this.referenceSpace;}async end(){this.ended++;this.dispatchEvent(new Event('end'));}
 }
 Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>true,requestSession:async()=>{const session=new Session();state.sessions.push(session);return session;}}});
-const backend=await createRadixBackend({backend:'webgpu-gl',xr:true,multiview:new URL(location.href).searchParams.get('multiview')!=='0',directCanvas:false});
+const backend=await createRadixBackend({backend:native?'webgpu':'webgpu-gl',xr:true,multiview:new URL(location.href).searchParams.get('multiview')!=='0',directCanvas:false});
 const runtime=state.runtime=new TourRuntime(document.querySelector('#stage'),backend);runtime.onStatus=(text,error)=>state.statuses.push({text,error});
 // Headless browsers have no native immersive context. No render/manager method
 // above this context-compatibility boundary is replaced.
 runtime.renderer.backend.makeXRCompatible=async()=>{};
-const gl=runtime.renderer.backend.gl,debug=gl.getExtension('WEBGL_debug_renderer_info');
-const ovr=gl.getExtension('OVR_multiview2');state.capabilities={ovr:!!ovr,ovrFramebufferMultisample:typeof ovr?.framebufferTextureMultisampleMultiviewOVR==='function',renderer:debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),extensions:gl.getSupportedExtensions(),multiviewRequested:new URL(location.href).searchParams.get('multiview')!=='0'};
+const gl=runtime.renderer.backend.gl,debug=gl?.getExtension('WEBGL_debug_renderer_info');
+const ovr=gl?.getExtension('OVR_multiview2');state.capabilities={nativeWebGPU:runtime.renderer.backend.isWebGPUBackend===true,ovr:!!ovr,ovrFramebufferMultisample:typeof ovr?.framebufferTextureMultisampleMultiviewOVR==='function',renderer:debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):gl?.getParameter(gl.RENDERER),extensions:gl?.getSupportedExtensions(),multiviewRequested:new URL(location.href).searchParams.get('multiview')!=='0'};
+state.visibility=value=>{
+ const session=runtime.renderer.xr.getSession();
+ session.visibilityState=value;
+ session.dispatchEvent(new Event('visibilitychange'));
+};
+state.readNative=async()=>{
+ const {texture,textureWidth:width,textureHeight:height}=state.layers.at(-1),device=runtime.renderer.backend.device;
+ const bytesPerRow=Math.ceil(width*4/256)*256;
+ const eyeBytes=bytesPerRow*height,buffer=device.createBuffer({size:eyeBytes*2,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+ try{
+  const encoder=device.createCommandEncoder();
+  encoder.copyTextureToBuffer({texture},{buffer,bytesPerRow,rowsPerImage:height},[width,height,2]);
+  device.queue.submit([encoder.finish()]);
+  await buffer.mapAsync(GPUMapMode.READ);
+  const pixels=new Uint8Array(buffer.getMappedRange());
+  return [0,1].map(eye=>Array.from(pixels.slice(eye*eyeBytes+(height-10)*bytesPerRow+10*4,eye*eyeBytes+(height-10)*bytesPerRow+10*4+4)));
+ }finally{buffer.destroy();}
+};
 state.identity={renderer:runtime.renderer,manager:runtime.renderer.xr,camera:runtime.camera,rig:runtime.rig,array:runtime.renderer.xr.getCamera(),canvas:runtime.renderer.domElement};
 const scene=newScene('scene','Projection layer SOG','scan/lod-meta.json');scene.modes=['jumps','fly'];scene.background={type:'solid',color:'#183340'};scene.hotspots=[{id:'info',label:'Projection bubble',position:[0,1.6,-2],kind:'page',target:'bubble-page'}];
 scene.viewpoints[0].extendedDescription={enabled:true,richText:plainTextDocument('Continue from the first stop.'),links:[{id:'visit-second',label:'Visit second scene',sceneId:'second'}]};
@@ -59,8 +95,9 @@ state.loaded=runtime.load(ProjectSchema.parse(project),{assetBaseUrl:'./',sceneU
 state.tick=(frames=1)=>{for(let n=0;n<frames;n++){
  const session=runtime.renderer.xr.getSession();if(!session?.callback)throw Error('Missing actual XRManager callback');state.time=Math.max(state.time,performance.now())+1000/72;
  const near=session.renderState.depthNear||.05,far=session.renderState.depthFar||20000,projection=new THREE.Matrix4().makePerspective(-near,near,near,-near,near,far),unit=new THREE.Vector3(1,1,1),views=['left','right'].map((eye,index)=>({eye,transform:{matrix:new THREE.Matrix4().compose(state.head.clone().add(new THREE.Vector3(index?.032:-.032,0,0)),state.orientation,unit).elements},projectionMatrix:projection.elements}));
- const pose={views,transform:{matrix:new THREE.Matrix4().compose(state.head,state.orientation,unit).elements,position:{...state.head,w:1},orientation:{...state.orientation}}};
- const frame={session,getViewerPose:()=>pose,getPose:space=>{const source=state.controls?.find(s=>s.targetRaySpace===space);return source&&!source.untracked?{transform:{matrix:source.pose.elements}}:null;}};state.frame=frame;const callback=session.callback;session.callback=null;callback(state.time,frame);
+ const {x,y,z,w}=state.orientation;
+ const pose={views,transform:{matrix:new THREE.Matrix4().compose(state.head,state.orientation,unit).elements,position:{...state.head,w:1},orientation:{x,y,z,w}}};
+ const frame={session,getViewerPose:()=>session.visibilityState==='hidden'?null:pose,getPose:space=>{const source=state.controls?.find(s=>s.targetRaySpace===space);return session.visibilityState!=='hidden'&&source&&!source.untracked?{transform:{matrix:source.pose.elements}}:null;}};state.frame=frame;const callback=session.callback;session.callback=null;callback(state.time,frame);
  }};
 state.attach=()=>{const session=runtime.renderer.xr.getSession();state.controls=['left','right'].map((hand,index)=>({handedness:hand,targetRayMode:'tracked-pointer',targetRaySpace:{},profiles:['oculus-touch-v3'],gamepad:{mapping:'xr-standard',axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false,touched:false,value:0}))},pose:new THREE.Matrix4().compose(new THREE.Vector3(index?.25:-.25,1.3,-.35),new THREE.Quaternion(),new THREE.Vector3(1,1,1))}));session.inputSources.push(...state.controls);const event=new Event('inputsourceschange');event.added=state.controls;event.removed=[];session.dispatchEvent(event);state.tick(3);};
 state.event=(type,hand='left')=>{const event=new Event(type);event.inputSource=state.controls.find(s=>s.handedness===hand);event.frame=state.frame;runtime.renderer.xr.getSession().dispatchEvent(event);};
@@ -130,8 +167,47 @@ await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.wor
 if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);process.exit(0);}
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
- const hardware=process.env.SPARK_XR_HARDWARE==='1',args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader','--use-angle=swiftshader'])];
+ const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1';
+ const software=nativeResume?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
+ if(nativeResume){
+  page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(url+'index.html?native');await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
+  assert.ok(await page.evaluate(()=>test.capabilities.nativeWebGPU),'the browser must run the actual WebGPU backend');
+  await page.evaluate(()=>test.runtime.enterXR());
+  report.resume=await page.evaluate(async()=>{
+   const runtime=test.runtime,device=runtime.renderer.backend.device,session=runtime.renderer.xr.getSession(),layer=test.layers[0],initial=layer.texture;
+   const gpuErrors=[];device.addEventListener('uncapturederror',event=>gpuErrors.push(event.error.message));
+   test.tick(5);const before=await test.readNative();
+   test.visibility('hidden');test.tick(3);test.replaceTexture();test.time+=5000;
+   test.visibility('visible');test.tick(5);const after=await test.readNative();
+   const rotated={newTexture:layer.texture!==initial,sameSession:runtime.renderer.xr.getSession()===session,sameLayer:runtime.renderer.xr._glProjLayer===layer};
+   test.failOneFrame=true;test.tick(4);
+   const transientKeptLayer=runtime.renderer.xr._glProjLayer===layer;
+   test.failedLayer=layer;layer.texture.destroy();test.tick(5);
+   const recoveredLayer=test.layers.at(-1),recovered=await test.readNative();
+   const inSession=runtime.renderer.xr.getSession()===session&&runtime.renderer.xr._glProjLayer===recoveredLayer&&recoveredLayer!==layer;
+   for(let n=0;n<5;n++){test.time+=510;test.tick(1);}
+   test.visibility('visible-blurred');test.failAllLayers=true;test.tick(5);
+   const blurredKeptLayer=runtime.renderer.xr._glProjLayer===recoveredLayer&&session.ended===0;
+   test.visibility('visible');
+   for(let n=0;n<12&&runtime.renderer.xr.isPresenting;n++){test.time+=510;test.tick(1);}
+   return {before,after,rotated,transientKeptLayer,recovered,inSession,blurredKeptLayer,attempts:test.layers.length-1,endCalls:session.ended,presenting:runtime.renderer.xr.isPresenting,gpuErrors};
+  });
+  report.hardwareBoundary='synthetic session and XRGPUBinding; actual WebGPU renderer, Radix, TourRuntime and GPU projection textures';
+  assert.ok(Object.values(report.resume.rotated).every(Boolean));
+  assert.ok(report.resume.before.every(pixel=>pixel.slice(0,3).some(value=>value>0)),'before hiding, both eyes contain rendered pixels');
+  assert.deepEqual(report.resume.after,report.resume.before,'both eyes render to the replacement textures after resuming');
+  assert.ok(report.resume.transientKeptLayer,'one failed compositor frame does not recreate the layer');
+  assert.ok(report.resume.inSession,'a failed layer is replaced without restarting the immersive session');
+  assert.deepEqual(report.resume.recovered,report.resume.before,'the new layer renders both eyes after acquisition fails');
+  assert.ok(report.resume.blurredKeptLayer,'a blurred session never replaces its layer or ends');
+  assert.deepEqual([report.resume.attempts,report.resume.endCalls,report.resume.presenting],[3,1,false],'stable rendering resets the budget and the next incident ends after two replacement attempts');
+  assert.deepEqual(report.resume.gpuErrors,[]);assert.deepEqual(errors,[]);
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log('PASS WebGPU XR visibility and replacement projection texture. '+output);
+ }else{
  for(const multiview of [false,true]){
   const errors=[],messages=[];page=await browser.newPage({viewport:{width:800,height:600}});page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(['warning','error'].includes(m.type()))messages.push(m.text());});
   let failSecond=true;
@@ -261,5 +337,6 @@ try{
   await page.evaluate(()=>test.runtime.dispose());await page.close();page=undefined;
  }
  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));console.log('PASS actual projection-layer textures: binocular wrist menus, pitched content and reading shade, focused photo, right-stick and single-controller scrolling, scene retry, and retained renderer/session. '+output);
+ }
 }catch(error){report.error=String(error);report.stack=error.stack;if(page)report.state=await page.evaluate(()=>window.test?.snapshot()).catch(()=>null);await fs.writeFile(path.join(output,'failure.json'),JSON.stringify(report,null,2));throw error;}
 finally{if(page)await page.evaluate(async()=>{await test.runtime.renderer.xr.getSession()?.end();test.runtime.dispose();}).catch(()=>{});await browser?.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}

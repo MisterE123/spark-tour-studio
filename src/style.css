@@ -103,3 +103,6 @@ details{border:1px solid var(--border);padding:11px;border-radius:10px;margin:12
 @media(max-width:700px){.navigation-coach,.movement-help-reopen{top:139px;left:10px;max-width:calc(100vw - 20px)}.navigation-coach-row{gap:6px;font-size:11px}.navigation-coach .mouse-look-button{font-size:11px;padding:6px}.viewer-guide{top:137px;left:10px;max-width:calc(100vw - 20px);max-height:calc(100dvh - 155px);width:360px;padding:17px 20px}.viewer-guide h2{font-size:24px}.viewer-guide p{font-size:14px}.guide-invitation{padding:12px}.control-hint kbd{white-space:normal}.mouse-captured-hint{bottom:135px}}
 .cursor-captured .viewer-header nav,.cursor-captured .viewer-navigation-dock,.cursor-captured .view-description{pointer-events:none}
 .guide-practice-button{margin:0 0 18px}.guide-practice-hint{z-index:35;bottom:145px}
+
+.xr-resume{position:absolute;z-index:35;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--glass,rgba(28,30,32,.88));backdrop-filter:blur(14px)}
+.xr-resume button{white-space:nowrap}

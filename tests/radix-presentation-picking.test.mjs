@@ -72,6 +72,54 @@ test('first view accepts a completed empty CPU sort for the current collection',
  }finally{backend.dispose();}
 });
 
+test('XR draws each newest pose while sharing one outstanding streamed upload',async()=>{
+ const commands=[],fences=[];
+ const queue={onSubmittedWorkDone(){const fence=Promise.withResolvers();fences.push(fence);return fence.promise;}};
+ const camera=new THREE.PerspectiveCamera();
+ const eyes=[new THREE.PerspectiveCamera(),new THREE.PerspectiveCamera()];
+ const stereo=new THREE.ArrayCamera(eyes);
+ const renderer={backend:{isWebGPUBackend:true,parameters:{},device:{queue,limits:{},features:new Set()}},hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:true,getCamera:()=>stereo},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
+ const backend=new RadixBackend(renderer),scene=new THREE.Scene();
+ scene.add(backend.node);
+ for(const name of ['first','second']){
+  const asset=new THREE.Group();
+  asset.stats={selected:0,shown:0,residentSplats:0,loading:0,failed:0};
+  asset.collection={count:0,objects:[]};
+  asset.uploadAfterRender=()=>{commands.push(name);return true;};
+  asset.update=(_time,_eyes,defer)=>{if(!defer)asset.uploadAfterRender();};
+  asset.dispose=()=>asset.removeFromParent();
+  scene.add(asset);
+  backend.assets.add(asset);
+ }
+ const frame=pose=>{
+  camera.position.x=pose;
+  for(const [index,eye] of eyes.entries()){
+   eye.position.x=pose+(index===0?-.03:.03);
+   eye.updateMatrixWorld();
+  }
+  backend.update(camera,pose);
+  commands.push(backend.head.matrixWorld.elements[12]);
+  backend.markRendered();
+ };
+ try{
+  for(let pose=1;pose<=5;pose++) frame(pose);
+  assert.deepEqual(commands,[1,'first',2,3,4,5]);
+  assert.equal(fences.length,1);
+  fences[0].resolve();
+  await fences[0].promise;
+  frame(6);
+  assert.deepEqual(commands.slice(-2),[6,'second']);
+  assert.equal(fences.length,2);
+  fences[1].reject(new Error('queue interrupted'));
+  await fences[1].promise.catch(()=>{});
+  frame(7);
+  assert.deepEqual(commands.slice(-2),[7,'first']);
+  renderer.xr.isPresenting=false;
+  frame(8);
+  assert.deepEqual(commands.slice(-3),['first','second',8]);
+ }finally{backend.dispose();}
+});
+
 function packedSplat(center,scales,rotation){
  const splat=Splats.makeExtSplat(),data=Splats.make(1);
  Object.assign(splat.center,center);

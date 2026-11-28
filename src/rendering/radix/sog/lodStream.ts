@@ -79,7 +79,7 @@ export interface LodStats {
   loaded: number;
   evicted: number;
   failed: number;
-  // GPU decode of the last file (download excluded)
+  // CPU time to submit the last file's GPU decode (download excluded)
   decodeMs: number;
   // The last update's range tables: how many were made, the splats they
   // list and the ms building and uploading them
@@ -118,6 +118,7 @@ export class SogLodStream {
   private selectedAt = -Infinity;
   private dirty = true;
   private changed = true;
+  private uploadedAfterRender = false;
   private disposed = false;
   private readonly eye = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
@@ -206,7 +207,7 @@ export class SogLodStream {
   // Re-select if the camera moved, settings changed or a file landed, load
   // what is wanted and rebuild the objects that changed; whether the
   // collection is new
-  update(now = performance.now(), headMargin = 0, eyes?: readonly THREE.Camera[]): boolean {
+  update(now = performance.now(), headMargin = 0, eyes?: readonly THREE.Camera[], deferUpload = false): boolean {
     if (this.disposed || this.paused) {
       return false;
     }
@@ -256,16 +257,26 @@ export class SogLodStream {
     for (const job of this.jobs.values()) {
       if (!this.demand.has(job.file)) this.cancelJob(job);
     }
-    const landed = this.landNext();
-    const redraw = this.changed || landed;
+    const landed = !deferUpload && this.landNext() === true;
+    const uploaded = landed || this.uploadedAfterRender;
+    const redraw = this.changed || uploaded;
     this.changed = false;
+    this.uploadedAfterRender = false;
     if (redraw) {
       this.show(now);
-      if (landed) this.demand = this.priorities();
+      if (uploaded) this.demand = this.priorities();
     }
     this.schedule(now);
     if (redraw) this.evict(this.demand);
     return redraw;
+  }
+
+  /** Submit after the XR draw. Publish the new collection on the next update. */
+  uploadAfterRender(): boolean {
+    if (this.disposed || this.paused) return false;
+    const landed = this.landNext();
+    if (landed) this.uploadedAfterRender = true;
+    return landed !== undefined;
   }
 
   // What each file's object draws (checks): the file, its level, the
@@ -449,13 +460,13 @@ export class SogLodStream {
   }
 
   // Land at most one file per frame, preferring current visible demand.
-  private landNext(): boolean {
+  private landNext(): boolean | undefined {
     let next: FileJob | undefined;
     for (const job of this.jobs.values()) {
       if (job.file.state !== 'ready' || !this.demand.has(job.file)) continue;
       if (!next || byPriority(this.demand.get(job.file)!, this.demand.get(next.file)!) < 0) next = job;
     }
-    if (!next) return false;
+    if (!next) return undefined;
     const file = next.file, prepared = next.prepared!;
     next.prepared = undefined; // uploadSogGpu owns and closes these images.
     const start = performance.now();

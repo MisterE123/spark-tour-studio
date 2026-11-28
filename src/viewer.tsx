@@ -46,6 +46,7 @@ function Viewer(){
  const compact=useCompactViewer(),[tourControls,setTourControls]=useState(false);
  useEffect(()=>{if(!compact)setTourControls(false);},[compact]);
  const [viewpointId,setViewpointId]=useState('');
+ const [resumeVR,setResumeVR]=useState(false);
  const [project,setProject]=useState<Project|null>(null),[hosting,setHosting]=useState(homeHosting);
  const [rt,setRt]=useState<TourRuntime|null>(null),[sceneId,setSceneId]=useState(''),[started,setStarted]=useState(false);
  const loading=useSceneLoading(rt),ready=!!rt?.ready&&!loading;
@@ -66,6 +67,13 @@ function Viewer(){
   ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(String(e)));
  },[]);
  useEffect(()=>{if(!rt)return;rt.onStatus=(s,e)=>{setStatus(s);setError(!!e);};rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onMode=setMode;rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{rt.onPointerCapture=()=>{};};},[rt]);
+ useEffect(()=>{
+  if(!rt)return;
+  const resumed=()=>setResumeVR(false);
+  rt.onXRInterrupted=()=>setResumeVR(true);
+  rt.renderer.xr.addEventListener('sessionstart',resumed);
+  return()=>{rt.onXRInterrupted=()=>{};rt.renderer.xr.removeEventListener('sessionstart',resumed);};
+ },[rt]);
  useEffect(()=>{if(rt)rt.speedMultiplier=speed;},[rt,speed]);
  useEffect(()=>{if(!rt)return;rt.audio.setMuted(muted);return rt.audio.subscribeMuted(setMuted);},[rt]);
  useEffect(()=>{rt?.audio.setSuspended(!started);},[rt,started]);
@@ -87,7 +95,7 @@ function Viewer(){
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
- const goHome=()=>{setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.releasePointer();rt.blocked=true;rt.audio.setSuspended(true);}};
+ const goHome=()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.releasePointer();rt.blocked=true;rt.audio.setSuspended(true);}};
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
@@ -108,6 +116,10 @@ function Viewer(){
    </div>
    <div className="title-side">{project&&!loadError&&<TourDirectory project={project} base={base} disabled={!rt} onVisit={visit}/>}</div>
   </section>:<>
+   {resumeVR&&supportsVR&&<div className="xr-resume" role="group" aria-label="VR session ended">
+    <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
+    <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
+   </div>}
    {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} view={selectedView} mode={mode} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} onScene={id=>{setRequested(null);void rt?.selectScene(id);}} onView={id=>{if(current?.modes.includes('jumps'))rt?.setMode('jumps');rt?.jump(id);}} onMode={m=>rt?.setMode(m)} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
    <header className="viewer-header">
     <nav className="viewer-scene-picker" aria-label="Tour navigation" data-guide="scenes">

@@ -166,6 +166,18 @@ try{
   const queries=await page.evaluate(()=>window.xrChecks);
   assert.deepEqual(queries,['missing','insecure'].includes(configuration)?[]:['immersive-vr']);
   if(configuration==='supported'&&mobile)await page.screenshot({path:path.join(output,'portrait-vr-supported.png')});
+  if(configuration==='supported'){
+   if(mobile)await page.getByRole('button',{name:'Close tour controls',exact:true}).click();
+   await page.evaluate(()=>{const r=window.tourRuntime;window.resumeScene=r.active;r.onXRInterrupted();});
+   const resume=page.getByRole('button',{name:'Resume VR'});
+   await expect(resume).toBeVisible();
+   await page.evaluate(()=>{window.tourRuntime.enterXR=async()=>{window.resumeCalls=(window.resumeCalls||0)+1;};});
+   await resume.click();
+   assert.equal(await page.evaluate(()=>window.resumeCalls),1);
+   await page.getByRole('button',{name:'Continue in browser'}).click();
+   await expect(resume).toHaveCount(0);
+   assert.ok(await page.evaluate(()=>window.tourRuntime.active===window.resumeScene&&window.tourRuntime.ready));
+  }
   if(configuration==='supported'&&!mobile){
    await page.evaluate(()=>{window.xrSupported=false;navigator.xr.dispatchEvent(new Event('devicechange'));});
    await expect(vr).toHaveCount(0);

@@ -25,11 +25,15 @@ function tree(rows,{environment}={}){
  return parseLod({lodLevels:rows[0].length,filenames,environment,tree:{bound:{min:[0,0,0],max:[rows.length*2,1,1]},children}},'https://fixture.invalid/lod-meta.json');
 }
 function fixture(){
- // Constructor-free backend keeps this a CPU-only ownership/diagnostics test.
- // Real Three hierarchy and production backend/asset methods remain intact.
- const backend=Object.create(RadixBackend.prototype),scene=new THREE.Scene(),node=new THREE.Group();
- Object.assign(node,{sortMode:'gpu',collection:{count:0},params:{},objectParams:{}});scene.add(node);
- Object.assign(backend,{renderer:{xr:{isPresenting:false},setPixelRatio(){}},node,head:new THREE.PerspectiveCamera(),settings:{...DEFAULTS},assets:new Set(),presented:new Set(),members:new Set(),composed:[],dead:false,stats:{backend:'webgpu',selected:0,shown:0,visible:0,residentSplats:0,loading:0,failed:0,frames:0}});
+ // Keep the real hierarchy and renderer lifecycle with no device or GPU work.
+ const renderer={backend:{isWebGPUBackend:true,parameters:{},device:{limits:{},features:new Set()}},hasFeature:()=>false,xr:{isPresenting:false},initTexture(){},setPixelRatio(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
+ const density=Object.getOwnPropertyDescriptor(globalThis,'devicePixelRatio');
+ Object.defineProperty(globalThis,'devicePixelRatio',{configurable:true,value:1});
+ let backend;
+ try{backend=new RadixBackend(renderer);}
+ finally{if(density)Object.defineProperty(globalThis,'devicePixelRatio',density);else delete globalThis.devicePixelRatio;}
+ const scene=new THREE.Scene(),{node}=backend;
+ scene.add(node);
  const create=(lodTree,patch={})=>{
   const asset=backend.createAsset('https://fixture.invalid/asset/lod-meta.json');
   if(lodTree)asset.stream={tree:lodTree,setDegree(){},invalidate(){},dispose(){}};
@@ -37,7 +41,7 @@ function fixture(){
   // disabled so neither test construction nor traversal can allocate GPU work.
   asset.applySettings({...DEFAULTS,...patch});asset.update=()=>{};scene.add(asset);return asset;
  };
- return {backend,scene,node,create,update:()=>backend.update(new THREE.PerspectiveCamera()),close:()=>{for(const asset of [...backend.assets])asset.dispose();}};
+ return {backend,scene,node,create,update:()=>backend.update(new THREE.PerspectiveCamera()),close:()=>backend.dispose()};
 }
 function selectorFloor(lodTree,rangeMin,rangeMax){const desired=new Int8Array(lodTree.leaves),distances=new Float32Array(lodTree.leaves);return selectLevels(lodTree,{x:0,y:0,z:0},{x:0,y:0,z:-1},{...defaultLodSettings(true),rangeMin,rangeMax,splatBudget:1},desired,distances);}
 
@@ -56,7 +60,6 @@ test('both asymmetric eye frusta must lie ahead of the shared head to omit rear 
  const view=new THREE.ArrayCamera([left,right]);
  backend.renderer.xr={isPresenting:true,getCamera:()=>view};
  backend.settings.coverage={mode:'guarded-view'};
- Object.assign(backend,{physicalView:new THREE.ArrayCamera(),midpoint:new THREE.Vector3(),eyePosition:new THREE.Vector3(),headForward:new THREE.Vector3()});
  const metadata=tree([[18,10],[18,10]]);
  metadata.bounds.set([-.5,-.5,-2,.5,.5,-1, -4.1,-.1,1.6,-4,.1,1.7]);
  const settings={...defaultLodSettings(false),splatBudget:20,viewPriority:true,coverage:{mode:'guarded-view'}};

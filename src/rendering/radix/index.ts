@@ -1,3 +1,4 @@
+import {installWebGPUXRProjectionRecovery} from './xr-projection-recovery';
 import * as THREE from 'three';
 import type {WebGPURenderer} from 'three/webgpu';
 import {selectionTextureData} from '../../../shared/collision-selection.mjs';
@@ -8,6 +9,7 @@ import {createRenderer,getGpuCaps,SplatRenderer,SplatCollection,WorkerPool,type 
 import {openSogInput} from './sog/sog';
 import {parseLod,defaultLodSettings,levelChains,type LodSettings} from './sog/lod';
 import {SogLodStream} from './sog/lodStream';
+import {SogUploadFence} from './sog/upload-fence';
 import {decodeSogGpu} from './sog/gpuDecode';
 import {sogObject,type SogArrays,type SogSelection} from './sog/sh';
 import {Resident} from './sog/resident';
@@ -115,19 +117,20 @@ class RadixAsset extends SplatAssetGroup {
  get collection(){return this.current;}
  notePublished(){this.published=true;}
  reportError(error:unknown){this.fail(error,true);}
- update(now:number,eyes?:readonly THREE.Camera[]){
+ update(now:number,eyes?:readonly THREE.Camera[],deferUpload=false){
   if(this.dead)return;
   this.updateWorldMatrix(true,false);this.updateDistances();
   if(this.stream){
    // Streaming uses asset-local units. Keep both tracked eyes inside the
    // near guard even for tours with a custom scene or headset scale.
-   if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes))this.current=this.stream.collection;
+   if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes,deferUpload))this.current=this.stream.collection;
    const s=this.stream.stats;Object.assign(this.stats,{selected:s.selected,shown:s.shown,residentSplats:s.residentSplats,residentFiles:s.residentFiles,loading:s.loading,failed:s.failed});
    if(this.stream.baseReady)this.finish();
    const sources=this.stream.proxySources();for(const source of sources)this.proxy.offer(source.key,source.arrays,source.retain,sources.length);
   }else if(this.single)this.proxy.offer(this.url,this.single.gpu.arrays,()=>this.single!.resident.hold());
   if(this.settled==='ready')this.stats.phase=this.stats.loading?'streaming':'ready';
  }
+ uploadAfterRender(){return this.stream?.uploadAfterRender()??false;}
  override raycast(raycaster:THREE.Raycaster,intersects:THREE.Intersection[]){this.proxy.intersect(raycaster,this,intersects);}
  retry(){
   if(this.dead)return;
@@ -162,6 +165,10 @@ export class RadixBackend implements SplatBackend {
  private emptyCollection?:SplatCollection;
  private countRead=false;
  private countedAt=-Infinity;
+ private readonly uploadFence=new SogUploadFence();
+ private readonly uploadAssets:RadixAsset[]=[];
+ private uploadQueue?:GPUQueue;
+ private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
  private readonly eyePosition=new THREE.Vector3();
  private readonly midpoint=new THREE.Vector3();
@@ -186,7 +193,7 @@ export class RadixBackend implements SplatBackend {
   this.head.matrixAutoUpdate=false;this.physicalView.matrixAutoUpdate=false;this.physicalView.matrixWorldAutoUpdate=false;this.applySettings(settings);
  }
  createAsset(url:string,options:SplatAssetOptions={}){if(this.dead)throw new Error('The splat renderer is closed.');options.signal?.throwIfAborted();const asset=new RadixAsset(this,url,options);this.assets.add(asset);return asset;}
- forget(asset:RadixAsset){this.assets.delete(asset);this.presented.delete(asset);this.refreshCoarseCoverage();}
+ forget(asset:RadixAsset){this.assets.delete(asset);this.presented.delete(asset);if(this.lastUploadAsset===asset)this.lastUploadAsset=undefined;this.refreshCoarseCoverage();}
  private attached(asset:RadixAsset){let root:THREE.Object3D=asset;for(;;){if(!root.visible)return false;if(!root.parent)break;root=root.parent;}let scene:THREE.Object3D=this.node;while(scene.parent)scene=scene.parent;return asset.parent!==null&&root===scene;}
  private includeCoarseCoverage(asset:RadixAsset){
   const candidate=asset.stats.coarseCoverageSplats;
@@ -228,6 +235,9 @@ export class RadixBackend implements SplatBackend {
  update(camera:THREE.Camera,time=performance.now()){
   if(this.dead)return;
   this.emptyCollection=undefined;
+  this.uploadAssets.length=0;
+  const queue=this.renderer.xr.isPresenting&&this.stats.backend==='webgpu'?(this.renderer.backend as {device?:GPUDevice}).device?.queue:undefined;
+  this.uploadQueue=typeof queue?.onSubmittedWorkDone==='function'?queue:undefined;
   camera=this.renderer.xr.isPresenting?this.renderer.xr.getCamera():camera;
   camera.updateMatrixWorld();camera=this.physicalCamera(camera);this.head.matrix.copy(camera.matrixWorld);this.head.matrixWorld.copy(camera.matrixWorld);this.head.matrixWorldInverse.copy(camera.matrixWorld).invert();
   const view=camera as THREE.ArrayCamera,eye=view.isArrayCamera?view.cameras[0]:camera;
@@ -239,7 +249,7 @@ export class RadixBackend implements SplatBackend {
   Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,coarseCoverageSplats:undefined});
   for(const asset of this.assets){
    if(!this.attached(asset))continue;
-   if(applied)try{asset.update(time,view.cameras);}catch(error){asset.reportError(error);}
+   if(applied)try{asset.update(time,view.cameras,!!this.uploadQueue);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
    objects.push(...asset.collection.objects.map(entry=>entry.object));if(asset.collection.count)members.add(asset);
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
    this.includeCoarseCoverage(asset);
@@ -248,6 +258,18 @@ export class RadixBackend implements SplatBackend {
  }
  markRendered(){
   if(this.dead)return;this.stats.frames++;
+  if(this.uploadQueue)this.uploadFence.tryUpload(this.uploadQueue,()=>{
+   const assets=this.uploadAssets,count=assets.length;
+   const start=this.lastUploadAsset?assets.indexOf(this.lastUploadAsset)+1:0;
+   for(let offset=0;offset<count;offset++){
+    const asset=assets[(start+offset)%count];
+    try{if(!asset.uploadAfterRender())continue;}catch(error){asset.reportError(error);}
+    this.lastUploadAsset=asset;
+    return true;
+   }
+   return false;
+  });
+  this.uploadAssets.length=0;
   const collection=this.node.collection,drewCurrent=this.completedDraw>this.markedDraw&&this.drawnCollection===collection;
   if(drewCurrent||this.emptyCollection===collection)for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);
   this.emptyCollection=undefined;
@@ -283,5 +305,6 @@ export async function createRadixBackend(options:RadixBackendOptions={}):Promise
  // Three currently omits the requested eye-buffer scale from this binding.
  const xr=renderer.xr as unknown as {getWebGPUBinding?:()=>{createProjectionLayer:(init?:Record<string,unknown>)=>unknown}|null;getFramebufferScaleFactor:()=>number};
  if(xr.getWebGPUBinding){const get=xr.getWebGPUBinding.bind(xr),patched=new WeakSet<object>();xr.getWebGPUBinding=()=>{const binding=get();if(binding&&!patched.has(binding)){const create=binding.createProjectionLayer.bind(binding);binding.createProjectionLayer=init=>create({...init,scaleFactor:xr.getFramebufferScaleFactor()});patched.add(binding);}return binding;};}
+ installWebGPUXRProjectionRecovery(renderer);
  try{return new RadixBackend(renderer,options.settings);}catch(error){renderer.dispose();renderer.domElement.remove();throw error;}
 }

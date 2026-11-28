@@ -163,6 +163,27 @@ test('an already aborted scene cannot start pager fetches', t => {
   assert.equal(pager.stats.loading, 0);
 });
 
+test('an XR upload lands after rendering and is published on the next update', t => {
+  const leaves = [leaf(-5, {0: {file: 0, offset: 0, count: 1}})];
+  const {pager} = fixture(t, {chunks: ['base'], leaves, count: 1});
+  const land = t.mock.method(pager, 'landNext', () => {
+    // Model the scheduler signal sent by a successfully uploaded file.
+    pager.schedulePending = true;
+    return true;
+  });
+  const show = t.mock.method(pager, 'show');
+  pager.update(0, 0, undefined, true);
+  assert.equal(land.mock.callCount(), 0);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(pager.uploadAfterRender(), true);
+  assert.equal(land.mock.callCount(), 1);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(pager.update(16, 0, undefined, true), true);
+  assert.equal(show.mock.callCount(), 2);
+  assert.equal(pager.update(32, 0, undefined, true), false);
+  assert.equal(land.mock.callCount(), 1);
+});
+
 test('a turn keeps shared fine work and both coarse jobs when another leaf still needs the detail', t => {
   const leaves = [-10, 10].map((z, index) => leaf(z, {
     0: {file: 0, offset: index * 100, count: 100},

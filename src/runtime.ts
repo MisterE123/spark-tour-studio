@@ -4,8 +4,9 @@ import {richTextPlainText} from '../shared/rich-text.mjs';
 import {moveViewGeometry,viewFromCamera} from '../shared/view-authoring.mjs';
 import {WalkMotion} from '../shared/walk-motion.mjs';
 import {keyboardMotion,isJumpKey,lookRotation} from '../shared/navigation-input.mjs';
-import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
+import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleType,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
 import {BackgroundLayer} from './background';
+import {ObjectInspectionPass} from './object-inspection-pass';
 import {PerformanceSettingsSchema,viewpointPerformanceSettings} from '../shared/performance.mjs';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
 import {FramePerformanceTracker} from './frame-performance';
@@ -99,6 +100,12 @@ export class TourRuntime {
  private readingShade=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide}));
  private teleportController?:THREE.XRTargetRaySpace;private teleportPoint?:THREE.Vector3;private aimTime=0;private hovered?:THREE.Object3D;private routeStall=0;private lastSafeHead?:THREE.Vector3;private wristMenu=badge('menu','Tour menu');private xrIndicators=new THREE.Group();private teleportRing=new THREE.Mesh(new THREE.RingGeometry(.17,.25,48),new THREE.MeshBasicMaterial({color:0x9fffc8,side:THREE.DoubleSide,depthTest:false,depthWrite:false}));
  project:Project|null=null;hosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};base=location.href;active:TourScene|null=null;viewHeight=1.7;stepHeight=DEFAULT_STEP_HEIGHT;private visitorSpeed=1;onSpeed=(value:number)=>{};get speedMultiplier(){return this.visitorSpeed;}set speedMultiplier(value:number){if(!Number.isFinite(value)||value<.05||value>20)return;this.visitorSpeed=value;this.onSpeed(value);}private appliedXRScale=1;get speed(){return movementSpeed(this.project,this.active,this.speedMultiplier);}set speed(value:number){this.speedMultiplier=value/movementSpeed(this.project,this.active,1);}quality=1;performanceSettings:PerformanceSettings=PerformanceSettingsSchema.parse({});frameMs=16;snap=true;editing=false;blocked=false;
+ private readonly inspection:ObjectInspectionPass;
+ private readonly inspectionOverlay=new THREE.Scene();
+ private viewport:HTMLElement|null=null;
+ private homeVisible=false;
+ private gizmoBeforeInspection=true;
+ private readonly inspectorRotation=new THREE.Quaternion();
  private firstDisplay?:{mesh:SplatAssetGroup};
  loading:SceneLoadState|null=null;onLoading=(state:SceneLoadState|null)=>{};
  private loadingListeners=new Set<()=>void>();
@@ -122,6 +129,7 @@ export class TourRuntime {
  }
  constructor(readonly host:HTMLElement,readonly backend:SplatBackend){
   this.cleanup.push(()=>this.headSafetyTrackingCleanup?.());
+  this.inspection=new ObjectInspectionPass(backend,()=>{if(this.renderer.xr.isPresenting)this.refreshHud();});
   this.renderer=backend.renderer;this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.xr.enabled=true;this.renderer.xr.cameraAutoUpdate=false;this.renderer.xr.setReferenceSpaceType('local-floor');this.renderer.setClearColor('#0b151d');this.renderer.domElement.tabIndex=0;host.appendChild(this.renderer.domElement);
   this.backgroundLayer=new BackgroundLayer(this.scene,message=>this.report(message,true),(url,options)=>this.backend.createAsset(url,options));
   this.applyPerformance(this.performanceSettings);this.scene.add(backend.node,this.content,this.rig);this.content.add(this.viewGeometry.group);this.overlay.add(this.bubbles,this.viewMarkers,this.hud,this.xrIndicators,this.teleportRing);this.xrIndicators.add(this.wristMenu);
@@ -140,7 +148,7 @@ export class TourRuntime {
   on(document,'visibilitychange',()=>{if(document.hidden)this.interruptFrameObservation();});
   const keyboardUI='input,textarea,select,[contenteditable],[role=menu],[aria-haspopup=menu],[role=tablist],[role=separator]';
   on(document,'focusin',((e:FocusEvent)=>{if((e.target as Element)?.closest(keyboardUI)){this.keys.clear();this.walkMotion.reset();this.jumpRequested=false;}}) as EventListener);
-  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.preparingMode=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.walkMotion.reset();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
+  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.preparingMode=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.walkMotion.reset();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
   on(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.code);}) as EventListener);on(window,'blur',()=>{this.keys.clear();this.walkMotion.reset();this.setTouch(0,0);this.touchLift=0;this.touchCrouch=false;this.jumpRequested=false;});
   let start={x:0,y:0},down=false,moved=false,dragDistance=0,dragButton=0,dragPointer=-1;
   const endDrag=()=>{down=false;dragPointer=-1;};on(window,'blur',()=>{endDrag();this.pointerMove.set(0,0,0);});on(window,'pointercancel',endDrag);
@@ -149,27 +157,39 @@ export class TourRuntime {
 
   // Pick a face before TransformControls handles the press, so its square node
   // can be dragged directly instead of requiring a separate arrow selection.
-  const startWall=(e:PointerEvent)=>{if(e.button!==0||!this.editing||!this.gizmo.enabled||!this.selectionRequest||this.pendingPick||this.viewPick||this.collisionPick)return;this.scene.updateMatrixWorld(true);this.collisionSelection.syncHandles();this.pointerRay(e);const hit=this.ray.intersectObjects(this.collisionSelection.wallHandles(),false)[0];if(!hit)return;const axis=hit.object.userData.collisionFace.axis;this.attachGizmo(hit.object,'translate',axis);this.directWallAxis=(['X','Y','Z'] as const)[axis];this.gizmo.axis=this.directWallAxis;this.scene.updateMatrixWorld(true);this.onCollisionSelect(hit.object.userData.collisionVolume.id);};this.renderer.domElement.addEventListener('pointerdown',startWall,true);this.cleanup.push(()=>this.renderer.domElement.removeEventListener('pointerdown',startWall,true));
-  on(this.renderer.domElement,'pointerdown',((e:PointerEvent)=>{if(down||(e.button!==0&&e.button!==2))return;if(e.button===2)e.preventDefault();this.audio.unlock();this.renderer.domElement.focus();start={x:e.clientX,y:e.clientY};down=true;moved=false;this.gizmoDragged=this.gizmo.dragging;dragDistance=0;dragButton=e.button;dragPointer=e.pointerId;}) as EventListener);
-  on(window,'pointermove',((e:PointerEvent)=>{if(document.pointerLockElement===this.renderer.domElement){if(this.blocked||this.renderer.xr.isPresenting||this.editing)return;this.pointerRay(e);this.highlight(this.hitUI());if(e.buttons&2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-e.movementX,e.movementY,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(e.movementX,e.movementY);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,e.movementX,e.movementY,true);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}return;}if(e.target===this.renderer.domElement&&!this.renderer.xr.isPresenting){this.pointerRay(e);this.highlight(this.hitUI());}if(!down||e.pointerId!==dragPointer||this.blocked||this.renderer.xr.isPresenting||this.gizmo.dragging)return;if(!(e.buttons&(dragButton===2?2:1))){endDrag();return;}const dx=e.clientX-start.x,dy=e.clientY-start.y;dragDistance+=Math.hypot(dx,dy);if(dragDistance>2){moved=true;if(!(this.mode==='jumps'&&!this.editing&&this.navigator))this.stopFlight();}start={x:e.clientX,y:e.clientY};if(this.mode==='jumps'&&!this.editing&&this.navigator){this.steerView(this.navigator.drag(dx,dy));return;}if(dragButton===2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-dx,dy,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(dx,dy);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,dx,dy,false);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}}) as EventListener);
+  const startWall=(e:PointerEvent)=>{if(this.inspection.active||e.button!==0||!this.editing||!this.gizmo.enabled||!this.selectionRequest||this.pendingPick||this.viewPick||this.collisionPick)return;this.scene.updateMatrixWorld(true);this.collisionSelection.syncHandles();this.pointerRay(e);const hit=this.ray.intersectObjects(this.collisionSelection.wallHandles(),false)[0];if(!hit)return;const axis=hit.object.userData.collisionFace.axis;this.attachGizmo(hit.object,'translate',axis);this.directWallAxis=(['X','Y','Z'] as const)[axis];this.gizmo.axis=this.directWallAxis;this.scene.updateMatrixWorld(true);this.onCollisionSelect(hit.object.userData.collisionVolume.id);};this.renderer.domElement.addEventListener('pointerdown',startWall,true);this.cleanup.push(()=>this.renderer.domElement.removeEventListener('pointerdown',startWall,true));
+  on(this.renderer.domElement,'pointerdown',((e:PointerEvent)=>{if(this.inspection.active||down||(e.button!==0&&e.button!==2))return;if(e.button===2)e.preventDefault();this.audio.unlock();this.renderer.domElement.focus();start={x:e.clientX,y:e.clientY};down=true;moved=false;this.gizmoDragged=this.gizmo.dragging;dragDistance=0;dragButton=e.button;dragPointer=e.pointerId;}) as EventListener);
+  on(window,'pointermove',((e:PointerEvent)=>{if(this.inspection.active)return;if(document.pointerLockElement===this.renderer.domElement){if(this.blocked||this.renderer.xr.isPresenting||this.editing)return;this.pointerRay(e);this.highlight(this.hitUI());if(e.buttons&2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-e.movementX,e.movementY,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(e.movementX,e.movementY);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,e.movementX,e.movementY,true);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}return;}if(e.target===this.renderer.domElement&&!this.renderer.xr.isPresenting){this.pointerRay(e);this.highlight(this.hitUI());}if(!down||e.pointerId!==dragPointer||this.blocked||this.renderer.xr.isPresenting||this.gizmo.dragging)return;if(!(e.buttons&(dragButton===2?2:1))){endDrag();return;}const dx=e.clientX-start.x,dy=e.clientY-start.y;dragDistance+=Math.hypot(dx,dy);if(dragDistance>2){moved=true;if(!(this.mode==='jumps'&&!this.editing&&this.navigator))this.stopFlight();}start={x:e.clientX,y:e.clientY};if(this.mode==='jumps'&&!this.editing&&this.navigator){this.steerView(this.navigator.drag(dx,dy));return;}if(dragButton===2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-dx,dy,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(dx,dy);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,dx,dy,false);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}}) as EventListener);
   on(window,'pointerup',((e:PointerEvent)=>{if(!down||e.pointerId!==dragPointer||e.button!==dragButton)return;if(dragButton===0&&!moved&&!this.gizmoDragged&&!this.gizmo.dragging&&e.target===this.renderer.domElement)this.click(e);endDrag();}) as EventListener);
   const wheel=(e:WheelEvent)=>{e.preventDefault();if(this.blocked||this.gizmo.dragging||this.renderer.xr.isPresenting)return;this.audio.unlock();this.navigator?.takeControl();if(this.mode==='jumps'&&!this.editing)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?this.host.clientHeight:1);this.pointerMove.add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-THREE.MathUtils.clamp(pixels,-300,300)*this.speed*.002));};this.renderer.domElement.addEventListener('wheel',wheel,{passive:false});this.cleanup.push(()=>this.renderer.domElement.removeEventListener('wheel',wheel));
   for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
-  this.renderer.xr.addEventListener('sessionstart',()=>{this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.walkMotion.reset();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.walkCamera.reset();this.walking.reset();if(this.mode==='explore'&&this.body)this.rig.position.y=this.body.translation().y-(this.crouched?.57:.87);else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.menuTab='move';this.confirmExit=false;this.refreshHud(true);this.onMode(this.mode);});
-  this.renderer.xr.addEventListener('sessionend',()=>{this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.walkCamera.reset();this.walking.reset();this.stopFlight();this.walkMotion.reset();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.refreshHud();this.wristMenu.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();if(this.body){if(this.mode==='explore'){const body=this.body.translation();this.rig.position.y=body.y-(this.crouched?.55:.85)+this.walkEyeHeight;}else this.body.setTranslation({x:pos.x,y:pos.y-.85,z:pos.z},true);}});
+  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.walkMotion.reset();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.walkCamera.reset();this.walking.reset();if(this.mode==='explore'&&this.body)this.rig.position.y=this.body.translation().y-(this.crouched?.57:.87);else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.menuTab='move';this.confirmExit=false;this.refreshHud(true);this.onMode(this.mode);});
+  this.renderer.xr.addEventListener('sessionend',()=>{this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.walkCamera.reset();this.walking.reset();this.stopFlight();this.walkMotion.reset();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.refreshHud();this.wristMenu.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();if(this.body){if(this.mode==='explore'){const body=this.body.translation();this.rig.position.y=body.y-(this.crouched?.55:.85)+this.walkEyeHeight;}else this.body.setTranslation({x:pos.x,y:pos.y-.85,z:pos.z},true);}});
   let enteredXR=false;
   this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.resetAdaptivePerformance(true);});
   this.renderer.xr.addEventListener('sessionend',()=>{this.resetAdaptivePerformance(false);if(enteredXR&&!this.dead&&!this.requestedXRExit)this.onXRInterrupted();enteredXR=false;});
-  this.observers=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();});this.observers.observe(host);
+  this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
   this.renderer.setAnimationLoop((t,frame)=>this.frame(t,frame));
   if(new URLSearchParams(location.search).has('diagnostics'))(window as unknown as {tourRuntime:TourRuntime}).tourRuntime=this;
  }
- async load(project:Project,hosting:Hosting,base:string,sceneId?:string){this.project=project;this.hosting=hosting;this.base=base;await this.selectScene(sceneId||project.startScene);}
+ /** The landing screen has its own authored cover. Keep the prepared tour for
+  * directory visits without spending frames drawing a scene it covers. */
+ setHomeVisible(visible:boolean){
+  if(this.homeVisible===visible)return;
+  this.homeVisible=visible;
+  this.interruptFrameObservation();this.syncCollisionActivity();
+  if(visible){
+   this.keys.clear();this.walkMotion.reset();this.pointerMove.set(0,0,0);this.jumpRequested=false;
+   this.releasePointer();this.stopFlight();this.routes.cancel();this.cancelTeleport();
+  }
+ }
+ async load(project:Project,hosting:Hosting,base:string,sceneId?:string){this.setHomeVisible(false);this.project=project;this.hosting=hosting;this.base=base;await this.selectScene(sceneId||project.startScene);}
  async visit(destination:TourDestination){
+  this.setHomeVisible(false);
   const scene=this.project?.scenes.find(s=>s.id===destination.sceneId);if(!scene)return false;
   if(destination.kind==='viewpoint'&&!scene.viewpoints.some(v=>v.id===destination.id))return false;
   if(destination.kind==='bubble'&&!scene.hotspots.some(h=>h.id===destination.id))return false;
-  this.currentPage=null;this.menuOpen=false;this.refreshHud();
+  this.stopObjectInspection();this.currentPage=null;this.menuOpen=false;this.refreshHud();
   this.audio.unlock();if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
   if(this.active?.id!==scene.id||!this.resourcesAvailable){const loading=this.selectScene(scene.id,destination.kind==='viewpoint'?destination.id:undefined),generation=this.generation;await loading;if(this.dead||generation!==this.generation||!this.resourcesAvailable)return false;}
   if(destination.kind==='scene')return true;
@@ -214,12 +234,27 @@ export class TourRuntime {
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
  private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting)this.refreshHud();}
  private report(text:string,error=false,scope:'scene'|'navigation'|'xr'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
- private clearScene(){this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.walkMotion.reset();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.colliderTransformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
+ private clearScene(){this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.walkMotion.reset();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.colliderTransformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(s.collider?1:0);let completed=0;const progress=(phase:string)=>{if(token!==this.generation||this.dead)return;const reference=sceneThumbnail(s)||this.project?.cover||'',fallback=this.project?.cover||'',resolve=(value:string)=>{try{return value?new URL(value,this.base).href:'';}catch{return '';}};this.setLoading({sceneId:id,name:s.name,cover:resolve(reference),fallbackCover:resolve(fallback),phase,completed,total});};progress('Reading scene…');this.scene.getObjectByName('empty-grid')!.visible=false;apply(this.content,s.transform);this.bubbles.position.copy(this.content.position);this.bubbles.quaternion.copy(this.content.quaternion);this.bubbles.scale.copy(this.content.scale);this.viewMarkers.position.copy(this.content.position);this.viewMarkers.quaternion.copy(this.content.quaternion);this.viewMarkers.scale.copy(this.content.scale);
+  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(s.collider?1:0);
+  const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
+  const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(sceneThumbnail(s)||'')||fallbackCover;
+  let completed=0,priorPhase='',priorCompleted=-1;
+  const progress=(phase:string)=>{
+   if(token!==this.generation||this.dead||phase===priorPhase&&completed===priorCompleted)return;
+   priorPhase=phase;priorCompleted=completed;
+   this.setLoading({sceneId:id,name:s.name,cover:sceneCover,fallbackCover,phase,completed,total});
+  };
+  const splatProgress=(fraction:number,stage:string)=>{
+   if(stage==='downloading'){
+    const percent=Math.min(100,Math.floor(fraction*10)*10);
+    progress(percent>0?`Downloading scene · ${percent}%`:'Downloading scene…');
+   }else progress(stage.startsWith('downloading ')?'Loading splat textures…':stage);
+  };
+  progress('Reading scene…');this.scene.getObjectByName('empty-grid')!.visible=false;apply(this.content,s.transform);this.bubbles.position.copy(this.content.position);this.bubbles.quaternion.copy(this.content.quaternion);this.bubbles.scale.copy(this.content.scale);this.viewMarkers.position.copy(this.content.position);this.viewMarkers.quaternion.copy(this.content.quaternion);this.viewMarkers.scale.copy(this.content.scale);
   let unsupported=false;
   try{
    // Opening a project never requires every retained source to be renderable.
@@ -231,7 +266,7 @@ export class TourRuntime {
    // LoD selection starts at the authored camera, with the asset attached while
    // coarsest coverage streams. Resolve its policy before creating the pager.
    this.jump(viewpoint||s.entry,false,true,true);this.thumbnailPending=undefined;
-   const mesh=this.backend.createAsset(sceneUrl(s,this.hosting,this.base),{maxSh:this.performanceSettings.maxSh,onProgress:(_fraction,stage)=>progress(stage),onError:error=>{if(token===this.generation&&!this.dead)this.onStatus('SOGS detail: '+error.message,true);}});this.mesh=mesh;this.content.add(mesh);
+   const mesh=this.backend.createAsset(sceneUrl(s,this.hosting,this.base),{maxSh:this.performanceSettings.maxSh,onProgress:splatProgress,onError:error=>{if(token===this.generation&&!this.dead)this.onStatus('SOGS detail: '+error.message,true);}});this.mesh=mesh;this.content.add(mesh);
    // Fetch/decode an ordinary panorama while SOGS metadata is being read. Keep
    // splat backgrounds sequential so they do not compete with the destination
    // pager. Observe rejection now, even if metadata fails or this load is retired.
@@ -310,7 +345,47 @@ export class TourRuntime {
  private syncXRScale(viewId=this.currentViewpoint){const scale=this.renderer.xr.isPresenting?vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)):1;if(scale===this.appliedXRScale)return;scaleTrackedRig(this.rig,this.camera,scale,()=>this.trackedHeadPosition());this.appliedXRScale=scale;this.camera.near=.05/scale;this.lastSafeHead=undefined;this.viewXROffset.copy(this.trackedHeadPosition().sub(this.rig.position)).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;if(this.renderer.xr.isPresenting){this.fadeUntil=performance.now()+220;this.refreshHud(true);}}
  followSceneLink(link:SceneLink){const scene=this.project?.scenes.find(scene=>scene.id===link.sceneId);if(!scene||link.viewpointId&&!scene.viewpoints.some(view=>view.id===link.viewpointId))return;this.currentPage=null;this.menuOpen=false;void this.selectScene(scene.id,link.viewpointId);}
  openViewDetails(){const view=this.active?.viewpoints.find(view=>view.id===this.currentViewpoint),details=view?.extendedDescription;if(!view)return;this.openContent(details?.enabled?{id:'view-details-'+view.id,title:view.name,html:'',blocks:[{type:'text',text:richTextPlainText(details.richText),richText:details.richText,url:''}],sceneLinks:details.links}:{id:'view-description',title:view.name,html:'',blocks:[{type:'text',text:view.description||'',url:''}]});}
+ get objectInspection(){return this.inspection.controls;}
+ get objectInspectionError(){return this.inspection.error;}
+ getObjectInspectionStatus(){return this.inspection.getStatus();}
+ subscribeObjectInspection=(listener:()=>void)=>this.inspection.subscribe(listener);
+ retryObjectInspection(){this.inspection.retry();}
+ /** A desktop inspector borrows the actual canvas so its aperture works in the
+  * editor layout as well as the full-page viewer. Keep the animation loop alive. */
+ setObjectViewport(element:HTMLElement|null){
+  if(this.viewport===element||this.renderer.xr.isPresenting&&element)return;
+  if(this.viewport)this.observers.unobserve(this.viewport);
+  this.viewport=element;this.renderer.domElement.tabIndex=element?-1:0;
+  if(element){element.append(this.renderer.domElement);this.observers.observe(element);}
+  else this.host.prepend(this.renderer.domElement);
+  this.resizeViewport();
+ }
+ private resizeViewport(){
+  const surface=this.viewport??this.host,w=surface.clientWidth,h=surface.clientHeight;
+  if(!w||!h||this.renderer.xr.isPresenting)return;
+  this.renderer.setSize(w,h);
+  if(this.viewport)this.inspection.invalidate();
+  else{this.camera.aspect=w/h;this.camera.updateProjectionMatrix();}
+ }
+ inspectContent(page:Page){
+  if(page.objectSog===undefined||this.dead)return;
+  if(!this.inspection.active){
+   this.releasePointer();this.stopFlight();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();
+   this.keys.clear();this.pointerMove.set(0,0,0);this.setTouch(0,0);this.touchLift=0;this.jumpRequested=false;
+   this.interruptFrameObservation();this.gizmoBeforeInspection=this.gizmo.enabled;this.gizmo.enabled=false;
+   if(this.renderer.xr.isPresenting)this.inspectionOverlay.add(this.hud,this.xrIndicators);
+  }
+  this.currentPage=page;this.inspection.open(page,this.base);this.syncCollisionActivity();
+ }
+ private stopObjectInspection(){
+  if(!this.inspection.active)return;
+  this.inspection.close();this.setObjectViewport(null);
+  if(this.hud.parent===this.inspectionOverlay)this.overlay.add(this.hud,this.xrIndicators);
+  this.gizmo.enabled=this.gizmoBeforeInspection;
+  this.suspendXRSticks();this.syncCollisionActivity();this.interruptFrameObservation();
+ }
  private openContent(page:Page){
+  if(page.objectSog!==undefined)this.inspectContent(page);else this.stopObjectInspection();
   this.currentPage=page;
   if(!this.renderer.xr.isPresenting){this.onPage(page);return;}
   this.menuOpen=true;this.confirmExit=false;this.held.clear();this.stopFlight();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();this.refreshHud(true);
@@ -372,7 +447,7 @@ export class TourRuntime {
   else this.routes.build(paged.navigationParts(),{stepHeight:this.stepHeight});this.fallbackNavigationDirty=false;
  }
  private allowedPosition(point:{x:number;y:number;z:number},halfHeight=0,radius=.19){return !this.pagedCollider||this.pagedCollider.allows(point,halfHeight,radius);}
- private syncCollisionActivity(){this.pagedCollider?.setPaused(!this.editing&&this.mode==='jumps'&&!this.preparingMode&&!this.collisionPreparations);}
+ private syncCollisionActivity(){this.pagedCollider?.setPaused(this.homeVisible&&!this.renderer.xr.isPresenting||this.inspection.active||!this.editing&&this.mode==='jumps'&&!this.preparingMode&&!this.collisionPreparations);}
  private focusCollision(paged=this.pagedCollider){if(paged&&paged===this.pagedCollider&&!this.dead){this.syncCollisionActivity();paged.focus(this.trackedHeadPosition(),this.mode==='explore'?this.body?.translation():undefined);}}
  private allowedWalkingPosition(center:{x:number;y:number;z:number},crouched=false){return this.allowedPosition(center,crouched?.3:.6,.24)&&(this.renderer.xr.isPresenting||this.allowedPosition({x:center.x,y:center.y+this.viewHeight-(crouched?1.17:.87),z:center.z},0,.095));}
  private validWalkingPlacement(center:{x:number;y:number;z:number}){
@@ -552,7 +627,7 @@ export class TourRuntime {
   if(this.renderIssue)return;
   const existing=new Map(this.bubbles.children.map(object=>[object.userData.id,object]));
   for(const hotspot of this.active?.hotspots||[]){
-   const appearance=bubbleAppearance(resolveBubbleSettings(this.project,this.active),hotspot.size),symbol=hotspot.kind==='page'?'info':hotspot.kind==='scene'?'scene':'viewpoint',title=bubbleLabel(hotspot,this.project,this.active);
+   const appearance=bubbleAppearance(resolveBubbleSettings(this.project,this.active),hotspot.size),symbol=bubbleType(hotspot,this.project)==='object'?'view_in_ar':hotspot.kind==='page'?'info':hotspot.kind,title=bubbleLabel(hotspot,this.project,this.active);
    let object=existing.get(hotspot.id) as THREE.Mesh|undefined;
    if(object)updateBadge(object,symbol,title,appearance.glassOpacity);else{object=badge(symbol,title,false,'content',appearance.glassOpacity);this.bubbles.add(object);}
    object.position.fromArray(hotspot.position);object.userData.id=hotspot.id;object.userData.hotspot=hotspot;existing.delete(hotspot.id);
@@ -605,7 +680,7 @@ export class TourRuntime {
   }
  }
  private hitUI(){
-  this.overlay.updateMatrixWorld(true);
+  if(this.inspection.active)this.hud.updateWorldMatrix(true,true);else this.overlay.updateMatrixWorld(true);
   if(this.hud.visible){
    const hit=this.ray.intersectObjects(this.hud.children,false).find(h=>h.object.visible&&this.xrContent.accepts(h));
    if(hit)return hit.object;
@@ -758,8 +833,8 @@ export class TourRuntime {
  private gripMenu(controller:THREE.XRTargetRaySpace){
   if(controller.visible)this.toggleMenu();
  }
- toggleMenu(){if(this.xrInputSuspended)return;this.menuOpen=!!this.currentPage||!this.menuOpen;this.currentPage=null;this.confirmExit=false;this.held.clear();this.cancelTeleport();this.routes.cancel();this.refreshHud(true);}
- closeContent(id?:string){if(id&&this.currentPage?.id!==id)return;this.currentPage=null;this.menuOpen=false;this.refreshHud();}
+ toggleMenu(){if(this.xrInputSuspended)return;this.menuOpen=!!this.currentPage||!this.menuOpen;this.stopObjectInspection();this.currentPage=null;this.confirmExit=false;this.held.clear();this.cancelTeleport();this.routes.cancel();this.refreshHud(true);}
+ closeContent(id?:string){if(id&&this.currentPage?.id!==id)return;this.stopObjectInspection();this.currentPage=null;this.menuOpen=false;this.refreshHud();}
  private positionHud(reposition=false){
   const left=this.controllers.find(hand=>hand.visible&&hand.userData.handedness==='left');
   const right=this.controllers.find(hand=>hand.visible&&hand.userData.handedness==='right');
@@ -789,6 +864,7 @@ export class TourRuntime {
     // A tracked controller can point at the fallback when the wrist mount
     // cannot be used, including while the visitor is looking up or down.
     this.hud.position.copy(this.trackedHeadPosition()).addScaledVector(direction,unit);
+    if(this.inspection.active)this.hud.position.addScaledVector(new THREE.Vector3(1,0,0).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion())),-.43*unit);
     this.hud.quaternion.copy(head.getWorldQuaternion(new THREE.Quaternion()));
    }else{
     const position=this.trackedHeadPosition();
@@ -808,7 +884,7 @@ export class TourRuntime {
   if(!this.hud.visible)return;
   const glass=`rgba(0,0,0,${Math.max(.66,Math.min(.92,(this.project?.appearance?.glassShade??.26)+.3))})`;
   if(this.currentPage&&!this.loading&&!this.confirmExit){
-   this.xrContent.render(this.hud,this.currentPage,this.base,()=>this.refreshHud(),{close:()=>this.closeContent(),menu:()=>this.toggleMenu(),openScene:link=>this.followSceneLink(link)},this.project?.appearance?.glassShade);
+   this.xrContent.render(this.hud,this.currentPage,this.base,()=>this.refreshHud(),{close:()=>this.closeContent(),menu:()=>this.toggleMenu(),openScene:link=>this.followSceneLink(link)},this.project?.appearance?.glassShade,this.inspection.active?{controls:this.objectInspection,status:this.getObjectInspectionStatus(),retry:()=>this.retryObjectInspection()}:undefined);
    return;
   }
   const background=panel('',1.95,2.2,glass);background.position.z=-.015;background.renderOrder=90;background.userData.blocks=true;this.hud.add(background);const title=panel('Tour menu',1.55,.19,'rgba(0,0,0,0)','menu');title.position.set(-.12,.93,.02);this.hud.add(title);this.button('',.93,()=>{this.menuOpen=false;this.currentPage=null;this.refreshHud();},.22,.78,glass,'close').userData.label='Close menu';
@@ -889,6 +965,7 @@ Grip: open or close this menu`,1.65,.55,'rgba(0,0,0,0)');help.position.y=-.58;th
   // Three's animation-loop bootstrap has no timestamp. Wait for its first
   // actual frame rather than poisoning timing after entering/leaving XR.
   if(!Number.isFinite(time)){this.interruptFrameObservation();return;}
+  if(this.homeVisible&&!this.renderer.xr.isPresenting){this.last=time;return;}
   const sampleMs=time-this.last;
   const dt=Math.min(.05,(time-this.last)/1000||.016);this.frameMs=this.frameMs*.9+Math.max(1,time-this.last)*.1;this.last=time;const xr=this.renderer.xr.isPresenting,suspended=this.xrInputSuspended;if(suspended){this.resetHeadSafety();this.walkMotion.reset();this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;this.held.clear();this.routes.cancel();this.stopFlight();this.cancelTeleport();}
   if(xr&&xrFrame){
@@ -902,6 +979,22 @@ Grip: open or close this menu`,1.65,.55,'rgba(0,0,0,0)');help.position.y=-.58;th
     return;
    }
    if(pose&&!suspended)this.sampleXRHeading(pose);
+  }
+  if(this.inspection.active){
+   if(!this.currentPage)this.stopObjectInspection();
+   else{
+    if(xr){
+     this.rig.updateMatrixWorld(true);this.renderer.xr.updateCamera(this.camera);
+     const views=this.renderer.xr.getCamera();if(views.isArrayCamera)rigidXRViews(views);
+     const head=this.trackedHeadPosition(),rotation=this.camera.getWorldQuaternion(this.inspectorRotation);
+     this.positionHud(this.menuRecenterFrames>0&&--this.menuRecenterFrames===0);
+     if(!suspended)this.updateXRContentScroll(dt);
+     this.updateXRIndicators(head,time);
+     this.inspection.render(time,0,0,{camera:this.camera,head,rotation,unit:this.xrUnit});
+     this.renderer.autoClear=false;this.renderer.render(this.inspectionOverlay,this.camera);this.renderer.autoClear=true;
+    }else if(this.viewport)this.inspection.render(time,this.viewport.clientWidth,this.viewport.clientHeight);
+    return;
+   }
   }
   const activeSticks=xr&&!suspended?this.activeXRSticks():[];
   this.syncXRScale();this.rig.updateMatrixWorld(true);if(xr){this.renderer.xr.updateCamera(this.camera);const views=this.renderer.xr.getCamera();if(views.isArrayCamera)rigidXRViews(views);}const cam=this.camera;

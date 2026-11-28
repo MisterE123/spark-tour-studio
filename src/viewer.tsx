@@ -76,7 +76,7 @@ function Viewer(){
  },[rt]);
  useEffect(()=>{if(rt)rt.speedMultiplier=speed;},[rt,speed]);
  useEffect(()=>{if(!rt)return;rt.audio.setMuted(muted);return rt.audio.subscribeMuted(setMuted);},[rt]);
- useEffect(()=>{rt?.audio.setSuspended(!started);},[rt,started]);
+ useEffect(()=>{rt?.audio.setSuspended(!started);rt?.setHomeVisible(!started);},[rt,started]);
  useEffect(()=>{if(rt){rt.snap=snap;rt.swapSticks=swapSticks;}},[rt,snap,swapSticks]);
  useEffect(()=>{if(rt&&project)rt.applyPerformance(tourPerformanceSettings(project.performance));},[rt,project]);
  useEffect(()=>{if(!rt)return;const syncBlocked=()=>{if(rt.renderer.xr.isPresenting)return;rt.blocked=!started||settings||!!page||tourControls;if(rt.blocked)rt.releasePointer();};syncBlocked();rt.renderer.xr.addEventListener('sessionend',syncBlocked);return()=>rt.renderer.xr.removeEventListener('sessionend',syncBlocked);},[rt,started,settings,page,tourControls]);
@@ -95,13 +95,13 @@ function Viewer(){
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
- const goHome=()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.releasePointer();rt.blocked=true;rt.audio.setSuspended(true);}};
+ const goHome=()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}};
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
  const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
  const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
- return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={setRt} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
+ return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {!started?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
    <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||'A new perspective.'}</h1><p className="lead"><LinkedDescription text={project?.description||'Explore places as if you were there.'}/></p>

@@ -3,7 +3,7 @@ const path=require('node:path');
 const {inflateRawSync}=require('node:zlib');
 const {localReference}=require('./asset-paths.cjs');
 const {contained,privateStateFile}=require('./server.cjs');
-const {inspectSogMeta,inspectSogLod}=require('../shared/sog-metadata.mjs');
+const {inspectSogMeta,inspectSogLod,MAX_SOG_FILE_BYTES,SOG_FILE_SIZE_ERROR}=require('../shared/sog-metadata.mjs');
 const {sogEntryType,splatEntryName}=require('../shared/splat-format.mjs');
 const remote=source=>/^https?:\/\//i.test(source);
 const MAX_JSON=16*1024*1024,MAX_FILES=100000;
@@ -33,11 +33,12 @@ async function companion(root,owner,reference){
 }
 // Validate without decoding WebP or buffering the large splat files. The returned
 // graph is the single source of truth for imports, history and folder export.
-async function sogFiles(source,{signal,verifyRemote=false}={}){
- checkAbort(signal);if(!remote(source)){if((await fs.lstat(source)).isSymbolicLink())throw Error('SOG entry files cannot be symbolic links.');source=await fs.realpath(source);}const entry=entryType(source);if(!entry)throw Error('Choose .sog, meta.json or lod-meta.json.');
+async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false}={}){
+ checkAbort(signal);if(archiveOnly&&entryType(source)!=='archive')throw Error('Choose a single-file .sog archive.');
+ if(!remote(source)){if((await fs.lstat(source)).isSymbolicLink())throw Error('SOG entry files cannot be symbolic links.');source=await fs.realpath(source);}const entry=entryType(source);if(!entry)throw Error('Choose .sog, meta.json or lod-meta.json.');
  if(entry==='archive'){
   if(remote(source)){if(verifyRemote){const response=await fetch(source,{method:'HEAD',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});if(!response.ok)throw Error('SOG request failed: '+response.status);}return {format:'sog',files:[{path:'',source}],count:undefined};}
-  const archive=await archiveMeta(source),parsed=textureNames(archive.meta);for(const name of parsed.files){const entry=archive.names.get(archive.prefix+localReference(name).path);if(!entry||entry.size<12)throw Error('Missing SOG texture: '+name);}return {format:'sog',count:parsed.count,files:[{path:'',source}]};
+  const count=await archiveCount(source,signal);checkAbort(signal);return {format:'sog',count,files:[{path:'',source}]};
  }
  const rootMeta=await json(source,signal),isLod=entry==='lod',lod=isLod?inspectSogLod(rootMeta):undefined,files=new Map([['',{path:'',source}]]),counts=new Map(),destinations=new Map();
  async function add(owner,reference){const item=await companion(source,owner,reference);let relative;
@@ -56,10 +57,21 @@ async function sogFiles(source,{signal,verifyRemote=false}={}){
  else await textures(source,rootMeta);
  return {format:isLod?'sog-lod':'sog',count:isLod?(rootMeta.counts?.[0]||undefined):counts.get(source),lodLevels:isLod?rootMeta.lodLevels:1,files:[...files.values()]};
 }
-async function archiveMeta(source){
+async function entryDataStart(handle,entry,name,directoryOffset){
+ const header=Buffer.alloc(30),invalid=()=>Error('Invalid SOG archive entry: '+name);
+ if((await handle.read(header,0,header.length,entry.offset)).bytesRead!==header.length||header.readUInt32LE(0)!==0x04034b50||header.readUInt16LE(6)&1||header.readUInt16LE(8)!==entry.method)throw invalid();
+ const nameBytes=Buffer.from(name),nameLength=header.readUInt16LE(26);
+ const nameOffset=entry.offset+header.length,start=nameOffset+nameLength+header.readUInt16LE(28);
+ if(nameLength!==nameBytes.length||start+entry.compressed>directoryOffset||entry.method===0&&entry.compressed!==entry.size)throw invalid();
+ const localName=Buffer.alloc(nameLength);
+ if((await handle.read(localName,0,localName.length,nameOffset)).bytesRead!==nameLength||!localName.equals(nameBytes))throw invalid();
+ return start;
+}
+async function archiveCount(source,signal){
  const handle=await fs.open(source,'r');
  try{
-  const stat=await handle.stat(),tail=Buffer.alloc(Math.min(stat.size,65557));
+  const stat=await handle.stat();if(!stat.isFile())throw Error('Choose a single-file .sog archive.');if(stat.size>MAX_SOG_FILE_BYTES)throw Error(SOG_FILE_SIZE_ERROR);
+  const tail=Buffer.alloc(Math.min(stat.size,65557));
   await handle.read(tail,0,tail.length,stat.size-tail.length);
   let end=-1;
   for(let i=tail.length-22;i>=0;i--){
@@ -90,13 +102,20 @@ async function archiveMeta(source){
   }
   const name=[...names.keys()].filter(name=>name.split('/').at(-1)==='meta.json').sort((a,b)=>a.length-b.length)[0],entry=names.get(name);
   if(!entry||entry.size>MAX_JSON||entry.compressed>MAX_JSON)throw Error('SOG archive has no bounded meta.json.');
-  const header=Buffer.alloc(30);
-  if((await handle.read(header,0,30,entry.offset)).bytesRead!==30||header.readUInt32LE(0)!==0x04034b50)throw Error('Invalid SOG archive entry.');
-  const data=Buffer.alloc(entry.compressed),start=entry.offset+30+header.readUInt16LE(26)+header.readUInt16LE(28);
-  if(start+data.length>offset||(await handle.read(data,0,data.length,start)).bytesRead!==data.length)throw Error('Truncated SOG metadata.');
+  checkAbort(signal);
+  const start=await entryDataStart(handle,entry,name,offset),data=Buffer.alloc(entry.compressed);
+  if((await handle.read(data,0,data.length,start)).bytesRead!==data.length)throw Error('Truncated SOG metadata.');
+  checkAbort(signal);
   const decoded=entry.method===0?data:inflateRawSync(data,{maxOutputLength:MAX_JSON});
   if(decoded.length!==entry.size)throw Error('Incomplete SOG metadata.');
-  return {meta:JSON.parse(decoded.toString('utf8')),prefix:name.slice(0,-9),names};
+  const prefix=name.slice(0,-9),{count,files}=textureNames(JSON.parse(decoded.toString('utf8')));
+  for(const file of files){
+   checkAbort(signal);
+   const fullName=prefix+localReference(file).path,texture=names.get(fullName);
+   if(!texture||texture.size<12)throw Error('Missing SOG texture: '+file);
+   await entryDataStart(handle,texture,fullName,offset);
+  }
+  return count;
  }finally{await handle.close();}
 }
 module.exports={sogFiles,sogKind:kind,textureNames,portableSogName};

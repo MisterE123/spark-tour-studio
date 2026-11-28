@@ -19,7 +19,7 @@ export interface SplatAssetStats {
  /** @deprecated Use coarseCoverageSplats. */
  readonly selectionFloor?:number;
 }
-export interface SplatAssetOptions {signal?:AbortSignal;maxSh?:number;onProgress?:(fraction:number,stage:string)=>void;onError?:(error:Error)=>void}
+export interface SplatAssetOptions {signal?:AbortSignal;maxSh?:number;surfacePicking?:boolean;requireArchive?:boolean;onProgress?:(fraction:number,stage:string)=>void;onError?:(error:Error)=>void}
 /** A renderer-independent authored transform and bounded surface-picking target. */
 export abstract class SplatAssetGroup extends THREE.Group {
  abstract readonly initialized:Promise<SplatAssetMetadata>;
@@ -44,6 +44,9 @@ export interface SplatBackend {
  readonly renderer:WebGPURenderer;
  readonly node:THREE.Object3D;
  readonly stats:SplatBackendStats;
+ /** Independent scene/ordering on the same graphics device and animation loop. */
+ createInspectionPass(onInvalidate:()=>void):SplatBackend;
+ invalidateOrder():void;
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
  update(camera:THREE.Camera,time?:number):void;
  applySettings(settings:Partial<RadixRenderSettings>):void;

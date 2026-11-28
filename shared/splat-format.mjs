@@ -18,4 +18,7 @@ export function splatFormat(reference){
 export const isRadReference=reference=>splatFormat(reference)==='rad';
 export const isSogsReference=reference=>['sog','sog-lod'].includes(splatFormat(reference));
 export const isSplatReference=reference=>!!splatFormat(reference);
-export function splatSourceLabel(reference){return {rad:'RAD',sog:'SOG', 'sog-lod':'Streamed SOG'}[splatFormat(reference)]||'Splat';}
+export function splatSourceLabel(reference){
+ const name=splatEntryName(reference),entry=sogEntryType(name);
+ return {archive:'Single-file SOG',meta:'SOG folder',lod:'Streamed SOG'}[entry]||(name?.endsWith('.rad')?'RAD':'Splat');
+}

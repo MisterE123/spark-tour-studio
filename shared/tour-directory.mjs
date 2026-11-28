@@ -1,4 +1,4 @@
-import {bubbleLabel} from './bubbles.mjs';
+import {bubbleLabel,bubbleType} from './bubbles.mjs';
 import {listedViewpoints,sceneThumbnail} from './viewpoints.mjs';
 import {richTextPlainText} from './rich-text.mjs';
 
@@ -13,7 +13,7 @@ export function tourDirectory(project){
   for(const bubble of scene.hotspots){
    const page=bubble.kind==='page'?project.pages.find(p=>p.id===bubble.target):undefined;
    const text=page?.blocks.map(block=>block.richText?richTextPlainText(block.richText):block.text).filter(Boolean).join('\n')||'';
-   places.push({...entry('bubble',bubble.id,bubbleLabel(bubble,project,scene),text),bubbleKind:bubble.kind});
+   places.push({...entry('bubble',bubble.id,bubbleLabel(bubble,project,scene),text),bubbleKind:bubbleType(bubble,project)});
   }
  }
  return [...scenes,...places];

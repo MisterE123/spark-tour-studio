@@ -5,12 +5,14 @@ import {resolveRichReference,resolveContentResource} from '../shared/rich-text.m
 import {imagePanel} from './spatial-ui';
 import {materialSymbols,type IconName} from './material-symbols';
 import {xrRichContent} from './xr-rich-text';
+import type {ObjectInspection,ObjectInspectionStatus} from './object-inspector';
 
 export const XR_CONTENT_CARD={width:2.08,height:2.01,scale:.167} as const;
 
 type ContentMesh=THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;
 type Item={mesh:ContentMesh;height:number};
 type CardActions={close:()=>void;menu:()=>void;openScene:(link:SceneLink)=>void};
+type ObjectControls={controls:Pick<ObjectInspection,'orbit'|'zoom'|'reset'>;status:ObjectInspectionStatus;retry?:()=>void};
 
 const bodyX=-.035;
 const itemGap=.035;
@@ -18,6 +20,7 @@ const imageDepth=.025;
 const cardTop=.94;
 const readerBottom=-.69;
 const portraitExtension=.26;
+const objectControlsExtension=.29;
 const imagePlaceholderHeight=.64;
 
 function surface(width:number,height:number,color=0xffffff,opacity=1){
@@ -150,7 +153,7 @@ export class XRContent {
   this.scrollControls=[];
  }
 
- render(hud:THREE.Group,page:Page,base:string,refresh:()=>void,actions:CardActions,glassShade?:number){
+ render(hud:THREE.Group,page:Page,base:string,refresh:()=>void,actions:CardActions,glassShade?:number,object?:ObjectControls){
   if(this.page!==page){this.reset();this.page=page;}
   this.hud=hud;
   this.items=[];
@@ -223,7 +226,7 @@ export class XRContent {
    return resize;
   };
 
-  hud.add(backing(glassShade,this.focusedPortrait?portraitExtension:0));
+  hud.add(backing(glassShade,(this.focusedPortrait?portraitExtension:0)+(object?objectControlsExtension:0)));
   const title=label(focused?'Photograph':page.title.replace(/\s+/g,' '),1.62,.23,{font:38});
   title.position.set(-.13,.76,imageDepth);
   hud.add(title);
@@ -249,7 +252,7 @@ export class XRContent {
    }
   }else{
    if(customPage)text('This custom page is available in the browser view.');
-   else if(!entries.length)text('No content');
+   else if(!entries.length&&!object)text('No content');
    else for(const [index,entry] of entries.entries()){
     if(entry.kind==='surface'){add(entry.create());continue;}
     const {block}=entry;
@@ -290,6 +293,7 @@ export class XRContent {
    hud.add(hint);
    this.scrollControls.push(hint);
   }
+  if(object)this.renderObjectControls(hud,footerY,object);
 
   const viewport=this.top-this.bottom;
   this.track=surface(.018,viewport,0xffffff,.22);
@@ -298,6 +302,30 @@ export class XRContent {
   this.thumb.position.set(.926,0,.035);
   hud.add(this.track,this.thumb);
   this.layout();
+ }
+
+ private renderObjectControls(hud:THREE.Group,footerY:number,{controls,status,retry}:ObjectControls){
+  this.addSeparator(hud,footerY-.145);
+  const row=footerY-objectControlsExtension;
+  if(status!=='ready'){
+   const canRetry=status==='error'&&!!retry;
+   const statusLabel=label(status==='error'?'Could not load the 3D object':'Loading 3D object…',canRetry?1.25:1.82,.24,{font:29,center:true});
+   statusLabel.position.set(canRetry?-.28:0,row,imageDepth);
+   hud.add(statusLabel);
+   if(canRetry)this.control(hud,'Retry','Retry loading object',.47,.70,row,retry,28);
+   return;
+  }
+  const turn=Math.PI/9;
+  const buttons=[
+   ['Turn\nleft','Turn object left',()=>controls.orbit(-turn,0)],
+   ['Turn\nright','Turn object right',()=>controls.orbit(turn,0)],
+   ['Tilt\nup','Tilt object up',()=>controls.orbit(0,-turn)],
+   ['Tilt\ndown','Tilt object down',()=>controls.orbit(0,turn)],
+   ['Zoom\n−','Zoom out',()=>controls.zoom(.8,1.65)],
+   ['Zoom\n+','Zoom in',()=>controls.zoom(1.25,1.65)],
+   ['Reset','Reset object view',()=>controls.reset()]
+  ] as const;
+  buttons.forEach(([text,name,action],index)=>this.control(hud,text,name,.267,(index-3)*.28,row,action,23));
  }
 
  private addSeparator(hud:THREE.Group,y:number){

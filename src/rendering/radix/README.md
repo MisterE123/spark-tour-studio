@@ -14,9 +14,15 @@ Local adaptations replace external imports with the pinned distribution, validat
 
 The metadata checks extracted into `shared/sog-metadata.mjs` serve both the desktop importer and the adapted visitor loader under the same notice.
 
+The archive and loose-file loaders share bounded stream reads in `sog/bytes.ts`. Stored WebP entries borrow read-only slices of their archive until the decoder takes ownership.
+
 ## Integration contract
 
 `await createRadixBackend()` creates one initialized Three `WebGPURenderer` and one splat renderer. Add `backend.node` to the primary scene. The backend owns both and disposes them, its worker pool, and its canvas. Call `backend.update(camera,time)` before the primary scene render and `backend.markRendered()` immediately afterward.
+
+A small-object inspector borrows the main renderer, canvas, workers and XR session. Its own splat collection and ordering prevent an unfinished sort from drawing the previous object or the tour. While the reader is open the frame loop updates only the inspector and its controls. Closing the reader releases its resources and resumes the resident tour. In desktop mode a settled inspector redraws on input, resize or a sorting update. Stereo rendering continues to follow the tracked head.
+
+For inspector memory regressions, count native WebGPU buffer creations and destructions after submitted work finishes. Radix retires sorting buffers directly through Three's backend, which can leave their released bytes in `renderer.info.memory`. The repeated-open test checks explicit destruction and the sizes of the surviving sort buffers.
 
 `backend.createAsset(url,options)` returns an ordinary `SplatAssetGroup` immediately. Set its authored transform and **attach it before awaiting `initialized`**. Its initialization promise waits for valid metadata and initial coarse LoD coverage; frame updates must continue while loading. `hasPresented(asset)` independently confirms that this backend has drawn the asset, including the applied collection on the CPU-sort fallback. A scene switch replaces assets without replacing the backend, renderer, animation loop or XR session.
 

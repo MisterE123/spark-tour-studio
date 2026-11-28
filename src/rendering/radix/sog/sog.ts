@@ -23,7 +23,8 @@
 import { ArrayData, Sh, ShPalette, SplatMath, Splats, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
 import { decodePixels, type Pixels } from "./webp.js";
 import { ZipArchive } from "./zip.js";
-import { inspectSogMeta } from '../../../../shared/sog-metadata.mjs';
+import { readBytes } from "./bytes.js";
+import { inspectSogMeta, MAX_SOG_FILE_BYTES, SOG_FILE_SIZE_ERROR } from '../../../../shared/sog-metadata.mjs';
 
 export const SH_C0 = 0.28209479177387814;
 
@@ -114,24 +115,33 @@ export async function fetchBytes(url: string, onProgress?: Progress, stage = "do
   signal?.throwIfAborted();
   const response = await fetch(url, { signal });
   if (!response.ok || !response.body) {
+    void response.body?.cancel().catch(() => {});
     throw new Error(`${url}: HTTP ${response.status}`);
   }
-  const total = Number(response.headers.get("content-length")) || 0;
-  if (total > 2_147_483_647) throw new Error("This SOG resource exceeds the supported 2 GB file limit; use a streamed LoD export.");
-  let read = 0;
-  const counted = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      signal?.throwIfAborted();
-      read += chunk.byteLength;
-      if (read > 2_147_483_647) throw new Error("This SOG resource exceeds the supported 2 GB file limit; use a streamed LoD export.");
-      onProgress?.(total ? Math.min(read / total, 1) : 0, stage);
-      controller.enqueue(chunk);
-    },
-  }));
-  return new Uint8Array(await new Response(counted).arrayBuffer());
+  const length = Number(response.headers.get("content-length")), encoding = response.headers.get("content-encoding");
+  if (length > MAX_SOG_FILE_BYTES) {
+    void response.body.cancel().catch(() => {});
+    throw new Error(SOG_FILE_SIZE_ERROR);
+  }
+  const total = Number.isSafeInteger(length) && length > 0 ? length : 0;
+  return readBytes(response.body, {
+    length: !encoding || encoding.toLowerCase() === "identity" ? total : 0,
+    limit: MAX_SOG_FILE_BYTES,
+    limitError: SOG_FILE_SIZE_ERROR,
+    signal,
+    onRead: onProgress && ((received) => onProgress(total ? Math.min(received / total, 1) : 0, stage)),
+  });
 }
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const MAX_METADATA_BYTES = 16 * 1024 * 1024;
+const combinedSignal = (owner?: AbortSignal, channel?: AbortSignal) => owner && channel && owner !== channel ? AbortSignal.any([owner, channel]) : channel ?? owner;
+
+function readFileBytes(file: File, signal?: AbortSignal, limit = MAX_SOG_FILE_BYTES, limitError = SOG_FILE_SIZE_ERROR) {
+  signal?.throwIfAborted();
+  if (file.size > limit) throw new Error(limitError);
+  return readBytes(file.stream(), { length: file.size, limit, limitError, signal });
+}
 
 // meta.json may sit in a folder inside the archive: the files it names are
 // in that folder
@@ -143,12 +153,12 @@ async function archiveSource(bytes: Uint8Array<ArrayBuffer>, name: string, signa
     throw new Error(`${name}: no meta.json in the archive`);
   }
   const prefix = metaName.slice(0, metaName.length - "meta.json".length);
-  const metaBytes = await zip.read(metaName);
+  const metaBytes = await zip.read(metaName, signal, MAX_METADATA_BYTES);
   return {
     name,
     signal,
     meta: parseSogMeta(JSON.parse(new TextDecoder().decode(metaBytes))),
-    getFile: (file) => { signal?.throwIfAborted(); return zip.read(zip.entries.has(prefix + file) ? prefix + file : file); },
+    getFile: (file, channelSignal) => zip.read(zip.entries.has(prefix + file) ? prefix + file : file, combinedSignal(signal, channelSignal)),
   };
 }
 
@@ -158,15 +168,20 @@ export function urlSource(url: string, json: unknown, onProgress?: Progress, sig
     name: url,
     signal,
     meta: parseSogMeta(json),
-    getFile: (file, channelSignal = signal) => fetchBytes(sogResourceUrl(file, url), onProgress, `downloading ${file}`, channelSignal),
+    getFile: (file, channelSignal) => fetchBytes(sogResourceUrl(file, url), onProgress, `downloading ${file}`, combinedSignal(signal, channelSignal)),
   };
 }
 
 // A URL (meta.json, lod-meta.json, .sog or .zip), archive bytes, a File
 // (an archive), or the files of a dropped folder (meta.json and its WebPs)
-export async function openSogInput(input: string | Uint8Array<ArrayBuffer> | File | File[], { name, onProgress, signal }: { name?: string; onProgress?: Progress; signal?: AbortSignal } = {}): Promise<SogInput> {
+export async function openSogInput(input: string | Uint8Array<ArrayBuffer> | File | File[], { name, onProgress, signal, requireArchive = false }: { name?: string; onProgress?: Progress; signal?: AbortSignal; requireArchive?: boolean } = {}): Promise<SogInput> {
   signal?.throwIfAborted();
+  const archiveError = () => new Error("This object source must contain a single .sog archive.");
   if (Array.isArray(input)) {
+    if (requireArchive) {
+      if (input.length !== 1) throw archiveError();
+      return openSogInput(input[0], { name, onProgress, signal, requireArchive });
+    }
     const byName = new Map(input.map((file) => [baseName(file.webkitRelativePath || file.name), file]));
     const metaFile = byName.get("meta.json");
     if (!metaFile) {
@@ -175,33 +190,38 @@ export async function openSogInput(input: string | Uint8Array<ArrayBuffer> | Fil
       }
       throw new Error("Dropped files have no meta.json");
     }
+    const metaBytes = await readFileBytes(metaFile, signal, MAX_METADATA_BYTES, "SOG metadata exceeds 16 MiB.");
     return {
       kind: "sog",
       source: {
         name: name ?? metaFile.webkitRelativePath ?? metaFile.name,
         signal,
-        meta: parseSogMeta(JSON.parse(await metaFile.text())),
-        getFile: async (file) => {
-          signal?.throwIfAborted();
+        meta: parseSogMeta(JSON.parse(new TextDecoder().decode(metaBytes))),
+        getFile: async (file, channelSignal) => {
+          const active = combinedSignal(signal, channelSignal);
+          active?.throwIfAborted();
           const found = byName.get(baseName(file));
           if (!found) {
             throw new Error(`Dropped files lack ${file}`);
           }
-          return new Uint8Array(await found.arrayBuffer());
+          return readFileBytes(found, active);
         },
       },
     };
   }
 
   if (input instanceof File) {
-    const bytes = new Uint8Array(await input.arrayBuffer());
+    const bytes = await readFileBytes(input, signal);
     if (ZipArchive.isZip(bytes)) {
       return { kind: "sog", source: await archiveSource(bytes, name ?? input.name, signal) };
     }
+    if (requireArchive) throw archiveError();
     throw new Error(`${input.name}: a lone meta.json needs its WebPs (drop the folder, or all its files)`);
   }
 
   if (input instanceof Uint8Array) {
+    if (input.byteLength > MAX_SOG_FILE_BYTES) throw new Error(SOG_FILE_SIZE_ERROR);
+    if (requireArchive && !ZipArchive.isZip(input)) throw archiveError();
     return { kind: "sog", source: await archiveSource(input, name ?? "archive", signal) };
   }
 
@@ -210,6 +230,7 @@ export async function openSogInput(input: string | Uint8Array<ArrayBuffer> | Fil
   if (ZipArchive.isZip(bytes)) {
     return { kind: "sog", source: await archiveSource(bytes, name ?? url, signal) };
   }
+  if (requireArchive) throw archiveError();
   const json = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   if ("lodLevels" in json && "tree" in json) {
     return { kind: "lod", json, url };
@@ -239,7 +260,11 @@ export interface SogImages {
 
 export async function loadImages(source: SogSource, sh = true): Promise<SogImages> {
   const { meta } = source;
-  const get = (name: string) => source.getFile(name).then(decodePixels);
+  const get = async (name: string) => {
+    const bytes = await source.getFile(name, source.signal);
+    source.signal?.throwIfAborted();
+    return decodePixels(bytes);
+  };
   const [meansL, meansU, quats, scales, sh0, centroids, labels] = await Promise.all([
     get(meta.means.files[0]), get(meta.means.files[1]), get(meta.quats.files[0]), get(meta.scales.files[0]), get(meta.sh0.files[0]),
     sh && meta.shN ? get(meta.shN.files[0]) : undefined, sh && meta.shN ? get(meta.shN.files[1]) : undefined,
@@ -315,14 +340,15 @@ export async function decodeSog(source: SogSource, { layout = "extSplats", onPro
 } = {}): Promise<DecodedSog> {
   const { meta } = source;
   const images = await loadImages(source, sh);
+  source.signal?.throwIfAborted();
   onProgress?.(0, "decoding");
 
   const count = meta.count;
-  const data = Splats.make(count, { layout }) as unknown as ArrayData;
-  const encode = Splats.encoder(Splats.get(data).bundle);
   const { meansL, meansU, quats, scales, sh0, centroids, labels } = images;
   const width = meansL.width, height = meansL.height;
   if (width * height < count || [meansU, quats, scales, sh0, ...(labels ? [labels] : [])].some(image => image.width !== width || image.height !== height)) throw new Error("SOG channel images have inconsistent dimensions or too few splats.");
+  const data = Splats.make(count, { layout }) as unknown as ArrayData;
+  const encode = Splats.encoder(Splats.get(data).bundle);
   const [sx, sy, sz] = scaleTables(meta);
   const [cr, cg, cb] = colorTables(meta);
   const alpha = alphaTable(meta);

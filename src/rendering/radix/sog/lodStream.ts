@@ -28,6 +28,7 @@ import {StereoCoverage, XR_GUARD_ANGLE} from './stereo-coverage.js';
 import { Resident } from "./resident.js";
 import { MAX_RANGES, RANGES_BUNDLE, sogObject, type SogArrays, type SogSelection } from "./sh.js";
 import { fetchBytes, urlSource, type SogSource } from "./sog.js";
+import type { SurfaceProxySource } from '../surface-proxy.js';
 
 const MAX_LOADS = 4;
 const MIN_SELECT_MS = 100;
@@ -107,7 +108,9 @@ export class SogLodStream {
   private readonly shown: Int8Array;
   private readonly distance: Float32Array;
   // Every leaf's coarsest level's file: loaded first, never evicted
-  private readonly base = new Set<number>();
+  private readonly base = new Set<LodFile>();
+  private residentBaseFiles = 0;
+  private readonly onBaseResident?: (source: SurfaceProxySource) => void;
   private readonly pool: GpuArrays[] = [];
   // Waiting metadata and decoded images both occupy a slot. Only decoded
   // images reserve bytes. A job owns its signal through the last channel.
@@ -134,7 +137,7 @@ export class SogLodStream {
   private readonly maxPendingBytes: number;
   private readonly selection?: SogSelection;
 
-  constructor({ renderer, tree, camera, matrixWorld, settings, degree, signal, onError, selection, maxPendingBytes = 128 * 1024 * 1024 }: {
+  constructor({ renderer, tree, camera, matrixWorld, settings, degree, signal, onError, onBaseResident, selection, maxPendingBytes = 128 * 1024 * 1024 }: {
     renderer: WebGPURenderer;
     tree: SogLodTree;
     camera: THREE.Camera;
@@ -143,6 +146,7 @@ export class SogLodStream {
     degree: number;
     signal?: AbortSignal;
     onError?: (error: Error) => void;
+    onBaseResident?: (source: SurfaceProxySource) => void;
     maxPendingBytes?: number;
     selection?: SogSelection;
   }) {
@@ -153,6 +157,7 @@ export class SogLodStream {
     this.settings = settings;
     this.degree = degree;
     this.onError = onError;
+    this.onBaseResident = onBaseResident;
     this.maxPendingBytes = Math.max(16 * 1024 * 1024, maxPendingBytes);
     this.selection = selection;
     if (signal) {
@@ -172,7 +177,8 @@ export class SogLodStream {
     this.shown = new Int8Array(tree.leaves).fill(-1);
     this.distance = new Float32Array(tree.leaves);
     for (let leaf = 0; leaf < tree.leaves; leaf += 1) {
-      this.base.add(tree.file[leaf * tree.levels + availableLevel(tree, leaf, tree.levels - 1)]);
+      const f = tree.file[leaf * tree.levels + availableLevel(tree, leaf, tree.levels - 1)];
+      this.base.add(this.files[f]);
     }
     this.stats = {
       selections: 0, selected: 0, shown: 0, shownLevels: new Array<number>(tree.levels).fill(0),
@@ -196,8 +202,12 @@ export class SogLodStream {
     }
   }
 
-  get baseReady() { return [...this.base].every(f => this.files[f].state === 'resident'); }
-  get baseFailed() { return [...this.base].some(f => this.files[f].state === 'failed'); }
+  get baseResidentCount() { return this.residentBaseFiles; }
+  get baseReady() { return this.residentBaseFiles === this.base.size; }
+  get baseFailed() {
+    for (const file of this.base) if (file.state === 'failed') return true;
+    return false;
+  }
   retry() {
     for (const file of [...this.files, ...(this.environment ? [this.environment] : [])]) if (file.state === 'failed') file.state = 'idle';
     this.stats.failed = 0;
@@ -292,14 +302,6 @@ export class SogLodStream {
     return { objects, shown: this.shown, desired: this.desired, resident: (leaf: number, level: number) => this.resident(leaf, level) };
   }
 
-  /** Bounded CPU surface proxies only read coarsest coverage, not every level. */
-  proxySources() {
-    return [...this.base].flatMap(f => {
-      const file = this.files[f];
-      return file.gpu && file.resident ? [{key: file.url, arrays: file.gpu.arrays, retain: () => file.resident!.hold()}] : [];
-    });
-  }
-
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
@@ -343,16 +345,15 @@ export class SogLodStream {
     const { tree, distance } = this;
     const priority = new Map<LodFile, Priority>();
     if (this.environment) priority.set(this.environment, [BASE + 1, -1, 0]);
-    const want = (f: number, tier: number, d: number) => {
-      const file = this.files[f];
+    const want = (file: LodFile, tier: number, d: number) => {
       const current = priority.get(file);
       // Every leaf sharing this file has the same file level.
       if (!current || tier > current[0] || (tier === current[0] && d < current[2])) {
         priority.set(file, [tier, file.level, d]);
       }
     };
-    for (const f of this.base) {
-      want(f, BASE, -1);
+    for (const file of this.base) {
+      want(file, BASE, -1);
     }
     for (let leaf = 0; leaf < tree.leaves; leaf += 1) {
       const target = this.target(leaf);
@@ -361,12 +362,12 @@ export class SogLodStream {
       }
       const base = leaf * tree.levels;
       if (!this.resident(leaf, target)) {
-        want(tree.file[base + target], this.shown[leaf] < 0 ? VISIBLE : SWITCH, distance[leaf]);
+        want(this.files[tree.file[base + target]], this.shown[leaf] < 0 ? VISIBLE : SWITCH, distance[leaf]);
       }
       // One level finer toward the selected one
       for (let level = target - 1; level >= this.desired[leaf]; level -= 1) {
         if (tree.file[base + level] >= 0) {
-          want(tree.file[base + level], PREFETCH, distance[leaf]);
+          want(this.files[tree.file[base + level]], PREFETCH, distance[leaf]);
           break;
         }
       }
@@ -477,11 +478,15 @@ export class SogLodStream {
     this.stats.decodeMs = performance.now() - start;
     file.gpu = gpu;
     file.splats = gpu.arrays.count;
-    file.resident = new Resident(() => {
+    const resident = file.resident = new Resident(() => {
       gpu.arrays.dispose();
       gpu.palette?.dispose();
     });
     this.endJob(next, 'resident');
+    if (this.base.has(file)) {
+      this.residentBaseFiles++;
+      this.onBaseResident?.({ key: file.url, arrays: gpu.arrays, retain: () => resident.hold() });
+    }
     this.stats.loaded++;
     return true;
   }

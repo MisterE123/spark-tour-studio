@@ -139,8 +139,11 @@ test('picker includes rotated anisotropic edges and new streamed samples in loca
  const hit=(x,y)=>{const result=[];proxy.intersect(ray(x,y),asset,result);return result[0];};
  const rotation={x:0,y:0,z:Math.SQRT1_2,w:Math.SQRT1_2};
  const data=x=>packedSplat({x,y:0,z:-5},{x:.5,y:.05,z:.125},rotation);
- const offer=(key,x)=>new Promise(resolve=>proxy.offer(key,{count:1,read:async()=>data(x)},()=>resolve));
- await offer('first',0);
+ const sample=(key,x)=>new Promise(resolve=>{
+  proxy.enqueue({key,arrays:{count:1,read:async()=>data(x)},retain:()=>resolve});
+  proxy.update();
+ });
+ await sample('first',0);
  assert.equal(proxy.count,1);
  assert.ok(hit(0,0),'center ray intersects');
  const silhouette=hit(0,.7);
@@ -149,7 +152,7 @@ test('picker includes rotated anisotropic edges and new streamed samples in loca
  assert.ok(silhouette.distance>13.5&&silhouette.distance<15);
  assert.equal(hit(.7,0),undefined,'the narrow axis remains a miss');
  assert.equal(hit(10,.7),undefined);
- await offer('second',10);
+ await sample('second',10);
  assert.ok(hit(10,.7),'streamed samples grow the same asset-space bounds');
  proxy.dispose();
  assert.equal(proxy.count,0);
@@ -157,12 +160,77 @@ test('picker includes rotated anisotropic edges and new streamed samples in loca
 });
 
 test('disposal during a pending pick read releases its source without new samples',async()=>{
- const proxy=new SurfaceProxy();
+ const proxy=new SurfaceProxy(),kept=[];
  let provide;
  const pending=new Promise(resolve=>{provide=resolve;});
- const released=new Promise(resolve=>proxy.offer('pending',{count:1,read:()=>pending},()=>resolve));
+ const released=new Promise(resolve=>proxy.enqueue({key:'pending',arrays:{count:1,read:()=>pending},retain:()=>resolve}));
+ proxy.enqueue({key:'waiting',arrays:{count:1},retain:()=>{kept.push('waiting');return ()=>{};}});
+ proxy.update();
  proxy.dispose();
  provide(packedSplat({x:0,y:0,z:-5},{x:.5,y:.5,z:.5},{x:0,y:0,z:0,w:1}));
  await released;
+ proxy.update();
  assert.equal(proxy.count,0);
+ assert.deepEqual(kept,[],'queued sources acquire no hold after disposal');
+});
+
+test('a failed pick read retries without resampling completed coarse sources',async()=>{
+ const proxy=new SurfaceProxy(),reads=[],leases=[];
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const data=packedSplat({x:0,y:0,z:-5},{x:.1,y:.1,z:.1},{x:0,y:0,z:0,w:1});
+ const source=key=>({key,arrays:{count:1,read:async()=>{
+  reads.push(key);
+  if(reads.length===1)throw Error('temporary readback failure');
+  return data;
+ }},retain:()=>{leases.push(`keep ${key}`);return ()=>leases.push(`release ${key}`);}});
+ proxy.enqueue(source('retry'));proxy.enqueue(source('ready'));proxy.enqueue(source('ready'));
+ for(let frame=0;frame<6;frame++){proxy.update(2);await flush();}
+ proxy.enqueue(source('ready'));proxy.update(2);await flush();
+ assert.deepEqual(reads,['retry','ready','retry']);
+ assert.deepEqual(leases,reads.flatMap(key=>[`keep ${key}`,`release ${key}`]));
+ assert.equal(proxy.count,2);proxy.dispose();
+});
+
+test('coarse read windows pause between updates and resume at the first unread window',async()=>{
+ const proxy=new SurfaceProxy(),starts=[];
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const data=packedSplat({x:0,y:0,z:-5},{x:.1,y:.1,z:.1},{x:0,y:0,z:0,w:1});
+ let failures=0,holds=0;
+ proxy.enqueue({key:'coarse',arrays:{count:1024,read:async({start})=>{
+  starts.push(start);
+  if(start===256&&failures++===0)throw Error('temporary readback failure');
+  return data;
+ }},retain:()=>{holds++;return ()=>{holds--;};}});
+ proxy.update();await flush();
+ assert.equal(proxy.count,1,'the first read makes the surface pickable immediately');
+ for(let frame=0;frame<4;frame++)await flush();
+ assert.deepEqual(starts,[0],'a paused renderer starts no additional readbacks');
+ assert.equal(holds,0,'the paused source only retains through a submitted read');
+ for(let frame=0;frame<5;frame++){proxy.update();await flush();}
+ assert.deepEqual(starts,[0,256,256,512,768]);
+ assert.equal(proxy.count,4);assert.equal(holds,0);proxy.dispose();
+});
+
+test('a permanently failing source stops issuing readbacks and cannot starve another source',async()=>{
+ const proxy=new SurfaceProxy(),reads=[];
+ const data=packedSplat({x:0,y:0,z:-5},{x:.1,y:.1,z:.1},{x:0,y:0,z:0,w:1});
+ for(const key of ['failing','good'])proxy.enqueue({key,arrays:{count:1,read:async()=>{
+  reads.push(key);if(key==='failing')throw Error('readback unavailable');return data;
+ }},retain:()=>()=>{}});
+ for(let frame=0;frame<8;frame++){
+  proxy.update(2);await new Promise(resolve=>setImmediate(resolve));
+ }
+ assert.deepEqual(reads,['failing','good','failing','failing']);
+ assert.equal(proxy.count,1);proxy.dispose();
+});
+
+test('small coarse sources fit the sampling budget with a single contiguous read',async()=>{
+ const proxy=new SurfaceProxy(),reads=[];
+ const data=packedSplat({x:0,y:0,z:-5},{x:.1,y:.1,z:.1},{x:0,y:0,z:0,w:1});
+ proxy.enqueue({key:'small',arrays:{count:64,read:async options=>{reads.push(options);return data;}},retain:()=>()=>{}});
+ for(let frame=0;frame<5;frame++){
+  proxy.update(128);await new Promise(resolve=>setImmediate(resolve));
+ }
+ assert.deepEqual(reads,[{bundles:['extSplats'],start:0,count:64}]);
+ proxy.dispose();
 });

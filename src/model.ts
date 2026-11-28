@@ -23,7 +23,7 @@ export interface Hotspot {createdAt?:number;size?:number;id:string;label:string;
 export interface RichTextNode {type:string;text?:string;attrs?:Record<string,unknown>;marks?:{type:string;attrs?:Record<string,unknown>}[];content?:RichTextNode[]}
 export interface RichTextDocument {version:1;doc:RichTextNode}
 export interface Block {type:'text'|'image'|'link'|'embed';text:string;url:string;richText?:RichTextDocument}
-export interface Page {sceneLinks?:SceneLink[];id:string;title:string;html:string;blocks:Block[]}
+export interface Page {sceneLinks?:SceneLink[];id:string;title:string;html:string;blocks:Block[];objectSog?:string}
 export type SceneBackground={type:"solid";color:string;topColor?:string;bottomColor?:string}|{type:"panorama";source:string;yawDegrees:number}|{type:"splat";source:string;transform:Transform};
 export interface BubbleSettings {occlusion?:boolean;translucency?:number;size?:number;distanceFade?:number;fadeDistance?:number|null}
 export interface SceneBubbleSettings {occlusion?:boolean;translucency?:number;sizeMultiplier?:number;fadeDistance?:number|null;fadeDistanceMultiplier?:number}
@@ -33,16 +33,19 @@ export interface Project {branding?:TourBranding;navigation?:{baseSpeed:number;w
 export interface Hosting {assetBaseUrl:string;collisionBaseUrl?:string;sceneUrls:Record<string,string>}
 export interface RecoverySnapshot {project:Project;hosting:Hosting}
 export interface Snapshot {project:Project;hosting:Hosting;base:string;path:string;recovery?:RecoverySnapshot}
+export type SceneImportKind = 'rad'|'sog'|'sogs'|'ply';
+export type SogConversionFormat = 'streamed'|'single';
 export interface SogsImportOptions {
- kind?:'sogs'|'ply';method?:'quality'|'quick'|'adaptive'|'uniform';maxSh?:number;compute?:'auto'|'gpu'|'cpu';
+ kind?:Exclude<SceneImportKind,'rad'>;format?:SogConversionFormat;method?:'quality'|'quick'|'adaptive'|'uniform';maxSh?:number;compute?:'auto'|'gpu'|'cpu';
  /** Total levels including the original finest level, 2–8. */
  levels?:number;
  /** splat-transform chunk size in Ki splats (×1024), 16–2048. */
  chunkCount?:number;chunkExtent?:number;iterations?:number;
 }
-export interface ImportJob {id:string;name:string;kind:'rad'|'sogs'|'ply';replaceSceneId?:string;expectedSource?:string;options:SogsImportOptions;state:'queued'|'running'|'completed'|'failed'|'cancelled';progress:string;detail?:string;error?:string;result?:TourScene;acknowledged:boolean}
+export interface ObjectImportTarget {sceneId:string;bubbleId:string;pageId:string;expectedSource:string}
+export interface ImportJob {objectTarget?:ObjectImportTarget;id:string;name:string;kind:SceneImportKind;replaceSceneId?:string;expectedSource?:string;options:SogsImportOptions;state:'queued'|'running'|'completed'|'failed'|'cancelled';progress:string;detail?:string;error?:string;result?:TourScene|{source:string};acknowledged:boolean}
 export interface ImportQueueState {revision:number;paused:boolean;activeId:string|null;jobs:ImportJob[]}
-export interface EditorBridge extends GitBridge {reimportScene(scene:{id:string;name:string;source:string},options:SogsImportOptions):Promise<ImportQueueState>;queueScenes(kind:'rad'|'sogs'|'ply',options?:SogsImportOptions):Promise<ImportQueueState>;getImportQueue():Promise<ImportQueueState>;importQueueAction(action:string,id?:string):Promise<ImportQueueState>;onImportQueue(fn:(queue:ImportQueueState)=>void):()=>void;importPerformancePreset():Promise<PerformancePresetFile|null>;exportPerformancePreset(preset:PerformancePresetFile):Promise<string|null>;importImageFile(file:File):Promise<string>;saveCollisionGlb(bytes:Uint8Array):Promise<string>;newProject():Promise<Snapshot|null>;openProject():Promise<Snapshot|null>;save(project:Project,hosting:Hosting,saveAs:true):Promise<Snapshot|null>;save(project:Project,hosting:Hosting,saveAs?:false):Promise<Snapshot>;save(project:Project,hosting:Hosting,saveAs:boolean):Promise<Snapshot|null>;autosave(project:Project,hosting?:Hosting):Promise<void>;importPly(options:SogsImportOptions):Promise<string|null>;cancelConversion():Promise<void>;importAsset(kind:string):Promise<string|null>;exportTour(project:Project,hosting:Hosting,portable:boolean,omitSplats:boolean):Promise<string|null>;validateAssets(project:Project,hosting?:Hosting):Promise<string[]>;onProgress(fn:(text:string)=>void):()=>void;}
+export interface EditorBridge extends GitBridge {reimportScene(scene:{id:string;name:string;source:string},options:SogsImportOptions):Promise<ImportQueueState>;queueScenes(kind:SceneImportKind,options?:SogsImportOptions,objectTarget?:ObjectImportTarget):Promise<ImportQueueState>;getImportQueue():Promise<ImportQueueState>;importQueueAction(action:string,id?:string):Promise<ImportQueueState>;onImportQueue(fn:(queue:ImportQueueState)=>void):()=>void;importPerformancePreset():Promise<PerformancePresetFile|null>;exportPerformancePreset(preset:PerformancePresetFile):Promise<string|null>;importImageFile(file:File):Promise<string>;saveCollisionGlb(bytes:Uint8Array):Promise<string>;newProject():Promise<Snapshot|null>;openProject():Promise<Snapshot|null>;save(project:Project,hosting:Hosting,saveAs:true):Promise<Snapshot|null>;save(project:Project,hosting:Hosting,saveAs?:false):Promise<Snapshot>;save(project:Project,hosting:Hosting,saveAs:boolean):Promise<Snapshot|null>;autosave(project:Project,hosting?:Hosting):Promise<void>;importPly(options:SogsImportOptions):Promise<string|null>;cancelConversion():Promise<void>;importAsset(kind:string):Promise<string|null>;exportTour(project:Project,hosting:Hosting,portable:boolean,omitSplats:boolean):Promise<string|null>;validateAssets(project:Project,hosting?:Hosting):Promise<string[]>;onProgress(fn:(text:string)=>void):()=>void;}
 declare global {interface Window {studio?:EditorBridge}}
 export interface EditorBridge {
  beginCollisionDiagnostics(summary:{sceneId:string;source:string;format:'paged'|'glb';scope:'selected'|'entire';volumeCount:number;hasBounds:boolean;options:CollisionOptions}):Promise<{id:string;path:string}>;

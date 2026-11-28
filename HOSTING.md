@@ -69,6 +69,11 @@ A missing asset must return `404` so the viewer can report the actual failure.
 
 Edit `config/hosting.json` to set `assetBaseUrl` or per-scene `sceneUrls`; bundled application resources remain on the website's origin. Set `collisionBaseUrl` separately when relocating paged collision. Preserve relative companion chunk and collision tile paths. An asset origin different from the tour must permit that tour through CORS. HTTPS is required for immersive WebXR outside localhost.
 
+Object inspector bubbles use a standalone `.sog` archive. Each inspector's
+`objectSog` in `config/tour.json` accepts a path relative to the tour website or
+an absolute HTTPS URL. Portable export includes both local and remote archives.
+Referenced export includes local archives and keeps explicit HTTPS URLs.
+
 Studio's file chooser encodes local filenames in asset URLs. A file named `Photo #1.png` is referenced as `Photo%20%231.png`; a literal `%20` in a filename becomes `%2520`. Keep these encoded references when editing configuration. A real URL query or fragment remains separate, for example `Photo%20%231.png?rev=2#detail`.
 
 Manifest companion references follow URL rules too. For a physical texture named

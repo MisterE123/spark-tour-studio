@@ -36,7 +36,7 @@ class RadixAsset extends SplatAssetGroup {
  private stream?:SogLodStream;
  private single?:{gpu:SogArrays;resident:Resident;object:AnySplatObject};
  private current=SplatCollection.EMPTY;
- private readonly proxy=new SurfaceProxy();
+ private readonly proxy?:SurfaceProxy;
  private readonly selectionOwner:Resident;
  private readonly selection:SogSelection;
  private readonly lod: LodSettings;
@@ -45,7 +45,8 @@ class RadixAsset extends SplatAssetGroup {
  private readonly worldScale=new THREE.Vector3();
 
  constructor(private readonly owner:RadixBackend,readonly url:string,private readonly options:SplatAssetOptions={}){
-  super();this.name='radix-sog-asset';this.userData.surfacePicking='approximate-coarse-sog';
+  super();this.name='radix-sog-asset';
+  if(options.surfacePicking!==false){this.proxy=new SurfaceProxy();this.userData.surfacePicking='approximate-coarse-sog';}
   this.degree=finite(options.maxSh??3,0,3,3);
   const texture=new THREE.DataTexture(new Float32Array(5*128*4),5,128,THREE.RGBAFormat,THREE.FloatType);
   texture.minFilter=texture.magFilter=THREE.NearestFilter;texture.generateMipmaps=false;texture.needsUpdate=true;
@@ -78,12 +79,12 @@ class RadixAsset extends SplatAssetGroup {
   try{
    const parsed=new URL(this.url,location.href);
    const issue=radixSourceIssue(parsed.href);if(issue)throw new Error(issue);
-   const opened=await openSogInput(parsed.href,{signal:this.abort.signal,onProgress:this.options.onProgress});
+   const opened=await openSogInput(parsed.href,{signal:this.abort.signal,onProgress:this.options.onProgress,requireArchive:this.options.requireArchive});
    this.abort.signal.throwIfAborted();
    if(opened.kind==='lod'){
     const tree=parseLod(opened.json,opened.url);this.bounds.set(new THREE.Vector3(...tree.min),new THREE.Vector3(...tree.max));
     this.metadata={format:'sog-lod',lod:true,splatCount:tree.levelTotals[0]||Math.max(...tree.levelTotals),levels:tree.levels,bounds:this.bounds};
-    this.stream=new SogLodStream({renderer:this.owner.renderer,tree,camera:this.owner.head,matrixWorld:this.matrixWorld,settings:this.lod,degree:Math.min(this.degree,this.ownSettings.maxShDegree),signal:this.abort.signal,onError:error=>this.fail(error),selection:this.selection});
+    this.stream=new SogLodStream({renderer:this.owner.renderer,tree,camera:this.owner.head,matrixWorld:this.matrixWorld,settings:this.lod,degree:Math.min(this.degree,this.ownSettings.maxShDegree),signal:this.abort.signal,onError:error=>this.fail(error),onBaseResident:this.proxy?.enqueue,selection:this.selection});
     this.stats.phase='streaming';this.applySettings(this.ownSettings);this.options.onProgress?.(0,'Loading initial LoD coverage');
    }else{
     const gpu=await decodeSogGpu(this.owner.renderer,opened.source,{onProgress:this.options.onProgress});
@@ -91,6 +92,7 @@ class RadixAsset extends SplatAssetGroup {
     const resident=new Resident(()=>{gpu.arrays.dispose();gpu.palette?.dispose();});
     const object=sogObject(gpu,{degree:Math.min(this.degree,this.ownSettings.maxShDegree),matrixWorld:this.matrixWorld,release:resident.hold(),selection:this.selection});
     this.single={gpu,resident,object};this.current=new SplatCollection([object]);
+    this.proxy?.enqueue({key:this.url,arrays:gpu.arrays,retain:()=>resident.hold()});
     const unlog=(value:number)=>Math.sign(value)*Math.expm1(Math.abs(value)),meta=opened.source.meta;
     this.bounds.set(new THREE.Vector3(...meta.means.mins.map(unlog)),new THREE.Vector3(...meta.means.maxs.map(unlog)));
     this.metadata={format:meta.version===1?'sogs':'sog',lod:false,splatCount:meta.count,levels:1,bounds:this.bounds};
@@ -125,13 +127,13 @@ class RadixAsset extends SplatAssetGroup {
    // near guard even for tours with a custom scene or headset scale.
    if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes,deferUpload))this.current=this.stream.collection;
    const s=this.stream.stats;Object.assign(this.stats,{selected:s.selected,shown:s.shown,residentSplats:s.residentSplats,residentFiles:s.residentFiles,loading:s.loading,failed:s.failed});
-   if(this.stream.baseReady)this.finish();
-   const sources=this.stream.proxySources();for(const source of sources)this.proxy.offer(source.key,source.arrays,source.retain,sources.length);
-  }else if(this.single)this.proxy.offer(this.url,this.single.gpu.arrays,()=>this.single!.resident.hold());
+   if(this.settled==='pending'&&this.stream.baseReady)this.finish();
+  }
+  this.proxy?.update(this.stream?.baseResidentCount);
   if(this.settled==='ready')this.stats.phase=this.stats.loading?'streaming':'ready';
  }
  uploadAfterRender(){return this.stream?.uploadAfterRender()??false;}
- override raycast(raycaster:THREE.Raycaster,intersects:THREE.Intersection[]){this.proxy.intersect(raycaster,this,intersects);}
+ override raycast(raycaster:THREE.Raycaster,intersects:THREE.Intersection[]){this.proxy?.intersect(raycaster,this,intersects);}
  retry(){
   if(this.dead)return;
   this.stats.error='';this.stats.failed=0;
@@ -141,7 +143,7 @@ class RadixAsset extends SplatAssetGroup {
  dispose(){
   if(this.dead)return;this.dead=true;this.abort.abort();this.unlink?.();
   if(this.settled==='pending')this.reject(canceled());
-  this.stream?.dispose();if(this.single&&!this.published)this.single.object.release?.();this.single?.resident.drop();this.selectionOwner.drop();this.proxy.dispose();
+  this.stream?.dispose();if(this.single&&!this.published)this.single.object.release?.();this.single?.resident.drop();this.selectionOwner.drop();this.proxy?.dispose();
   this.current=SplatCollection.EMPTY;this.stats.phase='disposed';this.stats.coarseCoverageSplats=undefined;this.removeFromParent();this.owner.forget(this);
  }
 }
@@ -173,10 +175,10 @@ export class RadixBackend implements SplatBackend {
  private readonly eyePosition=new THREE.Vector3();
  private readonly midpoint=new THREE.Vector3();
  private readonly headForward=new THREE.Vector3();
- constructor(readonly renderer:WebGPURenderer,settings:Partial<RadixRenderSettings>={}){
+ constructor(readonly renderer:WebGPURenderer,settings:Partial<RadixRenderSettings>={},private readonly sharedPool?:WorkerPool){
   const backend=getGpuCaps(renderer).backend;
   this.stats={backend,selected:0,shown:0,visible:0,residentSplats:0,loading:0,failed:0,frames:0,get selectionFloor(){return this.coarseCoverageSplats;}};
-  this.sortPool=new WorkerPool({size:Math.max(1,Math.min(4,navigator.hardwareConcurrency||2))});
+  this.sortPool=sharedPool??new WorkerPool({size:Math.max(1,Math.min(4,navigator.hardwareConcurrency||2))});
   this.node=new SplatRenderer({renderer,sortWorker:this.sortPool,autoSort:{distance:.05,angle:THREE.MathUtils.degToRad(5)}});
   this.node.name='radix-tour-splats';this.node.view=this.node.viewFor('tour-head');this.node.renderOrder=-1;
   const prepare=this.node.onBeforeRender.bind(this.node);
@@ -193,6 +195,12 @@ export class RadixBackend implements SplatBackend {
   this.head.matrixAutoUpdate=false;this.physicalView.matrixAutoUpdate=false;this.physicalView.matrixWorldAutoUpdate=false;this.applySettings(settings);
  }
  createAsset(url:string,options:SplatAssetOptions={}){if(this.dead)throw new Error('The splat renderer is closed.');options.signal?.throwIfAborted();const asset=new RadixAsset(this,url,options);this.assets.add(asset);return asset;}
+ createInspectionPass(onInvalidate:()=>void){
+  const pass=new RadixBackend(this.renderer,this.settings,this.sortPool);
+  pass.node.onInvalidate=onInvalidate;
+  return pass;
+ }
+ invalidateOrder(){if(this.node.sortMode==='cpu')this.node.requestSort();}
  forget(asset:RadixAsset){this.assets.delete(asset);this.presented.delete(asset);if(this.lastUploadAsset===asset)this.lastUploadAsset=undefined;this.refreshCoarseCoverage();}
  private attached(asset:RadixAsset){let root:THREE.Object3D=asset;for(;;){if(!root.visible)return false;if(!root.parent)break;root=root.parent;}let scene:THREE.Object3D=this.node;while(scene.parent)scene=scene.parent;return asset.parent!==null&&root===scene;}
  private includeCoarseCoverage(asset:RadixAsset){
@@ -291,11 +299,16 @@ export class RadixBackend implements SplatBackend {
   Object.assign(this.node.params,{minAlpha:s.minAlpha,maxStdDev:s.maxStdDev});
   Object.assign(this.node.objectParams,{minPixelRadius:s.minPixelRadius,maxPixelRadius:s.maxPixelRadius,minContribution:s.minContribution,blurAmount:s.blurAmount,preBlurAmount:s.preBlurAmount,sortGuard:s.sortGuard,maxShDegree:s.maxShDegree});
   if(this.node.sortMode==='cpu'&&(previous.minAlpha!==s.minAlpha||previous.sortGuard!==s.sortGuard))this.node.requestSort();
-  if(!this.renderer.xr.isPresenting)this.renderer.setPixelRatio(Math.min(devicePixelRatio,s.pixelRatio));
+  if(!this.sharedPool&&!this.renderer.xr.isPresenting)this.renderer.setPixelRatio(Math.min(devicePixelRatio,s.pixelRatio));
   for(const asset of this.assets)asset.applySettings(s);
   this.refreshCoarseCoverage();
  }
- dispose(){if(this.dead)return;this.dead=true;this.renderer.setAnimationLoop(null);for(const asset of [...this.assets])asset.dispose();this.node.dispose();this.node.removeFromParent();this.sortPool.dispose();this.members.clear();this.presented.clear();this.composed=[];this.renderer.dispose();this.renderer.domElement.remove();}
+ dispose(){
+  if(this.dead)return;this.dead=true;
+  for(const asset of [...this.assets])asset.dispose();
+  this.node.dispose();this.node.removeFromParent();this.members.clear();this.presented.clear();this.composed=[];
+  if(!this.sharedPool){this.renderer.setAnimationLoop(null);this.sortPool.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
+ }
 }
 
 export async function createRadixBackend(options:RadixBackendOptions={}):Promise<RadixBackend>{

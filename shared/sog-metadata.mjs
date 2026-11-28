@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SOG and LoD validation shared with the adapted World Labs SOGS example.
 // Copyright (c) 2026 WORLD LABS TECHNOLOGIES, INC. See src/rendering/radix/vendor/LICENSE.
+export const MAX_SOG_FILE_BYTES = 2_147_483_647;
+export const SOG_FILE_SIZE_ERROR = 'This SOG resource exceeds the 2 GB file limit. Use a streamed LoD export.';
 const resourceName = value => typeof value === 'string' && value.length > 0 && !value.includes('\0');
 const resources = (value, length) => Array.isArray(value) && value.length === length && value.every(resourceName);
 const numbers = (value, length) => Array.isArray(value) && value.length === length && value.every(Number.isFinite);

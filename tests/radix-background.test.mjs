@@ -27,6 +27,7 @@ test('background assets attach before coarse readiness and keep authored alignme
  const {scene,assets,layer,errors}=fixture(),first={type:'splat',source:'sky/lod-meta.json',transform:transform([1,2,3],[.1,.2,.3],4)};
  const loaded=layer.load(first,'https://tour.test/sub/',{assetBaseUrl:'https://cdn.test/assets/'},2);
  const asset=assets[0];assert.equal(asset.parent,scene,'LoD update/render can see the asset while initialization awaits coarse data');
+ assert.equal(asset.options.surfacePicking,false,'decorative SOGs do not prepare CPU picking data');
  assert.equal(asset.url,'https://cdn.test/assets/sky/lod-meta.json');assert.deepEqual(asset.position.toArray(),[1,2,3]);assert.equal(asset.scale.x,4);assert.equal(asset.maxSh,2);
  asset.pending.resolve({lod:true});await loaded;
  const next={...first,transform:transform([3,2,1],[.3,.2,.1],2)};await layer.load(next,'https://tour.test/sub/',{assetBaseUrl:'https://cdn.test/assets/'},2);

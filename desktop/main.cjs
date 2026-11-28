@@ -25,6 +25,11 @@ const {convertPlyToSogs,conversionOptions}=require('./sogs-converter.cjs');
 const {sogFiles}=require('./sogs.cjs');
 const sogsTools=app.isPackaged?path.join(process.resourcesPath,'sogs-tools'):path.join(__dirname,'..','sogs-tools');
 const dist=app.isPackaged?path.join(process.resourcesPath,'viewer'):path.join(__dirname,'..','dist');
+const sceneImportFilters={
+ ply:{name:'Gaussian splat PLY',extensions:['ply']},
+ sog:{name:'Single-file SOG',extensions:['sog']},
+ sogs:{name:'SOG or Streamed SOG',extensions:['sog','json']}
+};
 async function read(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT')return fallback;throw e;}}
 function closeCollisionLogs(type,message){for(const [id,log]of collisionLogs)void log.append({type,message}).catch(error=>diagnostic('collision-log-error',{message:String(error)})).finally(()=>collisionLogs.delete(id));}
 async function abortCollisionWriter(){const writer=collisionWriter;if(!writer)return;try{await writer.abort();}finally{if(collisionWriter===writer){collisionWriter=undefined;busy=false;}}}
@@ -38,15 +43,59 @@ app.whenReady().then(async()=>{
  imports=new (require('./import-queue.cjs').ImportQueue)((input,progress,id)=>{
   let cancelled=false,task;const owner=resourceImports.capture({projectOnly:true});if(input.root!==owner.root)throw Error('The import belongs to a different project.');
   if(input.kind==='ply')task=convertPlyToSogs({source:input.source,projectRoot:input.root,tools:sogsTools,...input.options,progress});
-  else if(input.kind==='sogs'){const abort=new AbortController();task={cancel:()=>{cancelled=true;abort.abort();},promise:(async()=>{progress('Checking SOG metadata and companion textures…');await sogFiles(input.source,{signal:abort.signal});const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};return registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);})()};}
+  else if(input.kind==='sog'||input.kind==='sogs'){
+   const abort=new AbortController(),archiveOnly=input.kind==='sog';
+   task={cancel:()=>{cancelled=true;abort.abort();},promise:(async()=>{
+    progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
+    await sogFiles(input.source,{signal:abort.signal,archiveOnly});
+    const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};
+    return registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
+   })()};
+  }
   // Kept for future Radix RAD parity, but no new RAD job can be queued below.
   else task={cancel:()=>{cancelled=true;},promise:(async()=>{progress('Checking RAD and companion chunks\u2026');const meta=await radMeta(input.source);const dir=path.dirname(input.source);for(const chunk of meta.chunks){const file=chunk.filename?(await radCompanion(input.source,chunk.filename)).source:input.source;const stat=await fs.stat(file);if(stat.size<chunk.offset+chunk.bytes)throw Error('Incomplete RAD chunk: '+path.basename(file));}if(cancelled)throw Error('Cancelled');const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};return registerSource(registrationOwner,{dir,kind:'rad'},path.basename(input.source),'imports/'+id);})()};
-  return {cancel:()=>{cancelled=true;task.cancel();},promise:task.promise.then(ref=>{owner.assertCurrent();return model.newScene(input.replaceSceneId||id,input.name,ref);})};
+  return {cancel:()=>{cancelled=true;task.cancel();},promise:task.promise.then(ref=>{
+   owner.assertCurrent();
+   return input.objectTarget?{source:ref}:model.newScene(input.replaceSceneId||id,input.name,ref);
+  })};
  },state=>{if(win&&!win.isDestroyed())win.webContents.send('import-queue',state);});
  handle('imports:get',()=>imports.snapshot());
  handle('imports:action',(action,id)=>{if(!['pause','resume','cancel','retry','dismiss','clear','ack','discard'].includes(action))throw Error('Invalid import action.');if(busy&&['resume','retry'].includes(action))throw Error('Another operation is already running.');return imports.action(action,id);});
- handle('imports:choose',(kind,options)=>resourceImports.run(async owner=>{if(!projectRoot)throw Error('Create or open a project first.');if(kind==='rad')throw Error('RAD import is disabled in this Radix preview. Choose a SOG scene or convert a PLY.');if(!['ply','sogs'].includes(kind))throw Error('Invalid scene type.');const settings=kind==='ply'?conversionOptions(options):{},root=owner.root;const result=await dialog.showOpenDialog(win,{title:'Queue '+kind.toUpperCase()+' scenes',properties:['openFile','multiSelections'],filters:[{name:kind==='sogs'?'SOG or Streamed SOG':'Gaussian splat PLY',extensions:kind==='sogs'?['sog','json']:['ply']}]});owner.assertCurrent();return imports.enqueue(result.filePaths.map(source=>({source,root,kind,name:kind==='sogs'&&['meta.json','lod-meta.json'].includes(path.basename(source).toLowerCase())?path.basename(path.dirname(source)):path.basename(source,path.extname(source)),options:settings})));}));
- handle('imports:replace-scene',(scene,options={})=>resourceImports.run(async owner=>{if(!projectRoot)throw Error('Create or open a project first.');if(!scene||typeof scene.id!=='string'||!scene.id||!/^[-\w]+$/.test(scene.id)||scene.id.length>128||typeof scene.name!=='string'||scene.name.length>1000||typeof scene.source!=='string'||scene.source.length>8192)throw Error('Invalid scene replacement.');const kind=options.kind||'ply';if(!['ply','sogs'].includes(kind))throw Error('Choose SOG or PLY to replace this scene.');const settings=kind==='ply'?conversionOptions(options):{};if(imports.jobs.some(j=>j.replaceSceneId===scene.id&&['queued','running'].includes(j.state)))throw Error('This scene already has a re-import queued.');const root=owner.root;const result=await dialog.showOpenDialog(win,{title:'Replace splat for '+scene.name,properties:['openFile'],filters:[{name:kind==='sogs'?'SOG or Streamed SOG':'Gaussian splat PLY',extensions:kind==='sogs'?['sog','json']:['ply']}]});owner.assertCurrent();if(!result.filePaths[0])return imports.snapshot();return imports.enqueue([{source:result.filePaths[0],root,kind,name:scene.name,replaceSceneId:scene.id,expectedSource:scene.source,options:settings}]);}));
+ handle('imports:choose',(kind,options,objectTarget)=>resourceImports.run(async owner=>{
+  if(!owner.root)throw Error('Create or open a project first.');
+  if(kind==='rad')throw Error('RAD import is disabled in this Radix preview. Choose a SOG scene or convert a PLY.');
+  if(!Object.hasOwn(sceneImportFilters,kind))throw Error('Invalid scene type.');
+  const filter=sceneImportFilters[kind],settings=kind==='ply'?conversionOptions(options):{};
+  if(objectTarget!==undefined){
+   if(kind!=='ply'||settings.format!=='single'||!objectTarget||
+      ![objectTarget.sceneId,objectTarget.bubbleId,objectTarget.pageId].every(id=>typeof id==='string'&&id.length>0&&id.length<=128)||
+      typeof objectTarget.expectedSource!=='string'||objectTarget.expectedSource.length>8192)throw Error('Invalid object import target.');
+   const checkTarget=()=>{
+    if(imports.jobs.some(job=>job.objectTarget?.pageId===objectTarget.pageId&&(['queued','running'].includes(job.state)||job.state==='completed'&&!job.acknowledged)))throw Error('This object already has a conversion queued.');
+   };
+   checkTarget();
+   const {filePaths}=await dialog.showOpenDialog(win,{title:'Choose a splat PLY for the object inspector',properties:['openFile'],filters:[filter]});
+   owner.assertCurrent();
+   if(!filePaths.length)return imports.snapshot();
+   checkTarget();
+   const source=filePaths[0];
+   return imports.enqueue([{source,root:owner.root,kind,name:path.basename(source,path.extname(source)),options:settings,objectTarget}]);
+  }
+  const result=await dialog.showOpenDialog(win,{title:`Queue ${filter.name} scenes`,properties:['openFile','multiSelections'],filters:[filter]});
+  owner.assertCurrent();if(!result.filePaths.length)return imports.snapshot();
+  return imports.enqueue(result.filePaths.map(source=>({source,root:owner.root,kind,name:kind==='sogs'&&['meta.json','lod-meta.json'].includes(path.basename(source).toLowerCase())?path.basename(path.dirname(source)):path.basename(source,path.extname(source)),options:settings})));
+ }));
+ handle('imports:replace-scene',(scene,options={})=>resourceImports.run(async owner=>{
+  if(!owner.root)throw Error('Create or open a project first.');
+  if(!scene||typeof scene.id!=='string'||!scene.id||!/^[-\w]+$/.test(scene.id)||scene.id.length>128||typeof scene.name!=='string'||scene.name.length>1000||typeof scene.source!=='string'||scene.source.length>8192)throw Error('Invalid scene replacement.');
+  const kind=options.kind||'ply';if(!Object.hasOwn(sceneImportFilters,kind))throw Error('Choose SOG or PLY to replace this scene.');
+  const settings=kind==='ply'?conversionOptions(options):{};
+  const checkReplacement=()=>{if(imports.jobs.some(j=>j.replaceSceneId===scene.id&&(['queued','running'].includes(j.state)||j.state==='completed'&&!j.acknowledged)))throw Error('This scene already has a re-import queued.');};
+  checkReplacement();
+  const result=await dialog.showOpenDialog(win,{title:'Replace splat for '+scene.name,properties:['openFile'],filters:[sceneImportFilters[kind]]});
+  owner.assertCurrent();const source=result.filePaths[0];if(!source)return imports.snapshot();checkReplacement();
+  return imports.enqueue([{source,root:owner.root,kind,name:scene.name,replaceSceneId:scene.id,expectedSource:scene.source,options:settings}]);
+ }));
 const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('project/')){if(!projectRoot)return false;const rel=name.slice(8);for(const [prefix,info] of Object.entries(sources))if(rel.startsWith(prefix+'/'))return {root:info.dir,relative:rel.slice(prefix.length+1)};return {root:projectRoot,relative:rel};}}});server=running.server;base=running.url;
  win=new BrowserWindow({icon:path.join(__dirname,'..','assets','studio-icon.png'),show:process.env.SPARK_TEST!=='1',width:1550,height:1000,minWidth:1050,minHeight:700,backgroundColor:'#101c24',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});win.webContents.on('render-process-gone',(_event,details)=>{resourceImports.invalidate();diagnostic('renderer-gone',details);closeCollisionLogs('error','Editor renderer stopped: '+details.reason);if(collisionWriter)void abortCollisionWriter().catch(error=>diagnostic('collision-cleanup-error',{message:String(error)}));});win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))void shell.openExternal(url);return {action:'deny'};});require('./close.cjs').attachClose({win,dialog,model,getRoot:()=>projectRoot,getSources:()=>sources,saveSources:persistSources,clearRecovery,isHistoryBusy:()=>historyBusy,waitForHistory:()=>historyIdle,isResourceBusy:()=>resourceImports.pending>0,waitForResources:()=>resourceImports.wait(),cancelResources:()=>resourceImports.invalidate(),isBusy:()=>busy||imports.hasWork()||!!imports.active,cancelJob:async()=>{githubLogin?.cancel();conversion?.cancel();imports.cancelAll();await abortCollisionWriter();busy=false;}});win.webContents.on('did-start-navigation',details=>{if(details.isMainFrame&&!details.isSameDocument)resourceImports.invalidate();});win.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(base+'editor.html'))event.preventDefault();});
  handle('project:new',async()=>{requireIdleImports();const dir=await folder('Choose an empty project folder');if(!dir)return null;if((await fs.readdir(dir)).length)throw Error('Choose an empty folder for a new project.');imports.action("reset");await publication?.dispose();resourceImports.projectChanged();projectRoot=dir;sources={};sourceRegistry.accept(projectRoot,sources);const p=model.blankProject(),h={assetBaseUrl:'./',sceneUrls:{}};await atomicJson(path.join(dir,'config','tour.json'),p);await atomicJson(path.join(dir,'config','hosting.json'),h);return snapshot(p,h);});
@@ -102,7 +151,18 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  handle('performance:import',()=>resourceImports.run(async owner=>{const result=await dialog.showOpenDialog(win,{title:'Import performance preset',properties:['openFile'],filters:[{name:'Performance preset',extensions:['json']}]});owner.assertCurrent();if(!result.filePaths[0])return null;const file=result.filePaths[0];if((await fs.stat(file)).size>65536)throw Error('Preset file is too large.');const preset=performance.PerformancePresetSchema.parse(JSON.parse(await fs.readFile(file,'utf8')));owner.assertCurrent();return preset;}));
  handle('performance:export',async value=>{const preset=performance.PerformancePresetSchema.parse(value);const result=await dialog.showSaveDialog(win,{title:'Save performance preset',defaultPath:preset.name.replace(/[^a-zA-Z0-9 _-]/g,'')+'.performance.json',filters:[{name:'Performance preset',extensions:['json']}]});if(result.canceled||!result.filePath)return null;await atomicJson(result.filePath,preset);return result.filePath;});
  handle('asset:image-file',file=>resourceImports.run(async owner=>{if(!owner.root)throw Error('Create or open a project first.');if(typeof file!=='string'||!path.isAbsolute(file)||!['.png','.jpg','.jpeg','.webp','.svg','.gif','.avif','.ico'].includes(path.extname(file).toLowerCase()))throw Error('Choose a PNG, JPEG, WebP, SVG, GIF, AVIF or ICO image file.');const stat=await fs.stat(file);owner.assertCurrent();if(!stat.isFile()||stat.size>64*1024*1024)throw Error('Choose an image smaller than 64 MB.');const ref='media/'+crypto.randomUUID()+path.extname(file).toLowerCase(),target=path.join(owner.root,ref);await fs.mkdir(path.dirname(target),{recursive:true});owner.assertCurrent();await fs.copyFile(file,target);owner.assertCurrent();return ref;}));
- handle('asset:import',kind=>resourceImports.run(async owner=>{if(!owner.root)throw Error('Create or open a project first.');if(kind==='rad')throw Error('RAD import is disabled in this Radix preview. Replace the source with SOG or PLY.');if(!['sogs','collider','html','audio','image'].includes(kind))throw Error('Invalid asset type.');const extensions=kind==='sogs'?['sog','json']:kind==='collider'?['glb','json']:kind==='html'?['html','htm']:kind==='audio'?['mp3','wav','ogg','m4a','aac','flac','webm']:['png','jpg','jpeg','webp','svg','gif','avif','ico'];const result=await dialog.showOpenDialog(win,{title:kind==='html'?'Select HTML page (its containing folder is included on export)':'Choose '+kind,properties:['openFile'],filters:[{name:kind,extensions}]});owner.assertCurrent();const file=result.filePaths[0];if(!file)return null;if(kind==='sogs')await sogFiles(file);owner.assertCurrent();return registerSource(owner,{dir:path.dirname(file),kind},path.basename(file));}));
+ handle('asset:import',kind=>resourceImports.run(async owner=>{
+  if(!owner.root)throw Error('Create or open a project first.');
+  if(kind==='rad')throw Error('RAD import is disabled in this Radix preview. Replace the source with SOG or PLY.');
+  if(!['sogs','sog-object','collider','html','audio','image'].includes(kind))throw Error('Invalid asset type.');
+  const single=kind==='sog-object';
+  const filter=single?sceneImportFilters.sog:kind==='sogs'?sceneImportFilters.sogs:{name:kind,extensions:kind==='collider'?['glb','json']:kind==='html'?['html','htm']:kind==='audio'?['mp3','wav','ogg','m4a','aac','flac','webm']:['png','jpg','jpeg','webp','svg','gif','avif','ico']};
+  const title=single?'Choose a single-file SOG for inspection':kind==='html'?'Select HTML page (its containing folder is included on export)':'Choose '+kind;
+  const result=await dialog.showOpenDialog(win,{title,properties:['openFile'],filters:[filter]});
+  owner.assertCurrent();const file=result.filePaths[0];if(!file)return null;
+  if(single||kind==='sogs')await sogFiles(file,{archiveOnly:single});
+  return registerSource(owner,{dir:path.dirname(file),kind:single?'sogs':kind},path.basename(file));
+ }));
  handle('asset:validate',async(p,h={})=>{const errors=model.validateProject(p);const parsed=model.ProjectSchema.safeParse(p);if(!parsed.success)return errors;const inventory=await require('./tour-files.cjs').collectTourFiles({projectRoot,project:parsed.data,hosting:model.HostingSchema.parse(h),sources,resolveHosting:true});errors.push(...inventory.missing.map(text=>'Missing or invalid asset: '+text));return errors;});
  handle('tour:export',async(p,h,portable,omitSplats)=>{requireIdleImports();const destination=await folder('Export into an empty folder');if(!destination)return null;busy=true;try{return await exportTour({project:p,hosting:h,portable,omitSplats,projectRoot,sources,destination,dist,launcher:app.isPackaged?path.join(process.resourcesPath,'Launch Tour.exe'):path.join(__dirname,'..','launcher','Launch Tour.exe'),progress:s=>win.webContents.send('progress',s)});}finally{busy=false;}});
  await win.loadURL(base+'editor.html');

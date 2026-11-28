@@ -218,6 +218,33 @@ function xrLeaf(tree, id) {
     .find(leaf => tree.files[tree.file[leaf * tree.levels]].endsWith('/' + id + '-0/meta.json'));
 }
 
+test('coarse residency publishes picking sources once even when two leaves share a file', () => {
+  const tree = xrTree({first: [[-1,-1,-4],[1,1,-3]], second: [[1,-1,-5],[3,1,-4]], third: [[3,-1,-6],[5,1,-5]]});
+  const sharedFile = tree.file[1];
+  tree.offset[3] = 10;
+  tree.file[3] = sharedFile;
+  const camera = new THREE.PerspectiveCamera(), events = [];
+  camera.updateMatrixWorld();
+  const stream = new SogLodStream({renderer:{},tree,camera,matrixWorld:new THREE.Matrix4(),settings:defaultLodSettings(false),degree:0,
+    onBaseResident(source) {events.push({source,resident:stream.baseResidentCount});},
+  });
+  readyFiles(stream);
+  try {
+    assert.equal(stream.baseReady,false);
+    for (let frame=0;frame<20;frame++) stream.update(frame*100);
+    assert.equal(stream.baseReady,true);
+    assert.deepEqual(events.map(({resident})=>resident),[1,2]);
+    assert.equal(events[0].source.key,tree.files[sharedFile]);
+    assert.equal(events[0].source.arrays.count,20);
+    assert.ok(events.every(({source})=>source.key.endsWith('-1/meta.json')));
+    stream.invalidate();
+    for (let frame=20;frame<40;frame++) stream.update(frame*100);
+    assert.equal(events.length,2);
+  } finally {
+    stream.dispose();
+  }
+});
+
 test('a two-level budget keeps a close ranking stable and gives up stale detail on retreat', () => {
   const tree = xrTree({left: [[-1.5,-1,-5],[-.12,1,-4]], right: [[.12,-1,-5],[1.5,1,-4]]});
   const left = xrLeaf(tree, 'left'), right = xrLeaf(tree, 'right');

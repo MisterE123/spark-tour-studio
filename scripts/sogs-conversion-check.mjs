@@ -39,6 +39,22 @@ try{
  if(result.requireHardware)assert.equal(result.hardwareGpu,true,'SOGS_REQUIRE_GPU requires an actual non-software adapter');
  checked(result.hardwareGpu?'Actual non-software native WebGPU executes compute/readback and returns 12345 offline.':'GPU probe honestly records software/unavailable hardware; CPU behavior remains required and tested.');
 
+ const standalone=convertPlyToSogs({source,projectRoot:root,tools,format:'single',compute:'auto',maxSh:1,iterations:1});
+ jobs.add(standalone);
+ const archive=path.join(root,await standalone.promise);
+ jobs.delete(standalone);
+ const singleGraph=await sogFiles(archive,{archiveOnly:true});
+ const singleReport=JSON.parse(await fs.readFile(path.join(path.dirname(archive),'conversion-report.json'),'utf8'));
+ assert.equal(singleGraph.count,original.count);
+ assert.equal(singleGraph.files.length,1);
+ assert.equal(singleReport.format,'single');
+ assert.deepEqual(singleReport.levels,[{level:0,count:original.count,method:'original'}]);
+ assert.equal(singleReport.effective.maxSh,1);
+ if(result.hardwareGpu)assert.equal(singleReport.effective.compute,'webgpu');
+ else assert.ok(['cpu','webgpu'].includes(singleReport.effective.compute));
+ result.singleArchive={splats:singleGraph.count,backend:singleReport.effective.compute,bytes:(await fs.stat(archive)).size};
+ checked('Automatic single-file conversion embeds the complete SH1 splat and every channel in one local archive.');
+
  const cpu=await conversion('forced-cpu',tools,source,{compute:'cpu',method:'adaptive',maxSh:1,levels:3,iterations:1,chunkCount:16,chunkExtent:8});assert.equal(cpu.report.effective.compute,'cpu');assert.equal(cpu.report.adapter,null);assert.deepEqual(cpu.report.fallbacks,[]);await compareFinest(cpu,original);
  const automatic=await conversion('automatic',tools,source,{compute:'auto',method:'adaptive',maxSh:1,levels:3,iterations:1,chunkCount:16,chunkExtent:8});assert.ok(['cpu','webgpu'].includes(automatic.report.effective.compute));if(result.hardwareGpu)assert.equal(automatic.report.effective.compute,'webgpu','Automatic conversion uses available hardware GPU');if(automatic.report.effective.compute==='cpu')assert.ok(automatic.report.fallbacks.some(fallback=>fallback.to==='cpu'&&fallback.reason),'Automatic CPU execution must disclose its fallback reason');await compareFinest(automatic,original);
  checked('Real SH1 PLY CPU/automatic conversions produce exact requested LoD counts, truthful backend/method reports and preserve signed finest-level coordinates and harmonics.');

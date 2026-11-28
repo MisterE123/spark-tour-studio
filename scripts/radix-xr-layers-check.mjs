@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
+import {zipSync} from 'fflate';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
 // Synthetic native session/binding boundary only. The projection textures,
@@ -12,7 +13,9 @@ import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 // OVR_multiview2 is used only when the actual browser exposes the extension.
 const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs');
 const output=path.resolve('test-output','radix XR layers '+Date.now());await fs.mkdir(output,{recursive:true});
-for(const folder of ['scan','second-scan'])for(const[name,bytes]of Object.entries(sogLodFixture().files)){const file=path.join(output,folder,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);}
+const inspectObject=process.env.SPARK_XR_OBJECT_INSPECTOR==='1',fixtureFiles=Object.entries(sogLodFixture().files);
+for(const folder of ['scan','second-scan'])for(const[name,bytes]of fixtureFiles){const file=path.join(output,folder,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);}
+if(inspectObject)await fs.writeFile(path.join(output,'object.sog'),zipSync(Object.fromEntries(fixtureFiles.filter(([name])=>name.startsWith('0_0/')).map(([name,bytes])=>[name.slice(4),bytes]))));
 await fs.writeFile(path.join(output,'index.html'),'<!doctype html><link rel="icon" href="data:,"><style>html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden}</style><div id="stage"></div><script type="module" src="./harness.js"></script>');
 await fs.writeFile(path.join(output,'record.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="512" height="768"><rect width="512" height="768" fill="#dad7c6"/><path d="M48 96H464M48 216H396M48 286H464M48 356H410M48 426H444" stroke="#334753" stroke-width="20"/></svg>');
 await fs.writeFile(path.join(output,'harness.ts'),String.raw`
@@ -23,7 +26,7 @@ import {createRadixBackend} from '../../src/rendering/radix';
 import {blankProject,newScene,ProjectSchema} from '../../shared/project.mjs';
 import {plainTextDocument} from '../../shared/rich-text.mjs';
 const state=window.test={sessions:[],layers:[],errors:[],statuses:[],time:performance.now(),head:new THREE.Vector3(0,1.6,0),orientation:new THREE.Quaternion(),ready:false};
-const native=new URL(location.href).searchParams.has('native');
+const params=new URL(location.href).searchParams,native=params.has('native');
 if(native)globalThis.XRGPUBinding=class {
  constructor(session,device){this.device=device;}
  getPreferredColorFormat(){return navigator.gpu.getPreferredCanvasFormat();}
@@ -99,6 +102,11 @@ const scene=newScene('scene','Projection layer SOG','scan/lod-meta.json');scene.
 scene.viewpoints[0].extendedDescription={enabled:true,richText:plainTextDocument('Continue from the first stop.'),links:[{id:'visit-second',label:'Visit second scene',sceneId:'second'}]};
 const second=newScene('second','Second scene','second-scan/lod-meta.json');second.hotspots=structuredClone(scene.hotspots);second.background=scene.background;
 const project=blankProject();project.scenes=[scene,second];project.startScene=scene.id;project.pages=[{id:'bubble-page',title:'Projection bubble',html:'',blocks:[{type:'image',text:'',url:'record.svg'},{type:'text',text:'A story to scroll.\n'.repeat(32),url:''}]}];
+if(params.has('inspectObject')){
+ const page=project.pages[0];
+ page.objectSog='object.sog';
+ page.blocks[1].richText=plainTextDocument(page.blocks[1].text);
+}
 state.loaded=runtime.load(ProjectSchema.parse(project),{assetBaseUrl:'./',sceneUrls:{}},location.href).catch(error=>state.errors.push(String(error)));
 state.tick=(frames=1)=>{for(let n=0;n<frames;n++){
  const session=runtime.renderer.xr.getSession();if(!session?.callback)throw Error('Missing actual XRManager callback');state.time=Math.max(state.time,performance.now())+1000/72;
@@ -176,10 +184,106 @@ if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);p
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
  const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1';
- const software=nativeResume||asyncOrder?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const software=nativeResume||asyncOrder||inspectObject?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
  const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
- if(asyncOrder){
+ if(inspectObject){
+  report.hardwareBoundary='synthetic immersive session and XRGPUBinding; production TourRuntime, Radix and WebGPU draws into both projection textures';
+  page=await browser.newPage();const errors=[],mainRequests=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('request',request=>{const {pathname}=new URL(request.url());if(pathname.startsWith('/scan/'))mainRequests.push(pathname);});
+  await page.goto(url+'index.html?native&multiview=0&inspectObject');
+  await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
+  await page.evaluate(async()=>{
+   const r=test.runtime;
+   if(!test.capabilities.nativeWebGPU)throw Error('This test requires the real WebGPU backend');
+   r.renderer.backend.device.addEventListener('uncapturederror',event=>test.errors.push(event.error.message));
+   await r.enterXR();
+   await r.setMode('fly');
+   test.tick(3);test.attach();
+  });
+  await page.waitForFunction(()=>{test.tick();return test.runtime.backend.stats.shown>0&&test.runtime.backend.stats.loading===0;});
+  const requestsBefore=mainRequests.length;
+  const opened=await page.evaluate(()=>{
+   const r=test.runtime,counters={mainSceneDraws:0,mainTileUpdates:0,objectSceneDraws:0},stream=r.mesh.stream;
+   const beforeMainDraw=r.scene.onBeforeRender.bind(r.scene),beforeObjectDraw=r.inspection.scene.onBeforeRender.bind(r.inspection.scene),update=stream.update.bind(stream);
+   r.scene.onBeforeRender=(...args)=>{counters.mainSceneDraws++;beforeMainDraw(...args);};
+   r.inspection.scene.onBeforeRender=(...args)=>{counters.objectSceneDraws++;beforeObjectDraw(...args);};
+   stream.update=(...args)=>{counters.mainTileUpdates++;return update(...args);};
+   if(!test.aimBubble(0))throw Error('The right XR ray must target the inspection bubble');
+   test.event('selectstart','right');
+   test.inspectionProbe={counters,initial:{...counters},frames:r.backend.stats.frames,rigPosition:r.rig.position.toArray(),rigRotation:r.rig.quaternion.toArray(),mesh:r.mesh,scene:r.active,session:r.renderer.xr.getSession(),layer:test.layers.at(-1),mainCollection:r.backend.node.collection};
+   test.event('selectend','right');test.tick(3);
+   return {active:r.inspection.active,scene:r.active.id,mode:r.mode,mount:r.hudMount};
+  });
+  assert.deepEqual(opened,{active:true,scene:'scene',mode:'fly',mount:'hand'});
+  await page.waitForFunction(()=>{
+   test.tick();
+   return test.runtime.getObjectInspectionStatus()==='error'||test.runtime.getObjectInspectionStatus()==='ready'&&test.runtime.hud.children.some(child=>child.userData.imageState==='ready');
+  });
+  report.objectInspector=await page.evaluate(async()=>{
+   const r=test.runtime,p=test.inspectionProbe;
+   if(r.getObjectInspectionStatus()!=='ready')throw Error(r.objectInspectionError);
+   const asset=r.inspection.asset,node=r.inspection.pass.node,overlay=r.inspectionOverlay;
+   const diff=(a,b)=>{
+    let changed=0;
+    for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>25)changed++;
+    return changed;
+   };
+   const readObject=async()=>{
+    overlay.visible=false;test.tick(2);const pixels=await test.readNative(true);overlay.visible=true;
+    return pixels.map(eye=>eye.pixels);
+   };
+   const wrist={image:r.hud.children.some(child=>child.userData.imageState==='ready'),text:r.hud.children.some(child=>child.userData.contentText?.includes('A story to scroll.')),extent:r.xrContent.extent,position:r.hud.position.toArray()};
+   test.tick(2);const withReader=(await test.readNative(true)).map(eye=>eye.pixels);
+   const before=await readObject(),orientation=asset.quaternion.toArray(),scale=asset.scale.x;
+   node.visible=false;const background=await readObject();node.visible=true;
+   test.tick(2);
+   const clicks=[];
+   for(let i=0;i<2;i++)clicks.push(test.click(test.button('Turn object right')));
+   clicks.push(test.click(test.button('Tilt object up')));
+   const rotated=await readObject(),orbitChanged=orientation.some((value,i)=>value!==asset.quaternion.toArray()[i]);
+   clicks.push(test.click(test.button('Zoom in')));
+   const zoomed=await readObject(),zoomChanged=scale<asset.scale.x;
+   const reset=test.click(test.button('Reset object view')),resetPixels=await readObject();
+   const scrolled=test.click(test.button('Down'))&&r.xrContent.offset>0;
+   const position=asset.matrixWorld.toArray(),eyes=r.renderer.xr.getCamera().cameras;
+   const eyesBefore=eyes.map(eye=>eye.matrixWorld.elements[12]);
+   test.controls[0].gamepad.axes[2]=.85;test.controls[0].gamepad.axes[3]=-.85;
+   test.controls[1].gamepad.axes[2]=.85;test.controls[1].gamepad.axes[3]=-.85;
+   test.head.x+=.08;test.controls[0].pose.elements[12]+=.07;
+   test.aimPoint(r.rig.localToWorld(test.head.clone().set(1,.3,-2)));
+   test.event('selectstart','right');test.tick(6);test.event('selectend','right');test.tick(4);
+   const paused={...p.counters};
+   const held={sameMesh:r.mesh===p.mesh,sameScene:r.active===p.scene,sameOrder:r.backend.node.collection===p.mainCollection,sameSession:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayer:test.layers.at(-1)===p.layer,sameRigPosition:r.rig.position.toArray(),sameRigRotation:r.rig.quaternion.toArray(),mainFrames:r.backend.stats.frames-p.frames,teleport:!!(r.teleportController||r.teleportPoint||r.teleportRing.visible),anchorStable:position.every((v,i)=>v===asset.matrixWorld.elements[i]),eyeMotion:eyes.map((eye,i)=>eye.matrixWorld.elements[12]-eyesBefore[i]),wristMotion:r.hud.position.x-wrist.position[0]};
+   test.head.x-=.08;
+   for(const source of test.controls)source.gamepad.axes.fill(0);
+   return {paused,initial:p.initial,held,wrist,clicks,reset,scrolled,orbitChanged,zoomChanged,position:p.rigPosition,rotation:p.rigRotation,resetPixels:resetPixels.map((pixels,i)=>diff(pixels,before[i])),readerPixels:withReader.map((pixels,i)=>diff(pixels,before[i])),objectPixels:before.map((pixels,i)=>diff(pixels,background[i])),orbitPixels:rotated.map((pixels,i)=>diff(pixels,before[i])),zoomPixels:zoomed.map((pixels,i)=>diff(pixels,rotated[i])),stereoPixels:diff(before[0],before[1])};
+  });
+  const result=report.objectInspector;
+  assert.deepEqual(mainRequests.slice(requestsBefore),[],'inspection issues no further main-scene tile requests');
+  Object.assign(result,await page.evaluate(()=>{
+   const r=test.runtime,p=test.inspectionProbe,draws=p.counters.mainSceneDraws,updates=p.counters.mainTileUpdates;
+   test.tick(3);const closed=test.click(test.button('Close content'));test.tick(4);
+   return {closed,mainDrawsAfterClose:p.counters.mainSceneDraws-draws,mainTileUpdatesAfterClose:p.counters.mainTileUpdates-updates,closedPage:!r.currentPage&&!r.inspection.active&&!r.hud.visible,sameSessionAfterClose:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayerAfterClose:test.layers.at(-1)===p.layer,sameSceneAfterClose:r.active===p.scene&&r.mesh===p.mesh,positionAfterClose:r.rig.position.toArray(),rotationAfterClose:r.rig.quaternion.toArray(),errors:test.errors};
+  }));
+  assert.ok(result.wrist.text&&result.wrist.image&&result.wrist.extent>0&&result.scrolled&&result.readerPixels.every(count=>count>250),'rich text and photography draw in both eyes and scroll on the wrist reader');
+  assert.ok(result.clicks.every(Boolean)&&result.reset&&result.closed,'controller rays activate object controls and close the reader');
+  assert.ok(result.objectPixels.every(count=>count>50)&&result.stereoPixels>30,'both native projection textures contain different views of the splat: '+JSON.stringify(result.objectPixels));
+  assert.ok(result.orbitChanged&&result.orbitPixels.every(count=>count>50),'orbit rotates the asset and changes its rendered shape in both eyes');
+  assert.ok(result.zoomChanged&&result.zoomPixels.every(count=>count>50),'zoom scales the asset in both eyes');
+  assert.ok(result.resetPixels.every(count=>count<10),'reset restores the opening pose');
+  assert.deepEqual([result.paused.mainSceneDraws,result.paused.mainTileUpdates],[result.initial.mainSceneDraws,result.initial.mainTileUpdates]);
+  assert.ok(result.paused.objectSceneDraws>20&&result.held.mainFrames===0);
+  assert.ok(result.held.sameMesh&&result.held.sameScene&&result.held.sameOrder&&result.held.sameSession&&result.held.sameLayer&&result.held.anchorStable);
+  assert.ok(!result.held.teleport&&result.held.eyeMotion.every(delta=>Math.abs(delta-.08)<1e-5)&&Math.abs(result.held.wristMotion-.07)<1e-5);
+  assert.deepEqual(result.held.sameRigPosition,result.position);assert.deepEqual(result.held.sameRigRotation,result.rotation);
+  assert.ok(result.closedPage&&result.sameSessionAfterClose&&result.sameLayerAfterClose&&result.sameSceneAfterClose&&result.mainDrawsAfterClose>0&&result.mainTileUpdatesAfterClose>0);
+  assert.deepEqual(result.positionAfterClose,result.position);assert.deepEqual(result.rotationAfterClose,result.rotation);
+  assert.deepEqual(result.errors,[]);assert.deepEqual(errors,[]);
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log('PASS WebGPU stereo object inspection, wrist controls, frozen main scene, and in-session review. '+output);
+ }else if(asyncOrder){
   report.hardwareBoundary='synthetic session and XRGPUBinding; actual WebGPU projection textures, Radix and background sort worker';
   page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url+'index.html?native&multiview=0');await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);

@@ -11,10 +11,11 @@ export function generatedContentId(project,reference){
 }
 function richLinks(value){return value?richTextReferences(value).filter(ref=>ref.kind==='link').map(ref=>ref.ref):[];}
 function contentLinks(page){return normalizeContentResource(page.html)?[]:page.blocks.flatMap(block=>block.type==='text'?richLinks(block.richText):block.type==='link'||block.type==='embed'?[normalizeContentReference(block.url)].filter(Boolean):[]);}
-function contentRoots(project){return project.scenes.flatMap(scene=>[
- ...scene.hotspots.filter(bubble=>bubble.kind==='page').map(bubble=>bubble.target),
- ...scene.viewpoints.flatMap(view=>richLinks(view.extendedDescription?.richText).map(ref=>generatedContentId(project,ref)))
- ]).filter(Boolean);}
+export function bubblePageIds(project){return new Set(project.scenes.flatMap(scene=>scene.hotspots.filter(bubble=>bubble.kind==='page').map(bubble=>bubble.target)).filter(Boolean));}
+function contentRoots(project){return [
+ ...bubblePageIds(project),
+ ...project.scenes.flatMap(scene=>scene.viewpoints.flatMap(view=>richLinks(view.extendedDescription?.richText).map(ref=>generatedContentId(project,ref))))
+ ].filter(Boolean);}
 function reachableContent(project,roots){
  const pages=new Map(project.pages.map(page=>[page.id,page])),seen=new Set(),pending=[...roots];
  while(pending.length){const id=pending.pop(),page=pages.get(id);if(!page||seen.has(id))continue;seen.add(id);for(const ref of contentLinks(page)){const next=generatedContentId(project,ref);if(next&&!seen.has(next))pending.push(next);}}
@@ -49,12 +50,45 @@ export function deleteViewpoint(project,sceneId,id){
  for(const s of project.scenes)for(const h of s.hotspots)if(h.kind==='scene'&&h.target===sceneId&&h.viewpoint===id)delete h.viewpoint;
 }
 export function reorder(items,id,direction){const index=items.findIndex(x=>x.id===id),to=index+direction;if(index>=0&&to>=0&&to<items.length)[items[index],items[to]]=[items[to],items[index]];}
+function sharedBubbleContent(project,bubble,id){
+ return project.scenes.some(scene=>scene.hotspots.some(h=>h!==bubble&&h.kind==='page'&&h.target===id));
+}
 export function ensureBubbleContent(project,sceneId,bubbleId,sourceId){
  const bubble=project.scenes.find(s=>s.id===sceneId)?.hotspots.find(h=>h.id===bubbleId);if(!bubble)return;
- let content=!sourceId&&project.pages.find(p=>p.id===bubble.target);
- if(!content){const id='content-'+bubbleId,source=project.pages.find(p=>p.id===sourceId);content=!sourceId&&project.pages.find(p=>p.id===id);
-  if(!content){content=source?{...structuredClone(source),id}:{id,title:bubble.label,html:'',blocks:[{type:'text',text:'',url:''}]};const index=project.pages.findIndex(p=>p.id===id);if(index<0)project.pages.push(content);else project.pages[index]=content;}}
+ const current=bubble.kind==='page'?project.pages.find(p=>p.id===bubble.target):undefined;
+ const base='content-'+bubbleId,previous=project.pages.find(p=>p.id===base);
+ let content=!sourceId&&(current||previous&&!sharedBubbleContent(project,bubble,base)&&previous);
+ if(!content){
+  const source=project.pages.find(p=>p.id===sourceId);
+  const own=current&&!sharedBubbleContent(project,bubble,current.id)?current:undefined;
+  let id=own?.id||base;
+  if(!own){let suffix=2;while(project.pages.some(p=>p.id===id))id=base+'-'+suffix++;}
+  content=source?{...structuredClone(source),id}:{id,title:bubble.label,html:'',blocks:[{type:'text',text:'',url:''}]};
+  if(own)project.pages[project.pages.indexOf(own)]=content;else project.pages.push(content);
+ }
  content.title=bubble.label;bubble.kind='page';bubble.target=content.id;delete bubble.viewpoint;return content;
+}
+/** @param {'page'|'object'|'scene'|'viewpoint'} type */
+export function setBubbleType(project,sceneId,bubbleId,type){
+ const bubble=project.scenes.find(scene=>scene.id===sceneId)?.hotspots.find(h=>h.id===bubbleId);if(!bubble)return;
+ if(type==='scene'||type==='viewpoint'){
+  if(bubble.kind!==type){bubble.kind=type;bubble.target='';delete bubble.viewpoint;}
+  return;
+ }
+ const current=bubble.kind==='page'?project.pages.find(page=>page.id===bubble.target):undefined;
+ if(current&&(current.objectSog!==undefined)===(type==='object'))return current;
+ if(!bubble.label)bubble.label=type==='object'?'New object inspector':'New bubble';
+ const content=ensureBubbleContent(project,sceneId,bubbleId,current&&sharedBubbleContent(project,bubble,current.id)?current.id:undefined);
+ if(type==='object')content.objectSog??='';else delete content.objectSog;
+ return content;
+}
+export function copyBubbleContent(project,sceneId,bubbleId,sourceId){
+ const bubble=project.scenes.find(scene=>scene.id===sceneId)?.hotspots.find(h=>h.id===bubbleId);
+ if(bubble?.kind!=='page'||!project.pages.some(page=>page.id===sourceId))return;
+ const objectSog=project.pages.find(page=>page.id===bubble.target)?.objectSog;
+ const content=ensureBubbleContent(project,sceneId,bubbleId,sourceId);
+ if(objectSog===undefined)delete content.objectSog;else content.objectSog=objectSog;
+ return content;
 }
 export function addContentBubble(project,sceneId,id,position){
  const scene=project.scenes.find(s=>s.id===sceneId);if(!scene)return;
@@ -69,7 +103,7 @@ export function removeBubble(project,sceneId,id){
 export function renameBubble(project,sceneId,id,label){
  const bubble=project.scenes.find(s=>s.id===sceneId)?.hotspots.find(h=>h.id===id);if(!bubble)return;
  bubble.label=label;if(bubble.kind!=='page')return;
- const shared=project.scenes.some(s=>s.hotspots.some(h=>h!==bubble&&h.kind==='page'&&h.target===bubble.target));
+ const shared=sharedBubbleContent(project,bubble,bubble.target);
  ensureBubbleContent(project,sceneId,id,shared?bubble.target:undefined);
 }
 
@@ -98,6 +132,16 @@ export function usedContent(project){
  if(active.some(page=>local(normalizeContentResource(page.html))||contentLinks(page).some(opaqueLink))||project.scenes.some(scene=>scene.viewpoints.some(view=>richLinks(view.extendedDescription?.richText).some(opaqueLink))))return [...project.pages];
  return active;
 }
+// Direct HTML links still open retained stories. Only a bubble can open their
+// object inspector, so dormant object selections belong to the authoring copy.
+export function publicationPages(project){
+ const active=bubblePageIds(project);
+ return usedContent(project).map(page=>{
+  if(active.has(page.id)||page.objectSog===undefined)return page;
+  const {objectSog,...story}=page;
+  return story;
+ });
+}
 
 // A conversion result only commits after it is complete. Re-import changes the
 // source on the current scene object, so edits made during conversion survive.
@@ -113,6 +157,24 @@ export function applySceneImport(project,job){
  if(project.scenes.some(s=>s.id===job.result.id))return {status:'already'};
  project.scenes.push(structuredClone(job.result));if(!project.startScene)project.startScene=job.result.id;
  return {status:'added',sceneId:job.result.id};
+}
+
+export function applyQueuedImport(project,job){
+ const target=job.objectTarget;
+ if(!target)return applySceneImport(project,job);
+ if(job.state!=='completed'||!job.result?.source)return {status:'ignored'};
+ const scene=project.scenes.find(item=>item.id===target.sceneId);
+ const bubble=scene?.hotspots.find(item=>item.id===target.bubbleId);
+ const page=project.pages.find(item=>item.id===target.pageId);
+ if(bubble?.kind!=='page'||bubble.target!==target.pageId||page?.objectSog===undefined){
+  return {status:'discarded',message:`${job.name}: this bubble no longer inspects that object. The converted file is in the project.`};
+ }
+ if(page.objectSog===job.result.source)return {status:'already'};
+ if(page.objectSog!==target.expectedSource){
+  return {status:'discarded',message:`${job.name}: the object file changed during conversion. The converted file is in the project.`};
+ }
+ page.objectSog=job.result.source;
+ return {status:'object'};
 }
 
 // Keep an explicitly edited source effective when delivery has a scene

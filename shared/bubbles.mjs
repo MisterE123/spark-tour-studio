@@ -40,4 +40,10 @@ export function bubbleLabel(hotspot,project,scene){
  if(hotspot.kind==='viewpoint')return 'Go to View: '+(scene?.viewpoints.find(v=>v.id===hotspot.target)?.name||'Select a view');
  return hotspot.label;
 }
+/** @returns {'page'|'object'|'scene'|'viewpoint'} */
+export function bubbleType(hotspot,project){
+ if(hotspot.kind==='page'&&project?.pages.find(page=>page.id===hotspot.target)?.objectSog!==undefined)return 'object';
+ return hotspot.kind;
+}
+export function bubbleTypeLabel(hotspot,project){return {page:'Information',object:'Object inspector',scene:'Scene link',viewpoint:'View link'}[bubbleType(hotspot,project)];}
 export function pathYaw(current,x,z,dt){const target=Math.atan2(-x,-z),delta=Math.atan2(Math.sin(target-current),Math.cos(target-current));return current+delta*(1-Math.exp(-5*dt));}

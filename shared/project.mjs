@@ -1,7 +1,7 @@
-import {isSplatReference} from './splat-format.mjs';
+import {isSplatReference,sogEntryType,splatEntryName} from './splat-format.mjs';
 import {NavigationSettingsSchema} from './navigation-settings.mjs';
 import {BrandingSchema,brandingReferences,validateBrandingUrls} from './branding.mjs';
-import {normalizeBubbleContent,usedContent,generatedContentId} from './authoring.mjs';
+import {normalizeBubbleContent,bubblePageIds,publicationPages,generatedContentId} from './authoring.mjs';
 import {BubbleSettingsSchema,SceneBubbleSettingsSchema} from './bubbles.mjs';
 import {AppearanceSchema} from './appearance.mjs';
 import { z } from 'zod';
@@ -21,7 +21,7 @@ const extendedDescription=z.object({enabled:z.boolean().default(true),richText:R
 const viewpoint = z.object({performance:ViewpointPerformanceSettingsSchema.optional(),vrScale:finite.min(.01).max(100).optional(),extendedDescription:extendedDescription.optional(),...ViewControlsSchema.shape, listed:z.boolean().optional(), description:z.string().max(4000).optional(), audio:audio.optional(), thumbnail:z.string().regex(/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/).max(300000).optional(), id, name:z.string(), position:vec, rotation:vec });
 const typedViewpoint=viewpoint.refine(v=>v.type!=='orbit'||!!v.orbit,'Orbit views need orbit geometry').refine(v=>v.type!=='slider'||!!v.slider,'Slider views need plane geometry');
 const block = z.object({ type:z.enum(['text','image','link','embed']), text:z.string(), url:ref, richText:RichTextSchema.optional() });
-const page = z.object({ id, title:z.string(), html:ref, blocks:z.array(block) });
+const page = z.object({ id, title:z.string(), html:ref, blocks:z.array(block), objectSog:z.string().max(4096).optional() });
 const hotspot = z.object({ createdAt:finite.int().min(0).optional(), size:finite.min(0).max(4).optional(), id, label:z.string(), position:vec, kind:z.enum(['page','scene','viewpoint']), target:z.string(), viewpoint:z.string().optional() });
 const backgroundColor=z.string().regex(/^#[0-9a-f]{6}$/i);
 export const BackgroundSchema=z.discriminatedUnion('type',[z.object({type:z.literal('solid'),color:backgroundColor,topColor:backgroundColor.optional(),bottomColor:backgroundColor.optional()}),z.object({type:z.literal('panorama'),source:ref,yawDegrees:finite.min(-360).max(360).default(0)}),z.object({type:z.literal('splat'),source:ref,transform})]);
@@ -38,6 +38,8 @@ export function validateProject(value){
  unique(p.scenes,'scene');unique(p.pages,'page');
  if(!p.scenes.length)errors.push('Add at least one scene.');
  if(!p.scenes.some(s=>s.id===p.startScene))errors.push('Choose a valid starting scene.');
+ const activePages=bubblePageIds(p);
+ for(const page of p.pages)if(activePages.has(page.id)&&page.objectSog!==undefined&&!objectSogReference(page.objectSog))errors.push(`“${page.title}”: choose a standalone .sog file or enter an HTTPS .sog URL for the object inspector.`);
  for(const s of p.scenes){
   unique(s.viewpoints,`${s.name} viewpoint`);unique(s.hotspots,`${s.name} bubble`);
   if(!s.modes.length)errors.push(`${s.name}: enable at least one navigation mode.`);
@@ -59,8 +61,20 @@ function deliveryReference(source,base){const root='https://spark-tour.local/';f
 export function collisionReference(source,hosting={}){return source?deliveryReference(source,hosting.collisionBaseUrl):'';}
 // Resolve splat delivery exactly as the viewer does, independently of app/media URLs.
 export function splatReference(source,hosting={},override=false){return source?deliveryReference(source,override?'./':hosting.assetBaseUrl):'';}
+// Inspector objects travel with their page content. Their relative paths use
+// the tour's own base, independently of scene and collision CDN settings.
+export function objectSogReference(source){
+ const ref=normalizeContentResource(source);
+ if(sogEntryType(splatEntryName(ref))!=='archive')return '';
+ if(/^https?:\/\//i.test(ref)){
+  const url=new URL(ref);
+  return url.protocol==='https:'&&!url.username&&!url.password?ref:'';
+ }
+ const pathname=decodeURIComponent(ref.split(/[?#]/)[0]);
+ return /^[a-z]:/i.test(pathname)?'':ref;
+}
 function contentAssetReferences(page){const html=normalizeContentResource(page.html);return html?[html]:page.blocks.flatMap(block=>{if(block.type==='text')return block.richText?richTextReferences(block.richText).filter(r=>r.kind==='image'||(!/^https?:/i.test(r.ref)&&!isContentNavigationReference(r.ref))).map(r=>r.ref):[];const ref=block.type==='link'?normalizeContentReference(block.url):normalizeContentResource(block.url);return ref&&!isContentNavigationReference(ref)&&(block.type==='image'||!/^https?:/i.test(ref))?[ref]:[];});}
-export function allReferences(p,hosting={}){return [...brandingReferences(p),p.cover,...p.scenes.flatMap(s=>[splatReference(hosting.sceneUrls?.[s.id]||s.source,hosting,!!hosting.sceneUrls?.[s.id]),s.background?.type==='splat'?splatReference(s.background.source,hosting):s.background?.type==='panorama'?s.background.source:'',collisionReference(s.collider,hosting),s.thumbnailMode==='starting-view'?'':s.thumbnail,s.audio?.source,...s.viewpoints.flatMap(v=>[v.audio?.source,...(v.extendedDescription?richTextReferences(v.extendedDescription.richText).filter(r=>r.kind==='image'||(!/^https?:/i.test(r.ref)&&!isContentNavigationReference(r.ref))).map(r=>r.ref):[])])]),...usedContent(p).flatMap(contentAssetReferences)].filter(ref=>ref&&!generatedContentId(p,ref));}
+export function allReferences(p,hosting={}){return [...brandingReferences(p),p.cover,...p.scenes.flatMap(s=>[splatReference(hosting.sceneUrls?.[s.id]||s.source,hosting,!!hosting.sceneUrls?.[s.id]),s.background?.type==='splat'?splatReference(s.background.source,hosting):s.background?.type==='panorama'?s.background.source:'',collisionReference(s.collider,hosting),s.thumbnailMode==='starting-view'?'':s.thumbnail,s.audio?.source,...s.viewpoints.flatMap(v=>[v.audio?.source,...(v.extendedDescription?richTextReferences(v.extendedDescription.richText).filter(r=>r.kind==='image'||(!/^https?:/i.test(r.ref)&&!isContentNavigationReference(r.ref))).map(r=>r.ref):[])])]),...publicationPages(p).flatMap(page=>[objectSogReference(page.objectSog),...contentAssetReferences(page)])].filter(ref=>ref&&!generatedContentId(p,ref));}
 export function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 export function renderPage(page){
  const esc=escapeHtml;

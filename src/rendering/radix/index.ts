@@ -241,6 +241,7 @@ export class RadixBackend implements SplatBackend {
   camera=this.renderer.xr.isPresenting?this.renderer.xr.getCamera():camera;
   camera.updateMatrixWorld();camera=this.physicalCamera(camera);this.head.matrix.copy(camera.matrixWorld);this.head.matrixWorld.copy(camera.matrixWorld);this.head.matrixWorldInverse.copy(camera.matrixWorld).invert();
   const view=camera as THREE.ArrayCamera,eye=view.isArrayCamera?view.cameras[0]:camera;
+  const views=view.isArrayCamera?view.cameras:[camera];
   this.rearCoverageMargin=this.coverageMargin(view);
   this.head.fov=THREE.MathUtils.radToDeg(2*Math.atan(1/Math.max(1e-9,Math.abs(eye?.projectionMatrix.elements[5]||1))));
   this.head.aspect=Math.abs((eye?.projectionMatrix.elements[5]||1)/(eye?.projectionMatrix.elements[0]||1));
@@ -249,7 +250,7 @@ export class RadixBackend implements SplatBackend {
   Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,coarseCoverageSplats:undefined});
   for(const asset of this.assets){
    if(!this.attached(asset))continue;
-   if(applied)try{asset.update(time,view.cameras,!!this.uploadQueue);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
+   if(applied)try{asset.update(time,views,!!this.uploadQueue);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
    objects.push(...asset.collection.objects.map(entry=>entry.object));if(asset.collection.count)members.add(asset);
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
    this.includeCoarseCoverage(asset);

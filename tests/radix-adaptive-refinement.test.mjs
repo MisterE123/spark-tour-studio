@@ -432,6 +432,43 @@ test('under immersive pressure a close floor spanning the view gains detail whil
   assert.deepEqual(select(budget,undefined,desktop),select(budget,coverageOnly,desktop));
 });
 
+test('mono foreground detail follows the viewport in portrait, landscape and a modest roll',()=>{
+  const boxes={bevel:[[-2,-1.03,-1.62],[1.3,-.75,3.2]],face:[[-.4,-.28,-2.02],[.44,.65,-1.72]],
+    middle:[[1.1,-.2,-3.2],[1.7,.68,-2.7]],upper:[[.55,.4,-4],[1.2,1.8,-2.5]],
+    left:[[-2.2,-.3,-4],[-1.65,1.3,-3]],hidden:[[7,-1.2,-1],[8,-.5,-.7]],rear:[[-1,.1,3],[1,1,4]]};
+  const counts={bevel:[120,65,25,10,3],face:[220,90,40,16,4],middle:[110,44,null,18,4],
+    upper:[140,68,27,10,5],left:[88,54,26,9,3],hidden:[260,110,32,14,7],rear:[90,66,27,11,5]};
+  const tree=xrTree(boxes,counts),budget=67;
+  const settings={...defaultLodSettings(false),splatBudget:budget,viewPriority:true};
+  const select=(volume,values=settings)=>{
+    const out=new Int8Array(tree.leaves),distances=new Float32Array(tree.leaves);
+    const count=selectLevels(tree,{x:0,y:0,z:0},{x:0,y:0,z:-1},values,out,distances,1,0,undefined,volume);
+    return {count,levels:Object.fromEntries(Object.keys(boxes).map(id=>[id,out[xrLeaf(tree,id)]])),distances};
+  };
+  const baseline=select(),bevel=xrLeaf(tree,'bevel');
+  for(const [aspect,roll] of [[.55,0],[.55,.12],[1.5,.12]]){
+    const camera=new THREE.PerspectiveCamera(70,aspect);
+    camera.rotation.z=roll;
+    camera.updateMatrixWorld();
+    const viewport=new StereoCoverage();
+    viewport.update([camera],new THREE.Matrix4());
+    const sample=new THREE.Vector3(0,-.8,-1.55).project(camera);
+    assert.ok(Math.abs(sample.x)<.25&&sample.y<-.5&&sample.y>-1,'the off-axis surface occupies the lower center');
+    assert.ok(viewport.visibleInMono(tree.bounds,bevel*6));
+    const result=select(viewport);
+    assert.ok(result.levels.bevel<baseline.levels.bevel,'the viewport makes a visible bevel competitive');
+    assert.equal(result.levels.face,baseline.levels.face);
+    assert.ok(result.count<=budget);
+    for(const id of ['hidden','rear']){
+      const leaf=xrLeaf(tree,id);
+      assert.equal(viewport.visibleInMono(tree.bounds,leaf*6),false);
+      assert.equal(result.distances[leaf],baseline.distances[leaf]);
+      assert.equal(result.levels[id],4,'offscreen ranges keep coarse coverage');
+    }
+    assert.deepEqual(select(viewport,{...settings,viewPriority:false}),select(undefined,{...settings,viewPriority:false}));
+  }
+});
+
 test('immersive residual budget buys the next available finer level through a sparse chain',()=>{
   const boxes={center:[[-.08,-.1,-.82],[.08,.1,-.64]],sparse:[[-.1,-.09,-1.52],[.1,.09,-1.4]],
     far:[[-.13,-.12,-4.12],[.13,.12,-3.9]],wide:[[7,-1.2,-1],[8,-.5,-.7]]};

@@ -207,12 +207,13 @@ export class SogLodStream {
   // Re-select if the camera moved, settings changed or a file landed, load
   // what is wanted and rebuild the objects that changed; whether the
   // collection is new
-  update(now = performance.now(), headMargin = 0, eyes?: readonly THREE.Camera[], deferUpload = false): boolean {
+  update(now = performance.now(), headMargin = 0, cameras?: readonly THREE.Camera[], deferUpload = false): boolean {
     if (this.disposed || this.paused) {
       return false;
     }
     const s = this.settings;
-    this.stereoCoverage.update(s.coverage.mode === 'guarded-view' && Number.isFinite(headMargin) ? eyes : undefined, this.matrixWorld);
+    const useProjection = s.coverage.mode === 'guarded-view' ? Number.isFinite(headMargin) : s.viewPriority && s.behindPenalty > 1 && cameras?.length === 1;
+    this.stereoCoverage.update(useProjection ? cameras : undefined, this.matrixWorld);
     this.toObject.copy(this.matrixWorld).invert();
     this.eye.setFromMatrixPosition(this.camera.matrixWorld).applyMatrix4(this.toObject);
     this.camera.getWorldDirection(this.forward).transformDirection(this.toObject);

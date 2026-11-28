@@ -30,16 +30,18 @@ export class StereoCoverage {
   private readonly selectedPlanes = this.planes.map(plane => plane.clone());
   private readonly clip = new Matrix4();
   private readonly inverseAsset = new Matrix4();
-  private valid = false;
-  private selectedValid = false;
+  private eyeCount = 0;
+  private selectedEyeCount = 0;
 
-  get active() { return this.valid; }
+  get active() { return this.eyeCount === 2; }
+  get mono() { return this.eyeCount === 1; }
 
   update(cameras: readonly Camera[] | undefined, assetWorld: Matrix4) {
-    this.valid = false;
-    if (cameras?.length !== 2) return;
+    this.eyeCount = 0;
+    if (!cameras || (cameras.length !== 1 && cameras.length !== 2)) return;
+    const count = cameras.length;
     this.inverseAsset.copy(assetWorld).invert();
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < count; i++) {
       const camera = cameras[i];
       const projection = camera.projectionMatrix.elements;
       if (projection[11] !== -1 || projection[15] !== 0) return;
@@ -55,26 +57,47 @@ export class StereoCoverage {
         normal.divideScalar(length);
       }
     }
-    this.valid = true;
+    this.eyeCount = count;
   }
 
   remember() {
-    this.selectedValid = this.valid;
-    if (!this.valid) return;
-    this.planes.forEach((plane, i) => this.selectedPlanes[i].copy(plane));
-    this.eyes.forEach((eye, i) => this.selectedEyes[i].copy(eye));
+    this.selectedEyeCount = this.eyeCount;
+    for (let i = 0; i < this.eyeCount; i++) {
+      this.selectedEyes[i].copy(this.eyes[i]);
+      for (let side = 0; side < 4; side++) this.selectedPlanes[4*i+side].copy(this.planes[4*i+side]);
+    }
   }
 
   changed(degrees: number, travel: number) {
-    if (this.valid !== this.selectedValid) return true;
-    if (!this.valid) return false;
+    if (this.eyeCount !== this.selectedEyeCount) return true;
     const cos = Math.cos(degrees * Math.PI / 180);
-    return this.planes.some((plane, i) => plane.dot(this.selectedPlanes[i]) < cos - 1e-10)
-      || this.eyes.some((eye, i) => eye.distanceToSquared(this.selectedEyes[i]) > travel * travel);
+    for (let i = 0; i < this.eyeCount; i++) {
+      if (this.eyes[i].distanceToSquared(this.selectedEyes[i]) > travel * travel) return true;
+      for (let side = 0; side < 4; side++) {
+        const p = 4*i+side;
+        if (this.planes[p].dot(this.selectedPlanes[p]) < cos - 1e-10) return true;
+      }
+    }
+    return false;
+  }
+
+  // The mono viewport can prioritize nearby ranges but never culls them.
+  // Use the current side planes without the stereo head-motion guard.
+  visibleInMono(bounds: Float32Array, b: number) {
+    if (!this.mono) return false;
+    const eye = this.eyes[0];
+    for (let side = 0; side < 4; side++) {
+      const n = this.planes[side];
+      const x = bounds[b+(n.x >= 0 ? 3 : 0)] - eye.x;
+      const y = bounds[b+(n.y >= 0 ? 4 : 1)] - eye.y;
+      const z = bounds[b+(n.z >= 0 ? 5 : 2)] - eye.z;
+      if (n.x*x + n.y*y + n.z*z < 0) return false;
+    }
+    return true;
   }
 
   outside(bounds: Float32Array, b: number, travel: number) {
-    if (!this.valid) return false;
+    if (!this.active) return false;
     for (let eye = 0; eye < 2; eye++) {
       const origin = this.eyes[eye];
       const x0 = bounds[b] - origin.x, x1 = bounds[b+3] - origin.x;

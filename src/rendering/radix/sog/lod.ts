@@ -237,6 +237,7 @@ const RETAIN_BINS = Math.log(RETAIN_DISTANCE_FACTOR) * BIN_SCALE;
 const histogram = new Float64Array(BINS);
 let logDistances = new Float64Array(0);
 let viewLogDistances = new Float64Array(0);
+let monoForeground = new Uint8Array(0);
 let finestAllowedBand = new Uint8Array(0);
 let omittedLeaves = new Uint8Array(0);
 
@@ -267,7 +268,7 @@ function viewWeight(cosAngle: number): number {
   return 0.10 + 0.25 * Math.max(0, cosAngle) / OUTER_COS;
 }
 
-function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, forward: Vec3Like, nearest: number, penalty: number, stereoFocus: boolean): number {
+function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, forward: Vec3Like, nearest: number, penalty: number, useForwardIntersection: boolean): number {
   const cx = (bounds[b] + bounds[b + 3]) / 2 - eye.x;
   const cy = (bounds[b + 1] + bounds[b + 4]) / 2 - eye.y;
   const cz = (bounds[b + 2] + bounds[b + 5]) / 2 - eye.z;
@@ -297,7 +298,7 @@ function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, 
   // depth. Also sample its three facing planes: the last plane crossed is the
   // actual entry for a hit, and a near miss retains the same soft edge.
   let best = rankAt(Math.max(distance, depth), distance);
-  if (stereoFocus) {
+  if (useForwardIntersection) {
     // A loose region can contain the viewer while the visible face is close.
     // Its incoming faces are behind the viewer, so use the forward exit in
     // that case. Otherwise use the first genuine hit along the head ray.
@@ -360,6 +361,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
   const canTrimCoverage = s.coverage.mode === 'guarded-view' && Number.isFinite(headMargin);
   const stereoPriority = canTrimCoverage && stereo?.active ? stereo : undefined;
   const penalty = Math.max(0, s.behindPenalty - 1);
+  const monoPriority = s.coverage.mode !== 'guarded-view' && s.viewPriority && penalty > 0 && stereo?.mono ? stereo : undefined;
   const logBase = Math.log(Math.max(1e-6, s.baseDistance));
   const logMultiplier = Math.log(Math.max(1.2, s.multiplier));
   // Bins per band step
@@ -371,6 +373,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
   if (s.viewPriority && viewLogDistances.length < leaves) {
     viewLogDistances = new Float64Array(leaves);
   }
+  if (monoPriority && monoForeground.length < leaves) monoForeground = new Uint8Array(leaves);
   if ((s.viewPriority || canTrimCoverage) && finestAllowedBand.length < leaves) {
     finestAllowedBand = new Uint8Array(leaves);
   }
@@ -394,8 +397,11 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     // position - (rangeMin + b - 1) * step
     logDistances[leaf] = (Math.log(Math.max(distance, 1e-6)) - logBase - LOG_MIN) * BIN_SCALE;
     if (s.viewPriority) {
-      let rankDistance = cameraPriorityDistance(bounds, b, eye, forward, nearest, penalty, !!stereoPriority) * fov;
-      if (stereoPriority && nearest * fov < 2 * s.baseDistance && !stereoPriority.outside(bounds, b, 0)) {
+      const near = nearest * fov < 2 * s.baseDistance;
+      const monoVisible = monoPriority && near && monoPriority.visibleInMono(bounds, b);
+      if (monoPriority) monoForeground[leaf] = Number(monoVisible);
+      let rankDistance = cameraPriorityDistance(bounds, b, eye, forward, nearest, penalty, !!stereoPriority || !!monoVisible) * fov;
+      if (monoVisible || stereoPriority && near && !stereoPriority.outside(bounds, b, 0)) {
         // A floor or wall can fill the close viewport while its loose box center
         // points sideways or behind the head. Give that foreground extent a
         // competing rank without giving a large box a zero distance.
@@ -542,9 +548,8 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     total += chains.count[leaf * span + b];
   }
   if (s.viewPriority && penalty > 0 && requested > budget && total < budget && coarsest < budget) {
-    // One large upgrade can stop the fit with space for nearby detail. In VR,
-    // use an affordable step for a visible range; whole-scene selection keeps
-    // the existing preference for finishing ranges at their finest band.
+    // One large upgrade can stop the fit with space for nearby detail. Allow
+    // an affordable intermediate step when the range occupies the view.
     const spare = budget - total;
     const finestThreshold = UNIT_BIN + rangeMin * step;
     const finishes: {leaf: number; level: number; cost: number; score: number}[] = [];
@@ -552,7 +557,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
       const first = leaf * span, selected = out[leaf];
       let level = chains.level[first];
       if (selected <= level || selected === chains.level[first + span - 1]) continue;
-      const visible = stereoPriority && !stereoPriority.outside(bounds, leaf * 6, 0);
+      const visible = (monoPriority && monoForeground[leaf] !== 0) || (stereoPriority && !stereoPriority.outside(bounds, leaf * 6, 0));
       if (visible) {
         // Find the nearest finer available band, including sparse level chains.
         for (let b = span - 2; b > 0; b--) {

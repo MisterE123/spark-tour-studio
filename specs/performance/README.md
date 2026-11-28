@@ -64,7 +64,7 @@ The `Experiemental-Radix-SOGS` branch preserves the fields above and adds an opt
 | --- | --- | --- |
 | method | ewa | Projection method: ewa, 3dgut, htgs or raygs. |
 | sortBits | 24 | Sort key precision: 16, 24 or 32 bits. |
-| sortMode | auto | GPU sorting on WebGPU; CPU worker sorting on the WebGL2 fallback. Explicit cpu/gpu choices are also accepted. |
+| sortMode | auto | Automatic uses GPU sorting on WebGPU and worker sorting on WebGL2. Choose `xr-worker` for background sorting in immersive VR and automatic sorting in the browser. In this mode VR uses an all-direction order with an effective `sortGuard` of 0. Explicit `cpu` and `gpu` remain available. |
 | autoSortDistance / autoSortAngle | 0.05 / 5 | CPU sort movement and turning thresholds. GPU sorting runs each frame. |
 | selectedSplatBudget | 4,000,000 | Selected splats per asset, independent of saved Spark detail targets. A foreground and a splat background each receive this budget. |
 | residentSplatBudget | 16,000,000 | Retained splat-data target per asset; must be at least the selected budget. Required coarse coverage, textures and pending work also consume memory. |

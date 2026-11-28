@@ -8,7 +8,7 @@ const integer=(min,max,value)=>z.number().int().min(min).max(max).default(value)
 const radixFields={
  method:z.enum(['ewa','3dgut','htgs','raygs']).default('ewa'),
  sortBits:z.union([z.literal(16),z.literal(24),z.literal(32)]).default(24),
- sortMode:z.enum(['auto','gpu','cpu']).default('auto'),
+ sortMode:z.enum(['auto','gpu','cpu','xr-worker']).default('auto'),
  autoSortDistance:number(0,5,.05),autoSortAngle:number(0,90,5),
  selectedSplatBudget:integer(50000,32000000,4000000).describe('Selected splat budget per asset. A foreground and splat background each have their own budget.'),
  residentSplatBudget:integer(50000,64000000,16000000).describe('Resident splat target per asset; mandatory coarse coverage, textures and pending work also consume memory.'),
@@ -79,12 +79,16 @@ const common=z.object({
  */
 export function radixRenderSettings(settings,adaptiveScale=1,immersive=false){
  if(!Number.isFinite(adaptiveScale)||adaptiveScale<=0||adaptiveScale>1)throw Error('Automatic detail scale must be greater than zero and at most one.');
- const {lodSelection,...specific}=radixPerformanceSettings(settings),{maxSh,...shared}=common.parse(settings||{});
+ const {lodSelection,sortMode:policy,...specific}=radixPerformanceSettings(settings),{maxSh,...shared}=common.parse(settings||{});
  const automatic=settings?.adaptiveDetail===true;
  const viewPriority=lodSelection==='view'||(lodSelection===undefined&&automatic);
  /** @type {RadixCoveragePolicy} */
  let coverage={mode:'whole-scene'};
  if(automatic&&!immersive&&adaptiveScale<1)coverage={mode:'whole-scene-with-allowance',authoredBudget:specific.selectedSplatBudget};
  if(automatic&&immersive&&lodSelection!=='distance'&&specific.lodBehindPenalty>1)coverage={mode:'guarded-view'};
- return {...specific,...shared,maxShDegree:maxSh,coverage,viewPriority,selectedSplatBudget:Math.max(1,Math.floor(specific.selectedSplatBudget*adaptiveScale))};
+ // Radix's unguarded worker order covers every direction. The eyes still
+ // reproject it each XR frame while the next order is being prepared.
+ const asyncXR=immersive&&policy==='xr-worker';
+ const sortMode=policy==='xr-worker'?(immersive?'cpu':'auto'):policy;
+ return {...specific,...shared,sortMode,sortGuard:asyncXR?0:specific.sortGuard,maxShDegree:maxSh,coverage,viewPriority,selectedSplatBudget:Math.max(1,Math.floor(specific.selectedSplatBudget*adaptiveScale))};
 }

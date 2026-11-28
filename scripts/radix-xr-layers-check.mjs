@@ -73,7 +73,7 @@ state.visibility=value=>{
  session.visibilityState=value;
  session.dispatchEvent(new Event('visibilitychange'));
 };
-state.readNative=async()=>{
+state.readNative=async(full=false)=>{
  const {texture,textureWidth:width,textureHeight:height}=state.layers.at(-1),device=runtime.renderer.backend.device;
  const bytesPerRow=Math.ceil(width*4/256)*256;
  const eyeBytes=bytesPerRow*height,buffer=device.createBuffer({size:eyeBytes*2,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
@@ -83,7 +83,15 @@ state.readNative=async()=>{
   device.queue.submit([encoder.finish()]);
   await buffer.mapAsync(GPUMapMode.READ);
   const pixels=new Uint8Array(buffer.getMappedRange());
-  return [0,1].map(eye=>Array.from(pixels.slice(eye*eyeBytes+(height-10)*bytesPerRow+10*4,eye*eyeBytes+(height-10)*bytesPerRow+10*4+4)));
+  return [0,1].map(eye=>{
+   if(!full){const offset=eye*eyeBytes+(height-10)*bytesPerRow+10*4;return Array.from(pixels.slice(offset,offset+4));}
+   const copy=new Uint8Array(width*height*4);
+   for(let row=0;row<height;row++){
+    const offset=eye*eyeBytes+row*bytesPerRow;
+    copy.set(pixels.subarray(offset,offset+width*4),row*width*4);
+   }
+   return {width,height,pixels:copy};
+  });
  }finally{buffer.destroy();}
 };
 state.identity={renderer:runtime.renderer,manager:runtime.renderer.xr,camera:runtime.camera,rig:runtime.rig,array:runtime.renderer.xr.getCamera(),canvas:runtime.renderer.domElement};
@@ -167,11 +175,134 @@ await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.wor
 if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);process.exit(0);}
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
- const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1';
- const software=nativeResume?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1';
+ const software=nativeResume||asyncOrder?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
  const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
- if(nativeResume){
+ if(asyncOrder){
+  report.hardwareBoundary='synthetic session and XRGPUBinding; actual WebGPU projection textures, Radix and background sort worker';
+  page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(url+'index.html?native&multiview=0');await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
+  await page.evaluate(async()=>{
+   const r=test.runtime;
+   if(!test.capabilities.nativeWebGPU)throw Error('This test requires the real WebGPU backend');
+   r.renderer.backend.device.addEventListener('uncapturederror',event=>test.errors.push(event.error.message));
+   r.applyPerformance({...r.performanceSettings,adaptiveDetail:false,radix:{...r.performanceSettings.radix,sortMode:'xr-worker',sortGuard:1}});
+   if(r.backend.node.sortMode!=='gpu')throw Error('The XR-worker preset must keep GPU sort on desktop');
+   await r.enterXR();
+   r.rig.position.set(0,0,0);r.rig.rotation.set(0,0,0);
+   const node=r.backend.node;
+   if(node.sortMode!=='cpu'||node.objectParams.sortGuard!==0||!node.sortWorker)throw Error('Fixture requires real all-angle CPU worker ordering');
+   r.mesh.position.set(0,0,-3);r.mesh.updateMatrixWorld(true);
+   const rear=r.backend.createAsset(new URL('second-scan/lod-meta.json',location.href).href,{maxSh:0,onProgress(){},onError(error){test.errors.push(String(error));}});
+   rear.position.set(.55,0,3);r.content.add(rear);rear.updateMatrixWorld(true);
+   test.orderProbe={node,rear};
+  });
+  await page.waitForFunction(()=>{
+   test.tick();
+   const {node,rear}=test.orderProbe,r=test.runtime;
+   return rear.stats.shown>0&&r.backend.stats.loading===0&&node.collection.count===256&&node.view?.order?.collection===node.collection&&node.view.order.visible===node.collection.count;
+  });
+  await page.evaluate(async()=>{
+   test.attach();test.event('squeezestart');test.tick(4);
+   if(!test.runtime.hud.visible)throw Error('The headset menu must be visible during the order delay');
+   test.orderProbe.bench=()=>{
+    const r=test.runtime,{node}=test.orderProbe,left=test.controls[0],order=node.view.order,count=r.backend.stats.frames;
+    const measures=[];
+    for(let frame=0;frame<12;frame++){
+     const yaw=(frame+1)*Math.PI/12;
+     test.orientation.set(0,Math.sin(yaw/2),0,Math.cos(yaw/2));
+     left.pose.setPosition(test.head.clone().set(-.28+frame*.012,1.3,-.35).applyQuaternion(test.orientation));
+     const start=performance.now();
+     test.tick();
+     const eyes=r.renderer.xr.getCamera().cameras;
+     measures.push({frames:r.backend.stats.frames-count,time:performance.now()-start,order:node.view.order===order,left:eyes[0].matrixWorld.elements[0],right:eyes[1].matrixWorld.elements[0],drawn:r.backend.stats.visible,hud:r.hud.matrixWorld.elements[12],hudVisible:r.hud.visible});
+    }
+    return measures;
+   };
+   test.orderProbe.baseline=test.orderProbe.bench();
+   const overlay=test.runtime.overlay;
+   overlay.visible=false;test.tick();test.orderProbe.reference=await test.readNative(true);overlay.visible=true;
+   test.orientation.identity();test.tick();
+  });
+  await page.evaluate(()=>{
+   const {node}=test.orderProbe,realSort=node.sortKeys.bind(node);
+   test.orderProbe.calls=0;
+   node.sortKeys=async(...args)=>{
+    const call=++test.orderProbe.calls;
+    const sorted=await realSort(...args);
+    if(call===1)await new Promise(resolve=>{test.orderProbe.release=resolve;});
+    return sorted;
+   };
+   node.view.requestSort();
+   test.tick();
+  });
+  await page.waitForFunction(()=>!!test.orderProbe.release);
+  await page.evaluate(()=>{
+   const r=test.runtime,{node}=test.orderProbe;
+   const incoming=r.backend.createAsset(new URL('scan/lod-meta.json?incoming=1',location.href).href,{maxSh:0,onProgress(){},onError(error){test.errors.push(String(error));}});
+   incoming.position.set(2.5,0,3);r.content.add(incoming);incoming.updateMatrixWorld(true);
+   test.orderProbe.incoming=incoming;
+   test.orderProbe.oldCollection=node.view.order.collection;
+  });
+  await page.waitForFunction(()=>{
+   test.tick();
+   const {node,incoming,oldCollection}=test.orderProbe;
+   return incoming.stats.shown>0&&node.collection!==oldCollection&&node.view.order?.collection===oldCollection;
+  });
+  report.asyncOrder=await page.evaluate(async()=>{
+   const r=test.runtime,{node}=test.orderProbe;
+   const order=node.view.order,collection=node.collection;
+   const measures=test.orderProbe.bench();
+   r.overlay.visible=false;test.tick();const projection=await test.readNative(true);
+   node.visible=false;test.tick();test.before=await test.readNative(true);node.visible=true;r.overlay.visible=true;
+   // Read the saved frame's splats against the same camera with just splats hidden.
+   const changed=projection.map((eye,index)=>{
+    const background=test.before[index].pixels;
+    let count=0;
+    for(let i=0;i<eye.pixels.length;i+=4){
+     if(Math.abs(eye.pixels[i]-background[i])+Math.abs(eye.pixels[i+1]-background[i+1])+Math.abs(eye.pixels[i+2]-background[i+2])>25)count++;
+    }
+    return count;
+   });
+   const baselineDelta=projection.map((eye,index)=>{
+    const reference=test.orderProbe.reference[index].pixels;
+    let count=0;
+    for(let i=0;i<eye.pixels.length;i+=4){
+     const pixel=i/4,x=(pixel%eye.width)/eye.width,y=Math.floor(pixel/eye.width)/eye.height;
+     if(x<.25||x>.75||y<.25||y>.75)continue;
+     if(Math.abs(eye.pixels[i]-reference[i])+Math.abs(eye.pixels[i+1]-reference[i+1])+Math.abs(eye.pixels[i+2]-reference[i+2])>25)count++;
+    }
+    return count;
+   });
+   const stillHeld=!!test.orderProbe.release;
+   test.orderProbe.release();test.orderProbe.release=null;
+   return {baseline:test.orderProbe.baseline,measures,changed,baselineDelta,stillHeld,workerCalls:test.orderProbe.calls,ordered:order.visible,oldCollection:order.collection.count,streamedCollection:collection.count,errors:test.errors};
+  });
+  const result=report.asyncOrder;
+  assert.equal(result.workerCalls,1);assert.ok(result.stillHeld);
+  assert.equal(result.ordered,result.oldCollection);
+  assert.ok(result.baseline.every(frame=>frame.drawn===result.ordered),'the matched baseline must draw the same retained collection');
+  assert.ok(result.streamedCollection>result.oldCollection,'the arriving streamed asset was queued while the previous order was held');
+  assert.ok(result.measures.every((frame,index)=>frame.frames===index+1&&frame.order&&frame.drawn===result.ordered&&Math.abs(frame.left-Math.cos((index+1)*Math.PI/12))<1e-6&&Math.abs(frame.right-frame.left)<1e-6));
+  assert.ok(result.changed.every(count=>count>20),'both eyes draw previously rear-facing splats with the old all-angle order: '+JSON.stringify(result.changed));
+  assert.deepEqual(result.baselineDelta,[0,0],'holding the worker result introduces no central pixel differences at the same final camera pose');
+  assert.ok(result.measures.every(frame=>frame.hudVisible)&&new Set(result.measures.map(frame=>frame.hud.toFixed(4))).size>8,'tracked wrist UI continues to move during ordering and streaming');
+  await page.waitForFunction(()=>{
+   test.tick();
+   const {node,oldCollection}=test.orderProbe;
+   return node.view.order?.collection===node.collection&&node.collection!==oldCollection;
+  });
+  result.appliedAfterRelease=await page.evaluate(()=>test.orderProbe.node.view.order.visible);
+  assert.equal(result.appliedAfterRelease,result.streamedCollection);
+  result.desktopSortAfterExit=await page.evaluate(async()=>{
+   const r=test.runtime;await r.renderer.xr.getSession().end();return r.backend.node.sortMode;
+  });
+  assert.equal(result.desktopSortAfterExit,'gpu');
+  assert.deepEqual(result.errors,[]);assert.deepEqual(errors,[]);
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log('PASS stereo projection during delayed CPU sort. '+output);
+ }else if(nativeResume){
   page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url+'index.html?native');await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
   assert.ok(await page.evaluate(()=>test.capabilities.nativeWebGPU),'the browser must run the actual WebGPU backend');

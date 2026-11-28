@@ -199,3 +199,16 @@ test('viewpoint overrides survive project JSON without inherited metadata and re
  for(const radix of [{residentSplatBudget:4000000},{selectedSplatBudget:1000000},{sortMode:'gpu'},{xrResolutionScale:.5},{lodBaseDistance:0},{lodRangeMin:4,lodRangeMax:2}]){const invalid=structuredClone(project);invalid.scenes[0].viewpoints[1].performance={radix};assert.equal(ProjectSchema.safeParse(invalid).success,false);}
  const schema=JSON.parse(await fs.readFile(new URL('../specs/performance/viewpoint.schema.json',import.meta.url),'utf8'));assert.deepEqual(schema,z.toJSONSchema(ViewpointPerformanceSettingsSchema,{io:'input'}));assert.equal(JSON.stringify(schema).includes('"default"'),false);
 });
+
+test('VR background sorting reprojects an all-direction worker order and keeps the flat preset intact',()=>{
+ const settings=PerformanceSettingsSchema.parse({radix:{sortMode:'xr-worker',sortGuard:1.6,selectedSplatBudget:700000}});
+ const stored=presetFile({name:'Background sort',settings}).settings;
+ const flat=radixRenderSettings(stored),xr=radixRenderSettings(stored,1,true);
+ assert.equal(flat.sortMode,'auto');assert.equal(flat.sortGuard,1.6);
+ assert.equal(xr.sortMode,'cpu');assert.equal(xr.sortGuard,0);assert.equal(xr.selectedSplatBudget,700000);
+ assert.equal(stored.radix.sortMode,'xr-worker');assert.equal(stored.radix.sortGuard,1.6);
+ for(const policy of ['auto','cpu','gpu']){
+  const explicit=radixRenderSettings({radix:{sortMode:policy,sortGuard:1.6}},1,true);
+  assert.equal(explicit.sortMode,policy);assert.equal(explicit.sortGuard,1.6);
+ }
+});

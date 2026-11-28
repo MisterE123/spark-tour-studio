@@ -284,12 +284,13 @@ export class RadixBackend implements SplatBackend {
  hasPresented(asset:SplatAssetGroup){return this.presented.has(asset as RadixAsset)&&asset.stats.phase!=='error'&&asset.stats.phase!=='disposed';}
  applySettings(values:Partial<RadixRenderSettings>){
   if(this.dead)return;
-  this.settings={...this.settings,...values};const s=this.settings;
+  const previous=this.settings;this.settings={...previous,...values};const s=this.settings;
   s.selectedSplatBudget=Math.round(finite(s.selectedSplatBudget,1,32_000_000,DEFAULTS.selectedSplatBudget));s.residentSplatBudget=Math.round(finite(s.residentSplatBudget,1000,64_000_000,DEFAULTS.residentSplatBudget));
   this.node.method=s.method;this.node.sortBits=s.sortBits;this.node.sortMode=s.sortMode==='cpu'?'cpu':this.stats.backend==='webgpu'?'gpu':'cpu';
   this.node.autoSort={distance:s.autoSortDistance,angle:THREE.MathUtils.degToRad(s.autoSortAngle)};
   Object.assign(this.node.params,{minAlpha:s.minAlpha,maxStdDev:s.maxStdDev});
   Object.assign(this.node.objectParams,{minPixelRadius:s.minPixelRadius,maxPixelRadius:s.maxPixelRadius,minContribution:s.minContribution,blurAmount:s.blurAmount,preBlurAmount:s.preBlurAmount,sortGuard:s.sortGuard,maxShDegree:s.maxShDegree});
+  if(this.node.sortMode==='cpu'&&(previous.minAlpha!==s.minAlpha||previous.sortGuard!==s.sortGuard))this.node.requestSort();
   if(!this.renderer.xr.isPresenting)this.renderer.setPixelRatio(Math.min(devicePixelRatio,s.pixelRatio));
   for(const asset of this.assets)asset.applySettings(s);
   this.refreshCoarseCoverage();

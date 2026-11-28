@@ -38,7 +38,7 @@ import {ViewNavigation,listedViewpoints,sceneThumbnail} from '../shared/viewpoin
 import {ViewGeometry} from './view-geometry';
 import {WalkingRoutes} from './walking-routes';
 import type {IconName} from './material-symbols';
-import {modeName,modeIcon,tourSections} from './tour-navigation';
+import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
 
 export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
@@ -83,6 +83,7 @@ export class TourRuntime {
  showViewpoints=false;swapSticks=false;xrFly=false;onViewpoint=(id:string)=>{};
  private bubbleOcclusion=new WeakMap<THREE.Object3D,{at:number;eye:THREE.Vector3;point:THREE.Vector3;hidden:boolean;blockedCount:number}>();private occlusionCursor=0;
  private bubbleColliderRealignment?:Promise<void>;
+ private preferredMode?:Mode;
  private movementMode:Mode='jumps';
  get mode(){return this.movementMode;}
  set mode(mode:Mode){if(mode===this.movementMode)return;this.movementMode=mode;this.clearBubbleOcclusion();}
@@ -218,7 +219,7 @@ export class TourRuntime {
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const previousMode=this.mode,token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=s.modes.includes(previousMode)?previousMode:s.modes.includes('jumps')?'jumps':s.modes[0]||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(s.collider?1:0);let completed=0;const progress=(phase:string)=>{if(token!==this.generation||this.dead)return;const reference=sceneThumbnail(s)||this.project?.cover||'',fallback=this.project?.cover||'',resolve=(value:string)=>{try{return value?new URL(value,this.base).href:'';}catch{return '';}};this.setLoading({sceneId:id,name:s.name,cover:resolve(reference),fallbackCover:resolve(fallback),phase,completed,total});};progress('Reading scene…');this.scene.getObjectByName('empty-grid')!.visible=false;apply(this.content,s.transform);this.bubbles.position.copy(this.content.position);this.bubbles.quaternion.copy(this.content.quaternion);this.bubbles.scale.copy(this.content.scale);this.viewMarkers.position.copy(this.content.position);this.viewMarkers.quaternion.copy(this.content.quaternion);this.viewMarkers.scale.copy(this.content.scale);
+  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(s.collider?1:0);let completed=0;const progress=(phase:string)=>{if(token!==this.generation||this.dead)return;const reference=sceneThumbnail(s)||this.project?.cover||'',fallback=this.project?.cover||'',resolve=(value:string)=>{try{return value?new URL(value,this.base).href:'';}catch{return '';}};this.setLoading({sceneId:id,name:s.name,cover:resolve(reference),fallbackCover:resolve(fallback),phase,completed,total});};progress('Reading scene…');this.scene.getObjectByName('empty-grid')!.visible=false;apply(this.content,s.transform);this.bubbles.position.copy(this.content.position);this.bubbles.quaternion.copy(this.content.quaternion);this.bubbles.scale.copy(this.content.scale);this.viewMarkers.position.copy(this.content.position);this.viewMarkers.quaternion.copy(this.content.quaternion);this.viewMarkers.scale.copy(this.content.scale);
   let unsupported=false;
   try{
    // Opening a project never requires every retained source to be renderable.
@@ -241,8 +242,7 @@ export class TourRuntime {
    else await this.setBackground(background);
    if(token!==this.generation||this.dead)return;
    if(s.background?.type&&s.background.type!=='solid')completed++;if(this.editing||this.mode!=='jumps')await this.loadInitialCollider(s.id,token,progress);if(this.active?.collider)completed++;if(token!==this.generation||this.dead)return;progress('Opening scene…');
-   this.rebuildHotspots();if(!this.editing)this.audio.setScene(s.audio,this.base);this.jump(viewpoint||s.entry,false,true);this.report('');const available=s.modes;
-   const mode=available.includes(previousMode)?previousMode:available.includes('jumps')?'jumps':available[0];
+   this.rebuildHotspots();if(!this.editing)this.audio.setScene(s.audio,this.base);this.jump(viewpoint||s.entry,false,true);this.report('');
    if(mode==='jumps'){this.mode=mode;this.onMode(mode);this.refreshHud();}
    else if(mode){
     // Reinitialize physics even when the mode name is unchanged. Explicit scene-link
@@ -401,7 +401,7 @@ export class TourRuntime {
   const loading=scene.collider?this.loadCollider(scene,token):Promise.resolve(),request=this.colliderGeneration,current=()=>token===this.generation&&request===this.colliderGeneration&&!this.dead;
   this.colliderTransition=(async()=>{
    try{await loading;if(!current())return;if(this.statusScope==='navigation')this.report('');
-    if(this.mode==='explore'&&!this.status){if(this.world){this.setMode('explore',true,false);await this.modeTransition;}else{const mode=this.active?.modes.find(mode=>mode!=='explore');if(mode)this.setMode(mode);}}
+    if(this.mode==='explore'&&!this.status){if(this.world){this.setMode('explore',true,false);await this.modeTransition;}else{const mode=orderedModes(this.active?.modes).find(mode=>mode!=='explore');if(mode)this.setMode(mode,true);}}
    }catch(error){if(!current())return;this.clearCollider();this.colliderFailure=error instanceof Error?error.message:String(error);this.report('Collision mesh: '+this.colliderFailure,true,'navigation');}
    finally{if(current())this.colliderLoading=false;}
   })();
@@ -476,7 +476,7 @@ export class TourRuntime {
   if(mode!=='jumps'&&this.active.collider&&!this.world&&!this.editing&&!prepared){this.modeTransition=this.prepareColliderMode(mode,reset,walkingStart);return;}
   if(this.pagedCollider&&!this.editing&&mode!=='jumps'&&!prepared){this.modeTransition=this.prepareMovement(mode,reset,walkingStart);return;}
   if(mode==='jumps'){++this.modeRequest;this.preparingMode=false;this.pagedCollider?.setPaused(!this.editing);}
-  if(mode===this.mode&&!reset){this.report('');this.refreshHud();return;}
+  if(mode===this.mode&&!reset){this.preferredMode=mode;this.report('');this.refreshHud();return;}
   if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.pointerMove.set(0,0,0);this.stopFlight();this.walking.reset();this.walkCamera.reset();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();this.jumpRequested=false;this.navigator?.takeControl();
   const previousView=this.currentViewpoint;
   if(mode==='explore'){
@@ -490,6 +490,7 @@ export class TourRuntime {
    this.syncXRScale('');const eye=this.trackedHeadPosition();this.crouched=false;this.capsule?.setShape(new RAPIER.Capsule(.6,.25));this.velocityY=0;this.lastSafeHead=undefined;
    const destination=this.world?nearbyFlyPosition(this.world,eye,this.capsule,p=>this.editing||this.allowedPosition(p,0,this.flyRadius),this.flyRadius):eye;if(!destination&&this.world){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Drone.',true,'navigation');return;}if(destination)this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
   }else{this.updateCrouch(false,true);this.velocityY=0;this.lastSafeHead=undefined;}
+  if(!reset)this.preferredMode=mode;
   this.mode=mode;this.syncCollisionActivity();this.onMode(mode);this.report('');
   if(mode==='jumps'){const remembered=this.lastViewpoints.get(this.active.id),target=this.active.viewpoints.find(p=>p.id===remembered)||this.active.viewpoints.find(p=>p.id===this.active!.entry)||this.active.viewpoints[0];if(target)this.jump(target.id);}
   this.refreshHud();
@@ -816,7 +817,7 @@ export class TourRuntime {
 Your tour will stay open in the browser.`,1.65,.65);text.position.y=.3;this.hud.add(text);this.button('Stay in VR',-.25,()=>{this.confirmExit=false;this.refreshHud();},1.65,0,'rgba(0,0,0,.22)','head_mounted_device');this.button('Confirm: exit VR',-.55,()=>void this.exitXR(),1.65,0,'rgba(80,16,10,.35)','close');return;}
   const tabs=(['move','scenes',...(this.active?.modes.includes('jumps')?['views' as const]:[]),'options'] as const);if(this.menuTab==='views'&&!this.active?.modes.includes('jumps'))this.menuTab='move';for(const [i,tab] of tabs.entries())this.button(tourSections[tab],.64,()=>{this.menuTab=tab;this.menuPage=0;this.refreshHud();},.43,(i-(tabs.length-1)/2)*.45,this.menuTab===tab?'rgba(255,255,255,.22)':'rgba(255,255,255,.08)');
   if(this.status){const message=panel(this.status,1.65,.42,'rgba(50,30,0,.35)','error');message.position.y=.28;this.hud.add(message);this.button('Retry scene',-.06,()=>{if(this.active)void this.selectScene(this.active.id);},1.65,0,'rgba(0,0,0,.22)','refresh');this.button('Choose another scene',-.34,()=>{this.menuTab='scenes';this.status='';this.refreshHud();},1.65,0,'rgba(0,0,0,.22)','image_arrow_up');}
-  else if(this.menuTab==='move'){const modes=this.active?.modes||[];modes.forEach((mode,index)=>this.button(modeName[mode],.3-index*.26,()=>{this.setMode(mode);this.menuOpen=false;this.refreshHud();},1.65,0,mode===this.mode?'rgba(0,0,0,.42)':'rgba(0,0,0,.22)',modeIcon[mode]));const help=panel(this.mode==='jumps'?`Left stick: move along authored view
+  else if(this.menuTab==='move'){const modes=orderedModes(this.active?.modes);modes.forEach((mode,index)=>this.button(modeName[mode],.3-index*.26,()=>{this.setMode(mode);this.menuOpen=false;this.refreshHud();},1.65,0,mode===this.mode?'rgba(0,0,0,.42)':'rgba(0,0,0,.22)',modeIcon[mode]));const help=panel(this.mode==='jumps'?`Left stick: move along authored view
 Right stick: turn in place
 Trigger: select bubbles
 Grip: menu`:`Hold trigger: aim teleport · release: move

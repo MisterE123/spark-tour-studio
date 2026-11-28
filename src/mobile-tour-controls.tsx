@@ -3,7 +3,7 @@ import type {Mode,Project,TourScene,Viewpoint} from './model';
 import {listedViewpoints} from '../shared/viewpoints.mjs';
 import {Icon,IconButton} from './icons';
 import {TourIdentity,TourFooter,brandUrl} from './tour-branding';
-import {modeName,modeIcon,tourSections} from './tour-navigation';
+import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
 import {resolveBranding} from '../shared/branding.mjs';
 import './mobile-tour-controls.css';
 
@@ -40,7 +40,7 @@ export function MobileTourControls({project,scene,view,mode,open,onOpen,onClose,
     <div className="mobile-tour-menu-scroll">
      <label className="field"><span>{tourSections.scenes}</span><select aria-label={tourSections.scenes} value={scene?.id||''} onChange={event=>act(()=>onScene(event.target.value))}>{project.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
      <h3 className="mobile-menu-label">{tourSections.move}</h3>
-     <div className="mobile-mode-choice" role="group" aria-label="Movement mode" data-guide="modes">{scene?.modes.map(m=><button key={m} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>act(()=>onMode(m))}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>
+     <div className="mobile-mode-choice" role="group" aria-label="Movement mode" data-guide="modes">{orderedModes(scene?.modes).map(m=><button key={m} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>act(()=>onMode(m))}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>
      <nav className="mobile-tour-actions" aria-label="Tour tools">
       <button aria-haspopup="dialog" onClick={()=>{const opener=trigger.current;if(opener)act(()=>onSettings(opener));}}><Icon name="settings"/>{tourSections.options}</button><button onClick={()=>act(onHelp)}><Icon name="help"/>Tour help</button>
       {onXR&&<button onClick={()=>act(onXR)}><Icon name="head_mounted_device"/>Enter VR</button>}

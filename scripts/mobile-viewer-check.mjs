@@ -147,6 +147,23 @@ try{
  checks.push('Desktop: icon-only Home, grouped navigation, scene and viewpoint actions, Settings focus, Escape and outside dismissal, scene interaction resumes');console.log('PASS '+checks.at(-1));
  await desktop.close();
 
+ {
+  const context=await browser.newContext({viewport:{width:1280,height:800}});
+  try{
+   const page=await context.newPage(),tour=structuredClone(project);
+   tour.scenes[0].modes=['fly','explore'];
+   tour.scenes[1].modes=['fly','jumps','explore'];tour.scenes[1].collider='floor.glb';
+   await serveFixture(page,tour);await page.goto(url);
+   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+   const modes=page.getByRole('group',{name:'Movement mode'}),scenes=page.getByRole('combobox',{name:'Scenes'});
+   const at=(id,mode)=>page.waitForFunction(([id,mode])=>window.tourRuntime?.active?.id===id&&window.tourRuntime?.ready&&window.tourRuntime?.mode===mode,[id,mode]);
+   await at('a','explore');await expect(modes.getByRole('button')).toHaveText(['Walk','Drone']);
+   await scenes.selectOption('b');await at('b','jumps');await expect(modes.getByRole('button')).toHaveText(['Viewpoints','Walk','Drone']);
+   await modes.getByRole('button',{name:'Drone',exact:true}).click();await at('b','fly');
+   await scenes.selectOption('a');await at('a','fly');
+   checks.push('Visitor mode preference, Walk fallback, and explicit Drone across scenes');
+  }finally{await context.close();}
+ }
  for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],['unsupported',true]]){
   const context=await browser.newContext(mobile?{viewport:{width:390,height:844},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}});
   await context.addInitScript(configuration=>{

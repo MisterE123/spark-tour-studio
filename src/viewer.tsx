@@ -17,7 +17,7 @@ import {Icon,IconButton,InspectorSection} from './icons';
 import {TourDirectory} from './tour-directory';
 import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
-import {modeName,modeIcon,tourSections} from './tour-navigation';
+import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
 import './style.css';
 
 const homeHosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};
@@ -99,7 +99,7 @@ function Viewer(){
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
- const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{current?.modes.map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
+ const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
  const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
  return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={setRt} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {!started?<section className="title-screen">

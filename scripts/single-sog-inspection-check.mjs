@@ -65,7 +65,16 @@ try{
  });
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',route=>{if(route.request().url().startsWith(url))return route.continue();external.push(route.request().url());return route.abort();});
- await page.goto(url+'?diagnostics=1');await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+ await page.goto(url+'?diagnostics=1');
+ const search=page.getByRole('searchbox',{name:'Search tour contents'}),categories=page.getByRole('group',{name:'Search category'});
+ await search.fill('Small sculpture');
+ const results=page.getByRole('button',{name:'Go to bubble: Small sculpture',exact:true});
+ await results.first().waitFor();assert.equal(await results.count(),2);
+ assert.equal(await categories.getByRole('button',{name:'All',exact:true}).getAttribute('aria-pressed'),'true');
+ await categories.getByRole('button',{name:'Scenes',exact:true}).click();
+ await results.first().waitFor({state:'hidden'});await search.fill('');
+ assert.equal(await categories.getByRole('button',{name:'Scenes',exact:true}).getAttribute('aria-pressed'),'true');
+ await page.getByRole('button',{name:'Enter tour',exact:true}).click();
  await page.waitForFunction(()=>window.tourRuntime?.ready);
  await page.evaluate(fallback=>{
   const r=window.tourRuntime;

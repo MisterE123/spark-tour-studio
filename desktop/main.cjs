@@ -22,7 +22,7 @@ async function registerSource(owner,info,filename,prefix='imports/'+crypto.rando
 function requireIdleImports(){if(imports?.hasWork()||imports?.active)throw Error("Finish or cancel scene imports first.");}
 const {convertPly}=require('./converter.cjs');
 const {convertPlyToSogs,conversionOptions}=require('./sogs-converter.cjs');
-const {sogFiles}=require('./sogs.cjs');
+const {sogFiles,describeArchive}=require('./sogs.cjs');
 const sogsTools=app.isPackaged?path.join(process.resourcesPath,'sogs-tools'):path.join(__dirname,'..','sogs-tools');
 const dist=app.isPackaged?path.join(process.resourcesPath,'viewer'):path.join(__dirname,'..','dist');
 const sceneImportFilters={
@@ -47,9 +47,13 @@ app.whenReady().then(async()=>{
    const abort=new AbortController(),archiveOnly=input.kind==='sog';
    task={cancel:()=>{cancelled=true;abort.abort();},promise:(async()=>{
     progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
-    await sogFiles(input.source,{signal:abort.signal,archiveOnly});
+    const graph=await sogFiles(input.source,{signal:abort.signal,archiveOnly});
     const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};
-    return registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
+    const ref=await registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
+    if(graph.bytes!==undefined)progress(describeArchive(graph));
+    else if(graph.format==='sog-lod')progress(`Validated ${graph.lodLevels} detail levels and their companion files.`);
+    else progress('Validated SOG metadata and its companion textures.');
+    return ref;
    })()};
   }
   // Kept for future Radix RAD parity, but no new RAD job can be queued below.

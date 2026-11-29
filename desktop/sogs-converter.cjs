@@ -5,7 +5,7 @@ const {spawn}=require('node:child_process');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {contained}=require('./server.cjs');
-const {sogFiles}=require('./sogs.cjs');
+const {sogFiles,describeArchive}=require('./sogs.cjs');
 function conversionOptions(value={}){
  const format=value.format??'streamed',compute=value.compute??'auto',maxSh=value.maxSh??3,iterations=value.iterations??10;
  if(!['streamed','single'].includes(format)||!['auto','cpu','gpu'].includes(compute)||!Number.isInteger(maxSh)||maxSh<0||maxSh>3||!Number.isInteger(iterations)||iterations<1||iterations>100)throw Error('Invalid SOG conversion settings.');
@@ -46,7 +46,7 @@ function convertPlyToSogs({source,projectRoot,tools,progress=()=>{},...value}){
   await fs.mkdir(path.dirname(destination),{recursive:true});check();await fs.rename(attemptDir,destination);promoted=true;
   await fs.rm(staging,{recursive:true,force:true});check();
   const methods=report?.levels?.filter(level=>level.method!=='original').map(level=>level.method)||[],method=[...new Set(methods)].join('/'),backend=report?.effective?.compute;
-  progress((single?'Validated, single-file SOG scene ready':'Validated, streamable SOG scene ready')+(backend?' · '+(backend==='webgpu'?'WebGPU':'CPU')+(method?' '+method:''):'')+'.');return relative+'/'+filename;
+  progress((single?'Validated, single-file SOG scene ready':'Validated, streamable SOG scene ready')+(backend?' · '+(backend==='webgpu'?'WebGPU':'CPU')+(method?' '+method:''):'')+(single?' · '+describeArchive(graph):'')+'.');return relative+'/'+filename;
  }catch(error){await log?.close().catch(()=>{});try{await fs.mkdir(path.join(root,'conversion-logs'),{recursive:true});await fs.copyFile(path.join(promoted?destination:staging,'conversion.log'),path.join(root,'conversion-logs',id+'.log'));}catch{}if(promoted&&contained(root,destination))await fs.rm(destination,{recursive:true,force:true});if(contained(root,staging)&&path.basename(staging)==='.sogs-conversion-'+id)await fs.rm(staging,{recursive:true,force:true});if(abort.signal.aborted)throw Error('PLY conversion cancelled. Original PLY is unchanged.');throw Error(`SOG conversion failed: ${error.message}. Logs are saved under conversion-logs.`);}})();
  return {promise,cancel};
 }

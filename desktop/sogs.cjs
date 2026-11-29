@@ -38,7 +38,7 @@ async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false}={})
  if(!remote(source)){if((await fs.lstat(source)).isSymbolicLink())throw Error('SOG entry files cannot be symbolic links.');source=await fs.realpath(source);}const entry=entryType(source);if(!entry)throw Error('Choose .sog, meta.json or lod-meta.json.');
  if(entry==='archive'){
   if(remote(source)){if(verifyRemote){const response=await fetch(source,{method:'HEAD',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});if(!response.ok)throw Error('SOG request failed: '+response.status);}return {format:'sog',files:[{path:'',source}],count:undefined};}
-  const count=await archiveCount(source,signal);checkAbort(signal);return {format:'sog',count,files:[{path:'',source}]};
+  const info=await archiveInfo(source,signal);checkAbort(signal);return {format:'sog',...info,files:[{path:'',source}]};
  }
  const rootMeta=await json(source,signal),isLod=entry==='lod',lod=isLod?inspectSogLod(rootMeta):undefined,files=new Map([['',{path:'',source}]]),counts=new Map(),destinations=new Map();
  async function add(owner,reference){const item=await companion(source,owner,reference);let relative;
@@ -67,7 +67,7 @@ async function entryDataStart(handle,entry,name,directoryOffset){
  if((await handle.read(localName,0,localName.length,nameOffset)).bytesRead!==nameLength||!localName.equals(nameBytes))throw invalid();
  return start;
 }
-async function archiveCount(source,signal){
+async function archiveInfo(source,signal){
  const handle=await fs.open(source,'r');
  try{
   const stat=await handle.stat();if(!stat.isFile())throw Error('Choose a single-file .sog archive.');if(stat.size>MAX_SOG_FILE_BYTES)throw Error(SOG_FILE_SIZE_ERROR);
@@ -115,7 +115,11 @@ async function archiveCount(source,signal){
    if(!texture||texture.size<12)throw Error('Missing SOG texture: '+file);
    await entryDataStart(handle,texture,fullName,offset);
   }
-  return count;
+  return {count,bytes:stat.size};
  }finally{await handle.close();}
 }
-module.exports={sogFiles,sogKind:kind,textureNames,portableSogName};
+function describeArchive({count,bytes}){
+ const unit=bytes>=1024**2?'MiB':'KiB',size=bytes/(unit==='MiB'?1024**2:1024);
+ return `${count.toLocaleString('en-US')} splats · ${size.toLocaleString('en-US',{maximumFractionDigits:1})} ${unit}`;
+}
+module.exports={sogFiles,sogKind:kind,textureNames,portableSogName,describeArchive};

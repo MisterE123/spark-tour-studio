@@ -33,9 +33,12 @@ for(const [name,bytes] of Object.entries(files)){
 
 let app,page;
 try{
- const args=['--disable-background-timer-throttling','--disable-renderer-backgrounding','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader'];
+ const args=['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-features=CalculateNativeWinOcclusion','--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader'];
  app=await electron.launch({...executable?{executablePath:executable,args}:{args:[path.resolve('.'),...args]},env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000});
  page=await app.firstWindow();page.setDefaultTimeout(30000);
+ // A hidden Electron window may never submit its final composited frame.
+ // Present this fixture without giving it keyboard focus.
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].showInactive());
  page.on('pageerror',error=>result.pageErrors.push(error.message));
  await page.waitForSelector('.studio');
  await page.goto(page.url()+'?diagnostics=1&radixBackend=webgpu-gl');
@@ -107,6 +110,9 @@ try{
  assert.equal(converted.options.format,'single');assert.equal(converted.options.compute,'cpu');
  assert.match(converted.detail,/single-file SOG scene ready · CPU/);
  const gallery=converted.result;
+ assert.match(converted.detail,/256 splats · [\d,.]+ KiB/);
+ await page.getByText('Reuse this SOG',{exact:true}).click();
+ await expect(page.getByLabel('Project path',{exact:true})).toHaveValue(gallery.source);
  assert.match(gallery.source,/\/scene\.sog$/);
  assert.equal((await sogFiles(asset(projectRoot,gallery.source),{archiveOnly:true})).count,256);
  assert.deepEqual((await lastPicker()).filters[0].extensions,['ply']);
@@ -129,6 +135,7 @@ try{
  await expect(page.locator('.canvas-badge')).toContainText('Streamed SOG');
  await choose([standaloneFile]);await menu('Add','Single-file SOG scenes (.sog)');
  const imported=await completed(job=>job.kind==='sog');
+ assert.match(imported.detail,/[\d,]+ splats · [\d,.]+ KiB/);
  assert.match(imported.result.source,/\/Standalone%20Gallery\.sog$/);
  assert.deepEqual((await lastPicker()).filters[0].extensions,['sog']);
  await closeImports();await selectScene(imported.result);await selectScene(gallery);
@@ -172,7 +179,20 @@ try{
   const inspector=page.getByRole('dialog',{name:'Artifact study',exact:true});
   await expect(inspector.getByRole('region',{name:'3D object',exact:true})).toHaveAttribute('data-status','ready',{timeout:60000});
   await expect(inspector.locator('.rich-content strong')).toHaveText(story);
-  await page.screenshot({path:path.join(root,'object-inspector.png')});
+  const box=await inspector.boundingBox();assert.ok(box);
+  const capture=()=>app.evaluate(async({BrowserWindow},rect)=>{
+   const contents=BrowserWindow.getAllWindows()[0].webContents;
+   const capture=await contents.capturePage(rect,{stayHidden:false,stayAwake:true});
+   const bitmap=capture.toBitmap();
+   let objectPixels=0;
+   for(let i=0;i+3<bitmap.length;i+=4){
+    if(bitmap[i+1]>70&&bitmap[i+1]>bitmap[i]+20&&bitmap[i+1]>bitmap[i+2]+20)objectPixels++;
+   }
+   return {objectPixels,png:capture.toPNG().toString('base64')};
+  },{x:Math.floor(box.x),y:Math.floor(box.y),width:Math.floor(box.width),height:Math.floor(box.height)});
+  let image;
+  await expect.poll(async()=>{image=await capture();return image.objectPixels;},{timeout:15000,message:'the green test object is visible in the native compositor'}).toBeGreaterThan(100);
+  await fs.writeFile(path.join(root,'object-inspector.png'),Buffer.from(image.png,'base64'));
   await inspector.getByRole('button',{name:'Close content',exact:true}).click();
   await expect(inspector).toHaveCount(0);await waitScene(gallery.id);
  };
@@ -248,7 +268,7 @@ try{
 }catch(error){
  result.pass=false;result.error=error?.stack||String(error);
  if(page){
-  await page.screenshot({path:path.join(root,'failure.png')}).catch(()=>{});
+  await page.screenshot({path:path.join(root,'failure.png'),timeout:3000}).catch(()=>{});
   result.visibleText=await page.locator('body').innerText().catch(()=>undefined);
  }
  throw error;

@@ -61,6 +61,7 @@ test('the bundled CPU converter queues standalone and streamed outputs and repla
  const copy=path.join(copyRoot,'Scene #100%20 東.SOG');await fs.copyFile(standalone,copy);
  const archive=await sogFiles(copy,{archiveOnly:true});
  assert.equal(archive.count,256);
+ assert.equal(archive.bytes,(await fs.stat(copy)).size);
  assert.equal(archive.files.length,1);
  const contents=unzipSync(await fs.readFile(copy));
  const metadata=JSON.parse(Buffer.from(contents['meta.json']).toString('utf8'));

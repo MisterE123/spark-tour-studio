@@ -1,12 +1,17 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {checkXRViewport} from './check-xr-viewport.mjs';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
 import {zipSync} from 'fflate';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+import {installQuestPoseProbe} from './quest-pose-probe.mjs';
+import {installQuestImageWitness} from './quest-image-witness.mjs';
+import {installQuestImageBurst} from './quest-image-burst.mjs';
+import {findPreMotionReturns} from './quest-pre-motion.mjs';
 
 // Synthetic native session/binding boundary only. The projection textures,
 // production TourRuntime/Radix, common Three XRManager and draw calls are real.
@@ -35,9 +40,10 @@ if(native)globalThis.XRGPUBinding=class {
   layer.texture=this.allocate(layer);
   state.layers.push(layer);
   state.replaceTexture=()=>{const previous=layer.texture;layer.texture=this.allocate(layer);previous.destroy();};
+  state.rotationTextures=()=>[layer.texture,this.allocate(layer),this.allocate(layer)];
   return layer;
  }
- allocate(layer){return this.device.createTexture({size:[layer.textureWidth,layer.textureHeight,2],format:layer.init.colorFormat,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC|GPUTextureUsage.TEXTURE_BINDING});}
+ allocate(layer){return this.device.createTexture({size:[layer.textureWidth,layer.textureHeight,2],format:layer.init.colorFormat,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_DST|GPUTextureUsage.COPY_SRC|GPUTextureUsage.TEXTURE_BINDING});}
  getViewSubImage(layer,view){
   if(state.failAllLayers||(state.failedLayer===layer&&view.eye==='right'))throw new DOMException("Failed to execute 'getViewSubImage' on 'XRGPUBinding': Unable to acquire the WebGPU projection layer texture.",'OperationError');
   if(state.failOneFrame){state.failOneFrame=false;throw new DOMException('Unable to acquire the WebGPU projection layer texture.','OperationError');}
@@ -307,6 +313,52 @@ try{
    const {node,rear}=test.orderProbe,r=test.runtime;
    return rear.stats.shown>0&&r.backend.stats.loading===0&&node.collection.count===256&&node.view?.order?.collection===node.collection&&node.view.order.visible===node.collection.count;
   });
+  report.swapchain=await page.evaluate(async()=>{
+   const r=test.runtime,layer=test.layers.at(-1),textures=test.rotationTextures(),rows=[];
+   const drawAt=yaw=>{
+    test.orientation.set(0,Math.sin(yaw/2),0,Math.cos(yaw/2));
+    test.tick();
+   };
+   const changed=(first,second)=>{
+    let count=0;
+    for(let i=0;i<first.pixels.length;i+=4){
+     const distance=[0,1,2].reduce((sum,c)=>sum+Math.abs(first.pixels[i+c]-second.pixels[i+c]),0);
+     if(distance>25)count++;
+    }
+    return count;
+   };
+   const settings=r.performanceSettings;
+   r.overlay.visible=false;
+   try{
+    for(const sortMode of ['gpu','xr-worker']){
+     r.applyPerformance({...settings,radix:{...settings.radix,sortMode}});
+     const references=[];
+     for(const yaw of [0,Math.PI]){
+      // Give a newly selected ordering mode time to publish before measuring.
+      for(let n=0;n<8;n++){drawAt(yaw);await new Promise(resolve=>setTimeout(resolve,10));}
+      references.push(await test.readNative(true));
+     }
+     const distinct=references[0].map((eye,i)=>changed(eye,references[1][i]));
+     const captures=[];
+     for(let frame=0;frame<9;frame++){
+      const target=frame%3,pose=frame%2;
+      layer.texture=textures[target];drawAt(pose*Math.PI);
+      // Copy each submission's image now; allow all frames to queue before
+      // waiting for readback so an artificial per-frame fence cannot hide lag.
+      captures.push(test.readNative(true).then(eyes=>({target,pose,eyes})));
+     }
+     for(const {target,pose,eyes} of await Promise.all(captures)){
+      rows.push({sortMode,target,pose,distinct,current:eyes.map((eye,i)=>changed(eye,references[pose][i])),old:eyes.map((eye,i)=>changed(eye,references[1-pose][i]))});
+     }
+    }
+   }finally{
+    layer.texture=textures[0];drawAt(0);await r.renderer.backend.device.queue.onSubmittedWorkDone();
+    textures[1].destroy();textures[2].destroy();r.overlay.visible=true;
+   }
+   return rows;
+  });
+  assert.ok(report.swapchain.every(row=>row.distinct.every((delta,i)=>delta>20&&row.current[i]<delta*.1&&row.old[i]>delta*.9)),'both eyes must draw the current heading on every acquired image, including reused images: '+JSON.stringify(report.swapchain));
+  report.viewport=await checkXRViewport(page);
   await page.evaluate(async()=>{
    test.attach();test.event('squeezestart');test.tick(4);
    if(!test.runtime.hud.visible)throw Error('The headset menu must be visible during the order delay');
@@ -399,6 +451,126 @@ try{
   });
   result.appliedAfterRelease=await page.evaluate(()=>test.orderProbe.node.view.order.visible);
   assert.equal(result.appliedAfterRelease,result.streamedCollection);
+  // Install via serialization, just as a remote inspector does. Deliberately
+  // draw one frame using the old left/right view matrices as a positive control.
+  await page.evaluate('globalThis.installPoseProbe=('+installQuestPoseProbe.toString()+'); void 0');
+  report.poseProbe=await page.evaluate(()=>{
+   const r=test.runtime,node=r.backend.node,originalFrame=r.frame,originalDraw=node.onBeforeRender;
+   const orientation=test.orientation.clone(),rigPosition=r.rig.position.clone(),rigRotation=r.rig.quaternion.clone(),rigScale=r.rig.scale.clone();
+   const probe=globalThis.installPoseProbe(r,4);
+   r.rig.scale.setScalar(.5);r.rig.rotation.y=.35;r.rig.position.set(1,2,-1);test.orientation.identity();
+   test.tick();
+   const eyes=r.renderer.xr.getCamera().cameras,previous=eyes.map(eye=>eye.matrixWorldInverse.clone());
+   const measuredDraw=node.onBeforeRender;
+   node.onBeforeRender=function(renderer,scene,camera,...args){
+    camera.cameras.forEach((eye,i)=>eye.matrixWorldInverse.copy(previous[i]));
+    return measuredDraw.call(this,renderer,scene,camera,...args);
+   };
+   test.orientation.set(0,Math.sin(Math.PI/6),0,Math.cos(Math.PI/6));test.head.x+=.1;test.tick();
+   node.onBeforeRender=measuredDraw;test.tick();
+   node.visible=false;test.tick();node.visible=true;
+   test.visibility('hidden');test.tick();test.visibility('visible');
+   const sample=probe.snapshot();probe.uninstall();probe.uninstall();
+   r.rig.position.copy(rigPosition);r.rig.quaternion.copy(rigRotation);r.rig.scale.copy(rigScale);
+   test.head.x-=.1;test.orientation.copy(orientation);test.tick();
+   return {...sample,restored:r.frame===originalFrame&&node.onBeforeRender===originalDraw};
+  });
+  const probe=report.poseProbe;
+  assert.equal(probe.frames.length,4);assert.ok(probe.restored);
+  assert.deepEqual(probe.frames.map(frame=>frame.poseStatus),['sampled','sampled','no-splat-draw','no-tracked-pose']);
+  assert.ok(probe.frames[0].eyes.every(eye=>Math.abs(eye.angleErrorDeg-60)<1e-4&&Math.abs(eye.positionErrorM-.1)<1e-5));
+  assert.ok(probe.frames[1].eyes.every(eye=>eye.angleErrorDeg<1e-4&&eye.positionErrorM<1e-5));
+  assert.ok(probe.frames.every(frame=>frame.intervalMs>0&&frame.durationMs>=0));
+  await page.evaluate('globalThis.installImageWitness=('+installQuestImageWitness.toString()+'); void 0');
+  report.imageWitness=await page.evaluate(async()=>{
+   const r=test.runtime,backend=r.renderer.backend,device=backend.device,layer=test.layers.at(-1);
+   const original=layer.texture,size=[layer.textureWidth,layer.textureHeight,2];
+   const frozen=device.createTexture({size,format:original.format,usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.COPY_SRC});
+   const noRead=device.createTexture({size,format:original.format,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
+   const pose=globalThis.installPoseProbe(r),sampledFrame=r.frame;
+   const initialHeading=test.orientation.clone(),background=r.scene.background,initialOverlay=r.overlay.visible,space=r.renderer.outputColorSpace,tone=r.renderer.toneMapping;
+   r.overlay.visible=false;
+   let replay=false;
+   const copy=(source,destination)=>{const e=device.createCommandEncoder();e.copyTextureToTexture({texture:source},{texture:destination},size);device.queue.submit([e.finish()]);};
+   r.frame=function(...args){const value=sampledFrame.apply(this,args);if(replay)copy(frozen,layer.texture);return value;};
+   const witness=globalThis.installImageWitness(r,pose,{everyFrames:1});
+   const tick=async()=>{test.tick();for(let i=0;i<100&&witness.snapshot().pending;i++)await new Promise(resolve=>setTimeout(resolve,5));if(witness.snapshot().pending)throw Error('projection sample timed out');};
+   try{
+    test.orientation.identity();r.scene.background=background.clone().set('#1b389a');await tick();copy(original,frozen);
+    test.orientation.set(0,1,0,0);r.scene.background=background.clone().set('#a43816');await tick();
+    replay=true;await tick();await tick();replay=false;await tick();
+    layer.texture=noRead;r.renderer.outputColorSpace='srgb-linear';r.renderer.toneMapping=0;await tick();
+    r.renderer.outputColorSpace='srgb';await tick();
+    r.scene.background=background.clone().set('#1b389a');await tick();
+    return witness.snapshot();
+   }finally{
+    witness.uninstall();r.frame=sampledFrame;pose.uninstall();
+    layer.texture=original;r.scene.background=background;r.overlay.visible=initialOverlay;r.renderer.outputColorSpace=space;r.renderer.toneMapping=tone;
+    test.orientation.copy(initialHeading);test.tick();await device.queue.onSubmittedWorkDone();frozen.destroy();noRead.destroy();
+   }
+  });
+  const imageRows=report.imageWitness.rows;
+  assert.deepEqual(imageRows.map(row=>row.status),['sampled','sampled','sampled','sampled','sampled','copy-src-unavailable','sampled','sampled']);
+  for(const i of [6,7]){
+   assert.equal(imageRows[i].stage,'before-output-color-conversion');
+   assert.equal(imageRows[i].projectionReadback,'copy-src-unavailable');
+  }
+  assert.ok(imageRows[6].hashes.every((hash,i)=>hash!==imageRows[7].hashes[i]));
+  for(const index of [2,3]){
+   assert.deepEqual(imageRows[index].hashes,imageRows[0].hashes);
+   assert.equal(imageRows[index].reversionCandidate?.oldFrame,imageRows[0].frame);
+  }
+  for(const index of [0,1,4])assert.equal(imageRows[index].reversionCandidate,undefined);
+  await page.evaluate('globalThis.installImageBurst=('+installQuestImageBurst.toString()+'); void 0');
+  report.imageBurst=await page.evaluate(async()=>{
+   const r=test.runtime,layer=test.layers.at(-1),device=r.renderer.backend.device,original=layer.texture;
+   const size=[layer.textureWidth,layer.textureHeight,2],texture=usage=>device.createTexture({size,format:original.format,usage});
+   const saved=texture(GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST),locked=texture(GPUTextureUsage.RENDER_ATTACHMENT);
+   const heading=test.orientation.clone(),background=r.scene.background,overlay=r.overlay.visible;
+   const pose=globalThis.installPoseProbe(r,8),sampledFrame=r.frame;let index=0;
+   const flashes=[131,371],midFlashes=[211,212,215];
+   const middle=texture(GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST);
+   r.frame=function(...args){
+    const value=sampledFrame.apply(this,args);
+    if(index===1||flashes.includes(index)){
+     const e=device.createCommandEncoder();
+     e.copyTextureToTexture({texture:index===1?original:saved},{texture:index===1?saved:original},size);device.queue.submit([e.finish()]);
+    }
+    if(index===85||midFlashes.includes(index)){
+     const encoder=device.createCommandEncoder();
+     encoder.copyTextureToTexture({texture:index===85?original:middle},{texture:index===85?middle:original},size);
+     device.queue.submit([encoder.finish()]);
+    }
+    return value;
+   };
+   const burst=globalThis.installImageBurst(r,pose,{frames:516});r.overlay.visible=false;
+   try{
+    await burst.ready;if(!burst.progress().prepared)throw Error(burst.progress().setupError);
+    for(index=1;index<=516;index++){
+     const stable=index>=70&&index<=95;
+     const yaw=index===1?0:stable?1:2.9+Math.sin(index*.05)*.1;
+     test.orientation.set(0,Math.sin(yaw/2),0,Math.cos(yaw/2));
+     r.scene.background=background.clone().set(index===1?'#1b389a':stable?'#1c9830':'#a43816');
+     if(index===516)layer.texture=locked;
+     test.tick();
+     // Yield to browser tasks occasionally without waiting for GPU completion.
+     if(index%32===0)await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    return await burst.finish();
+   }finally{
+    burst.uninstall();r.frame=sampledFrame;pose.uninstall();layer.texture=original;
+    r.scene.background=background;r.overlay.visible=overlay;test.orientation.copy(heading);test.tick();
+    await device.queue.onSubmittedWorkDone();saved.destroy();middle.destroy();locked.destroy();
+   }
+  });
+  const burst=report.imageBurst;
+  assert.equal(burst.sampled,515);assert.equal(burst.rows.length,516);
+  assert.equal(burst.rows.at(-1).status,'texture-binding-unavailable');
+  assert.deepEqual(burst.rows.filter(row=>row.firstImageFlashCandidate).map(row=>row.frame),[131,371]);
+  assert.deepEqual(burst.rows.filter(row=>row.oldViewFlashCandidate).map(row=>row.frame),[131,215,371]);
+  const preMotion=findPreMotionReturns(burst);
+  assert.deepEqual(preMotion.filter(row=>row.eyes.every(eye=>eye&&eye.referenceFrame>=70&&eye.referenceFrame<=95)).map(row=>row.frame),[211,212,215]);
+  for(const row of burst.rows.filter(row=>row.firstImageFlashCandidate))assert.deepEqual(row.hashes,burst.rows[0].hashes);
   result.desktopSortAfterExit=await page.evaluate(async()=>{
    const r=test.runtime;await r.renderer.xr.getSession().end();return r.backend.node.sortMode;
   });

@@ -50,6 +50,8 @@ export interface SplatBackend {
  invalidateOrder():void;
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
  update(camera:THREE.Camera,time?:number):void;
+ /** Draw the primary scene and its overlay before presenting the XR output. */
+ renderFrame(draw:()=>void):void;
  applySettings(settings:Partial<RadixRenderSettings>):void;
  hasPresented(asset:SplatAssetGroup):boolean;
  markRendered():void;

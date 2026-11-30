@@ -9,6 +9,7 @@ import {BackgroundLayer} from './background';
 import {ObjectInspectionPass} from './object-inspection-pass';
 import {PerformanceSettingsSchema,viewpointPerformanceSettings} from '../shared/performance.mjs';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
+import {AdaptiveXRRefreshController} from '../shared/adaptive-xr-refresh.mjs';
 import {FramePerformanceTracker} from './frame-performance';
 import type {PerformanceSettings} from './model';
 import * as THREE from 'three';
@@ -74,6 +75,7 @@ export class TourRuntime {
  /** Tour/preset and visitor adjustments, before sparse scene overrides. */
  get basePerformanceSettings(){return this.performanceBase;}
  private adaptiveDetail=new AdaptiveDetailController();
+ private adaptiveRefresh=new AdaptiveXRRefreshController();
  readonly framePerformance=new FramePerformanceTracker();
  get adaptiveDetailScale(){return this.adaptiveDetail.scale;}
  subscribePerformance(listener:(settings:PerformanceSettings)=>void){this.performanceListeners.add(listener);return()=>{this.performanceListeners.delete(listener);};}
@@ -505,11 +507,14 @@ export class TourRuntime {
   for(const listener of this.performanceListeners)listener(s);
  }
  private resetAdaptivePerformance(immersive:boolean){
+  this.adaptiveRefresh.configure(immersive?this.renderer.xr.getSession():null,!!this.performanceSettings.adaptiveDetail);
+  this.adaptiveRefresh.interrupt();
   this.adaptiveBaseBudget=radixPerformanceSettings(this.performanceSettings).selectedSplatBudget;
   this.adaptiveDetail.reset(immersive?radixAdaptiveXrEntryScale(this.performanceSettings):1);
   this.syncAdaptiveSettings(immersive,true);
  }
  private interruptFrameObservation(){
+  this.adaptiveRefresh.interrupt();
   this.framePerformance.pause();
   this.adaptiveDetail.interrupt();
   this.syncAdaptiveSettings(this.renderer.xr.isPresenting);
@@ -531,11 +536,17 @@ export class TourRuntime {
   const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!this.colliderLoading&&(xr||!this.menuOpen&&!this.currentPage);
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const minimumScale=xr?Math.min(1,(this.backend.stats.coarseCoverageSplats??0)/this.adaptiveBaseBudget):0;
-  const context=this.generation+':'+(xr?'xr:'+targetFps:'desktop:'+targetFps+':'+this.currentViewpoint);
+  // Changing the display cadence in this session must keep the eye size
+  // and geometry that made that cadence sustainable.
+  const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
   // A smaller authored framebuffer should not be multiplied down below the
   // quarter-native resolution measured on Quest. The XR session owns its layer size.
   const minimumViewportScale=xr&&this.backend.xrViewport?.supported?Math.min(1,Math.max(.25,.25/this.renderer.xr.getFramebufferScaleFactor())):1;
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,minimumViewportScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown});
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,minimumViewportScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown,holdRecovery:xr&&this.adaptiveRefresh.reduced});
+  if(xr){
+   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=minimumScale+1e-6&&this.adaptiveDetail.viewportScale<=minimumViewportScale+1e-6;
+   this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});
+  }
   this.syncAdaptiveSettings(xr);
  }
  setQuality(q:number){const settings=radixPerformanceSettings(this.performanceBase),factor=THREE.MathUtils.clamp(q,.25,2);this.applyPerformance({...this.performanceBase,radix:{...settings,selectedSplatBudget:Math.max(50000,Math.min(settings.residentSplatBudget,Math.round(settings.selectedSplatBudget*factor/this.quality)))}});this.quality=factor;}
@@ -994,8 +1005,10 @@ Grip: open or close this menu`,1.65,.55,'rgba(0,0,0,0)');help.position.y=-.58;th
      this.positionHud(this.menuRecenterFrames>0&&--this.menuRecenterFrames===0);
      if(!suspended)this.updateXRContentScroll(dt);
      this.updateXRIndicators(head,time);
-     this.inspection.render(time,0,0,{camera:this.camera,head,rotation,unit:this.xrUnit});
-     this.renderer.autoClear=false;this.renderer.render(this.inspectionOverlay,this.camera);this.renderer.autoClear=true;
+     this.backend.renderFrame(()=>{
+      this.inspection.render(time,0,0,{camera:this.camera,head,rotation,unit:this.xrUnit});
+      this.drawOverlay(this.inspectionOverlay);
+     });
     }else if(this.viewport)this.inspection.render(time,this.viewport.clientWidth,this.viewport.clientHeight);
     return;
    }
@@ -1044,11 +1057,23 @@ Grip: open or close this menu`,1.65,.55,'rgba(0,0,0,0)');help.position.y=-.58;th
   if(this.readingShade.visible){this.readingShade.position.copy(this.fade.position);this.readingShade.quaternion.copy(cameraRotation);this.readingShade.scale.setScalar(this.xrUnit);}
   // Every overlay material ignores scene depth. A standalone depth clear has
   // no camera in Three's common renderer and throws for XR multiview arrays.
-  this.pagedCollider?.updateOverview(cam,this.host.clientHeight);this.backend.update(cam,time);this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);this.renderer.autoClear=false;this.renderer.render(this.overlay,this.camera);this.renderer.autoClear=true;this.backend.markRendered();
+  this.pagedCollider?.updateOverview(cam,this.host.clientHeight);
+  this.backend.update(cam,time);
+  this.backend.renderFrame(()=>{
+   this.renderer.autoClear=true;
+   this.renderer.render(this.scene,this.camera);
+   this.drawOverlay(this.overlay);
+  });
+  this.backend.markRendered();
   const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();}}
   this.framePerformance.sample(time,sampleMs,this.canObserveScene(suspended)&&opacity===0,(this.active?.id||'')+':'+(xr?'xr':'desktop'));
   this.updateAdaptivePerformance(time,sampleMs,xr,suspended,opacity);
   if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0){const id=this.thumbnailPending.id;this.thumbnailPending=undefined;this.onViewpointThumbnail(id,this.thumbnail());}}
+ }
+ private drawOverlay(scene:THREE.Scene){
+  this.renderer.autoClear=false;
+  try{this.renderer.render(scene,this.camera);}
+  finally{this.renderer.autoClear=true;}
  }
  dispose(){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.viewGeometry.clear();this.dead=true;++this.generation;this.renderer.setAnimationLoop(null);this.clearScene();this.routes.dispose();for(const child of [...this.overlay.children])releaseUI(child);this.gizmo.dispose();this.observers.disconnect();this.cleanup.forEach(f=>f());for(const c of [...this.hud.children])release(c);this.backend.dispose();this.renderer.domElement.remove();}
 }

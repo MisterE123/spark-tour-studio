@@ -350,6 +350,24 @@ try{
      for(const {target,pose,eyes} of await Promise.all(captures)){
       rows.push({sortMode,target,pose,distinct,current:eyes.map((eye,i)=>changed(eye,references[pose][i])),old:eyes.map((eye,i)=>changed(eye,references[1-pose][i]))});
      }
+     // The roof-edge symptom also occurs across neighboring poses. Compare
+     // the submitted pixels against each settled pose during a smooth sweep.
+     const smallRefs=[],steps=[-1,-.5,0,.5,1];
+     for(const deg of steps){drawAt(deg*Math.PI/180);smallRefs.push(await test.readNative(true));}
+     const sweep=[];
+     for(const pose of [0,1,2,3,4,3,2,1,0]){
+      const target=sweep.length%3;
+      layer.texture=textures[target];drawAt(steps[pose]*Math.PI/180);
+      sweep.push(test.readNative(true).then(eyes=>({target,pose,eyes})));
+     }
+     let previous;
+     for(const {target,pose,eyes} of await Promise.all(sweep)){
+      if(previous!==undefined){
+       const distinct=eyes.map((_,i)=>changed(smallRefs[previous][i],smallRefs[pose][i]));
+       rows.push({sortMode,target,pose,stepDegrees:.5,distinct,current:eyes.map((eye,i)=>changed(eye,smallRefs[pose][i])),old:eyes.map((eye,i)=>changed(eye,smallRefs[previous][i]))});
+      }
+      previous=pose;
+     }
     }
    }finally{
     layer.texture=textures[0];drawAt(0);await r.renderer.backend.device.queue.onSubmittedWorkDone();
@@ -358,6 +376,19 @@ try{
    return rows;
   });
   assert.ok(report.swapchain.every(row=>row.distinct.every((delta,i)=>delta>20&&row.current[i]<delta*.1&&row.old[i]>delta*.9)),'both eyes must draw the current heading on every acquired image, including reused images: '+JSON.stringify(report.swapchain));
+  report.outputPasses=await page.evaluate(async()=>{
+   const r=test.runtime,renderer=r.renderer,draw=r.backend.renderFrame,output=renderer._renderOutput;
+   let passes=0;
+   renderer._renderOutput=function(...args){passes++;return output.apply(this,args);};
+   try{
+    r.backend.renderFrame=fn=>fn();
+    test.tick();const before=await test.readNative(true),baseline=passes;
+    r.backend.renderFrame=draw;passes=0;
+    test.tick();const after=await test.readNative(true);
+    return {baseline,combined:passes,eyeDifferences:after.map((eye,i)=>eye.pixels.reduce((n,v,j)=>n+Number(v!==before[i].pixels[j]),0))};
+   }finally{r.backend.renderFrame=draw;renderer._renderOutput=output;}
+  });
+  assert.deepEqual(report.outputPasses,{baseline:2,combined:1,eyeDifferences:[0,0]});
   report.viewport=await checkXRViewport(page);
   await page.evaluate(async()=>{
    test.attach();test.event('squeezestart');test.tick(4);
@@ -480,6 +511,12 @@ try{
   assert.deepEqual(probe.frames.map(frame=>frame.poseStatus),['sampled','sampled','no-splat-draw','no-tracked-pose']);
   assert.ok(probe.frames[0].eyes.every(eye=>Math.abs(eye.angleErrorDeg-60)<1e-4&&Math.abs(eye.positionErrorM-.1)<1e-5));
   assert.ok(probe.frames[1].eyes.every(eye=>eye.angleErrorDeg<1e-4&&eye.positionErrorM<1e-5));
+  assert.ok(Math.abs(probe.frames[0].trackingPose.quaternion[1]-.5)<1e-6);
+  const {startRigPose,drawRigPose}=probe.frames[0];
+  assert.deepEqual(startRigPose.position,drawRigPose.position);
+  assert.ok(startRigPose.quaternion.every((v,i)=>Math.abs(v-drawRigPose.quaternion[i])<1e-12));
+  assert.deepEqual(probe.frames[0].trackingPose,probe.frames[1].trackingPose);
+  assert.notDeepEqual(probe.frames[0].eyes[0].drawnPose,probe.frames[1].eyes[0].drawnPose);
   assert.ok(probe.frames.every(frame=>frame.intervalMs>0&&frame.durationMs>=0));
   await page.evaluate('globalThis.installImageWitness=('+installQuestImageWitness.toString()+'); void 0');
   report.imageWitness=await page.evaluate(async()=>{

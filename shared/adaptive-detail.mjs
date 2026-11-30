@@ -27,8 +27,8 @@ export class AdaptiveDetailController {
  }
  /** `eligible` excludes hidden/loading/tracking loss. `paused` only holds a
   * short visible comfort fade; its intervals are not performance evidence.
-  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,minimumViewportScale?:number,paused?:boolean,shownSplats?:number}} sample */
- sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,minimumViewportScale=1,paused=false,shownSplats}){
+  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,minimumViewportScale?:number,paused?:boolean,shownSplats?:number,holdRecovery?:boolean}} sample */
+ sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,minimumViewportScale=1,paused=false,shownSplats,holdRecovery=false}){
   if(context!==this.context){this.context=context;this.resetHistory();this.viewportScale=1;}
   const elapsed=this.lastTime===undefined?0:time-this.lastTime;this.lastTime=time;
   // A hidden/ineligible view, breakpoint-sized gap or invalid clock restarts
@@ -72,10 +72,10 @@ export class AdaptiveDetailController {
   // interval must not satisfy the whole decision window by itself.
   const observed=Math.min(elapsed,1000);
   return immersive
-   ?this.sampleImmersive(time,observed,budget,floor,minimumViewportScale)
+   ?this.sampleImmersive(time,observed,budget,floor,minimumViewportScale,holdRecovery)
    :this.sampleDesktop(time,frameMs,observed,budget,shownSplats);
  }
- sampleImmersive(time,observed,budget,floor,minimumViewportScale){
+ sampleImmersive(time,observed,budget,floor,minimumViewportScale,holdRecovery){
   if(this.viewportScale<minimumViewportScale){this.viewportTrial=undefined;this.viewportScale=minimumViewportScale;}
   const healthy=this.average<budget*1.02;
   if(this.average>budget*1.1){this.slowMs+=observed;this.fastMs=0;}
@@ -104,7 +104,7 @@ export class AdaptiveDetailController {
     this.viewportTrial={previous:viewport,frameMs:this.average};
     viewport=Math.max(minimumViewportScale,viewport*(this.average>budget*2?.5:.75));
    }
-  }else if(viewport===this.viewportScale&&healthy&&this.fastMs>=8000&&time-this.lastChange>=10000){
+  }else if(!holdRecovery&&viewport===this.viewportScale&&healthy&&this.fastMs>=8000&&time-this.lastChange>=10000){
    if(viewport<1)viewport=Math.min(1,viewport+.125);
    else next=Math.min(1,this.scale+.05);
   }

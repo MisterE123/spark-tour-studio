@@ -1,4 +1,5 @@
 import {installWebGPUXRProjectionRecovery} from './xr-projection-recovery';
+import {renderRadixXRFrame} from './xr-frame-output';
 import * as THREE from 'three';
 import type {WebGPURenderer} from 'three/webgpu';
 import {selectionTextureData} from '../../../shared/collision-selection.mjs';
@@ -201,6 +202,7 @@ export class RadixBackend implements SplatBackend {
   return pass;
  }
  invalidateOrder(){if(this.node.sortMode==='cpu')this.node.requestSort();}
+ renderFrame(draw:()=>void){renderRadixXRFrame(this.renderer,draw);}
  forget(asset:RadixAsset){this.assets.delete(asset);this.presented.delete(asset);if(this.lastUploadAsset===asset)this.lastUploadAsset=undefined;this.refreshCoarseCoverage();}
  private attached(asset:RadixAsset){let root:THREE.Object3D=asset;for(;;){if(!root.visible)return false;if(!root.parent)break;root=root.parent;}let scene:THREE.Object3D=this.node;while(scene.parent)scene=scene.parent;return asset.parent!==null&&root===scene;}
  private includeCoarseCoverage(asset:RadixAsset){

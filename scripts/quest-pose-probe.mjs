@@ -14,6 +14,11 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
   const expected = rig.matrixWorld.clone(), actual = expected.clone();
   const a = rig.position.clone(), b = a.clone(), scale = a.clone();
   const qa = rig.quaternion.clone(), qb = qa.clone();
+  const snapshot = (position,orientation) => ({position:position.toArray(),quaternion:orientation.clone().normalize().toArray()});
+  function matrixPose(matrix){
+    matrix.decompose(a,qa,scale);
+    return snapshot(a,qa);
+  }
 
   function sampledDraw(renderer, scene, camera, ...rest) {
     if (current && views && current.poseStatus === 'no-splat-draw') {
@@ -21,6 +26,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
         if (!camera?.isArrayCamera || camera.cameras.length !== views.length) {
           current.poseStatus = 'eye-count-mismatch';
         } else {
+          current.drawRigPose=matrixPose(rig.matrixWorld);
           current.eyes = views.map((view, index) => {
             expected.fromArray(view.transform.matrix).premultiply(rig.matrixWorld);
             expected.decompose(a, qa, scale);
@@ -29,7 +35,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
             // Locomotion/scene scale applies to physical translation; report
             // the residual in tracking-space meters rather than tour units.
             const units = Math.hypot(...rig.matrixWorld.elements.slice(0, 3));
-            return {eye: view.eye, angleErrorDeg: qa.angleTo(qb) * 180 / Math.PI,
+            return {eye: view.eye, drawnPose:snapshot(b,qb),angleErrorDeg: qa.normalize().angleTo(qb.normalize()) * 180 / Math.PI,
               positionErrorM: units > 0 ? a.distanceTo(b) / units : null};
           });
           current.poseStatus = 'sampled';
@@ -47,7 +53,11 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
     try {
       const space = runtime.renderer.xr.getReferenceSpace();
       if (space) {
-        views = xrFrame.getViewerPose(space)?.views;
+        const pose=xrFrame.getViewerPose(space);
+        views = pose?.views;
+        if(pose?.transform?.matrix)current.trackingPose=matrixPose(expected.fromArray(pose.transform.matrix));
+        current.startRigPose=snapshot(rig.position,rig.quaternion);
+        current.mode=runtime.mode;
         current.poseStatus = views?.length ? 'no-splat-draw' : 'no-tracked-pose';
       }
     } catch { current.poseStatus = 'tracked-pose-unavailable'; }

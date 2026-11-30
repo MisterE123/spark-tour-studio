@@ -11,6 +11,7 @@ const seconds = Number(rawSeconds);
 if (!/^\d+$/.test(port) || !origin || !Number.isInteger(seconds) || seconds < 1 || seconds > 1200)
  throw Error('Expected forwarded CDP port, tour origin and duration (1–1200 seconds)');
 const burst = process.argv.includes('--burst'), image = !burst && process.argv.includes('--image'), flight = process.argv.includes('--desk-flight');
+const deskTurn=flight&&process.argv.includes('--desk-turn');
 const recover=process.argv.find(arg=>arg.startsWith('--recover='))?.slice(10);
 if(recover&&!/^quest-repro-\d+$/.test(recover))throw Error('Expected a printed quest-repro directory name');
 const dir = path.resolve('test-output',recover??('quest-repro-'+Date.now()));
@@ -61,13 +62,34 @@ try {
  }
  if(page.url()===url.href)await page.reload({waitUntil:'domcontentloaded'});
  else await page.goto(url.href,{waitUntil:'domcontentloaded'});
- await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:60000});
+ const enter=page.getByRole('button',{name:'Enter tour',exact:true});
+ await enter.waitFor({state:'attached',timeout:60000});
+ // An unworn but awake headset can throttle desktop-page animation frames.
+ // A DOM click on the enabled visitor button avoids waiting for consecutive
+ // 2D frames; immersive state and both eyes are checked below.
+ await page.waitForFunction(button=>button.isConnected&&!button.disabled,await enter.elementHandle(),{polling:150,timeout:60000});
+ await enter.evaluate(button=>button.click());
  await page.waitForFunction(()=>window.tourRuntime?.ready,null,{timeout:60000});
  await page.evaluate(async()=>{
   const r=window.tourRuntime,scene=r.project.scenes.find(s=>s.name==='Hungars Aerial');
   if(!scene)throw Error('Missing Hungars Aerial');
   if(r.active.id!==scene.id)await r.selectScene(scene.id);
   if(r.mode!=='jumps')await r.setMode('jumps');
+ });
+ if(deskTurn)await page.evaluate(()=>{
+  const r=window.tourRuntime,frame=r.frame;let prior,start;
+  r.frame=function(time,xr){
+   if(xr&&Number.isFinite(time)){
+    start??=time;
+    const t=(time-start)/1000;
+    if(prior!==undefined&&t>=8&&t<=30&&r.mode==='fly'&&r.renderer.xr.getSession()?.visibilityState==='visible'){
+     r.turnXR(Math.min(time-prior,100)*Math.PI/180*.025*(t<19?1:-1));
+    }
+    prior=time;
+   }
+   return frame.apply(this,arguments);
+  };
+  window.questUndoDeskTurn=()=>{r.frame=frame;};
  });
  await page.evaluate('window.__questPoseProbe=('+installQuestPoseProbe.toString()+')(window.tourRuntime,600);void 0');
  if (image) {
@@ -109,6 +131,7 @@ try {
    const texture=xr._xrRenderTarget && r.renderer.backend.get(xr._xrRenderTarget.texture).texture;
    return {at:Date.now(), backend:r.backend.stats.backend,visibility:xr.getSession()?.visibilityState,mode:r.mode,scene:r.active?.name,
     position:r.rig.position.toArray(),rotation:r.rig.quaternion.toArray(),shown:r.backend.stats.shown,
+    refresh:xr.getSession()?.frameRate,adaptiveScale:r.adaptiveDetail.scale,viewportScale:r.adaptiveDetail.viewportScale,reducedRefresh:r.adaptiveRefresh?.reduced,
     loading:r.backend.stats.loading,frameMs:r.frameMs,textureUsage:texture?.usage,eyeWidths:xr.getCamera().cameras.map(c=>c.viewport.z),
     images:window.__questImageProbe?.snapshot().rows.filter(i=>i.frame>lastImage && i.status!=='pending'),
     burst:window.__questBurst?.progress(),frames:window.__questPoseProbe.snapshot().frames.filter(f=>f.timeMs>last)};
@@ -125,5 +148,6 @@ try {
  try{if(!recover)await page?.evaluate(flight=>{
   if(flight)window.tourRuntime?.setTouch(0,0);
   window.__questBurst?.uninstall();window.__questImageProbe?.uninstall();window.__questPoseProbe?.uninstall();
+  window.questUndoDeskTurn?.();delete window.questUndoDeskTurn;
  },flight).catch(error=>console.warn('Probe cleanup unavailable:',error.message));}finally{await browser.close();}
 }

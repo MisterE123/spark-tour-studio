@@ -214,6 +214,20 @@ test('immersive safety exclusions and cautious recovery preserve a seeded device
  assert.equal(c.reset(),1);for(const value of [0,-1,1.1,NaN,Infinity])assert.throws(()=>c.reset(value),/Initial automatic detail/);
 });
 
+test('a sustained lower XR refresh holds the quality that made it feasible',()=>{
+ const controller=new AdaptiveDetailController();
+ controller.reset(.2);
+ let time=0;
+ function drive(seconds,holdRecovery){
+  const end=time+seconds*1000,frameMs=1000/72;
+  while(time<end){time+=frameMs;controller.sample({time,frameMs,targetFps:72,eligible:true,immersive:true,context:'aerial',minimumScale:.2,holdRecovery});}
+ }
+ drive(30,true);
+ assert.equal(controller.scale,.2);
+ drive(15,false);
+ assert.ok(controller.scale>.2);
+});
+
 test('an isolated immersive screenshot-sized stall does not cut detail',()=>{
  const c=new AdaptiveDetailController();let time=0;for(let i=0;i<400;i++){const ms=i===100?500:1000/72;time+=ms;c.sample({time,frameMs:ms,targetFps:72,eligible:true,immersive:true});}assert.equal(c.scale,1);
 });

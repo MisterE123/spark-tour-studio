@@ -12,8 +12,8 @@ function conversionOptions(value={}){
  const settings={format,compute,maxSh,iterations};
  if(format==='single')return settings;
  const method={quality:'adaptive',quick:'uniform'}[value.method]||value.method||'adaptive',levels=value.levels??5,chunkCount=value.chunkCount??128,chunkExtent=value.chunkExtent??8;
- if(!['adaptive','uniform'].includes(method)||!Number.isInteger(levels)||levels<2||levels>8||!Number.isFinite(chunkCount)||chunkCount<16||chunkCount>2048||!Number.isFinite(chunkExtent)||chunkExtent<1||chunkExtent>1024)throw Error('Invalid SOG conversion settings.');
- return {...settings,method,levels,chunkCount,chunkExtent};
+ if(!['adaptive','uniform'].includes(method)||!Number.isInteger(levels)||levels<2||levels>8||!Number.isFinite(chunkCount)||chunkCount<16||chunkCount>2048||!Number.isFinite(chunkExtent)||chunkExtent<1||chunkExtent>1024||value.headsetOverview!==undefined&&typeof value.headsetOverview!=='boolean')throw Error('Invalid SOG conversion settings.');
+ return {...settings,method,levels,chunkCount,chunkExtent,...(value.headsetOverview&&{headsetOverview:true})};
 }
 function convertPlyToSogs({source,projectRoot,tools,progress=()=>{},...value}){
  const options=conversionOptions(value);if(path.extname(source).toLowerCase()!=='.ply')throw Error('Choose a Gaussian splat PLY file.');
@@ -46,7 +46,8 @@ function convertPlyToSogs({source,projectRoot,tools,progress=()=>{},...value}){
   await fs.mkdir(path.dirname(destination),{recursive:true});check();await fs.rename(attemptDir,destination);promoted=true;
   await fs.rm(staging,{recursive:true,force:true});check();
   const methods=report?.levels?.filter(level=>level.method!=='original').map(level=>level.method)||[],method=[...new Set(methods)].join('/'),backend=report?.effective?.compute;
-  progress((single?'Validated, single-file SOG scene ready':'Validated, streamable SOG scene ready')+(backend?' · '+(backend==='webgpu'?'WebGPU':'CPU')+(method?' '+method:''):'')+(single?' · '+describeArchive(graph):'')+'.');return relative+'/'+filename;
+  const overview=report?.headsetOverview,overviewDetail=overview?.counts?.length?' · Headset overview · '+overview.counts.map(count=>count.toLocaleString('en-US')).join(' / ')+' splats':overview?.reason==='level-limit'?' · All detail levels in use':overview?.reason==='already-coarse'?' · Existing overview kept':'';
+  progress((single?'Validated, single-file SOG scene ready':'Validated, streamable SOG scene ready')+(backend?' · '+(backend==='webgpu'?'WebGPU':'CPU')+(method?' '+method:''):'')+(single?' · '+describeArchive(graph):overviewDetail)+'.');return relative+'/'+filename;
  }catch(error){await log?.close().catch(()=>{});try{await fs.mkdir(path.join(root,'conversion-logs'),{recursive:true});await fs.copyFile(path.join(promoted?destination:staging,'conversion.log'),path.join(root,'conversion-logs',id+'.log'));}catch{}if(promoted&&contained(root,destination))await fs.rm(destination,{recursive:true,force:true});if(contained(root,staging)&&path.basename(staging)==='.sogs-conversion-'+id)await fs.rm(staging,{recursive:true,force:true});if(abort.signal.aborted)throw Error('PLY conversion cancelled. Original PLY is unchanged.');throw Error(`SOG conversion failed: ${error.message}. Logs are saved under conversion-logs.`);}})();
  return {promise,cancel};
 }

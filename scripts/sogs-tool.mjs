@@ -6,7 +6,7 @@ import os from 'node:os';
 import {readFile,getInputFormat,processSource,createChunkDataPool,decimateSource,decimateSourceAdaptive,stackLods,selectLod,writeLodSource,writeSource,WorkerQueue,WebPCodec,logger} from '@playcanvas/splat-transform';
 import {NodeFileSystem,NodeReadFileSystem} from './vendor/sogs-node-fs.ts';
 import {sogsDevice,SogsGpuError} from './sogs-gpu-device.mjs';
-import {reduceSogsLevel,cpuAdaptiveUnavailable,sogsTargetCount} from './sogs-reduction.mjs';
+import {reduceSogsLevel,cpuAdaptiveUnavailable,sogsTargetCount,planHeadsetOverview} from './sogs-reduction.mjs';
 
 WebPCodec.wasmUrl=new URL('./webp.wasm',import.meta.url).href;
 WorkerQueue.workerUrl=new URL('./worker.mjs',import.meta.url).href;
@@ -39,7 +39,7 @@ try{
  }else{
  const format=config.format??'streamed',single=format==='single';
  if(!['streamed','single'].includes(format)||!['auto','cpu','gpu'].includes(config.compute||'auto')||!Number.isInteger(config.maxSh)||config.maxSh<0||config.maxSh>3)throw Error('Invalid SOG conversion settings.');
- if(!single&&(!['adaptive','uniform'].includes(config.method)||!Array.isArray(config.ratios)||!config.ratios.length||config.ratios.length>7||config.ratios.some((n,i,a)=>!Number.isFinite(n)||n<=0||n>=1||(i&&n>=a[i-1]))))throw Error('Invalid SOG streaming settings.');
+ if(!single&&(!['adaptive','uniform'].includes(config.method)||!Array.isArray(config.ratios)||!config.ratios.length||config.ratios.length>7||config.ratios.some((n,i,a)=>!Number.isFinite(n)||n<=0||n>=1||(i&&n>=a[i-1]))||config.headsetOverview!==undefined&&typeof config.headsetOverview!=='boolean'))throw Error('Invalid SOG streaming settings.');
  const source=await open(config.source,config.maxSh),count=source.meta.numGaussians;
  progress(`Source: ${count.toLocaleString('en-US')} Gaussians; SH ${source.meta.shBands}`);
  device=sogsDevice({compute:config.compute||'auto',progress});const graphics=await device.prepare(),createDevice=graphics?device.createDevice:undefined;
@@ -52,12 +52,21 @@ try{
   await device.run(()=>writeSource({filename:config.output,source,pool,outputFormat:'sog-bundle',options:{iterations:config.iterations},createDevice},writeFs));
  }else{
   const paths=[config.source],seen=new Set([count]);
+  const targets=config.ratios.map(ratio=>sogsTargetCount(count,ratio));
+  const overview=config.headsetOverview&&planHeadsetOverview(targets);
+  if(overview){
+   report.headsetOverview=overview;
+   if(overview.status==='added')targets.push(...overview.counts);
+   else progress(overview.reason==='level-limit'?'Keeping the existing overview because all detail levels are in use.':'Keeping the existing overview because it is already small enough.');
+  }
   const memoryBudgetBytes=Math.min(4*1024**3,Math.floor(os.totalmem()*.4));
-  for(const [index,ratio] of config.ratios.entries()){
-   const targetCount=sogsTargetCount(count,ratio);if(seen.has(targetCount))continue;seen.add(targetCount);
-   progress(`Building detail level ${index+1}: ${targetCount.toLocaleString('en-US')} Gaussians`);
+  for(const [index,targetCount] of targets.entries()){
+   if(seen.has(targetCount))continue;seen.add(targetCount);
+   const isOverview=index>=config.ratios.length;
+   const input=isOverview?paths.at(-1):config.source;
+   progress(`Building ${isOverview?'headset overview':'detail level '+(index+1)}: ${targetCount.toLocaleString('en-US')} Gaussians`);
    let reduction;
-   try{reduction=await reduceSogsLevel({method:effectiveMethod,open:()=>open(config.source,config.maxSh),adaptive:decimateSourceAdaptive,uniform:decimateSource,pool,device,progress,options:{targetCount,memoryBudgetBytes,createDevice,spill:{writeFs,readFs,scratchDir:path.dirname(config.output),remove:file=>fs.unlink(file)}}});}
+   try{reduction=await reduceSogsLevel({method:effectiveMethod,open:()=>open(input,config.maxSh),adaptive:decimateSourceAdaptive,uniform:decimateSource,pool,device,progress,options:{targetCount,memoryBudgetBytes,createDevice,spill:{writeFs,readFs,scratchDir:path.dirname(config.output),remove:file=>fs.unlink(file)}}});}
    catch(error){if(device.backend==='webgpu'&&cpuAdaptiveUnavailable(error))throw new SogsGpuError(error.message);throw error;}
    const reduced=reduction.source;effectiveMethod=reduction.method;held.add(reduced);
    if(reduction.fallback)report.fallbacks.push({stage:'detail-'+(index+1),from:'adaptive',to:'uniform',reason:reduction.fallback});

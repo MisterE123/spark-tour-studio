@@ -37,8 +37,9 @@ export type SceneImportKind = 'rad'|'sog'|'sogs'|'ply';
 export type SogConversionFormat = 'streamed'|'single';
 export interface SogsImportOptions {
  kind?:Exclude<SceneImportKind,'rad'>;format?:SogConversionFormat;method?:'quality'|'quick'|'adaptive'|'uniform';maxSh?:number;compute?:'auto'|'gpu'|'cpu';
- /** Total levels including the original finest level, 2–8. */
+ /** Total standard levels including the original finest level, 2–8. */
  levels?:number;
+ headsetOverview?:boolean;
  /** splat-transform chunk size in Ki splats (×1024), 16–2048. */
  chunkCount?:number;chunkExtent?:number;iterations?:number;
 }

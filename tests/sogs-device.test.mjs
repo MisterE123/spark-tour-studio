@@ -1,7 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sogsDevice,SogsGpuError} from '../scripts/sogs-gpu-device.mjs';
-import {reduceSogsLevel,sogsTargetCount} from '../scripts/sogs-reduction.mjs';
+import {planHeadsetOverview,reduceSogsLevel,sogsTargetCount} from '../scripts/sogs-reduction.mjs';
+
+test('headset overview adds progressive tiers with at least 25% savings',()=>{
+ const aerial=[.5,.25,.1,.05].map(ratio=>sogsTargetCount(13_996_173,ratio));
+ assert.deepEqual(planHeadsetOverview(aerial),{status:'added',counts:[210_000,90_000],previousCount:699_809});
+ assert.deepEqual(aerial,[6_998_087,3_499_044,1_399_618,699_809]);
+ for(const [coarsest,counts] of [[280_000,[210_000,90_000]],[279_999,[90_000]],[120_000,[90_000]]]){
+  assert.deepEqual(planHeadsetOverview([600_000,coarsest]),{status:'added',counts,previousCount:coarsest});
+ }
+ assert.deepEqual(planHeadsetOverview([119_999]),{status:'skipped',reason:'already-coarse',previousCount:119_999});
+});
+
+test('headset overview prefers the smaller tier with one slot and respects an exhausted range',()=>{
+ const levels=[32e6,16e6,8e6,4e6,2e6,1e6,500_000];
+ assert.deepEqual(planHeadsetOverview(levels.slice(0,6)),{status:'added',counts:[90_000],previousCount:1e6});
+ assert.deepEqual(planHeadsetOverview(levels),{status:'skipped',reason:'level-limit',previousCount:500_000});
+});
 
 test('odd detail targets finish a halving generation without one-point full replanning',()=>{
  for(const count of [257,13_996_173]){

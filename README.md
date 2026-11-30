@@ -261,6 +261,8 @@ See [the versioned preset specification](specs/performance/README.md), [JSON Sch
 
 **Add → SOGS scenes** and **Add → PLY scenes** accept multiple files. SOGS imports validate the manifest and companion textures. PLY conversion settings are kept with each batch and imports run serially to limit memory use.
 
+For a large streamed PLY scene, select **Add headset overview** to give the viewer lower-cost tiers for VR. The converter keeps your finer tiers and can add 210,000- and 90,000-splat tiers. Each new tier reduces the splat count by at least 25%. A single free slot goes to the 90,000-splat tier when it qualifies. Choose six or fewer reduced LoD levels to leave room for an overview. Each added tier takes extra conversion time.
+
 Open **Import queue** in the sidebar to see progress, cancel individual jobs, retry failures or clear finished jobs. **Pause after current** lets the active import finish before stopping; you can add more files while paused or running. Failed jobs do not block later imports. Editing and Save remain available during imports; switching projects, Save as, export and collision generation wait until pending imports finish or are cancelled. Completed scenes use the normal project save and autosave workflow. The pending queue is session-only and is cancelled when the editor closes; it does not resume after restart.
 
 ## Walk and mobile navigation

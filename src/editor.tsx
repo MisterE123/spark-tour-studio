@@ -48,6 +48,7 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
  const [plyOpen,setPlyOpen]=useState(false),[plyReplaceId,setPlyReplaceId]=useState(''),[converting,setConverting]=useState(false),[plyMethod,setPlyMethod]=useState<'adaptive'|'uniform'>('adaptive'),[plyCompute,setPlyCompute]=useState<'auto'|'gpu'|'cpu'>('auto'),[plySh,setPlySh]=useState(3),[plyLevels,setPlyLevels]=useState(4),[plyChunkCount,setPlyChunkCount]=useState(131072),[plyChunkExtent,setPlyChunkExtent]=useState(8),[plyStatus,setPlyStatus]=useState('Choose a Gaussian splat PLY. The original file is preserved.');
  const [plyObject,setPlyObject]=useState<ObjectImportTarget>();
  const [plyFormat,setPlyFormat]=useState<SogConversionFormat>('streamed');
+ const [plyHeadsetOverview,setPlyHeadsetOverview]=useState(false);
  const [queue,setQueue]=useState<ImportQueueState>({revision:-1,paused:false,activeId:null,jobs:[]});const queueRevision=useRef(-1);
  const queueWork=!!queue.activeId||queue.jobs.some(j=>['queued','running'].includes(j.state)||(j.state==='completed'&&!j.acknowledged));
  const convertingRef=useRef(false);convertingRef.current=converting;
@@ -118,7 +119,7 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
  const queueAction=(action:string,id?:string)=>{void window.studio!.importQueueAction(action,id).catch(e=>setStatus(String(e)));};
  const plyOptions=():SogsImportOptions=>{
   const settings={kind:'ply' as const,format:plyFormat,compute:plyCompute,maxSh:plySh};
-  return plyFormat==='single'?settings:{...settings,method:plyMethod,levels:plyLevels+1,chunkCount:plyChunkCount/1024,chunkExtent:plyChunkExtent};
+  return plyFormat==='single'?settings:{...settings,method:plyMethod,levels:plyLevels+1,chunkCount:plyChunkCount/1024,chunkExtent:plyChunkExtent,...(plyHeadsetOverview&&plyLevels<7&&{headsetOverview:true})};
  };
  const enqueue=async(kind:SceneImportKind)=>{await window.studio!.queueScenes(kind,kind==='ply'?plyOptions():undefined);setTab('imports');};
  const closePly=()=>{setPlyOpen(false);setPlyReplaceId('');setPlyObject(undefined);};
@@ -238,6 +239,8 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
    {!plyObject&&plyFormat==='streamed'&&<>
     <Field label="LoD reduction method"><select value={plyMethod} onChange={e=>setPlyMethod(e.target.value as 'adaptive'|'uniform')}><option value="adaptive">Adaptive · preserve visual detail</option><option value="uniform">Uniform · faster conversion</option></select></Field>
     <Field label="Reduced LoD levels"><input type="number" min="1" max="7" value={plyLevels} onChange={e=>setPlyLevels(Math.max(1,Math.min(7,Number(e.target.value))))}/></Field>
+    <label className="check"><input type="checkbox" checked={plyHeadsetOverview&&plyLevels<7} disabled={plyLevels>=7} aria-describedby="ply-headset-overview-help" onChange={e=>setPlyHeadsetOverview(e.target.checked)}/>Add headset overview</label>
+    <p className="muted" id="ply-headset-overview-help">{plyLevels>=7?'Choose six or fewer reduced levels to leave room for a headset overview.':'Adds lower-cost 210,000- and 90,000-splat tiers when there is room and they cut the splat count by at least 25%. Keeps your finer tiers and takes extra conversion time.'}</p>
     <details><summary>Streaming chunks</summary>
      <Field label="Splats per chunk"><input type="number" min="16384" max="2097152" step="1024" value={plyChunkCount} onChange={e=>setPlyChunkCount(Math.max(16384,Math.min(2097152,Number(e.target.value))))}/></Field>
      <Field label="Chunk extent · meters"><input type="number" min="1" max="1024" step="1" value={plyChunkExtent} onChange={e=>setPlyChunkExtent(Math.max(1,Math.min(1024,Number(e.target.value))))}/></Field>

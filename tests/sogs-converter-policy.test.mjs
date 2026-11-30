@@ -12,7 +12,7 @@ async function fixture(t,{failure='gpu',hold=false}={}){
  await fs.writeFile(path.join(tools,'convert.mjs'),`
 import fs from 'node:fs/promises';import path from 'node:path';
 const c=JSON.parse(await fs.readFile(process.argv[2],'utf8')),trace=new URL('./trace.jsonl',import.meta.url),input=await fs.readFile(c.source,'utf8');
-await fs.appendFile(trace,JSON.stringify({compute:c.compute,requestedCompute:c.requestedCompute,method:c.method,maxSh:c.maxSh,input,output:c.output,hadOldOutput:(await fs.readdir(path.dirname(c.output))).includes('invalid-gpu-output.webp')})+'\\n');
+await fs.appendFile(trace,JSON.stringify({compute:c.compute,requestedCompute:c.requestedCompute,method:c.method,maxSh:c.maxSh,headsetOverview:c.headsetOverview,ratios:c.ratios,input,output:c.output,hadOldOutput:(await fs.readdir(path.dirname(c.output))).includes('invalid-gpu-output.webp')})+'\\n');
 if(${JSON.stringify(hold)}){console.log('GPU attempt is active');await new Promise(()=>setInterval(()=>{},1000));}
 if(c.compute!=='cpu'){await fs.writeFile(path.join(path.dirname(c.output),'invalid-gpu-output.webp'),'This must never be committed');console.error(${JSON.stringify(failure==='gpu'?'WebGPU GPUValidationError: invalid bind group':'PLY does not contain Gaussian splat data')});process.exit(${failure==='gpu'?42:1});}
 const names=['means_l.webp','means_u.webp','scales.webp','quats.webp','sh0.webp'],meta=n=>({version:2,count:n,means:{mins:[0,0,0],maxs:[1,1,1],files:names.slice(0,2)},scales:{codebook:Array(256).fill(0),files:[names[2]]},quats:{files:[names[3]]},sh0:{codebook:Array(256).fill(0),files:[names[4]]}});
@@ -25,6 +25,25 @@ await fs.writeFile(path.join(path.dirname(c.output),'conversion-report.json'),JS
 
 test('SOG conversion compute options default to GPU preferred and reject unrecognized backends',()=>{
  assert.equal(conversionOptions().compute,'auto');for(const compute of ['auto','gpu','cpu'])assert.equal(conversionOptions({compute,maxSh:1}).compute,compute);assert.throws(()=>conversionOptions({compute:'webgl'}),/Invalid SOG conversion settings/);
+});
+
+test('headset overview is opt-in and the single-file converter discards it',()=>{
+ assert.equal(conversionOptions().headsetOverview,undefined);
+ assert.equal(conversionOptions({headsetOverview:true}).headsetOverview,true);
+ assert.equal(conversionOptions({headsetOverview:false}).headsetOverview,undefined);
+ assert.equal(conversionOptions({format:'single',headsetOverview:true}).headsetOverview,undefined);
+ assert.throws(()=>conversionOptions({headsetOverview:'true'}),/Invalid SOG conversion settings/);
+});
+
+test('headset overview request and standard ratios survive a GPU-to-CPU retry',async t=>{
+ const f=await fixture(t);
+ await convertPlyToSogs({source:f.source,projectRoot:f.root,tools:f.tools,compute:'auto',headsetOverview:true}).promise;
+ const trace=await f.trace();
+ assert.deepEqual(trace.map(item=>item.compute),['auto','cpu']);
+ for(const attempt of trace){
+  assert.equal(attempt.headsetOverview,true);
+  assert.deepEqual(attempt.ratios,[.5,.25,.1,.05]);
+ }
 });
 
 test('Automatic retries typed GPU failure once in a fresh CPU output directory while preserving input and requested SH',async t=>{

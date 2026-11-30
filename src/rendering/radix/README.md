@@ -20,6 +20,8 @@ The archive and loose-file loaders share bounded stream reads in `sog/bytes.ts`.
 
 `await createRadixBackend()` creates one initialized Three `WebGPURenderer` and one splat renderer. Add `backend.node` to the primary scene. The backend owns both and disposes them, its worker pool, and its canvas. Call `backend.update(camera,time)` before the primary scene render and `backend.markRendered()` immediately afterward.
 
+Wrap the primary and overlay draws for one frame in `backend.renderFrame`. On WebGPU XR, both draws use Three's shared linear framebuffer and `renderFrame` submits the compositor output once after both draws. This eliminates a redundant fullscreen color transform for each eye. The adapter uses Three's private `_renderOutput` and `_callDepth` here, so review the output sequence when updating Three.
+
 A small-object inspector borrows the main renderer, canvas, workers and XR session. Its own splat collection and ordering prevent an unfinished sort from drawing the previous object or the tour. While the reader is open the frame loop updates only the inspector and its controls. Closing the reader releases its resources and resumes the resident tour. In desktop mode a settled inspector redraws on input, resize or a sorting update. Stereo rendering continues to follow the tracked head.
 
 For inspector memory regressions, count native WebGPU buffer creations and destructions after submitted work finishes. Radix retires sorting buffers directly through Three's backend, which can leave their released bytes in `renderer.info.memory`. The repeated-open test checks explicit destruction and the sizes of the surviving sort buffers.

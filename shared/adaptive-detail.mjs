@@ -3,9 +3,9 @@
  * sampled only while a scene is visible; network duration is never an input.
  */
 export class AdaptiveDetailController {
- constructor(){this.scale=1;this.context='';this.resetHistory();}
- reset(initialScale=1){if(!Number.isFinite(initialScale)||initialScale<=0||initialScale>1)throw Error('Initial automatic detail scale must be greater than zero and at most one.');this.context='';this.resetHistory();this.scale=initialScale;return this.scale;}
- resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.interrupt();}
+ constructor(){this.scale=1;this.viewportScale=1;this.context='';this.resetHistory();}
+ reset(initialScale=1){if(!Number.isFinite(initialScale)||initialScale<=0||initialScale>1)throw Error('Initial automatic detail scale must be greater than zero and at most one.');this.context='';this.resetHistory();this.scale=initialScale;this.viewportScale=1;return this.scale;}
+ resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.rejectedViewportMs=undefined;this.interrupt();}
  /** Break frame continuity while preserving accepted detail and prior trial results. */
  interrupt(){this.lastTime=undefined;this.clearObservation();}
  clearObservation(){
@@ -15,6 +15,7 @@ export class AdaptiveDetailController {
  }
  restartSettling(){
   this.cancelDesktopTrial();
+  if(this.viewportTrial){this.viewportScale=this.viewportTrial.previous;this.viewportTrial=undefined;}
   this.settledSince=undefined;this.average=undefined;
   this.slowMs=0;this.fastMs=0;
   this.resetDesktopWindow();
@@ -26,9 +27,9 @@ export class AdaptiveDetailController {
  }
  /** `eligible` excludes hidden/loading/tracking loss. `paused` only holds a
   * short visible comfort fade; its intervals are not performance evidence.
-  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,paused?:boolean,shownSplats?:number}} sample */
- sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,paused=false,shownSplats}){
-  if(context!==this.context){this.context=context;this.resetHistory();}
+  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,minimumViewportScale?:number,paused?:boolean,shownSplats?:number}} sample */
+ sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,minimumViewportScale=1,paused=false,shownSplats}){
+  if(context!==this.context){this.context=context;this.resetHistory();this.viewportScale=1;}
   const elapsed=this.lastTime===undefined?0:time-this.lastTime;this.lastTime=time;
   // A hidden/ineligible view, breakpoint-sized gap or invalid clock restarts
   // observation. Repeated visible frames up to five seconds can be genuine
@@ -71,10 +72,11 @@ export class AdaptiveDetailController {
   // interval must not satisfy the whole decision window by itself.
   const observed=Math.min(elapsed,1000);
   return immersive
-   ?this.sampleImmersive(time,observed,budget,floor)
+   ?this.sampleImmersive(time,observed,budget,floor,minimumViewportScale)
    :this.sampleDesktop(time,frameMs,observed,budget,shownSplats);
  }
- sampleImmersive(time,observed,budget,floor){
+ sampleImmersive(time,observed,budget,floor,minimumViewportScale){
+  if(this.viewportScale<minimumViewportScale){this.viewportTrial=undefined;this.viewportScale=minimumViewportScale;}
   const healthy=this.average<budget*1.02;
   if(this.average>budget*1.1){this.slowMs+=observed;this.fastMs=0;}
   else if(healthy){this.fastMs+=observed;this.slowMs=0;}
@@ -82,10 +84,35 @@ export class AdaptiveDetailController {
   // band. Decay earlier healthy evidence there instead of requiring eight
   // uninterrupted seconds; sustained hold cadence still drains that credit.
   else{this.slowMs=0;this.fastMs=Math.max(0,this.fastMs-observed);}
-  let next=this.scale;
-  if(this.slowMs>=500&&time-this.lastChange>=1500)next=Math.max(floor,Math.min(this.scale,.01),this.scale*(this.average>budget*1.75?.5:.75));
-  else if(healthy&&this.fastMs>=8000&&time-this.lastChange>=10000)next=Math.min(1,this.scale+.05);
-  if(next!==this.scale){const reduced=next<this.scale;this.scale=next;this.lastChange=time;this.slowMs=0;this.fastMs=0;if(reduced)this.settledSince=time;}
+  let next=this.scale,viewport=this.viewportScale;
+  if(this.viewportTrial){
+   if(time-this.lastChange<2500)return this.scale;
+   const trial=this.viewportTrial;
+   this.viewportTrial=undefined;
+   if(!healthy&&this.average>trial.frameMs*.9){
+    viewport=trial.previous;
+    this.rejectedViewportMs=trial.frameMs;
+   }
+  }
+  if(viewport===this.viewportScale&&this.slowMs>=500&&time-this.lastChange>=1500){
+   next=Math.max(floor,Math.min(this.scale,.01),this.scale*(this.average>budget*1.75?.5:.75));
+   // Once mandatory coarse coverage binds, fewer eye pixels can still help.
+   // Probe this separately from a detail change and keep a cut only when
+   // subsequent frame timing improves; a CPU-bound scene can keep its pixels.
+   const newLoad=this.rejectedViewportMs===undefined||Math.abs(this.average-this.rejectedViewportMs)>this.rejectedViewportMs*.25;
+   if(next===this.scale&&newLoad&&viewport>minimumViewportScale&&this.average>budget*1.2){
+    this.viewportTrial={previous:viewport,frameMs:this.average};
+    viewport=Math.max(minimumViewportScale,viewport*(this.average>budget*2?.5:.75));
+   }
+  }else if(viewport===this.viewportScale&&healthy&&this.fastMs>=8000&&time-this.lastChange>=10000){
+   if(viewport<1)viewport=Math.min(1,viewport+.125);
+   else next=Math.min(1,this.scale+.05);
+  }
+  if(next!==this.scale||viewport!==this.viewportScale){
+   const reduced=next<this.scale||viewport<this.viewportScale;
+   this.scale=next;this.viewportScale=viewport;this.lastChange=time;this.slowMs=0;this.fastMs=0;
+   if(reduced)this.settledSince=time;
+  }
   return this.scale;
  }
  sampleDesktop(time,frameMs,observed,budget,shownSplats){

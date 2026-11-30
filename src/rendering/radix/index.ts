@@ -175,7 +175,7 @@ export class RadixBackend implements SplatBackend {
  private readonly eyePosition=new THREE.Vector3();
  private readonly midpoint=new THREE.Vector3();
  private readonly headForward=new THREE.Vector3();
- constructor(readonly renderer:WebGPURenderer,settings:Partial<RadixRenderSettings>={},private readonly sharedPool?:WorkerPool){
+ constructor(readonly renderer:WebGPURenderer,settings:Partial<RadixRenderSettings>={},private readonly sharedPool?:WorkerPool,readonly xrViewport?:SplatBackend['xrViewport']){
   const backend=getGpuCaps(renderer).backend;
   this.stats={backend,selected:0,shown:0,visible:0,residentSplats:0,loading:0,failed:0,frames:0,get selectionFloor(){return this.coarseCoverageSplats;}};
   this.sortPool=sharedPool??new WorkerPool({size:Math.max(1,Math.min(4,navigator.hardwareConcurrency||2))});
@@ -320,6 +320,6 @@ export async function createRadixBackend(options:RadixBackendOptions={}):Promise
  // Three currently omits the requested eye-buffer scale from this binding.
  const xr=renderer.xr as unknown as {getWebGPUBinding?:()=>{createProjectionLayer:(init?:Record<string,unknown>)=>unknown}|null;getFramebufferScaleFactor:()=>number};
  if(xr.getWebGPUBinding){const get=xr.getWebGPUBinding.bind(xr),patched=new WeakSet<object>();xr.getWebGPUBinding=()=>{const binding=get();if(binding&&!patched.has(binding)){const create=binding.createProjectionLayer.bind(binding);binding.createProjectionLayer=init=>create({...init,scaleFactor:xr.getFramebufferScaleFactor()});patched.add(binding);}return binding;};}
- installWebGPUXRProjectionRecovery(renderer);
- try{return new RadixBackend(renderer,options.settings);}catch(error){renderer.dispose();renderer.domElement.remove();throw error;}
+ const viewport=installWebGPUXRProjectionRecovery(renderer);
+ try{return new RadixBackend(renderer,options.settings,undefined,viewport);}catch(error){renderer.dispose();renderer.domElement.remove();throw error;}
 }

@@ -44,6 +44,7 @@ export interface SplatBackend {
  readonly renderer:WebGPURenderer;
  readonly node:THREE.Object3D;
  readonly stats:SplatBackendStats;
+ readonly xrViewport?:{readonly supported:boolean;setScale:(scale:number)=>void};
  /** Independent scene/ordering on the same graphics device and animation loop. */
  createInspectionPass(onInvalidate:()=>void):SplatBackend;
  invalidateOrder():void;

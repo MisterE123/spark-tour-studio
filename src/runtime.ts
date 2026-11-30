@@ -516,6 +516,7 @@ export class TourRuntime {
  }
  private syncAdaptiveSettings(immersive:boolean,settingsChanged=false){
   const scale=this.adaptiveDetail.scale;
+  this.backend.xrViewport?.setScale(immersive&&this.performanceSettings.adaptiveDetail?this.adaptiveDetail.viewportScale:1);
   if(settingsChanged||scale!==this.appliedAdaptiveScale){
    this.backend.applySettings(radixRenderSettings(this.performanceSettings,scale,immersive));
    this.appliedAdaptiveScale=scale;
@@ -531,7 +532,10 @@ export class TourRuntime {
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const minimumScale=xr?Math.min(1,(this.backend.stats.coarseCoverageSplats??0)/this.adaptiveBaseBudget):0;
   const context=this.generation+':'+(xr?'xr:'+targetFps:'desktop:'+targetFps+':'+this.currentViewpoint);
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown});
+  // A smaller authored framebuffer should not be multiplied down below the
+  // quarter-native resolution measured on Quest. The XR session owns its layer size.
+  const minimumViewportScale=xr&&this.backend.xrViewport?.supported?Math.min(1,Math.max(.25,.25/this.renderer.xr.getFramebufferScaleFactor())):1;
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,minimumViewportScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown});
   this.syncAdaptiveSettings(xr);
  }
  setQuality(q:number){const settings=radixPerformanceSettings(this.performanceBase),factor=THREE.MathUtils.clamp(q,.25,2);this.applyPerformance({...this.performanceBase,radix:{...settings,selectedSplatBudget:Math.max(50000,Math.min(settings.residentSplatBudget,Math.round(settings.selectedSplatBudget*factor/this.quality)))}});this.quality=factor;}

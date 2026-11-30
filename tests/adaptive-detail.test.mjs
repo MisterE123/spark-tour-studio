@@ -17,6 +17,48 @@ test('empty/loading/inactive time never counts toward a slow-device judgment',()
 
 const responsiveFps=baseline=>scale=>baseline/scale**.65;
 
+test('XR can recover frame time at mandatory coverage by reducing only the eye viewport',()=>{
+ const c=new AdaptiveDetailController();
+ const floor=699824/4000000;
+ c.reset(.1875);
+ let time=0;
+ const drive=(duration,frameTime,options={})=>{
+  const end=time+duration;
+  while(time<end){
+   const frameMs=frameTime();
+   time+=frameMs;
+   c.sample({time,frameMs,targetFps:90,eligible:true,context:'aerial',immersive:true,minimumScale:floor,minimumViewportScale:.25,...options});
+  }
+ };
+ // Physical A/B points: 100ms at full size, ~65ms at half, ~42ms at quarter.
+ drive(15000,()=>c.viewportScale===1?100:c.viewportScale===.5?65:42);
+ assert.equal(c.scale,floor);
+ assert.equal(c.viewportScale,.25);
+ drive(15000,()=>100,{eligible:false});
+ assert.equal(c.viewportScale,.25,'tracking loss must not count as a recovery window');
+ drive(14000,()=>1000/90);
+ assert.ok(c.viewportScale>.25&&c.viewportScale<1,'restore sharpness gradually before adding splats');
+ assert.equal(c.scale,floor);
+ drive(80,()=>10,{context:'new scene'});
+ assert.equal(c.viewportScale,1);
+ c.reset();
+ assert.equal(c.viewportScale,1);
+});
+
+test('an unproductive XR viewport cut rolls back and does not repeatedly blur a CPU-bound scene',()=>{
+ const c=new AdaptiveDetailController();
+ const seen=[];
+ for(let time=0;time<60000;time+=90){
+  c.sample({time,frameMs:90,targetFps:90,eligible:true,context:'locked',immersive:true,minimumScale:1,minimumViewportScale:.25});
+  if(seen.at(-1)!==c.viewportScale)seen.push(c.viewportScale);
+ }
+ assert.deepEqual(seen,[1,.5,1]);
+ for(let time=60000;time<80000;time+=110){
+  c.sample({time,frameMs:110,targetFps:90,eligible:true,context:'unsupported',immersive:true,minimumScale:1});
+  assert.equal(c.viewportScale,1);
+ }
+});
+
 test('sustained low visible cadence adapts even if streaming continues, within a fixed authored ceiling',()=>{
  // Deliberately no pager-idle input: an orbit can stream continuously while
  // rendering is already slow. The integration test verifies that gate too.

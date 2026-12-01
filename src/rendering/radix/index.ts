@@ -17,6 +17,7 @@ import {sogObject,type SogArrays,type SogSelection} from './sog/sh';
 import {Resident} from './sog/resident';
 import {SurfaceProxy} from './surface-proxy';
 import {DesktopDetail,type StationaryDetail} from './desktop-detail';
+import {XrDetail} from './xr-detail';
 
 const DEFAULTS:RadixRenderSettings=radixRenderSettings({});
 const asError=(error:unknown)=>error instanceof Error?error:new Error(String(error));
@@ -183,6 +184,7 @@ export class RadixBackend implements SplatBackend {
  private countedAt=-Infinity;
  private readonly uploadFence=new SogUploadFence();
  private readonly desktopDetail=new DesktopDetail();
+ private readonly xrDetail=new XrDetail();
  private desktopIdle=false;
  private readonly uploadAssets:RadixAsset[]=[];
  private readonly outsideAssets:RadixAsset[]=[];
@@ -272,7 +274,7 @@ export class RadixBackend implements SplatBackend {
   }
   return margin;
  }
- update(camera:THREE.Camera,time=performance.now(),desktop?:{asset:SplatAssetGroup;maxBudget:number}){
+ update(camera:THREE.Camera,time=performance.now(),detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D}){
   if(this.dead)return;
   this.emptyCollection=undefined;
   this.uploadAssets.length=0;
@@ -282,14 +284,20 @@ export class RadixBackend implements SplatBackend {
   camera=xr?this.renderer.xr.getCamera():camera;
   camera.updateMatrixWorld();camera=this.physicalCamera(camera);this.head.matrix.copy(camera.matrixWorld);this.head.matrixWorld.copy(camera.matrixWorld);this.head.matrixWorldInverse.copy(camera.matrixWorld).invert();
   let stationary:StationaryDetail|undefined;
-  if(desktop?.asset instanceof RadixAsset&&desktop.asset.supportsStationaryDetail&&!xr&&this.node.sortMode==='gpu'&&typeof queue?.onSubmittedWorkDone==='function'){
-   const {asset,maxBudget}=desktop,{width,height}=this.renderer.domElement;
+  const view=camera as THREE.ArrayCamera,eye=view.isArrayCamera?view.cameras[0]:camera;
+  const eligible=detail?.asset instanceof RadixAsset&&detail.asset.supportsStationaryDetail&&this.node.sortMode==='gpu'&&typeof queue?.onSubmittedWorkDone==='function';
+  if(eligible&&!xr){
+   const {asset,maxBudget}=detail,{width,height}=this.renderer.domElement;
    asset.updateWorldMatrix(true,false);
    stationary=this.desktopDetail.update(camera,time,asset,asset.matrixWorld,width,height,maxBudget);
   }else this.desktopDetail.interrupt();
-  this.desktopIdle=stationary!==undefined;
+  this.desktopIdle=!xr&&stationary!==undefined;
+  const session=xr?this.renderer.xr.getSession():null;
+  if(eligible&&session&&detail.rig&&view.isArrayCamera&&view.cameras.length===2){
+   detail.asset.updateWorldMatrix(true,false);
+   stationary=this.xrDetail.update(session,time,view,detail.rig,detail.asset,detail.maxBudget);
+  }else this.xrDetail.interrupt();
   this.uploadQueue=(xr||stationary)&&typeof queue?.onSubmittedWorkDone==='function'?queue:undefined;
-  const view=camera as THREE.ArrayCamera,eye=view.isArrayCamera?view.cameras[0]:camera;
   const views=view.isArrayCamera?view.cameras:[camera];
   this.rearCoverageMargin=this.coverageMargin(view);
   this.head.fov=THREE.MathUtils.radToDeg(2*Math.atan(1/Math.max(1e-9,Math.abs(eye?.projectionMatrix.elements[5]||1))));
@@ -299,7 +307,7 @@ export class RadixBackend implements SplatBackend {
   Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,guardedCoverageSplats:undefined,coarseCoverageSplats:undefined});
   for(const asset of this.assets){
    if(!this.attached(asset))continue;
-   if(applied)try{asset.update(time,views,!!this.uploadQueue,desktop?.asset===asset?stationary:undefined);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
+   if(applied)try{asset.update(time,views,!!this.uploadQueue,detail?.asset===asset?stationary:undefined);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
    objects.push(...asset.collection.objects.map(entry=>entry.object));if(asset.collection.count)members.add(asset);
    if(asset.readyOutsideView)this.outsideAssets.push(asset);
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
@@ -321,6 +329,7 @@ export class RadixBackend implements SplatBackend {
    return false;
   });
   if(this.desktopIdle&&this.uploadQueue)this.desktopDetail.fence(this.uploadQueue);
+  if(this.uploadQueue&&this.renderer.xr.isPresenting)this.xrDetail.afterRender(this.uploadQueue);
   this.uploadAssets.length=0;
   const collection=this.node.collection,drewCurrent=this.completedDraw>this.markedDraw&&this.drawnCollection===collection;
   if(drewCurrent||this.emptyCollection===collection)for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);

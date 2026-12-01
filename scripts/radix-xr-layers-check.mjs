@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {checkXrStationaryDetail} from './check-xr-stationary-detail.mjs';
 import {checkFirstXRViewport,checkXRViewport} from './check-xr-viewport.mjs';
 import {checkXrComfortShield} from './check-xr-comfort-shield.mjs';
 import {createRequire} from 'node:module';
@@ -109,6 +110,9 @@ const scene=newScene('scene','Projection layer SOG','scan/lod-meta.json');scene.
 scene.viewpoints[0].extendedDescription={enabled:true,richText:plainTextDocument('Continue from the first stop.'),links:[{id:'visit-second',label:'Visit second scene',sceneId:'second'}]};
 const second=newScene('second','Second scene','second-scan/lod-meta.json');second.hotspots=structuredClone(scene.hotspots);second.background=scene.background;
 const project=blankProject();project.scenes=[scene,second];project.startScene=scene.id;project.pages=[{id:'bubble-page',title:'Projection bubble',html:'',blocks:[{type:'image',text:'',url:'record.svg'},{type:'text',text:'A story to scroll.\n'.repeat(32),url:''}]}];
+if(params.has('stationaryXR')){
+ runtime.applyPerformance({...runtime.performanceSettings,radix:{lodBaseDistance:.1,lodBudgetMode:'limit',selectedSplatBudget:50000,residentSplatBudget:50000}});
+}
 if(params.has('inspectObject')){
  const page=project.pages[0];
  page.objectSog='object.sog';
@@ -116,8 +120,12 @@ if(params.has('inspectObject')){
 }
 state.loaded=runtime.load(ProjectSchema.parse(project),{assetBaseUrl:'./',sceneUrls:{}},location.href).catch(error=>state.errors.push(String(error)));
 state.tick=(frames=1)=>{for(let n=0;n<frames;n++){
- const session=runtime.renderer.xr.getSession();if(!session?.callback)throw Error('Missing actual XRManager callback');state.time=Math.max(state.time,performance.now())+1000/72;
- const near=session.renderState.depthNear||.05,far=session.renderState.depthFar||20000,projection=new THREE.Matrix4().makePerspective(-near,near,near,-near,near,far),unit=new THREE.Vector3(1,1,1),views=['left','right'].map((eye,index)=>({eye,transform:{matrix:new THREE.Matrix4().compose(state.head.clone().add(new THREE.Vector3(index?.032:-.032,0,0)),state.orientation,unit).elements},projectionMatrix:projection.elements}));
+ const session=runtime.renderer.xr.getSession();if(!session?.callback)throw Error('Missing actual XRManager callback');state.time=(params.has('stationaryXR')?state.time:Math.max(state.time,performance.now()))+1000/72;
+ const near=session.renderState.depthNear||.05,far=session.renderState.depthFar||20000,projection=new THREE.Matrix4().makePerspective(-near,near,near,-near,near,far),unit=new THREE.Vector3(1,1,1);
+ const views=['left','right'].map((eye,index)=>{
+  const offset=new THREE.Vector3(index?.032:-.032,0,0);if(params.has('stationaryXR'))offset.applyQuaternion(state.orientation);
+  return {eye,transform:{matrix:new THREE.Matrix4().compose(state.head.clone().add(offset),state.orientation,unit).elements},projectionMatrix:projection.elements};
+ });
  const {x,y,z,w}=state.orientation;
  const pose={views,transform:{matrix:new THREE.Matrix4().compose(state.head,state.orientation,unit).elements,position:{...state.head,w:1},orientation:{x,y,z,w}}};
  const frame={session,getViewerPose:()=>session.visibilityState==='hidden'?null:pose,getPose:space=>{const source=state.controls?.find(s=>s.targetRaySpace===space);return session.visibilityState!=='hidden'&&source&&!source.untracked?{transform:{matrix:source.pose.elements}}:null;}};state.frame=frame;const callback=session.callback;session.callback=null;callback(state.time,frame);
@@ -195,11 +203,17 @@ await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.wor
 if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);process.exit(0);}
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
+ const stationary=process.env.SPARK_XR_STATIONARY_DETAIL==='1';
  const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1',comfort=process.env.SPARK_XR_COMFORT==='1';
- const software=nativeResume||asyncOrder||inspectObject||vertexColor||comfort?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const software=stationary||nativeResume||asyncOrder||inspectObject||vertexColor||comfort?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
  const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
- if(comfort){
+ if(stationary){
+  report.hardwareBoundary='synthetic tracked session and XRGPUBinding with actual WebGPU projection textures, TourRuntime and Radix draws';
+  report.stationary=await checkXrStationaryDetail(browser,url,{overload:!hardware});
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log((hardware?'PASS stereo streamed detail, first-frame tracking and first-draw fallback. ':'PASS live stereo while late frames hold optional detail. ')+output);
+ }else if(comfort){
   for(const native of [false,true]){
    const errors=[];page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));
    await page.goto(url+'index.html?multiview=0'+(native?'&native':''));await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);

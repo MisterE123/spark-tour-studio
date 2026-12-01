@@ -4,6 +4,7 @@ export interface StationaryDetail {
  maxBudget:number;
  advance:boolean;
  stepSplats:number;
+ maxExtra?:number;
 }
 
 const DWELL_MS=450;

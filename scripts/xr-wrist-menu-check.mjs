@@ -7,7 +7,7 @@ import {createServer} from 'vite';
 import {blankProject, newScene} from '../shared/project.mjs';
 import {floorGlb} from '../tests/fixtures.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
-import {xrComfortShieldLabel} from '../shared/xr-comfort-preference.mjs';
+import {stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 
 const project = blankProject();
 // A small, solid magenta JPEG, deliberately unlike the neutral icon fallback.
@@ -275,9 +275,18 @@ try {
   await click('Settings');
   await click('Movement');
   includes((await state()).menu, 'Turning', 'Increase Movement speed',xrComfortShieldLabel);
-  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),false);
-  await click(xrComfortShieldLabel);
   assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),true);
+  await click(xrComfortShieldLabel);
+  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),false);
+  const previousSpeed = await page.evaluate(() => wrist.runtime.speedMultiplier);
+  await click('Increase Movement speed');
+  assert.ok(await page.evaluate(previous => wrist.runtime.speedMultiplier > previous, previousSpeed));
+  await click('Back');
+  await click('Display & audio');
+  includes((await state()).menu,'Automatic detail',stationaryDetailLabel);
+  assert.deepEqual(await page.evaluate(()=>[wrist.runtime.stationaryDetail,!!wrist.runtime.performanceSettings.adaptiveDetail]),[true,false]);
+  await click(stationaryDetailLabel);
+  assert.deepEqual(await page.evaluate(()=>[wrist.runtime.stationaryDetail,!!wrist.runtime.performanceSettings.adaptiveDetail]),[false,false]);
 
   const desktop=await context.newPage();
   await desktop.addInitScript(()=>{
@@ -289,23 +298,22 @@ try {
    await desktop.getByRole('button',{name:'Settings',exact:true}).click();
    await desktop.getByText('VR controls',{exact:true}).click();
    const comfort=desktop.getByLabel(xrComfortShieldLabel,{exact:true});
-   await expect(comfort).toBeChecked();
-   await desktop.waitForFunction(()=>window.tourRuntime?.xrComfortShield);
-   await comfort.uncheck();
-   assert.equal(await desktop.evaluate(()=>window.tourRuntime.xrComfortShield),false);
+   const stationary=desktop.getByLabel(stationaryDetailLabel,{exact:true});
+   await expect(comfort).not.toBeChecked();
+   await expect(stationary).not.toBeChecked();
+   await desktop.waitForFunction(()=>!!window.tourRuntime);
+   assert.deepEqual(await desktop.evaluate(()=>[window.tourRuntime.xrComfortShield,window.tourRuntime.stationaryDetail]),[false,false]);
+   await comfort.check();await stationary.check();
+   assert.deepEqual(await desktop.evaluate(()=>[window.tourRuntime.xrComfortShield,window.tourRuntime.stationaryDetail,!!window.tourRuntime.performanceSettings.adaptiveDetail]),[true,true,false]);
    await desktop.evaluate(async()=>{
-    const {setVisitorXrMovement}=await import('/src/wrist-settings.ts');
-    setVisitorXrMovement(window.tourRuntime,'xrComfortShield',true);
+    const {setVisitorViewSetting}=await import('/src/wrist-settings.ts');
+    setVisitorViewSetting(window.tourRuntime,'xrComfortShield',false);
+    setVisitorViewSetting(window.tourRuntime,'stationaryDetail',false);
    });
-   await expect(comfort).toBeChecked();
-   await comfort.uncheck();
+   await expect(comfort).not.toBeChecked();
+   await expect(stationary).not.toBeChecked();
   }finally{await desktop.close();}
 
-  await click(xrComfortShieldLabel);
-  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),false);
-  const previousSpeed = await page.evaluate(() => wrist.runtime.speedMultiplier);
-  await click('Increase Movement speed');
-  assert.ok(await page.evaluate(previous => wrist.runtime.speedMultiplier > previous, previousSpeed));
   await click('Close menu');
   await page.evaluate(() => {
     wrist.left.visible = false;

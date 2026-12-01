@@ -3,7 +3,7 @@ import type {TourRuntime} from './runtime';
 import {defaultPerformance} from '../shared/performance.mjs';
 import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
 import {applyVisitorPerformance,applyVisitorPreset,changeAutomaticDetail,changeRadixPerformance,commonControls,lockedVisitorRadixKeys,radixControls,selectedVisitorPreset} from './performance-controls';
-import {xrComfortShieldLabel} from '../shared/xr-comfort-preference.mjs';
+import {stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 
 export interface WristSettingControl {
  id:string;
@@ -22,23 +22,23 @@ export interface WristSettingsPage {
  controls:WristSettingControl[];
 }
 
-type XrMovementSetting='snap'|'swapSticks'|'xrFly'|'xrComfortShield';
-type MovementListener=()=>void;
-const movementListeners=new WeakMap<TourRuntime,Set<MovementListener>>();
+type VisitorViewSetting='snap'|'swapSticks'|'xrFly'|'xrComfortShield'|'stationaryDetail';
+type ViewSettingsListener=()=>void;
+const viewSettingsListeners=new WeakMap<TourRuntime,Set<ViewSettingsListener>>();
 
-export function subscribeVisitorXrMovement(runtime:TourRuntime,listener:MovementListener) {
- let listeners=movementListeners.get(runtime);
+export function subscribeVisitorViewSettings(runtime:TourRuntime,listener:ViewSettingsListener) {
+ let listeners=viewSettingsListeners.get(runtime);
  if(!listeners){
   listeners=new Set();
-  movementListeners.set(runtime,listeners);
+  viewSettingsListeners.set(runtime,listeners);
  }
  listeners.add(listener);
  return ()=>{listeners.delete(listener);};
 }
 
-export function setVisitorXrMovement(runtime:TourRuntime,key:XrMovementSetting,value:boolean) {
+export function setVisitorViewSetting(runtime:TourRuntime,key:VisitorViewSetting,value:boolean) {
  runtime[key]=value;
- for(const listener of movementListeners.get(runtime)??[])listener();
+ for(const listener of viewSettingsListeners.get(runtime)??[])listener();
 }
 
 const formatNumber=new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
@@ -83,8 +83,8 @@ export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
   const disabled=locked.includes(key);
   return choiceControl(key,label,radix[key],choices,value=>writeRadix({[key]:value}),disabled?'Set by this scene or view':undefined,disabled);
  };
- const toggle=(key:XrMovementSetting,label:string,on:string,off:string):WristSettingControl=>({
-  id:key,label,value:runtime[key]?on:off,activate:()=>setVisitorXrMovement(runtime,key,!runtime[key])
+ const toggle=(key:VisitorViewSetting,label:string,on:string,off:string):WristSettingControl=>({
+  id:key,label,value:runtime[key]?on:off,activate:()=>setVisitorViewSetting(runtime,key,!runtime[key])
  });
  const speed=numericControl('speed','Movement speed',runtime.speedMultiplier,.25,4,.25,value=>{runtime.speedMultiplier=value;});
  speed.value+='×';
@@ -102,6 +102,7 @@ export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
     if(preset)applyVisitorPreset(runtime,preset);
    }),
    {id:'adaptiveDetail',label:'Automatic detail',value:current.adaptiveDetail?'On':'Off',activate:()=>apply(changeAutomaticDetail(runtime.performanceSettings,!runtime.performanceSettings.adaptiveDetail))},
+   toggle('stationaryDetail',stationaryDetailLabel,'On','Off'),
    numericControl('adaptiveTargetFps','Desktop frame-rate target',current.adaptiveTargetFps??60,30,60,5,value=>apply({...runtime.performanceSettings,adaptiveTargetFps:value}),'VR follows headset refresh',!current.adaptiveDetail),
    {id:'audio',label:'Audio',value:runtime.audio.muted?'Muted':'On',activate:()=>runtime.audio.setMuted(!runtime.audio.muted)}
   ]},

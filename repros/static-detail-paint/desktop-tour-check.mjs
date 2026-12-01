@@ -77,12 +77,12 @@ try {
         const r = window.tourRuntime;
         r.setMode('fly');
         await r.modeTransition;
-        // Exercise the visitor's automatic detail option under a 425k moving budget.
+        // Isolate stationary refinement under a fixed 425k moving budget.
         const p = r.performanceSettings;
         if (!p || !r.mesh?.stream) throw Error('Missing diagnostic controls');
         r.applyPerformance({
           ...p,
-          adaptiveDetail: true,
+          adaptiveDetail: false,
           radix: { ...p.radix, selectedSplatBudget: 425000 },
         });
         window.desktopChecks = [];

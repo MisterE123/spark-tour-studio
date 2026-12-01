@@ -7,6 +7,7 @@ import {build} from 'vite';
 import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {defaultPerformance} from '../shared/performance.mjs';
+import {stationaryDetailLabel} from '../shared/visitor-preferences.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs');
@@ -42,7 +43,10 @@ assets.set('/scan/lod-meta.json',JSON.stringify({...frame,count:2*frame.count,co
 const scene=newScene('room','SOGS stationary room','scan/lod-meta.json');
 project.scenes=[scene];project.startScene=scene.id;
 project.performance=defaultPerformance();
-project.performance.defaultSettings={...project.performance.presets[0].settings,pixelRatio:1,adaptiveDetail:true,radix:{lodBaseDistance:.1,selectedSplatBudget:50000,residentSplatBudget:50000,lodBehindPenalty:1}};
+const adaptiveDisabled=process.env.SPARK_STATIONARY_ADAPTIVE_OFF==='1';
+project.performance.defaultSettings={...project.performance.presets[0].settings,
+ ...(adaptiveDisabled?{adaptiveDetail:false}:{}),
+ pixelRatio:1,radix:{lodBaseDistance:.1,selectedSplatBudget:50000,residentSplatBudget:50000,lodBehindPenalty:1}};
 assets.set('/config/tour.json',JSON.stringify(project));assets.set('/config/hosting.json','{}');
 
 let releaseFine,farAttempts=0;
@@ -60,7 +64,7 @@ const {server,url}=await startServer({root:built,resolve:name=>{
  return {root:delays,relative:name};
 }});
 const slowFrameMs=Number(process.env.SPARK_STATIONARY_FRAME_MS)||0;
-const errors=[],report={slowFrameMs};
+const errors=[],report={slowFrameMs,adaptiveDetail:adaptiveDisabled?'explicitly disabled':'unset'};
 let browser;
 try{
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'chromium',headless:true,args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader']});
@@ -79,6 +83,8 @@ try{
  await page.goto(url+'?diagnostics=1&radixBackend=webgpu');
  await page.getByRole('button',{name:'Enter tour',exact:true}).click();
  await page.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.mesh?.stream?.baseReady);
+ assert.equal(await page.evaluate(()=>tourRuntime.performanceSettings.adaptiveDetail),adaptiveDisabled?false:undefined);
+ assert.equal(await page.evaluate(()=>tourRuntime.stationaryDetail),true,'a fresh viewer enables stationary detail');
  report.adapter=await page.evaluate(async()=>{
   const adapter=await navigator.gpu.requestAdapter();
   const {vendor,architecture,device,description,isFallbackAdapter}=adapter.info;
@@ -96,7 +102,7 @@ try{
     detail:stats.stationaryDetailSplats||0,shown:stats.shown,count:collection.count,
     instanceCount:node.geometry.instanceCount,resolution:[renderer.domElement.width,renderer.domElement.height],
     stationary:runtime.backend.desktopIdle,selections:runtime.mesh.stream.stats.selections,
-    levels:[...runtime.mesh.stream.inspect().shown]};
+    levels:[...runtime.mesh.stream.inspect().shown],desired:[...runtime.mesh.stream.inspect().desired]};
    state.draws.push(sample);
    if(state.pendingMove&&!state.first){
     state.first={...sample,submittedMs:sample.time-state.pendingMove.at};
@@ -128,7 +134,14 @@ try{
  await page.waitForFunction(()=>detailProbe.draws.at(-1)?.detail>0);
  const trialSelection=await page.evaluate(()=>{
   detailProbe.trialStart=detailProbe.draws.length;
-  const previous=tourRuntime.mesh.stream.stats.selections;
+  const stream=tourRuntime.mesh.stream,previous=stream.stats.selections;
+  detailProbe.trialClears=[];
+  const clear=stream.clearStationaryDetail;
+  stream.clearStationaryDetail=function(){
+   if(this.stationaryLevels.size)detailProbe.trialClears.push({trace:new Error().stack,base:[...this.baseShown],
+    desired:[...this.desired],levels:[...this.stationaryLevels],rangeMin:this.settings.rangeMin});
+   return clear.call(this);
+  };
   tourRuntime.backend.applySettings({selectedSplatBudget:37500});
   return previous;
  });
@@ -136,7 +149,7 @@ try{
   .some(draw=>draw.stationary&&draw.selections>previous),trialSelection);
  const trialDraw=await page.evaluate(previous=>detailProbe.draws.slice(detailProbe.trialStart)
   .find(draw=>draw.stationary&&draw.selections>previous),trialSelection);
- assert.ok(trialDraw.detail>0,'an unchanged moving selection preserves finer ranges while the view remains eligible');
+ assert.ok(trialDraw.detail>0,'an unchanged moving selection preserves finer ranges while the view remains eligible: '+JSON.stringify({firstPromoted,trialDraw,clears:await page.evaluate(()=>detailProbe.trialClears)}));
  await new Promise((resolve,reject)=>{
   const started=Date.now();
   async function poll(){
@@ -192,18 +205,30 @@ try{
  const intervals=await page.evaluate(()=>detailProbe.draws.slice(1).map((draw,index)=>draw.time-detailProbe.draws[index].time).sort((a,b)=>a-b));
  const cadence=intervals[Math.floor(intervals.length/2)];
  if(slowFrameMs)assert.ok(cadence>=slowFrameMs*.9,'the test maintained the requested slow cadence');
- await page.evaluate(()=>{
-  tourRuntime.applyPerformance({...tourRuntime.basePerformanceSettings,adaptiveDetail:false});
-  detailProbe.controlStart=detailProbe.draws.length;
- });
- await page.waitForFunction(()=>detailProbe.draws.length>=detailProbe.controlStart+8);
+ const settings=page.locator('[data-guide="settings"]');
+ await settings.click();
+ const stationaryOption=page.getByRole('checkbox',{name:stationaryDetailLabel,exact:true});
+ assert.equal(await stationaryOption.isChecked(),true);
+ await stationaryOption.uncheck();
+ assert.equal(await page.evaluate(()=>tourRuntime.stationaryDetail),false);
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
+ await page.evaluate(()=>{detailProbe.controlStart=detailProbe.draws.length;});
+ await page.waitForFunction(()=>detailProbe.draws.length>=detailProbe.controlStart+8&&
+  detailProbe.draws.at(-1).time-detailProbe.draws[detailProbe.controlStart].time>=650);
+ assert.ok(await page.evaluate(()=>detailProbe.draws.slice(detailProbe.controlStart)
+  .every(draw=>!draw.stationary&&draw.detail===0&&draw.levels.every(level=>level===2))),
+  'the dedicated opt-out restores coarse selection while the camera stays stationary');
  await page.evaluate(()=>detailProbe.move());
  await page.waitForFunction(()=>detailProbe.first?.fencedMs);
  const firstMovingControl=await page.evaluate(()=>detailProbe.first);
  assert.deepEqual(firstMovingControl.levels,[2,2]);
  assert.deepEqual(firstMovingControl.resolution,firstMoving.resolution);
+ await page.reload();
+ await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+ await page.waitForFunction(()=>tourRuntime?.ready);
+ assert.equal(await page.evaluate(()=>tourRuntime.stationaryDetail),false,'the visitor opt-out persists when the export is reopened');
  Object.assign(report,{before,firstPromoted,trialDraw,firstMoving,failure,firstAfterFailure,retry,firstMovingControl,requests,drawCadenceMs:cadence});
- console.log(JSON.stringify({adapter:report.adapter,drawCadenceMs:cadence,firstPromoted:report.firstPromoted.levels,firstMoving:report.firstMoving.levels,firstMovingSubmittedMs:firstMoving.submittedMs,firstMovingFencedMs:firstMoving.fencedMs,controlMovingFencedMs:firstMovingControl.fencedMs,optionalFailureRecovered:farAttempts>=3},null,2));
+ console.log(JSON.stringify({adapter:report.adapter,adaptiveDetail:report.adaptiveDetail,drawCadenceMs:cadence,firstPromoted:report.firstPromoted.levels,firstMoving:report.firstMoving.levels,firstMovingSubmittedMs:firstMoving.submittedMs,firstMovingFencedMs:firstMoving.fencedMs,controlMovingFencedMs:firstMovingControl.fencedMs,optionalFailureRecovered:farAttempts>=3},null,2));
  if(process.env.SPARK_STATIONARY_REPORT)await writeFile(process.env.SPARK_STATIONARY_REPORT,JSON.stringify(report,null,2));
 }finally{
  releaseFine?.();

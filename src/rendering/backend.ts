@@ -59,7 +59,7 @@ export interface SplatBackend {
  createInspectionPass(onInvalidate:()=>void):SplatBackend;
  invalidateOrder():void;
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
- update(camera:THREE.Camera,time?:number,desktopDetail?:{asset:SplatAssetGroup;maxBudget:number}):void;
+ update(camera:THREE.Camera,time?:number,detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D}):void;
  /** Draw the scene and overlay. A coalesced stationary desktop frame returns false. */
  renderFrame(draw:()=>void):boolean;
  applySettings(settings:Partial<RadixRenderSettings>):void;

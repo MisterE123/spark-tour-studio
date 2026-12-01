@@ -85,9 +85,17 @@ export class StereoCoverage {
   // Use the current side planes without the stereo head-motion guard.
   visibleInMono(bounds: Float32Array, b: number) {
     if (!this.mono) return false;
-    const eye = this.eyes[0];
+    return this.visibleInEye(bounds,b,0);
+  }
+
+  visibleInAnyEye(bounds: Float32Array, b: number) {
+    return this.eyeCount > 0 && (this.visibleInEye(bounds,b,0) || (this.active && this.visibleInEye(bounds,b,1)));
+  }
+
+  private visibleInEye(bounds: Float32Array,b:number,index:number) {
+    const eye = this.eyes[index];
     for (let side = 0; side < 4; side++) {
-      const n = this.planes[side];
+      const n = this.planes[index*4+side];
       const x = bounds[b+(n.x >= 0 ? 3 : 0)] - eye.x;
       const y = bounds[b+(n.y >= 0 ? 4 : 1)] - eye.y;
       const z = bounds[b+(n.z >= 0 ? 5 : 2)] - eye.z;

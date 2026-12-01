@@ -66,7 +66,17 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
         SPARK_STATIONARY_FRAME_MS: '90'
       shell: pwsh
-      run: node scripts/desktop-stationary-detail-check.mjs
+      run: |
+        node scripts/desktop-stationary-detail-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_STATIONARY_ADAPTIVE_OFF='1'
+        node scripts/desktop-stationary-detail-check.mjs
+    - name: Verify live stereo rendering during stationary refinement on software WebGPU
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+        SPARK_XR_STATIONARY_DETAIL: '1'
+      shell: pwsh
+      run: node scripts/radix-xr-layers-check.mjs
     - name: Verify movement shield pixels in both eyes on WebGPU and WebGL2
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

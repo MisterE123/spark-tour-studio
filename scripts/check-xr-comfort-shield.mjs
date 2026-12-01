@@ -12,14 +12,17 @@ export async function checkXrComfortShield(page){
   };
   const visible=()=>shield.visible;
   await r.enterXR();test.tick(3);test.attach();
-  const defaultOff=!r.xrComfortShield;
+  const defaultOn=r.xrComfortShield;
   r.setMode('fly',true,false,true);r.fadeUntil=0;
   // Keep the background uniform so readback measures only the shield.
   r.backend.node.visible=false;r.scene.background.set(0x99aabb);r.bubbles.visible=false;r.xrIndicators.visible=false;
   test.tick(3);
   const clear=await read(),position=r.rig.position.clone();
   const left=test.controls[0].gamepad.axes,right=test.controls[1].gamepad.axes;
-  left[3]=-1;test.tick(4);const defaultMotion=!visible()&&position.distanceTo(r.rig.position)>.05;
+  left[3]=-1;test.tick(4);const defaultMotion=visible()&&position.distanceTo(r.rig.position)>.05;
+  r.xrComfortShield=false;
+  position.copy(r.rig.position);test.tick(4);
+  const optedOutMotion=!visible()&&position.distanceTo(r.rig.position)>.05,optedOutPixels=await read();
   r.xrComfortShield=true;
   test.tick(8);await new Promise(resolve=>setTimeout(resolve,150));test.tick(8);
   const during=visible(),moving=await read();
@@ -38,12 +41,13 @@ export async function checkXrComfortShield(page){
   const teleport=!!r.teleportController&&!visible();test.event('selectend','right');
   test.tick(2);r.jump(r.active.entry,false);test.tick();const instantJump=!visible()&&r.fade.visible;
   r.fadeUntil=0;test.tick(2);const movedBeforeExit=visible();await r.renderer.xr.getSession().end();
-  return{clear,moving,movingWithNewPose,releasedPixels,defaultOff,defaultMotion,during,released,physicalPoseOnly,snap,smooth,paused,releasedAfterPause,resumed,menu,approachedTeleport,teleport,instantJump,movedBeforeExit,ended:!visible()};
+  return{clear,moving,movingWithNewPose,optedOutPixels,releasedPixels,defaultOn,defaultMotion,optedOutMotion,during,released,physicalPoseOnly,snap,smooth,paused,releasedAfterPause,resumed,menu,approachedTeleport,teleport,instantJump,movedBeforeExit,ended:!visible()};
  });
- const {clear,moving,movingWithNewPose,releasedPixels,...checks}=outcome;
+ const {clear,moving,movingWithNewPose,optedOutPixels,releasedPixels,...checks}=outcome;
  for(const [check,passed] of Object.entries(checks))assert.ok(passed,check);
  for(let eye=0;eye<2;eye++){
   assert.ok(clear[eye][0]>200,'bright background establishes a visible pixel baseline');
+  assert.deepEqual(optedOutPixels[eye],clear[eye],'opting out clears the eye even while moving');
   assert.deepEqual(releasedPixels[eye],clear[eye],'release clears the eye immediately');
   assert.deepEqual(movingWithNewPose[eye],moving[eye],'the shield is centered in the current eye viewport during head motion');
   const [center,inner,outer,edge]=moving[eye];

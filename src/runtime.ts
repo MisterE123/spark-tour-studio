@@ -44,7 +44,7 @@ import {createWristPanel} from './wrist-panel';
 import {WristNavigation} from './wrist-navigation';
 import {WristShortcuts} from './wrist-shortcuts';
 import {highlightWristDock} from './wrist-dock';
-import {loadXrComfortShield,saveXrComfortShield} from '../shared/xr-comfort-preference.mjs';
+import {loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield} from '../shared/visitor-preferences.mjs';
 import {XrComfortShield} from './xr-comfort-shield';
 
 export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
@@ -122,6 +122,12 @@ export class TourRuntime {
   this.comfortShieldEnabled=enabled;
   saveXrComfortShield(enabled);
   if(!enabled)this.comfortShield.update(false);
+ }
+ private stationaryDetailEnabled=loadStationaryDetail();
+ get stationaryDetail(){return this.stationaryDetailEnabled;}
+ set stationaryDetail(enabled:boolean){
+  this.stationaryDetailEnabled=enabled;
+  saveStationaryDetail(enabled);
  }
  private teleportController?:THREE.XRTargetRaySpace;private teleportPoint?:THREE.Vector3;private aimTime=0;private hovered?:THREE.Object3D;private routeStall=0;private lastSafeHead?:THREE.Vector3;private readonly shortcuts=new WristShortcuts();private readonly wristDock=this.shortcuts.group;
  private dockHand?:THREE.XRTargetRaySpace;
@@ -1225,10 +1231,10 @@ export class TourRuntime {
   // Every overlay material ignores scene depth. A standalone depth clear has
   // no camera in Three's common renderer and throws for XR multiview arrays.
   this.pagedCollider?.updateOverview(cam,this.host.clientHeight);
-  const desktopDetail=!xr&&!this.editing&&this.mesh&&this.performanceSettings.adaptiveDetail&&this.canObserveScene(suspended)
-   &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&opacity===0
-   ?{asset:this.mesh,maxBudget:this.adaptiveBaseBudget}:undefined;
-  this.backend.update(cam,time,desktopDetail);
+  const detail=this.stationaryDetail&&!this.editing&&this.mesh&&this.canObserveScene(suspended)
+   &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
+   ?{asset:this.mesh,maxBudget:this.adaptiveBaseBudget,rig:xr?this.rig:undefined}:undefined;
+  this.backend.update(cam,time,detail);
   const drawn=this.backend.renderFrame(()=>{
    this.renderer.autoClear=true;
    this.renderer.render(this.scene,this.camera);

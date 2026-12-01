@@ -2,7 +2,7 @@ name: Radix SOGS experimental builds
 
 on:
   push:
-    branches: [Experiemental-Radix-SOGS]
+    branches: [Experiemental-Radix-SOGS, codex/static-detail-paint]
   pull_request:
     branches: [Experiemental-Radix-SOGS]
   workflow_dispatch:

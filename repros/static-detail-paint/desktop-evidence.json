@@ -1,0 +1,20 @@
+[
+  {
+    "scene": "Hungars Aerial",
+    "callbackMedianMs": 83.4,
+    "movingAtStart": 424961,
+    "peakExtra": 14820,
+    "displayedExtraAtSixSeconds": 12115,
+    "firstMovementExtra": 0,
+    "firstMovementSplats": 318724
+  },
+  {
+    "scene": "North Graveyard",
+    "callbackMedianMs": 83.4,
+    "movingAtStart": 748652,
+    "peakExtra": 31939,
+    "displayedExtraAtSixSeconds": 31939,
+    "firstMovementExtra": 0,
+    "firstMovementSplats": 748652
+  }
+]

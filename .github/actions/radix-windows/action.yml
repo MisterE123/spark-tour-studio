@@ -61,6 +61,18 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/radix-walking-detail-check.mjs
+    - name: Verify stationary detail and the first moving frame on software WebGPU
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+        SPARK_STATIONARY_FRAME_MS: '90'
+      shell: pwsh
+      run: node scripts/desktop-stationary-detail-check.mjs
+    - name: Verify movement shield pixels in both eyes on WebGPU and WebGL2
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+        SPARK_XR_COMFORT: '1'
+      shell: pwsh
+      run: node scripts/radix-xr-layers-check.mjs
     - name: Verify desktop and mobile visitor navigation and Settings dismissal
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

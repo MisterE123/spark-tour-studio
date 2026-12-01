@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {chromium} from '@playwright/test';
+import {chromium,expect} from '@playwright/test';
 import {createServer} from 'vite';
 import {blankProject, newScene} from '../shared/project.mjs';
 import {floorGlb} from '../tests/fixtures.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+import {xrComfortShieldLabel} from '../shared/xr-comfort-preference.mjs';
 
 const project = blankProject();
 // A small, solid magenta JPEG, deliberately unlike the neutral icon fallback.
@@ -34,7 +35,7 @@ project.pages = [{
   id: 'story',
   title: 'Gallery story',
   html: '',
-  blocks: [{type: 'text', text: Array.from({length: 35}, (_, index) => 'Story paragraph ' + index).join('\n')}],
+  blocks: [{type: 'text', text: Array.from({length: 35}, (_, index) => 'Story paragraph ' + index).join('\n'),url:''}],
 }];
 gallery.hotspots = [{id: 'story', label: 'Gallery story', kind: 'page', target: 'story', position: [0, 1.7, 1]}];
 
@@ -44,7 +45,7 @@ let releaseFloor;
 const server = await createServer({
   configFile: false,
   cacheDir,
-  optimizeDeps: {entries: ['src/runtime.ts'], include: ['recast-navigation', 'recast-navigation/generators']},
+  optimizeDeps: {entries: ['src/runtime.ts', 'src/viewer.tsx'], include: ['recast-navigation', 'recast-navigation/generators']},
   server: {host: '127.0.0.1', port: 0, watch: null},
   plugins: [{
     name: 'wrist-menu-fixture',
@@ -54,6 +55,12 @@ const server = await createServer({
         if (name === '/wrist-menu') {
           res.setHeader('Content-Type', 'text/html');
           res.end('<!doctype html><main style="position:fixed;inset:0"></main>');
+        } else if (name === '/config/tour.json') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(project));
+        } else if (name === '/config/hosting.json') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{}');
         } else if (name === '/floor.glb') {
           releaseFloor = () => {
             if (!res.writableEnded) res.end(floorGlb());
@@ -77,10 +84,12 @@ try {
     channel: process.env.SPARK_TEST_BROWSER_CHANNEL || 'msedge',
     args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
-  const page = await browser.newPage({viewport: {width: 1000, height: 750}});
+  const context = await browser.newContext({viewport: {width: 1000, height: 750}});
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/wrist-menu?radixBackend=webgpu-gl`);
+  const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
+  await page.goto(`${origin}/wrist-menu?radixBackend=webgpu-gl`);
   await page.evaluate(async project => {
     const {TourRuntime} = await import('/src/runtime.ts');
     const runtime = await TourRuntime.create(document.querySelector('main'));
@@ -265,7 +274,35 @@ try {
   await page.evaluate(() => wrist.grip());
   await click('Settings');
   await click('Movement');
-  includes((await state()).menu, 'Turning', 'Increase Movement speed');
+  includes((await state()).menu, 'Turning', 'Increase Movement speed',xrComfortShieldLabel);
+  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),false);
+  await click(xrComfortShieldLabel);
+  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),true);
+
+  const desktop=await context.newPage();
+  await desktop.addInitScript(()=>{
+   const xr=new EventTarget();xr.isSessionSupported=async()=>true;
+   Object.defineProperty(navigator,'xr',{value:xr,configurable:true});
+  });
+  try{
+   await desktop.goto(`${origin}/?radixBackend=webgpu-gl&diagnostics=1`);
+   await desktop.getByRole('button',{name:'Settings',exact:true}).click();
+   await desktop.getByText('VR controls',{exact:true}).click();
+   const comfort=desktop.getByLabel(xrComfortShieldLabel,{exact:true});
+   await expect(comfort).toBeChecked();
+   await desktop.waitForFunction(()=>window.tourRuntime?.xrComfortShield);
+   await comfort.uncheck();
+   assert.equal(await desktop.evaluate(()=>window.tourRuntime.xrComfortShield),false);
+   await desktop.evaluate(async()=>{
+    const {setVisitorXrMovement}=await import('/src/wrist-settings.ts');
+    setVisitorXrMovement(window.tourRuntime,'xrComfortShield',true);
+   });
+   await expect(comfort).toBeChecked();
+   await comfort.uncheck();
+  }finally{await desktop.close();}
+
+  await click(xrComfortShieldLabel);
+  assert.equal(await page.evaluate(()=>wrist.runtime.xrComfortShield),false);
   const previousSpeed = await page.evaluate(() => wrist.runtime.speedMultiplier);
   await click('Increase Movement speed');
   assert.ok(await page.evaluate(previous => wrist.runtime.speedMultiplier > previous, previousSpeed));

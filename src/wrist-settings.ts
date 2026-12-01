@@ -3,6 +3,7 @@ import type {TourRuntime} from './runtime';
 import {defaultPerformance} from '../shared/performance.mjs';
 import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
 import {applyVisitorPerformance,applyVisitorPreset,changeAutomaticDetail,changeRadixPerformance,commonControls,lockedVisitorRadixKeys,radixControls,selectedVisitorPreset} from './performance-controls';
+import {xrComfortShieldLabel} from '../shared/xr-comfort-preference.mjs';
 
 export interface WristSettingControl {
  id:string;
@@ -21,7 +22,7 @@ export interface WristSettingsPage {
  controls:WristSettingControl[];
 }
 
-type XrMovementSetting='snap'|'swapSticks'|'xrFly';
+type XrMovementSetting='snap'|'swapSticks'|'xrFly'|'xrComfortShield';
 type MovementListener=()=>void;
 const movementListeners=new WeakMap<TourRuntime,Set<MovementListener>>();
 
@@ -92,7 +93,8 @@ export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
   {id:'movement',title:'Movement',controls:[
    speed,toggle('snap','Turning','30° snap','Smooth'),
    toggle('swapSticks','Movement stick','Right stick','Left stick'),
-   toggle('xrFly','View transitions','Fly','Fade')
+   toggle('xrFly','View transitions','Fly','Fade'),
+   toggle('xrComfortShield',xrComfortShieldLabel,'On','Off')
   ]},
   {id:'display',title:'Display & audio',controls:[
    choiceControl('preset','Performance preset',selectedVisitorPreset(runtime,library),library.presets.map(preset=>[preset.id,preset.name] as const),id=>{

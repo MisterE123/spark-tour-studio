@@ -8,6 +8,8 @@ In a desktop browser using WebGPU, enable **Automatically adjust detail** in Dis
 
 This first desktop policy allows up to 8% extra geometry while stationary, capped at 32,768 extra splats and further limited by the available ranges, cadence, and resident data. The authored moving budget can already be exceeded by the scene's unavoidable coarse coverage. WebGL2 and asynchronous CPU sorting continue with ordinary streaming. The headset world-space painting path is a research comparison; enabling automatic detail in VR retains the existing headset policy.
 
+With browser callbacks paced to about 12 FPS in the built desktop viewer, North Graveyard reached 31,939 extra splats and Hungars Aerial reached 14,820 during the observed stops. Both returned to zero stationary-only splats on their first moving frame. The automatic budget can change during a stop, so additional detail varies. The test used desktop hardware with deliberately spaced callbacks. A separate software WebGPU test exercises backing off when queued work is unfinished and recovering from a failed optional chunk. [Desktop measurements](desktop-evidence.json)
+
 The optional **VR movement comfort shield** is available in the wrist menu under **Settings → Movement** and in the browser's VR settings. During continuous virtual motion, it darkens the outer edges while keeping the center clear. Physical head turns alone leave it off. The preference starts off and is saved on the visitor's browser.
 
 ## What changes in the two scenes
@@ -39,3 +41,9 @@ node repros/static-detail-paint/tour-replay.mjs <export-url> <results-dir> <pose
 ```
 
 Each pose packet contains the scene name (`scene`), optional viewpoint label (`viewName`), SOGS metadata URL (`source`), asset world matrix (`mesh`), captured performance preset (`settings`), effective selector settings (`actual`), and two eyes with `world`, `proj`, and `vp` arrays. The viewer must expose its diagnostics when opened with `?diagnostics=1`. The runner waits for the matching resident levels, saves the initial, quarter-painted, and complete images, and checks movement against fresh renders at the same refinement stage. It never writes to the tour. Timing samples in [tour-evidence.json](tour-evidence.json) are wall times to a GPU queue fence. The isolated lab reports hardware GPU times separately.
+
+For the desktop feature check, build the viewer locally and use the real input path on your export. The runner serves the local viewer bundle only to its own test browser. Set `PAINT_CHECK_FRAME_MS=80` to repeat the sparse-callback comparison.
+
+```sh
+node repros/static-detail-paint/desktop-tour-check.mjs <export-url> dist <results-dir> "North Graveyard" "Hungars Aerial"
+```

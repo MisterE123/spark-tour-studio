@@ -29,10 +29,13 @@ import { Resident } from "./resident.js";
 import { MAX_RANGES, RANGES_BUNDLE, sogObject, type SogArrays, type SogSelection } from "./sh.js";
 import { fetchBytes, urlSource, type SogSource } from "./sog.js";
 import type { SurfaceProxySource } from '../surface-proxy.js';
+import type { StationaryDetail } from '../desktop-detail';
 
 const MAX_LOADS = 4;
 const MIN_SELECT_MS = 100;
 const MAX_POOLED = 64;
+const MAX_STATIONARY_CHUNK_SPLATS = 196_608;
+const stationaryBudget = (movingBudget: number) => movingBudget + Math.min(32_768, Math.floor(movingBudget * .08));
 
 // Load tiers, the higher first
 const PREFETCH = 0;
@@ -60,6 +63,7 @@ interface LodFile {
 interface FileJob {
   file: LodFile;
   controller: AbortController;
+  stationary: boolean;
   source?: SogSource;
   bytes: number;
   prepared?: PreparedSog;
@@ -88,6 +92,7 @@ export interface LodStats {
   lists: number;
   listSplats: number;
   listMs: number;
+  stationaryDetailSplats: number;
   // Files wanted and not resident, per tier (TIERS order)
   waiting: number[];
 }
@@ -107,6 +112,10 @@ export class SogLodStream {
   private readonly desired: Int8Array;
   private readonly previousDesired: Int8Array;
   private readonly shown: Int8Array;
+  private readonly baseShown: Int8Array;
+  private readonly stationaryLevels = new Map<number, number>();
+  private readonly stationaryFailures = new Set<LodFile>();
+  private readonly stationaryFiles = new Set<LodFile>();
   private readonly distance: Float32Array;
   // Every leaf's coarsest level's file: loaded first, never evicted
   private readonly base = new Set<LodFile>();
@@ -132,6 +141,7 @@ export class SogLodStream {
   private lastHeadMargin = 0;
   private readonly toObject = new THREE.Matrix4();
   private readonly stereoCoverage = new StereoCoverage();
+  private readonly stationaryCoverage = new StereoCoverage();
   private readonly onError?: (error: Error) => void;
   private readonly unlinkAbort?: () => void;
   private pendingBytes = 0;
@@ -176,6 +186,7 @@ export class SogLodStream {
     this.desired = new Int8Array(tree.leaves).fill(-1);
     this.previousDesired = new Int8Array(tree.leaves);
     this.shown = new Int8Array(tree.leaves).fill(-1);
+    this.baseShown = new Int8Array(tree.leaves).fill(-1);
     this.distance = new Float32Array(tree.leaves);
     for (let leaf = 0; leaf < tree.leaves; leaf += 1) {
       const f = tree.file[leaf * tree.levels + availableLevel(tree, leaf, tree.levels - 1)];
@@ -185,6 +196,7 @@ export class SogLodStream {
       selections: 0, selected: 0, shown: 0, shownLevels: new Array<number>(tree.levels).fill(0),
       residentFiles: 0, residentSplats: 0, loading: 0, loaded: 0, evicted: 0, failed: 0, decodeMs: 0, lists: 0, listSplats: 0, listMs: 0,
       waiting: TIERS.map(() => 0),
+      stationaryDetailSplats: 0,
     };
     this.applyTints();
     if (signal?.aborted) this.dispose();
@@ -218,7 +230,7 @@ export class SogLodStream {
   // Re-select if the camera moved, settings changed or a file landed, load
   // what is wanted and rebuild the objects that changed; whether the
   // collection is new
-  update(now = performance.now(), headMargin = 0, cameras?: readonly THREE.Camera[], deferUpload = false): boolean {
+  update(now = performance.now(), headMargin = 0, cameras?: readonly THREE.Camera[], deferUpload = false, stationary?: StationaryDetail): boolean {
     if (this.disposed || this.paused) {
       return false;
     }
@@ -260,7 +272,21 @@ export class SogLodStream {
         continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats);
       this.stereoCoverage.remember();
       this.stats.selections += 1;
+      // An automatic-budget trial can leave the actual coverage unchanged.
+      // Keep refinements whose underlying moving ranges still match.
+      for (const [leaf, level] of this.stationaryLevels) {
+        if (this.desired[leaf] === this.baseShown[leaf] && level >= s.rangeMin) continue;
+        this.clearStationaryDetail();
+        break;
+      }
       this.changed = true;
+    }
+    if (!stationary || s.freeze || this.stats.selected + this.stats.stationaryDetailSplats >
+      stationaryBudget(Math.max(stationary.maxBudget, this.stats.selected))) {
+      this.clearStationaryDetail();
+    } else if (stationary.advance && this.baseReady && this.jobs.size === 0 && !this.dirty && !this.changed && !this.uploadedAfterRender) {
+      this.stationaryCoverage.update(cameras, this.matrixWorld);
+      this.addStationaryDetail(stationary);
     }
     if (!this.changed && !this.schedulePending) return false;
     this.schedulePending = false;
@@ -289,6 +315,56 @@ export class SogLodStream {
     const landed = this.landNext();
     if (landed) this.uploadedAfterRender = true;
     return landed !== undefined;
+  }
+
+  private clearStationaryDetail() {
+    this.stationaryFailures.clear();
+    if (!this.stationaryLevels.size) return;
+    this.stationaryLevels.clear();
+    this.changed = true;
+  }
+
+  private addStationaryDetail({maxBudget,stepSplats}: StationaryDetail) {
+    const {tree, stats} = this;
+    if (!this.stationaryCoverage.mono || !stats.shown) return;
+    const baseCount = stats.shown - stats.stationaryDetailSplats;
+    const totalLimit = Math.min(60_000, Math.max(1024, Math.floor(baseCount * .1)));
+    const stepLimit = Math.min(stepSplats, Math.max(256, Math.floor(baseCount * .05)));
+    // Reserve a small stationary-only margin even when the moving selection
+    // already fills its budget. The moving levels remain resident below.
+    const allowance = Math.min(stepLimit, totalLimit - stats.stationaryDetailSplats,
+      stationaryBudget(Math.max(maxBudget, stats.selected)) - stats.selected - stats.stationaryDetailSplats);
+    const minimumStep = Math.min(128, Math.max(1, Math.floor(stepLimit * .03)));
+    if (allowance <= 0) return;
+    const firstLevel = Math.max(0, Math.floor(this.settings.rangeMin));
+    let bestLeaf = -1, bestLevel = -1, bestDistance = Infinity;
+    for (let leaf = 0; leaf < tree.leaves; leaf++) {
+      const current = this.shown[leaf], pending = this.stationaryLevels.get(leaf);
+      if (current <= firstLevel || this.baseShown[leaf] !== this.desired[leaf] ||
+        (pending !== undefined && pending !== current) || !this.stationaryCoverage.visibleInMono(tree.bounds, leaf * 6)) continue;
+      const base = leaf * tree.levels;
+      let finer = current - 1;
+      while (finer >= firstLevel && tree.file[base + finer] < 0) finer--;
+      if (finer < firstLevel) continue;
+      const index = base + finer, file = this.files[tree.file[index]];
+      const extra = tree.count[index] - tree.count[base + current];
+      const chunkSplats = file.splats || file.required;
+      if (extra < minimumStep || extra > allowance || tree.count[index] > stepSplats || file.state === 'failed' ||
+        this.stationaryFailures.has(file) ||
+        (file.state !== 'resident' && (chunkSplats > MAX_STATIONARY_CHUNK_SPLATS ||
+          stats.residentSplats + chunkSplats > this.settings.residentBudget))) continue;
+      const b = leaf * 6, bounds = tree.bounds;
+      const dx = Math.max(bounds[b] - this.eye.x, this.eye.x - bounds[b + 3], 0);
+      const dy = Math.max(bounds[b + 1] - this.eye.y, this.eye.y - bounds[b + 4], 0);
+      const dz = Math.max(bounds[b + 2] - this.eye.z, this.eye.z - bounds[b + 5], 0);
+      const distance = dx*dx + dy*dy + dz*dz;
+      if (distance < bestDistance) {
+        bestDistance = distance; bestLeaf = leaf; bestLevel = finer;
+      }
+    }
+    if (bestLeaf < 0) return;
+    this.stationaryLevels.set(bestLeaf, bestLevel);
+    this.changed = true;
   }
 
   // What each file's object draws (checks): the file, its level, the
@@ -363,7 +439,7 @@ export class SogLodStream {
       }
       const base = leaf * tree.levels;
       if (!this.resident(leaf, target)) {
-        want(this.files[tree.file[base + target]], this.shown[leaf] < 0 ? VISIBLE : SWITCH, distance[leaf]);
+        want(this.files[tree.file[base + target]], this.baseShown[leaf] < 0 ? VISIBLE : SWITCH, distance[leaf]);
       }
       // One level finer toward the selected one
       for (let level = target - 1; level >= this.desired[leaf]; level -= 1) {
@@ -374,6 +450,22 @@ export class SogLodStream {
       }
     }
 
+    this.stationaryFiles.clear();
+    for (const [leaf, level] of this.stationaryLevels) {
+      const base = leaf * tree.levels;
+      const file = this.files[tree.file[base + level]];
+      if (!priority.has(file)) {
+        want(file, PREFETCH, distance[leaf]);
+        this.stationaryFiles.add(file);
+      }
+      // Retain the already-resident moving range even if no stationary draw
+      // references it. A first moving frame must not need another download.
+      const moving = this.baseShown[leaf];
+      if (moving >= 0) {
+        const movingFile = this.files[tree.file[base + moving]];
+        if (!priority.has(movingFile)) want(movingFile, PREFETCH, distance[leaf]);
+      }
+    }
     return priority;
   }
 
@@ -393,7 +485,7 @@ export class SogLodStream {
   }
 
   private start(file: LodFile) {
-    const job: FileJob = {file, controller: new AbortController(), bytes: 0};
+    const job: FileJob = {file, controller: new AbortController(), stationary:this.stationaryFiles.has(file), bytes: 0};
     this.jobs.set(file, job);
     this.stats.loading = this.jobs.size;
     file.state = 'metadata';
@@ -407,6 +499,16 @@ export class SogLodStream {
       signal.throwIfAborted();
       const source = urlSource(file.url, JSON.parse(new TextDecoder().decode(bytes)), undefined, signal);
       if (source.meta.count < file.required) throw new Error("SOG LoD ranges exceed their source file's splat count.");
+      file.splats = source.meta.count;
+      if (source.meta.count > MAX_STATIONARY_CHUNK_SPLATS || this.stats.residentSplats + source.meta.count > this.settings.residentBudget) {
+        const blocked = [...this.stationaryLevels].filter(([leaf, level]) => this.files[this.tree.file[leaf * this.tree.levels + level]] === file);
+        if (blocked.length) {
+          for (const [leaf] of blocked) this.stationaryLevels.delete(leaf);
+          this.changed = true;
+          const priorities = this.priorities();
+          if (!priorities.has(file)) { this.endJob(job, 'idle'); return; }
+        }
+      }
       if (this.imageBytes(source) > this.maxPendingBytes) throw new Error("This SOG LoD chunk is too large to prepare safely. Re-export with smaller LoD chunks.");
       job.source = source;
       file.state = 'waiting';
@@ -456,6 +558,17 @@ export class SogLodStream {
 
   private failJob(job: FileJob, error: unknown) {
     const canceled = job.controller.signal.aborted;
+    if (!canceled && job.stationary && this.stationaryFiles.has(job.file)) {
+      // Optional detail must never fail the current tour. If normal streaming
+      // later requests this file, it can retry and report a genuine error.
+      this.stationaryFailures.add(job.file);
+      for (const [leaf, level] of this.stationaryLevels) {
+        if (this.files[this.tree.file[leaf * this.tree.levels + level]] === job.file) this.stationaryLevels.delete(leaf);
+      }
+      this.changed = true;
+      this.endJob(job, 'idle');
+      return;
+    }
     this.endJob(job, canceled ? 'idle' : 'failed');
     if (canceled) return;
     this.stats.failed++;
@@ -507,10 +620,11 @@ export class SogLodStream {
 
   // The shown level of every leaf, then one object per file shown
   private show(now: number) {
-    const { tree, desired, shown, stats } = this;
+    const { tree, desired, shown, baseShown, stats } = this;
     const ranges = new Map<number, number[]>();
     stats.shownLevels.fill(0);
     stats.shown = 0;
+    stats.stationaryDetailSplats = 0;
     for (let leaf = 0; leaf < tree.leaves; leaf += 1) {
       let level = -1;
       const want = desired[leaf];
@@ -518,13 +632,19 @@ export class SogLodStream {
         const target = this.target(leaf);
         if (this.resident(leaf, target)) {
           level = target;
-        } else if (this.resident(leaf, shown[leaf])) {
-          level = shown[leaf];
+        } else if (this.resident(leaf, baseShown[leaf])) {
+          level = baseShown[leaf];
         } else {
           for (let step = 1; step < tree.levels && level < 0; step += 1) {
             level = this.resident(leaf, want + step) ? want + step : this.resident(leaf, want - step) ? want - step : -1;
           }
         }
+      }
+      baseShown[leaf] = level;
+      const finer = this.stationaryLevels.get(leaf);
+      if (level >= 0 && finer !== undefined && finer < level && this.resident(leaf, finer)) {
+        stats.stationaryDetailSplats += tree.count[leaf * tree.levels + finer] - tree.count[leaf * tree.levels + level];
+        level = finer;
       }
       shown[leaf] = level;
       if (level >= 0) {

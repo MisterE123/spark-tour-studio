@@ -16,6 +16,7 @@ export interface RadixRenderSettings {
 export interface SplatAssetMetadata {format:'sog'|'sogs'|'sog-lod';lod:boolean;splatCount:number;levels:number;bounds:THREE.Box3}
 export interface SplatAssetStats {
  phase:'loading'|'streaming'|'ready'|'error'|'disposed';selected:number;shown:number;residentSplats:number;residentFiles:number;loading:number;failed:number;error:string;
+ stationaryDetailSplats?:number;
  /** Cost of drawing one coarse range for every leaf at the authored LoD range. */
  coarseCoverageSplats?:number;
  guardedCoverageSplats?:number;
@@ -58,9 +59,9 @@ export interface SplatBackend {
  createInspectionPass(onInvalidate:()=>void):SplatBackend;
  invalidateOrder():void;
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
- update(camera:THREE.Camera,time?:number):void;
- /** Draw the primary scene and its overlay before presenting the XR output. */
- renderFrame(draw:()=>void):void;
+ update(camera:THREE.Camera,time?:number,desktopDetail?:{asset:SplatAssetGroup;maxBudget:number}):void;
+ /** Draw the scene and overlay. A coalesced stationary desktop frame returns false. */
+ renderFrame(draw:()=>void):boolean;
  applySettings(settings:Partial<RadixRenderSettings>):void;
  hasPresented(asset:SplatAssetGroup):boolean;
  markRendered():void;

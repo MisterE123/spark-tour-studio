@@ -19,6 +19,7 @@ import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
 import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
 import {setVisitorXrMovement,subscribeVisitorXrMovement} from './wrist-settings';
+import {loadXrComfortShield,saveXrComfortShield,xrComfortShieldLabel} from '../shared/xr-comfort-preference.mjs';
 import './style.css';
 
 const homeHosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};
@@ -58,6 +59,7 @@ function Viewer(){
  const [requested,setRequested]=useState<TourDestination|null>(null);
  const [captured,setCaptured]=useState(false),[guide,setGuide]=useState(false),[guideStep,setGuideStep]=useState(0),[guideSeen,setGuideSeen]=useState(true);
  const [speed,setSpeed]=useState(1),[snap,setSnap]=useState(true),[swapSticks,setSwapSticks]=useState(false),[xrFly,setXrFly]=useState(false),[muted,setMuted]=useState(false);
+ const [xrComfortShield,setXrComfortShield]=useState(loadXrComfortShield);
  const base=new URL('./',location.href).href;
  useTourDocumentBranding(project,base);
  const branding=resolveBranding(project),brandLogo=brandUrl(branding.logo,base);
@@ -80,8 +82,8 @@ function Viewer(){
  useEffect(()=>{rt?.audio.setSuspended(!started);rt?.setHomeVisible(!started);},[rt,started]);
  useEffect(()=>{
   if(!rt)return;
-  rt.snap=snap;rt.swapSticks=swapSticks;rt.xrFly=xrFly;
-  return subscribeVisitorXrMovement(rt,()=>{setSnap(rt.snap);setSwapSticks(rt.swapSticks);setXrFly(rt.xrFly);});
+  rt.snap=snap;rt.swapSticks=swapSticks;rt.xrFly=xrFly;rt.xrComfortShield=xrComfortShield;
+  return subscribeVisitorXrMovement(rt,()=>{setSnap(rt.snap);setSwapSticks(rt.swapSticks);setXrFly(rt.xrFly);setXrComfortShield(rt.xrComfortShield);});
  },[rt]);
  useEffect(()=>{if(rt&&project)rt.applyPerformance(tourPerformanceSettings(project.performance));},[rt,project]);
  useEffect(()=>{if(!rt)return;const syncBlocked=()=>{if(rt.renderer.xr.isPresenting)return;rt.blocked=!started||settings||!!page||tourControls;if(rt.blocked)rt.releasePointer();};syncBlocked();rt.renderer.xr.addEventListener('sessionend',syncBlocked);return()=>rt.renderer.xr.removeEventListener('sessionend',syncBlocked);},[rt,started,settings,page,tourControls]);
@@ -169,6 +171,8 @@ function Viewer(){
     <Field label="VR turning"><select value={snap?'snap':'smooth'} onChange={e=>{const next=e.target.value==='snap';if(rt)setVisitorXrMovement(rt,'snap',next);else setSnap(next);}}><option value="snap">Snap · 30°</option><option value="smooth">Smooth</option></select></Field>
     <label className="check"><input type="checkbox" checked={swapSticks} onChange={e=>{if(rt)setVisitorXrMovement(rt,'swapSticks',e.target.checked);else setSwapSticks(e.target.checked);}}/>Swap movement thumbsticks</label>
     <Field label="VR view transitions"><select value={xrFly?'fly':'fade'} onChange={e=>{const next=e.target.value==='fly';if(rt)setVisitorXrMovement(rt,'xrFly',next);else setXrFly(next);}}><option value="fade">Fade</option><option value="fly">Fly</option></select></Field>
+     <label className="check"><input type="checkbox" checked={xrComfortShield} onChange={e=>{const next=e.target.checked;if(rt)setVisitorXrMovement(rt,'xrComfortShield',next);else{saveXrComfortShield(next);setXrComfortShield(next);}}}/>{xrComfortShieldLabel}</label>
+     <p className="muted">Softly darkens the edges of your view during continuous movement in VR.</p>
     <p className="muted">Hold a trigger to aim, release to teleport. Grip opens the tour menu. In Drone mode, one stick moves and the other lifts and turns.</p>
    </InspectorSection>}
    <InspectorSection title="Controls help" icon="help" className="settings-group"><button onClick={()=>started?openGuide():begin(true)} disabled={!rt||!project}><Icon name="help"/>Show me around</button><ControlsHelp/></InspectorSection>

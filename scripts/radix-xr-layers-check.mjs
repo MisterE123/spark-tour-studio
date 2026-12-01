@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {checkFirstXRViewport,checkXRViewport} from './check-xr-viewport.mjs';
+import {checkXrComfortShield} from './check-xr-comfort-shield.mjs';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
@@ -194,11 +195,21 @@ await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.wor
 if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);process.exit(0);}
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
- const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1';
- const software=nativeResume||asyncOrder||inspectObject||vertexColor?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1',comfort=process.env.SPARK_XR_COMFORT==='1';
+ const software=nativeResume||asyncOrder||inspectObject||vertexColor||comfort?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
  const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
- if(vertexColor){
+ if(comfort){
+  for(const native of [false,true]){
+   const errors=[];page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));
+   await page.goto(url+'index.html?multiview=0'+(native?'&native':''));await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
+   assert.equal(await page.evaluate(()=>test.capabilities.nativeWebGPU),native);
+   report.rows.push({native,comfort:await checkXrComfortShield(page)});
+   assert.deepEqual(errors,[]);await page.evaluate(()=>test.runtime.dispose());await page.close();page=undefined;
+  }
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log('PASS VR movement comfort shield in both WebGL2 and WebGPU eye images. '+output);
+ }else if(vertexColor){
   report.hardwareBoundary='synthetic XR session and XRGPUBinding with actual WebGPU draws into both projection textures';
   page=await browser.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(error.message));

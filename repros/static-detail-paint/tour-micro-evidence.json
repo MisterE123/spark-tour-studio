@@ -1,0 +1,44 @@
+[
+  {
+    "scene": "Hungars Aerial",
+    "view": null,
+    "comparisons": 30,
+    "maxFreshMeanRgbError": 0.0,
+    "maxFreshChangedPixels": 0.0,
+    "minChangedPixelsVersusPriorPose": 1436397.0,
+    "slowestSingleEyeFencedMs": 11.799999982118607,
+    "shownSplatsPerStage": [
+      173120,
+      530359,
+      1373115
+    ]
+  },
+  {
+    "scene": "North Graveyard",
+    "view": "marker",
+    "comparisons": 30,
+    "maxFreshMeanRgbError": 0.0,
+    "maxFreshChangedPixels": 0.0,
+    "minChangedPixelsVersusPriorPose": 2698254.0,
+    "slowestSingleEyeFencedMs": 11.0,
+    "shownSplatsPerStage": [
+      424893,
+      736022,
+      1624873
+    ]
+  },
+  {
+    "scene": "North Graveyard",
+    "view": "Starting view",
+    "comparisons": 30,
+    "maxFreshMeanRgbError": 0.0,
+    "maxFreshChangedPixels": 0.0,
+    "minChangedPixelsVersusPriorPose": 1857626.0,
+    "slowestSingleEyeFencedMs": 12.800000011920929,
+    "shownSplatsPerStage": [
+      419257,
+      756789,
+      1619257
+    ]
+  }
+]

@@ -1,0 +1,2448 @@
+{
+  "utc": "2026-12-01T04:10:46.491Z",
+  "browser": "158.0.8127.37",
+  "devices": [
+    {
+      "deviceString": "NVIDIA GeForce RTX 3090",
+      "driverVersion": "32.0.16.1088"
+    },
+    {
+      "deviceString": "Microsoft Basic Render Driver",
+      "driverVersion": "10.0.26100.9818"
+    }
+  ],
+  "summary": [
+    {
+      "active": 2048,
+      "admitted": 0,
+      "gpuSpanMs": {
+        "n": 80,
+        "p50": 0.265216,
+        "p95": 0.273408,
+        "max": 0.275456
+      },
+      "encodeMs": {
+        "n": 80,
+        "p50": 0.09999999403953552,
+        "p95": 0.19999998807907104,
+        "max": 0.19999998807907104
+      },
+      "gpuSortMs": {
+        "n": 80,
+        "p50": 0.217088,
+        "p95": 0.224256,
+        "max": 0.226304
+      },
+      "gpuDrawMs": {
+        "n": 80,
+        "p50": 0.043008,
+        "p95": 0.043008000000000005,
+        "max": 0.044032
+      },
+      "fencedWallMs": {
+        "n": 80,
+        "p50": 3,
+        "p95": 4,
+        "max": 4.800000011920929
+      },
+      "over11_11ms": 0,
+      "admissionGpuSpanMs": null
+    },
+    {
+      "active": 5120,
+      "admitted": 1024,
+      "gpuSpanMs": {
+        "n": 80,
+        "p50": 0.35328,
+        "p95": 0.357376,
+        "max": 0.367616
+      },
+      "encodeMs": {
+        "n": 80,
+        "p50": 0.09999999403953552,
+        "p95": 0.19999998807907104,
+        "max": 0.20000001788139343
+      },
+      "gpuSortMs": {
+        "n": 80,
+        "p50": 0.301056,
+        "p95": 0.30208,
+        "max": 0.313344
+      },
+      "gpuDrawMs": {
+        "n": 80,
+        "p50": 0.047104,
+        "p95": 0.048128000000000004,
+        "max": 0.048128000000000004
+      },
+      "fencedWallMs": {
+        "n": 80,
+        "p50": 3,
+        "p95": 4.0999999940395355,
+        "max": 4.300000011920929
+      },
+      "over11_11ms": 0,
+      "admissionGpuSpanMs": {
+        "n": 8,
+        "p50": 0.319488,
+        "p95": 0.366592,
+        "max": 0.366592
+      }
+    },
+    {
+      "active": 8192,
+      "admitted": 2048,
+      "gpuSpanMs": {
+        "n": 80,
+        "p50": 0.795648,
+        "p95": 1.737728,
+        "max": 2.57536
+      },
+      "encodeMs": {
+        "n": 80,
+        "p50": 0.09999999403953552,
+        "p95": 0.20000001788139343,
+        "max": 0.4000000059604645
+      },
+      "gpuSortMs": {
+        "n": 80,
+        "p50": 0.649216,
+        "p95": 1.521664,
+        "max": 2.404352
+      },
+      "gpuDrawMs": {
+        "n": 80,
+        "p50": 0.135168,
+        "p95": 0.16076800000000002,
+        "max": 0.8427520000000001
+      },
+      "fencedWallMs": {
+        "n": 80,
+        "p50": 3.9000000059604645,
+        "p95": 5.0999999940395355,
+        "max": 6
+      },
+      "over11_11ms": 0,
+      "admissionGpuSpanMs": {
+        "n": 8,
+        "p50": 0.369664,
+        "p95": 0.376832,
+        "max": 0.376832
+      }
+    }
+  ],
+  "adapter": {
+    "vendor": "nvidia",
+    "architecture": "ampere",
+    "device": "",
+    "description": "",
+    "isFallbackAdapter": false,
+    "timestamps": true
+  },
+  "seed": 7229,
+  "width": 768,
+  "height": 768,
+  "ipdMetres": 0.064,
+  "groups": 2048,
+  "children": 4,
+  "admissionGroupsPerFrame": 128,
+  "bytesPerAdmission": 24576,
+  "poses": [
+    {
+      "label": "origin",
+      "x": 0,
+      "yaw": 0
+    },
+    {
+      "label": "yaw-positive",
+      "x": 0,
+      "yaw": 0.02
+    },
+    {
+      "label": "yaw-negative",
+      "x": 0,
+      "yaw": -0.02
+    },
+    {
+      "label": "return-from-yaw",
+      "x": 0,
+      "yaw": 0
+    },
+    {
+      "label": "shift-positive",
+      "x": 0.00025,
+      "yaw": 0
+    },
+    {
+      "label": "shift-negative",
+      "x": -0.00025,
+      "yaw": 0
+    },
+    {
+      "label": "return-from-shift",
+      "x": 0,
+      "yaw": 0
+    },
+    {
+      "label": "combined",
+      "x": 0.00025,
+      "yaw": 0.02
+    }
+  ],
+  "checks": [
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "origin",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 329,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00014707777235243056
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89815182156033
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 353,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00016869439019097222
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89814800686307
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "yaw-positive",
+        "x": 0,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 447,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021023220486111112
+          },
+          "opposite": {
+            "changed": 583845,
+            "over2": 580061,
+            "max": 243,
+            "mae": 44.90173467000326
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 520590,
+            "over2": 163679,
+            "max": 10,
+            "mae": 1.0748744540744357
+          }
+        },
+        {
+          "fresh": {
+            "changed": 484,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00022210015190972222
+          },
+          "opposite": {
+            "changed": 583845,
+            "over2": 580061,
+            "max": 243,
+            "mae": 44.901732974582245
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 522629,
+            "over2": 164759,
+            "max": 10,
+            "mae": 1.080555386013455
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "yaw-negative",
+        "x": 0,
+        "yaw": -0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 707,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003267923990885417
+          },
+          "opposite": {
+            "changed": 583822,
+            "over2": 580036,
+            "max": 243,
+            "mae": 44.894441816541885
+          },
+          "reordered": 2,
+          "maxInversion": 3.357356703759251e-8,
+          "vsPrevious": {
+            "changed": 543233,
+            "over2": 334200,
+            "max": 18,
+            "mae": 2.0383987426757812
+          }
+        },
+        {
+          "fresh": {
+            "changed": 395,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00018437703450520834
+          },
+          "opposite": {
+            "changed": 583822,
+            "over2": 580036,
+            "max": 243,
+            "mae": 44.894445207383896
+          },
+          "reordered": 2,
+          "maxInversion": 3.35735665935033e-8,
+          "vsPrevious": {
+            "changed": 545087,
+            "over2": 334458,
+            "max": 18,
+            "mae": 2.0476697285970054
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "return-from-yaw",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 329,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00014707777235243056
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89815182156033
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 520560,
+            "over2": 163986,
+            "max": 10,
+            "mae": 1.0760570102267795
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 353,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00016869439019097222
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89814800686307
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 522601,
+            "over2": 164402,
+            "max": 10,
+            "mae": 1.080081091986762
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "shift-positive",
+        "x": 0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 417,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00019412570529513888
+          },
+          "opposite": {
+            "changed": 583830,
+            "over2": 580028,
+            "max": 242,
+            "mae": 44.898966471354164
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 423029,
+            "over2": 4061,
+            "max": 5,
+            "mae": 0.3875592549641927
+          }
+        },
+        {
+          "fresh": {
+            "changed": 408,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00018607245551215278
+          },
+          "opposite": {
+            "changed": 583830,
+            "over2": 580028,
+            "max": 242,
+            "mae": 44.89896774291992
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 424127,
+            "over2": 4250,
+            "max": 5,
+            "mae": 0.3889872233072917
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "shift-negative",
+        "x": -0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 526,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00024074978298611112
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580046,
+            "max": 243,
+            "mae": 44.897927602132164
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 491129,
+            "over2": 45115,
+            "max": 6,
+            "mae": 0.6692356533474393
+          }
+        },
+        {
+          "fresh": {
+            "changed": 331,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.00015089246961805556
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580046,
+            "max": 243,
+            "mae": 44.89789793226454
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 492881,
+            "over2": 46361,
+            "max": 6,
+            "mae": 0.672066158718533
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "return-from-shift",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 329,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00014707777235243056
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89815182156033
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 423533,
+            "over2": 3950,
+            "max": 5,
+            "mae": 0.3879987928602431
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 353,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00016869439019097222
+          },
+          "opposite": {
+            "changed": 583815,
+            "over2": 580038,
+            "max": 243,
+            "mae": 44.89814800686307
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 424968,
+            "over2": 4337,
+            "max": 5,
+            "mae": 0.3898277282714844
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 0,
+      "pose": {
+        "label": "combined",
+        "x": 0.00025,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 553,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002657572428385417
+          },
+          "opposite": {
+            "changed": 583839,
+            "over2": 580057,
+            "max": 242,
+            "mae": 44.90227169460721
+          },
+          "reordered": 2,
+          "maxInversion": 7.548355784869898e-8,
+          "vsPrevious": {
+            "changed": 531091,
+            "over2": 229985,
+            "max": 12,
+            "mae": 1.3459231058756511
+          }
+        },
+        {
+          "fresh": {
+            "changed": 513,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00023905436197916666
+          },
+          "opposite": {
+            "changed": 583839,
+            "over2": 580057,
+            "max": 242,
+            "mae": 44.90226957533095
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 533279,
+            "over2": 230139,
+            "max": 12,
+            "mae": 1.3530862596299913
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "origin",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 454,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021701388888888888
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566001,
+            "max": 253,
+            "mae": 48.33827209472656
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPreviousTier": {
+            "changed": 467285,
+            "over2": 437871,
+            "max": 224,
+            "mae": 15.675999959309896
+          }
+        },
+        {
+          "fresh": {
+            "changed": 453,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021870930989583334
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566002,
+            "max": 253,
+            "mae": 48.33826446533203
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPreviousTier": {
+            "changed": 470332,
+            "over2": 440847,
+            "max": 218,
+            "mae": 15.599744160970053
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "yaw-positive",
+        "x": 0,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 633,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002971225314670139
+          },
+          "opposite": {
+            "changed": 571659,
+            "over2": 566031,
+            "max": 254,
+            "mae": 48.34055370754666
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 490943,
+            "over2": 214249,
+            "max": 23,
+            "mae": 1.3859875996907551
+          }
+        },
+        {
+          "fresh": {
+            "changed": 652,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00030220879448784725
+          },
+          "opposite": {
+            "changed": 571659,
+            "over2": 566031,
+            "max": 254,
+            "mae": 48.34054523044162
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 492290,
+            "over2": 213191,
+            "max": 23,
+            "mae": 1.3841514587402344
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "yaw-negative",
+        "x": 0,
+        "yaw": -0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 707,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00033357408311631944
+          },
+          "opposite": {
+            "changed": 571637,
+            "over2": 566003,
+            "max": 254,
+            "mae": 48.33621300591363
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 511255,
+            "over2": 346244,
+            "max": 45,
+            "mae": 2.680018530951606
+          }
+        },
+        {
+          "fresh": {
+            "changed": 533,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.000247955322265625
+          },
+          "opposite": {
+            "changed": 571637,
+            "over2": 566002,
+            "max": 254,
+            "mae": 48.33621470133463
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 513051,
+            "over2": 345727,
+            "max": 44,
+            "mae": 2.674666510687934
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "return-from-yaw",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 454,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021701388888888888
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566001,
+            "max": 253,
+            "mae": 48.33827209472656
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 490915,
+            "over2": 214324,
+            "max": 23,
+            "mae": 1.3858108520507812
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 453,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021870930989583334
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566002,
+            "max": 253,
+            "mae": 48.33826446533203
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 492099,
+            "over2": 213200,
+            "max": 23,
+            "mae": 1.3824034796820746
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "shift-positive",
+        "x": 0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 430,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00020302666558159722
+          },
+          "opposite": {
+            "changed": 571625,
+            "over2": 566010,
+            "max": 253,
+            "mae": 48.33826192220052
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 412677,
+            "over2": 24424,
+            "max": 7,
+            "mae": 0.4729953342013889
+          }
+        },
+        {
+          "fresh": {
+            "changed": 388,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00018776787651909722
+          },
+          "opposite": {
+            "changed": 571626,
+            "over2": 566010,
+            "max": 253,
+            "mae": 48.338269551595054
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 413325,
+            "over2": 24273,
+            "max": 7,
+            "mae": 0.47330941094292533
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "shift-negative",
+        "x": -0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 654,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.0003085666232638889
+          },
+          "opposite": {
+            "changed": 571633,
+            "over2": 566014,
+            "max": 253,
+            "mae": 48.33879386054145
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 465601,
+            "over2": 104226,
+            "max": 12,
+            "mae": 0.8382555643717448
+          }
+        },
+        {
+          "fresh": {
+            "changed": 373,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.00017505221896701388
+          },
+          "opposite": {
+            "changed": 571633,
+            "over2": 566014,
+            "max": 253,
+            "mae": 48.33878835042318
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 466534,
+            "over2": 103661,
+            "max": 11,
+            "mae": 0.8371632893880209
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "return-from-shift",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 454,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021701388888888888
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566001,
+            "max": 253,
+            "mae": 48.33827209472656
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 412514,
+            "over2": 24302,
+            "max": 7,
+            "mae": 0.47312291463216144
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 453,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021870930989583334
+          },
+          "opposite": {
+            "changed": 571628,
+            "over2": 566002,
+            "max": 253,
+            "mae": 48.33826446533203
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 412781,
+            "over2": 24263,
+            "max": 7,
+            "mae": 0.47245746188693577
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 1024,
+      "pose": {
+        "label": "combined",
+        "x": 0.00025,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 570,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00026999579535590275
+          },
+          "opposite": {
+            "changed": 571645,
+            "over2": 566054,
+            "max": 254,
+            "mae": 48.339705573187935
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 500022,
+            "over2": 267335,
+            "max": 27,
+            "mae": 1.7510965135362413
+          }
+        },
+        {
+          "fresh": {
+            "changed": 630,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.0003077189127604167
+          },
+          "opposite": {
+            "changed": 571645,
+            "over2": 566053,
+            "max": 254,
+            "mae": 48.33967802259657
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 501753,
+            "over2": 266747,
+            "max": 27,
+            "mae": 1.7485610114203558
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "origin",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003200107150607639
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.29307344224718
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPreviousTier": {
+            "changed": 457257,
+            "over2": 430195,
+            "max": 211,
+            "mae": 16.13994895087348
+          }
+        },
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003191630045572917
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.293043772379555
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPreviousTier": {
+            "changed": 459628,
+            "over2": 433267,
+            "max": 214,
+            "mae": 16.17895041571723
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "yaw-positive",
+        "x": 0,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 601,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00028695000542534725
+          },
+          "opposite": {
+            "changed": 544297,
+            "over2": 537627,
+            "max": 255,
+            "mae": 51.29574500189887
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 441783,
+            "over2": 254486,
+            "max": 23,
+            "mae": 1.695808834499783
+          }
+        },
+        {
+          "fresh": {
+            "changed": 637,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00029966566297743056
+          },
+          "opposite": {
+            "changed": 544297,
+            "over2": 537627,
+            "max": 255,
+            "mae": 51.2957271999783
+          },
+          "reordered": 2,
+          "maxInversion": 5.0155512631988586e-8,
+          "vsPrevious": {
+            "changed": 442967,
+            "over2": 254295,
+            "max": 26,
+            "mae": 1.692856682671441
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "yaw-negative",
+        "x": 0,
+        "yaw": -0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 724,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003467135959201389
+          },
+          "opposite": {
+            "changed": 544252,
+            "over2": 537473,
+            "max": 255,
+            "mae": 51.29151492648654
+          },
+          "reordered": 2,
+          "maxInversion": 6.811371044967984e-8,
+          "vsPrevious": {
+            "changed": 455256,
+            "over2": 348923,
+            "max": 46,
+            "mae": 3.3137359619140625
+          }
+        },
+        {
+          "fresh": {
+            "changed": 516,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002513461642795139
+          },
+          "opposite": {
+            "changed": 544252,
+            "over2": 537473,
+            "max": 255,
+            "mae": 51.291511959499786
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 456607,
+            "over2": 349400,
+            "max": 49,
+            "mae": 3.30619133843316
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "return-from-yaw",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003200107150607639
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.29307344224718
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 441673,
+            "over2": 254237,
+            "max": 24,
+            "mae": 1.6954544915093317
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003191630045572917
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.293043772379555
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 443054,
+            "over2": 254494,
+            "max": 26,
+            "mae": 1.6915690104166667
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "shift-positive",
+        "x": 0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 589,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002759297688802083
+          },
+          "opposite": {
+            "changed": 544298,
+            "over2": 537554,
+            "max": 255,
+            "mae": 51.29273393419054
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 392231,
+            "over2": 47891,
+            "max": 8,
+            "mae": 0.5588294135199653
+          }
+        },
+        {
+          "fresh": {
+            "changed": 563,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00027635362413194444
+          },
+          "opposite": {
+            "changed": 544300,
+            "over2": 537554,
+            "max": 255,
+            "mae": 51.292731814914276
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 393110,
+            "over2": 47619,
+            "max": 7,
+            "mae": 0.5584004720052084
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "shift-negative",
+        "x": -0.00025,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 780,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003742641872829861
+          },
+          "opposite": {
+            "changed": 544333,
+            "over2": 537443,
+            "max": 255,
+            "mae": 51.293798234727646
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 425673,
+            "over2": 160491,
+            "max": 12,
+            "mae": 1.0064888000488281
+          }
+        },
+        {
+          "fresh": {
+            "changed": 477,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.00022591484917534722
+          },
+          "opposite": {
+            "changed": 544333,
+            "over2": 537443,
+            "max": 255,
+            "mae": 51.29377534654405
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 426892,
+            "over2": 160186,
+            "max": 12,
+            "mae": 1.0059030320909288
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "return-from-shift",
+        "x": 0,
+        "yaw": 0
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003200107150607639
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.29307344224718
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 391861,
+            "over2": 47914,
+            "max": 7,
+            "mae": 0.558709462483724
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        },
+        {
+          "fresh": {
+            "changed": 663,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003191630045572917
+          },
+          "opposite": {
+            "changed": 544310,
+            "over2": 537505,
+            "max": 255,
+            "mae": 51.293043772379555
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 393208,
+            "over2": 47785,
+            "max": 7,
+            "mae": 0.5583483378092448
+          },
+          "vsOrigin": {
+            "changed": 0,
+            "over2": 0,
+            "max": 0,
+            "mae": 0
+          }
+        }
+      ]
+    },
+    {
+      "admitted": 2048,
+      "pose": {
+        "label": "combined",
+        "x": 0.00025,
+        "yaw": 0.02
+      },
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 553,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.00026109483506944444
+          },
+          "opposite": {
+            "changed": 544345,
+            "over2": 537606,
+            "max": 255,
+            "mae": 51.29604805840386
+          },
+          "reordered": 6,
+          "maxInversion": 1.964243452334813e-7,
+          "vsPrevious": {
+            "changed": 447779,
+            "over2": 294460,
+            "max": 29,
+            "mae": 2.151034461127387
+          }
+        },
+        {
+          "fresh": {
+            "changed": 847,
+            "over2": 0,
+            "max": 1,
+            "mae": 0.0004183451334635417
+          },
+          "opposite": {
+            "changed": 544345,
+            "over2": 537606,
+            "max": 255,
+            "mae": 51.29603068033854
+          },
+          "reordered": 0,
+          "maxInversion": 0,
+          "vsPrevious": {
+            "changed": 449194,
+            "over2": 294438,
+            "max": 29,
+            "mae": 2.147732628716363
+          }
+        }
+      ]
+    }
+  ],
+  "admission": [
+    {
+      "groups": 128,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 494,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00023100111219618056
+          },
+          "opposite": {
+            "changed": 583546,
+            "over2": 579630,
+            "max": 243,
+            "mae": 45.36167017618815
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 504,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00023227267795138888
+          },
+          "opposite": {
+            "changed": 583546,
+            "over2": 579630,
+            "max": 243,
+            "mae": 45.36167568630643
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 256,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 689,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00032340155707465275
+          },
+          "opposite": {
+            "changed": 583010,
+            "over2": 578844,
+            "max": 250,
+            "mae": 45.76356633504232
+          },
+          "reordered": 2,
+          "maxInversion": 3.357356703759251e-8
+        },
+        {
+          "fresh": {
+            "changed": 404,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.000186920166015625
+          },
+          "opposite": {
+            "changed": 583010,
+            "over2": 578844,
+            "max": 250,
+            "mae": 45.76356887817383
+          },
+          "reordered": 2,
+          "maxInversion": 3.35735665935033e-8
+        }
+      ]
+    },
+    {
+      "groups": 384,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 544,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002543131510416667
+          },
+          "opposite": {
+            "changed": 582563,
+            "over2": 578087,
+            "max": 252,
+            "mae": 46.14385647243924
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 546,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00025092230902777775
+          },
+          "opposite": {
+            "changed": 582563,
+            "over2": 578087,
+            "max": 252,
+            "mae": 46.143865797254776
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 512,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 653,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00030517578125
+          },
+          "opposite": {
+            "changed": 580313,
+            "over2": 575693,
+            "max": 252,
+            "mae": 46.537083095974396
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 473,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00021955702039930556
+          },
+          "opposite": {
+            "changed": 580313,
+            "over2": 575693,
+            "max": 252,
+            "mae": 46.53709835476346
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 640,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 565,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00026702880859375
+          },
+          "opposite": {
+            "changed": 578488,
+            "over2": 573427,
+            "max": 252,
+            "mae": 46.874182807074654
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 632,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002924601236979167
+          },
+          "opposite": {
+            "changed": 578488,
+            "over2": 573428,
+            "max": 252,
+            "mae": 46.87418535020616
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 768,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 741,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00034798516167534725
+          },
+          "opposite": {
+            "changed": 575541,
+            "over2": 570340,
+            "max": 252,
+            "mae": 47.382684071858726
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 498,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00023396809895833334
+          },
+          "opposite": {
+            "changed": 575541,
+            "over2": 570339,
+            "max": 252,
+            "mae": 47.382681952582466
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 896,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 615,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002886454264322917
+          },
+          "opposite": {
+            "changed": 573876,
+            "over2": 568437,
+            "max": 252,
+            "mae": 47.81104405721029
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 603,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00028059217664930556
+          },
+          "opposite": {
+            "changed": 573876,
+            "over2": 568437,
+            "max": 252,
+            "mae": 47.811026679144966
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1024,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 707,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00033357408311631944
+          },
+          "opposite": {
+            "changed": 571637,
+            "over2": 566003,
+            "max": 254,
+            "mae": 48.33621300591363
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 533,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.000247955322265625
+          },
+          "opposite": {
+            "changed": 571637,
+            "over2": 566002,
+            "max": 254,
+            "mae": 48.33621470133463
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1152,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 658,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003077189127604167
+          },
+          "opposite": {
+            "changed": 569159,
+            "over2": 563292,
+            "max": 254,
+            "mae": 48.76696650187174
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 626,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002911885579427083
+          },
+          "opposite": {
+            "changed": 569159,
+            "over2": 563292,
+            "max": 254,
+            "mae": 48.76696353488498
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1280,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 692,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00032891167534722225
+          },
+          "opposite": {
+            "changed": 567335,
+            "over2": 561176,
+            "max": 254,
+            "mae": 49.08452690972222
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 492,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00022803412543402778
+          },
+          "opposite": {
+            "changed": 567335,
+            "over2": 561176,
+            "max": 254,
+            "mae": 49.084520975748696
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1408,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 622,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002903408474392361
+          },
+          "opposite": {
+            "changed": 564153,
+            "over2": 557873,
+            "max": 254,
+            "mae": 49.40077039930556
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 715,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00033738878038194444
+          },
+          "opposite": {
+            "changed": 564153,
+            "over2": 557873,
+            "max": 254,
+            "mae": 49.40077675713433
+          },
+          "reordered": 2,
+          "maxInversion": 5.0155512631988586e-8
+        }
+      ]
+    },
+    {
+      "groups": 1536,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 774,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003666347927517361
+          },
+          "opposite": {
+            "changed": 560848,
+            "over2": 554500,
+            "max": 254,
+            "mae": 49.80785369873047
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 550,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00025770399305555556
+          },
+          "opposite": {
+            "changed": 560848,
+            "over2": 554500,
+            "max": 254,
+            "mae": 49.80785157945421
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1664,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 579,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002750820583767361
+          },
+          "opposite": {
+            "changed": 557043,
+            "over2": 550656,
+            "max": 254,
+            "mae": 50.174320220947266
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 676,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003132290310329861
+          },
+          "opposite": {
+            "changed": 557043,
+            "over2": 550656,
+            "max": 254,
+            "mae": 50.17431343926324
+          },
+          "reordered": 2,
+          "maxInversion": 5.0155512631988586e-8
+        }
+      ]
+    },
+    {
+      "groups": 1792,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 764,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003666347927517361
+          },
+          "opposite": {
+            "changed": 553858,
+            "over2": 547141,
+            "max": 254,
+            "mae": 50.561034732394745
+          },
+          "reordered": 2,
+          "maxInversion": 6.811371044967984e-8
+        },
+        {
+          "fresh": {
+            "changed": 521,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.00024625990125868056
+          },
+          "opposite": {
+            "changed": 553858,
+            "over2": 547140,
+            "max": 254,
+            "mae": 50.5610220167372
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    },
+    {
+      "groups": 1920,
+      "pose": "yaw-positive",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 556,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.000263214111328125
+          },
+          "opposite": {
+            "changed": 549104,
+            "over2": 542335,
+            "max": 254,
+            "mae": 50.92497422960069
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        },
+        {
+          "fresh": {
+            "changed": 674,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003132290310329861
+          },
+          "opposite": {
+            "changed": 549104,
+            "over2": 542335,
+            "max": 254,
+            "mae": 50.924964904785156
+          },
+          "reordered": 2,
+          "maxInversion": 5.0155512631988586e-8
+        }
+      ]
+    },
+    {
+      "groups": 2048,
+      "pose": "yaw-negative",
+      "metrics": [
+        {
+          "fresh": {
+            "changed": 724,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0003467135959201389
+          },
+          "opposite": {
+            "changed": 544252,
+            "over2": 537473,
+            "max": 255,
+            "mae": 51.29151492648654
+          },
+          "reordered": 2,
+          "maxInversion": 6.811371044967984e-8
+        },
+        {
+          "fresh": {
+            "changed": 516,
+            "over2": 0,
+            "max": 2,
+            "mae": 0.0002513461642795139
+          },
+          "opposite": {
+            "changed": 544252,
+            "over2": 537473,
+            "max": 255,
+            "mae": 51.291511959499786
+          },
+          "reordered": 0,
+          "maxInversion": 0
+        }
+      ]
+    }
+  ],
+  "trialColumns": [
+    "pose",
+    "gpuSpanMs",
+    "gpuPassSumMs",
+    "encodeMs",
+    "fencedWallMs"
+  ],
+  "trials": [
+    {
+      "active": 2048,
+      "admitted": 0,
+      "frames": [
+        ["origin", 0.274432, 0.269312, 0.1, 4.8],
+        ["yaw-positive", 0.265216, 0.260096, 0.2, 3.9],
+        ["yaw-negative", 0.265216, 0.259072, 0.2, 3],
+        ["return-from-yaw", 0.265216, 0.259072, 0.1, 4],
+        ["shift-positive", 0.265216, 0.259072, 0.1, 4],
+        ["shift-negative", 0.265216, 0.260096, 0.2, 3],
+        ["return-from-shift", 0.26624, 0.260096, 0.2, 3],
+        ["combined", 0.26624, 0.260096, 0.1, 4],
+        ["origin", 0.265216, 0.259072, 0.1, 3],
+        ["yaw-positive", 0.265216, 0.260096, 0.1, 3],
+        ["yaw-negative", 0.265216, 0.259072, 0.1, 3],
+        ["return-from-yaw", 0.26624, 0.260096, 0.1, 3],
+        ["shift-positive", 0.27136, 0.265216, 0.1, 3],
+        ["shift-negative", 0.273408, 0.268288, 0.1, 3.1],
+        ["return-from-shift", 0.265216, 0.260096, 0.1, 3],
+        ["combined", 0.26624, 0.260096, 0, 2.9],
+        ["origin", 0.265216, 0.259072, 0.1, 4],
+        ["yaw-positive", 0.26624, 0.26112, 0.2, 4],
+        ["yaw-negative", 0.27136, 0.265216, 0, 3.6],
+        ["return-from-yaw", 0.265216, 0.259072, 0.1, 3.9],
+        ["shift-positive", 0.264192, 0.258048, 0.1, 3],
+        ["shift-negative", 0.265216, 0.259072, 0.1, 3.1],
+        ["return-from-shift", 0.269312, 0.263168, 0.1, 3],
+        ["combined", 0.265216, 0.260096, 0.1, 2.9],
+        ["origin", 0.265216, 0.259072, 0.1, 3],
+        ["yaw-positive", 0.274432, 0.267264, 0, 3],
+        ["yaw-negative", 0.26624, 0.259072, 0.1, 4.1],
+        ["return-from-yaw", 0.267264, 0.26112, 0, 4],
+        ["shift-positive", 0.265216, 0.259072, 0.1, 3],
+        ["shift-negative", 0.265216, 0.259072, 0, 2.9],
+        ["return-from-shift", 0.265216, 0.259072, 0.1, 4.1],
+        ["combined", 0.265216, 0.260096, 0.1, 4],
+        ["origin", 0.264192, 0.258048, 0.1, 3],
+        ["yaw-positive", 0.265216, 0.259072, 0.2, 3],
+        ["yaw-negative", 0.26624, 0.260096, 0.2, 3],
+        ["return-from-yaw", 0.274432, 0.259072, 0, 4],
+        ["shift-positive", 0.267264, 0.260096, 0.1, 3],
+        ["shift-negative", 0.275456, 0.268288, 0, 3],
+        ["return-from-shift", 0.265216, 0.259072, 0, 2.9],
+        ["combined", 0.26624, 0.260096, 0.1, 3.1],
+        ["origin", 0.26624, 0.260096, 0, 2.9],
+        ["yaw-positive", 0.269312, 0.263168, 0.1, 3.1],
+        ["yaw-negative", 0.265216, 0.259072, 0, 3],
+        ["return-from-yaw", 0.272384, 0.26624, 0, 3],
+        ["shift-positive", 0.265216, 0.259072, 0.1, 3.9],
+        ["shift-negative", 0.265216, 0.259072, 0, 3.1],
+        ["return-from-shift", 0.265216, 0.259072, 0.1, 3],
+        ["combined", 0.26624, 0.260096, 0.2, 3],
+        ["origin", 0.265216, 0.259072, 0.1, 4],
+        ["yaw-positive", 0.265216, 0.259072, 0.1, 3],
+        ["yaw-negative", 0.265216, 0.259072, 0.1, 4],
+        ["return-from-yaw", 0.265216, 0.259072, 0, 2.9],
+        ["shift-positive", 0.265216, 0.259072, 0.2, 3],
+        ["shift-negative", 0.265216, 0.259072, 0.1, 3.1],
+        ["return-from-shift", 0.265216, 0.259072, 0, 3.9],
+        ["combined", 0.26624, 0.260096, 0.1, 3],
+        ["origin", 0.26624, 0.260096, 0.1, 3.1],
+        ["yaw-positive", 0.26624, 0.259072, 0.1, 4],
+        ["yaw-negative", 0.265216, 0.260096, 0.1, 3],
+        ["return-from-yaw", 0.26624, 0.260096, 0, 4],
+        ["shift-positive", 0.26624, 0.26112, 0, 2.9],
+        ["shift-negative", 0.265216, 0.259072, 0.2, 3.1],
+        ["return-from-shift", 0.265216, 0.259072, 0.1, 2.9],
+        ["combined", 0.26624, 0.260096, 0.1, 3],
+        ["origin", 0.26624, 0.259072, 0.1, 3],
+        ["yaw-positive", 0.26624, 0.260096, 0.1, 3],
+        ["yaw-negative", 0.26624, 0.260096, 0.1, 3.1],
+        ["return-from-yaw", 0.26624, 0.260096, 0.1, 2.9],
+        ["shift-positive", 0.265216, 0.259072, 0.1, 3],
+        ["shift-negative", 0.265216, 0.259072, 0.1, 3.1],
+        ["return-from-shift", 0.265216, 0.26112, 0, 3.9],
+        ["combined", 0.265216, 0.259072, 0, 4.1],
+        ["origin", 0.265216, 0.259072, 0, 3],
+        ["yaw-positive", 0.265216, 0.259072, 0, 2.9],
+        ["yaw-negative", 0.265216, 0.260096, 0.1, 3.1],
+        ["return-from-yaw", 0.26624, 0.259072, 0.1, 3],
+        ["shift-positive", 0.265216, 0.26112, 0, 4],
+        ["shift-negative", 0.26624, 0.260096, 0, 3],
+        ["return-from-shift", 0.265216, 0.259072, 0, 4],
+        ["combined", 0.265216, 0.259072, 0.1, 3]
+      ],
+      "admissionFrames": []
+    },
+    {
+      "active": 5120,
+      "admitted": 1024,
+      "frames": [
+        ["origin", 0.367616, 0.361472, 0.1, 3.3],
+        ["yaw-positive", 0.35328, 0.34816, 0.1, 3.9],
+        ["yaw-negative", 0.35328, 0.347136, 0.1, 4.1],
+        ["return-from-yaw", 0.3584, 0.349184, 0, 3.9],
+        ["shift-positive", 0.35328, 0.347136, 0.1, 3],
+        ["shift-negative", 0.35328, 0.347136, 0.1, 2.9],
+        ["return-from-shift", 0.35328, 0.347136, 0.1, 3.1],
+        ["combined", 0.35328, 0.347136, 0, 3.1],
+        ["origin", 0.35328, 0.347136, 0, 2.9],
+        ["yaw-positive", 0.35328, 0.346112, 0.1, 3],
+        ["yaw-negative", 0.354304, 0.347136, 0, 4],
+        ["return-from-yaw", 0.35328, 0.347136, 0, 3],
+        ["shift-positive", 0.354304, 0.34816, 0, 2.9],
+        ["shift-negative", 0.35328, 0.347136, 0.1, 3],
+        ["return-from-shift", 0.356352, 0.350208, 0.1, 4],
+        ["combined", 0.354304, 0.34816, 0.1, 2.9],
+        ["origin", 0.352256, 0.346112, 0.1, 3],
+        ["yaw-positive", 0.35328, 0.34816, 0.1, 3],
+        ["yaw-negative", 0.35328, 0.346112, 0.1, 4],
+        ["return-from-yaw", 0.354304, 0.34816, 0.1, 4],
+        ["shift-positive", 0.3584, 0.34816, 0.1, 4],
+        ["shift-negative", 0.354304, 0.347136, 0.1, 3],
+        ["return-from-shift", 0.35328, 0.347136, 0.1, 3],
+        ["combined", 0.352256, 0.346112, 0, 3],
+        ["origin", 0.355328, 0.349184, 0.1, 4.3],
+        ["yaw-positive", 0.35328, 0.347136, 0, 2.9],
+        ["yaw-negative", 0.354304, 0.34816, 0.1, 2.9],
+        ["return-from-yaw", 0.35328, 0.347136, 0.2, 4.1],
+        ["shift-positive", 0.354304, 0.34816, 0.1, 3],
+        ["shift-negative", 0.354304, 0.347136, 0.1, 3.1],
+        ["return-from-shift", 0.35328, 0.347136, 0.2, 3],
+        ["combined", 0.35328, 0.347136, 0.1, 2.9],
+        ["origin", 0.354304, 0.34816, 0.2, 3.1],
+        ["yaw-positive", 0.354304, 0.34816, 0, 3.9],
+        ["yaw-negative", 0.355328, 0.349184, 0.1, 3.1],
+        ["return-from-yaw", 0.354304, 0.34816, 0, 4],
+        ["shift-positive", 0.35328, 0.347136, 0, 2.9],
+        ["shift-negative", 0.352256, 0.346112, 0.1, 3.1],
+        ["return-from-shift", 0.352256, 0.347136, 0.1, 3],
+        ["combined", 0.35328, 0.347136, 0.1, 4.1],
+        ["origin", 0.352256, 0.347136, 0, 2.9],
+        ["yaw-positive", 0.360448, 0.354304, 0.2, 3],
+        ["yaw-negative", 0.352256, 0.346112, 0.2, 3],
+        ["return-from-yaw", 0.35328, 0.347136, 0.2, 3.1],
+        ["shift-positive", 0.356352, 0.349184, 0, 3],
+        ["shift-negative", 0.352256, 0.346112, 0.1, 3],
+        ["return-from-shift", 0.35328, 0.347136, 0, 3],
+        ["combined", 0.354304, 0.34816, 0, 3.9],
+        ["origin", 0.35328, 0.347136, 0.1, 3],
+        ["yaw-positive", 0.35328, 0.347136, 0, 4],
+        ["yaw-negative", 0.35328, 0.347136, 0.1, 4],
+        ["return-from-yaw", 0.35328, 0.347136, 0, 3],
+        ["shift-positive", 0.354304, 0.34816, 0.1, 4],
+        ["shift-negative", 0.35328, 0.346112, 0.1, 4.1],
+        ["return-from-shift", 0.354304, 0.34816, 0, 4],
+        ["combined", 0.35328, 0.347136, 0, 4],
+        ["origin", 0.35328, 0.347136, 0, 2.9],
+        ["yaw-positive", 0.35328, 0.347136, 0.1, 3],
+        ["yaw-negative", 0.354304, 0.34816, 0.1, 3],
+        ["return-from-yaw", 0.354304, 0.34816, 0.1, 3],
+        ["shift-positive", 0.35328, 0.347136, 0, 3],
+        ["shift-negative", 0.354304, 0.34816, 0.1, 4],
+        ["return-from-shift", 0.35328, 0.347136, 0.1, 3.1],
+        ["combined", 0.35328, 0.347136, 0, 4],
+        ["origin", 0.354304, 0.34816, 0.1, 4],
+        ["yaw-positive", 0.35328, 0.347136, 0, 3.9],
+        ["yaw-negative", 0.35328, 0.347136, 0.1, 3],
+        ["return-from-yaw", 0.35328, 0.347136, 0.2, 3],
+        ["shift-positive", 0.35328, 0.347136, 0.1, 3.1],
+        ["shift-negative", 0.35328, 0.347136, 0, 4],
+        ["return-from-shift", 0.35328, 0.347136, 0, 2.9],
+        ["combined", 0.35328, 0.347136, 0.1, 3],
+        ["origin", 0.354304, 0.34816, 0, 3],
+        ["yaw-positive", 0.355328, 0.34816, 0.1, 3.1],
+        ["yaw-negative", 0.357376, 0.349184, 0.1, 3],
+        ["return-from-yaw", 0.352256, 0.347136, 0.1, 4],
+        ["shift-positive", 0.35328, 0.347136, 0.1, 4],
+        ["shift-negative", 0.35328, 0.34816, 0.2, 4],
+        ["return-from-shift", 0.354304, 0.34816, 0.1, 3],
+        ["combined", 0.35328, 0.347136, 0.1, 3]
+      ],
+      "admissionFrames": [
+        ["admit-moving", 0.308224, 0.30208, 0, 4.3],
+        ["admit-moving", 0.311296, 0.305152, 0.2, 5],
+        ["admit-moving", 0.319488, 0.314368, 0.3, 5.6],
+        ["admit-moving", 0.320512, 0.3072, 0, 3.3],
+        ["admit-moving", 0.316416, 0.310272, 0.2, 3.6],
+        ["admit-moving", 0.36352, 0.357376, 0.1, 4.3],
+        ["admit-moving", 0.366592, 0.361472, 0.2, 4.3],
+        ["admit-moving", 0.36352, 0.357376, 0.2, 3.8]
+      ]
+    },
+    {
+      "active": 8192,
+      "admitted": 2048,
+      "frames": [
+        ["origin", 0.90624, 0.879616, 0.2, 3.8],
+        ["yaw-positive", 0.792576, 0.782336, 0.1, 3],
+        ["yaw-negative", 0.771072, 0.759808, 0.1, 4.4],
+        ["return-from-yaw", 1.737728, 0.899072, 0.2, 3.9],
+        ["shift-positive", 0.82944, 0.8192, 0.4, 4.9],
+        ["shift-negative", 0.77312, 0.76288, 0.2, 4],
+        ["return-from-shift", 0.769024, 0.75776, 0.2, 3.9],
+        ["combined", 0.792576, 0.782336, 0.1, 3.9],
+        ["origin", 0.771072, 0.760832, 0.2, 4],
+        ["yaw-positive", 0.775168, 0.764928, 0.2, 4],
+        ["yaw-negative", 0.77312, 0.761856, 0.1, 4],
+        ["return-from-yaw", 0.910336, 0.886784, 0.1, 5],
+        ["shift-positive", 0.77312, 0.76288, 0, 3.9],
+        ["shift-negative", 0.913408, 0.884736, 0.2, 4.9],
+        ["return-from-shift", 0.81408, 0.802816, 0.2, 5.1],
+        ["combined", 1.687552, 1.676288, 0.1, 5],
+        ["origin", 0.787456, 0.776192, 0, 2.9],
+        ["yaw-positive", 0.769024, 0.75776, 0.1, 3],
+        ["yaw-negative", 0.770048, 0.759808, 0.1, 3.1],
+        ["return-from-yaw", 0.912384, 0.886784, 0.2, 3.9],
+        ["shift-positive", 0.775168, 0.763904, 0.2, 3.1],
+        ["shift-negative", 0.77824, 0.766976, 0.2, 3.9],
+        ["return-from-shift", 0.763904, 0.753664, 0.3, 4.2],
+        ["combined", 0.770048, 0.759808, 0, 4],
+        ["origin", 0.915456, 0.889856, 0.1, 3.9],
+        ["yaw-positive", 0.795648, 0.785408, 0.2, 4],
+        ["yaw-negative", 0.790528, 0.780288, 0.2, 4],
+        ["return-from-yaw", 0.789504, 0.779264, 0.1, 3],
+        ["shift-positive", 0.919552, 0.908288, 0.1, 2.9],
+        ["shift-negative", 0.792576, 0.782336, 0.2, 3.1],
+        ["return-from-shift", 0.766976, 0.756736, 0, 2.9],
+        ["combined", 0.77824, 0.768, 0.1, 3.1],
+        ["origin", 0.766976, 0.756736, 0.1, 2.9],
+        ["yaw-positive", 2.52416, 2.512896, 0.1, 5.1],
+        ["yaw-negative", 0.884736, 0.873472, 0, 4],
+        ["return-from-yaw", 0.774144, 0.763904, 0.1, 3],
+        ["shift-positive", 0.797696, 0.787456, 0, 3],
+        ["shift-negative", 0.795648, 0.784384, 0, 3],
+        ["return-from-shift", 1.644544, 1.63328, 0.1, 4],
+        ["combined", 0.799744, 0.789504, 0.1, 4],
+        ["origin", 0.775168, 0.765952, 0, 4],
+        ["yaw-positive", 0.792576, 0.782336, 0.1, 4.1],
+        ["yaw-negative", 1.608704, 1.598464, 0.2, 4.8],
+        ["return-from-yaw", 0.795648, 0.785408, 0.2, 4],
+        ["shift-positive", 0.776192, 0.765952, 0.1, 5.1],
+        ["shift-negative", 0.821248, 0.809984, 0.2, 3.9],
+        ["return-from-shift", 0.915456, 0.894976, 0.1, 2.9],
+        ["combined", 0.796672, 0.786432, 0.2, 4.1],
+        ["origin", 0.776192, 0.765952, 0.1, 3.9],
+        ["yaw-positive", 0.794624, 0.78336, 0, 3.9],
+        ["yaw-negative", 2.56, 2.548736, 0.1, 5.1],
+        ["return-from-yaw", 0.91136, 0.884736, 0.2, 3],
+        ["shift-positive", 0.7936, 0.78336, 0, 3.9],
+        ["shift-negative", 0.787456, 0.776192, 0.1, 4],
+        ["return-from-shift", 2.571264, 2.56, 0.1, 5.6],
+        ["combined", 0.904192, 0.876544, 0.1, 4.9],
+        ["origin", 0.787456, 0.777216, 0.2, 5],
+        ["yaw-positive", 0.821248, 0.811008, 0.1, 4.1],
+        ["yaw-negative", 0.912384, 0.891904, 0.1, 3.8],
+        ["return-from-yaw", 0.7936, 0.78336, 0.2, 5.1],
+        ["shift-positive", 0.777216, 0.766976, 0.1, 4],
+        ["shift-negative", 0.802816, 0.791552, 0.2, 3.9],
+        ["return-from-shift", 0.919552, 0.907264, 0.1, 3.9],
+        ["combined", 0.796672, 0.786432, 0.1, 3],
+        ["origin", 0.780288, 0.770048, 0.1, 4.2],
+        ["yaw-positive", 0.795648, 0.785408, 0.1, 5],
+        ["yaw-negative", 0.9216, 0.909312, 0.1, 4.9],
+        ["return-from-yaw", 0.796672, 0.786432, 0.2, 4.1],
+        ["shift-positive", 0.794624, 0.78336, 0.1, 2.8],
+        ["shift-negative", 0.795648, 0.785408, 0.1, 3],
+        ["return-from-shift", 2.57536, 2.564096, 0.1, 6],
+        ["combined", 0.89088, 0.88064, 0.1, 3],
+        ["origin", 0.799744, 0.789504, 0.1, 2.9],
+        ["yaw-positive", 0.796672, 0.784384, 0.1, 3.1],
+        ["yaw-negative", 0.813056, 0.802816, 0, 4],
+        ["return-from-yaw", 0.918528, 0.907264, 0.2, 3],
+        ["shift-positive", 0.795648, 0.785408, 0, 3],
+        ["shift-negative", 0.777216, 0.765952, 0, 3.1],
+        ["return-from-shift", 0.801792, 0.791552, 0.1, 3.9],
+        ["combined", 1.616896, 1.606656, 0.2, 4.1]
+      ],
+      "admissionFrames": [
+        ["admit-moving", 0.354304, 0.349184, 0.1, 3.3],
+        ["admit-moving", 0.36864, 0.36352, 0.2, 4.2],
+        ["admit-moving", 0.369664, 0.36352, 0.1, 4.1],
+        ["admit-moving", 0.369664, 0.365568, 0.1, 4.1],
+        ["admit-moving", 0.376832, 0.370688, 0.3, 4.5],
+        ["admit-moving", 0.36864, 0.362496, 0.1, 4.3],
+        ["admit-moving", 0.372736, 0.364544, 0.1, 4],
+        ["admit-moving", 0.371712, 0.365568, 0.2, 4.1]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,701 @@
+{
+  "platform": "Windows desktop, hardware WebGPU in Edge; isolated left-eye replays of both-eye selection",
+  "timing": "Per-submit wall milliseconds from draw entry to GPU queue fence. Readbacks excluded.",
+  "cases": [
+    {
+      "scene": "Hungars Aerial",
+      "eye": "left",
+      "width": 1680,
+      "height": 1760,
+      "base": 173120,
+      "extra": 1199995,
+      "upgradedLeaves": 35,
+      "variants": {
+        "moving": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.5999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 4.9000000059604645
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6.200000017881393
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 5.799999982118607
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 4.9000000059604645
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 5.0999999940395355
+            }
+          ],
+          "tile": [],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0
+        },
+        "static-fine": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 8.099999994039536
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 9.900000005960464
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 9
+            },
+            {
+              "submitMs": 1.9000000059604645,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 2.199999988079071,
+              "elapsedMs": 8.199999988079071
+            },
+            {
+              "submitMs": 1.800000011920929,
+              "elapsedMs": 8.900000005960464
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.9000000059604645,
+              "elapsedMs": 9.900000005960464
+            },
+            {
+              "submitMs": 1.5999999940395355,
+              "elapsedMs": 9.900000005960464
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 8.099999994039536
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 9
+            },
+            {
+              "submitMs": 1.699999988079071,
+              "elapsedMs": 10.900000005960464
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 8
+            }
+          ],
+          "tile": [
+            {
+              "submitMs": 2,
+              "elapsedMs": 8.099999994039536
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7.800000011920929
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 7.0999999940395355
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 6.9000000059604645
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 9.800000011920929
+            },
+            {
+              "submitMs": 2.0999999940395355,
+              "elapsedMs": 10.5
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.800000011920929,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.800000011920929,
+              "elapsedMs": 7
+            }
+          ],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0,
+          "recovery": {
+            "yawDegrees": 6,
+            "firstShown": 173120,
+            "settledShown": 173120,
+            "submitMs": 2.399999976158142,
+            "elapsedMs": 8.299999982118607,
+            "meanRgbErrorToSettled": 0,
+            "meanRgbErrorToOldPose": 27.55474781295094
+          }
+        }
+      }
+    },
+    {
+      "scene": "North Graveyard",
+      "view": "Starting view",
+      "eye": "left",
+      "width": 1680,
+      "height": 1760,
+      "base": 419257,
+      "extra": 1200000,
+      "upgradedLeaves": 29,
+      "variants": {
+        "moving": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 0.8999999761581421,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6.799999982118607
+            },
+            {
+              "submitMs": 0.8999999761581421,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 0.7999999821186066,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 0.8999999761581421,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 0.8999999761581421,
+              "elapsedMs": 6.799999982118607
+            },
+            {
+              "submitMs": 12.099999994039536,
+              "elapsedMs": 17.200000017881393
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 5
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6.299999982118607
+            },
+            {
+              "submitMs": 1.5999999940395355,
+              "elapsedMs": 6.700000017881393
+            },
+            {
+              "submitMs": 0.7999999821186066,
+              "elapsedMs": 6
+            }
+          ],
+          "tile": [],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0
+        },
+        "static-fine": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 10
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.9000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 8.900000005960464
+            }
+          ],
+          "tile": [
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 11.299999982118607
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 6.9000000059604645
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 8.099999994039536
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 6.9000000059604645
+            },
+            {
+              "submitMs": 1.5999999940395355,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.9000000059604645,
+              "elapsedMs": 6.9000000059604645
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 7.0999999940395355
+            }
+          ],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0,
+          "recovery": {
+            "yawDegrees": 6,
+            "firstShown": 419257,
+            "settledShown": 419257,
+            "submitMs": 3,
+            "elapsedMs": 8.099999994039536,
+            "meanRgbErrorToSettled": 0,
+            "meanRgbErrorToOldPose": 22.040278679653678
+          }
+        }
+      }
+    },
+    {
+      "scene": "North Graveyard",
+      "view": "marker",
+      "eye": "left",
+      "width": 1680,
+      "height": 1760,
+      "base": 424893,
+      "extra": 1199980,
+      "upgradedLeaves": 45,
+      "variants": {
+        "moving": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 3.5,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.100000023841858,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 1.7000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.100000023841858,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1.800000011920929,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 6.0999999940395355
+            },
+            {
+              "submitMs": 0.9000000059604645,
+              "elapsedMs": 5.9000000059604645
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 6
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7.0999999940395355
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 5.9000000059604645
+            }
+          ],
+          "tile": [],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0
+        },
+        "static-fine": {
+          "adapter": {
+            "vendor": "nvidia",
+            "description": "",
+            "architecture": "ampere"
+          },
+          "full": [
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.100000023841858,
+              "elapsedMs": 6.100000023841858
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.0999999940395355,
+              "elapsedMs": 7.899999976158142
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 8
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.300000011920929,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.100000023841858,
+              "elapsedMs": 9
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 7.100000023841858
+            },
+            {
+              "submitMs": 1.5999999940395355,
+              "elapsedMs": 6.899999976158142
+            }
+          ],
+          "tile": [
+            {
+              "submitMs": 1.7999999821186066,
+              "elapsedMs": 12.799999982118607
+            },
+            {
+              "submitMs": 1.7999999821186066,
+              "elapsedMs": 9.400000005960464
+            },
+            {
+              "submitMs": 1.399999976158142,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1.4000000059604645,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.7000000178813934,
+              "elapsedMs": 7.5999999940395355
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.2000000178813934,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.5,
+              "elapsedMs": 7
+            },
+            {
+              "submitMs": 1.7000000178813934,
+              "elapsedMs": 6.100000023841858
+            },
+            {
+              "submitMs": 1.199999988079071,
+              "elapsedMs": 5.899999976158142
+            },
+            {
+              "submitMs": 1.100000023841858,
+              "elapsedMs": 7.100000023841858
+            },
+            {
+              "submitMs": 1.699999988079071,
+              "elapsedMs": 6.899999976158142
+            },
+            {
+              "submitMs": 1.800000011920929,
+              "elapsedMs": 7.100000023841858
+            },
+            {
+              "submitMs": 1.2999999821186066,
+              "elapsedMs": 7
+            }
+          ],
+          "different": 0,
+          "maxDelta": 0,
+          "meanDelta": 0,
+          "recovery": {
+            "yawDegrees": 6,
+            "firstShown": 424893,
+            "settledShown": 424893,
+            "submitMs": 3.5,
+            "elapsedMs": 9.399999976158142,
+            "meanRgbErrorToSettled": 0,
+            "meanRgbErrorToOldPose": 26.548121730699854
+          }
+        }
+      }
+    }
+  ]
+}

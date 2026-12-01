@@ -10,7 +10,8 @@
   "tarballSha256": "675dcb35eeecefe170ad8f816c067dbe03616697e45ff0c148779c6d2c0a31b6",
   "tarballIntegrity": "sha512-9eFB/D+A0okR08a9UhMsw6efRqc7r41vjmcIAJ63zQn1u8HsCJNJi8xjSbXfw9cClLmRo9axxLoD57ue+hOH7A==",
   "moduleSha256": "8633fa532e88358df44b907dc2d01d7cc6206c4f0fa5ceed7f56bf26161442e6",
-  "distribution": "radix.module.js, radix-core.module.js and types/ are unmodified published package files; adjacent .d.ts entries are local type-export glue",
+  "patchedModuleSha256": "ee2cd1af2b119989024ae2142fafd0c4b916e8da19d3a657382c91eb9fb9f59c",
+  "distribution": "radix.module.js carries the local stereo color conversion patch; moduleSha256 records the original published file and patchedModuleSha256 records the vendored file. radix-core.module.js and types/ are unmodified published package files; adjacent .d.ts entries are local type-export glue",
   "sogAdapter": "../sog contains adapted upstream example code, not a published SOG API",
   "originalExampleSha256": {
     "lod.ts": "ac7df3b9e22e1b539620c0bbfce773795a4fc91d570b068106aeebd0f26da66b",
@@ -30,7 +31,8 @@
     "Safe image and GPU resource cleanup",
     "Texture-only pre-disposal cleanup of simultaneous WebGL 2D and 2D-array decoder bindings through the pinned Three texture cache, preserving active unit and XR framebuffer/draw-buffer/viewport state",
     "Application wrapper supplies physical stereo eye midpoint rather than Three's offset union/culling camera to both SOG LoD selection and Radix projection/shared sorting; tracked eyes and camera rig are unchanged",
-    "Application wrapper retires CPU orders on an empty collection and retries failed sorts with bounded backoff"
+    "Application wrapper retires CPU orders on an empty collection and retries failed sorts with bounded backoff",
+    "In radix.module.js, native WebGPU XR stereo splats apply the existing conditional sRGB decoding in the vertex shader, preserving fragment alpha and blending"
   ],
   "coreModuleSha256": "bcf493a6e431b9b25e1d746847b0553fa56ff07bffedd3bc97e3b77527194ab4"
 }

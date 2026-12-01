@@ -4,7 +4,7 @@ This adapter uses **Radix 0.0.1**, an MIT-licensed preview by **World Labs Techn
 
 ## What comes from upstream
 
-- `vendor/radix.module.js`, `vendor/radix-core.module.js` and `vendor/types/` are unmodified files from the published `@sparkjsdev/radix@0.0.1` npm archive. The two adjacent `.d.ts` entry files are local type-resolution glue. CPU SOG decoding imports the DOM-free core entry, including in collision workers.
+- `vendor/radix.module.js`, `vendor/radix-core.module.js` and `vendor/types/` come from the published `@sparkjsdev/radix@0.0.1` npm archive. The renderer module has a local patch that moves conditional sRGB decoding to the vertex shader for native WebGPU XR stereo draws. The output-encoding condition and fragment alpha and blending are preserved. The two adjacent `.d.ts` entry files are local type-resolution glue. CPU SOG decoding imports the unmodified DOM-free core entry, including in collision workers.
 - `sog/{sog,webp,zip,sh,resident,gpuDecode,lod,lodStream}.ts` are adapted from the **example code**, not a published SOG loading API, at [sparkjsdev/radix commit b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1](https://github.com/sparkjsdev/radix/tree/b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1/examples/sogs). Every adapted file identifies that source and its MIT copyright.
 - [vendor/PROVENANCE.json](vendor/PROVENANCE.json) records package/source commits, the official archive, its integrity and SHA-256, the exact distribution hash, and hashes of the original example files. The npm package commit differs from the example commit only in documentation/package metadata.
 

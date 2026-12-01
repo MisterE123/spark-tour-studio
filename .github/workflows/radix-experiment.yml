@@ -112,6 +112,11 @@ jobs:
         run: node scripts/radix-xr-check.mjs
       - name: Check visible XR menus in both projection-layer eyes
         run: node scripts/radix-xr-layers-check.mjs
+      - name: Compare native WebGPU splat color in both eyes
+        env:
+          SPARK_TEST_BROWSER_CHANNEL: chromium
+          SPARK_XR_VERTEX_COLOR: '1'
+        run: node scripts/radix-xr-layers-check.mjs
       - name: Check WebGPU XR stereo while the worker prepares a new splat order
         env:
           SPARK_TEST_BROWSER_CHANNEL: chromium

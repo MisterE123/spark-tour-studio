@@ -69,6 +69,13 @@ export function guardedXrEntryBudget(budget,whole,guarded){
  return Math.max(1,Math.min(budget,guarded+allowance,openingCeiling));
 }
 
+/** Geometry available for head-forward detail after native stereo has settled.
+ * Leave fixed presets and compulsory over-budget coverage intact. */
+export function guardedXrFocusBudget(authoredBudget,guarded){
+ const available=Math.max(0,Math.min(authoredBudget,750000)-guarded);
+ return guarded+Math.min(2*guarded,150000,available);
+}
+
 const common=z.object({
  pixelRatio:number(.5,2,1.5),maxSh:integer(0,3,3),
  minAlpha:number(0,.1,.5/255),maxStdDev:number(2,3,Math.sqrt(8)),

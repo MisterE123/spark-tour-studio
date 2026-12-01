@@ -6,6 +6,21 @@ The original review below follows the experimental branch through `2cc9702`. The
 
 ## Follow-up on the connected Quest 3
 
+### Restoring detail after entry
+
+The wearer found both scenes too blurry to present despite improved comfort. Readback of a Quest eye texture reproduced missing stone detail in North. At the resting Aerial pose, the prior viewer had selected level 6 for all 2,253 retained regions. In North all 523 were at level 4. The pager had no fine requests left to fulfill. The tuner's minimum covered each region exactly once and left nothing to spend on the head-forward view.
+
+The candidate gives head-forward geometry a bounded refinement allowance after tracked timing settles. Both eye views retain their coverage as the head turns. Prolonged severe frame delays can relinquish the allowance, and improved timing can restore it below the display refresh rate. Native WebGPU stereo also moves per-splat color conversion from the fragment shader to the vertex shader. Both eyes of the software WebGPU fixture produced identical RGBA bytes before and after that color change.
+
+With the head stationary, a switch inside the same XR session isolated the shader change. With 84,950 splats shown, Aerial went from 26.8 to 39.7 fresh FPS. North went from 13.4 to 20.4 at 484,247 splats. Restoring fragment conversion in North restored 13.4 FPS. The improved renderer can spend some of that saving on detail.
+
+| Scene | Prior settled draw | Candidate settled draw | Prior fresh FPS | Candidate fresh FPS |
+| --- | ---: | ---: | ---: | ---: |
+| Aerial, 8 m chunks | 56,332 | 169,901 | 29.4–29.6 | 29.1 |
+| North Graveyard | 435,207 | 584,267 | 15.5–15.7 | 18.7 |
+
+Both viewers used 1,680 × 1,760 per eye. The table uses short desk-headset samples at similar poses. It does not establish moving-head comfort, sustainable frame rate or client presentation quality. Readbacks took place after timing each interval. [Original geometry, timings and crops](test-output/quest-quality-1796091030500/) · [Controlled shader comparison](test-output/quest-vertex-pair-1796091466415/) · [Combined candidate timings and crops](test-output/quest-quality-retest-1796091813371/)
+
 ### Fresh entry with the lighter Aerial overview
 
 The 8 m Aerial test asset has a 90,342-splat coarse tier. Automatic detail previously treated the difference between that cost and the preset ceiling as immediately affordable. On the Quest this requested over 715,000 splats before frame timing was available. The selector now admits limited refinement over the coarse ranges visible to either eye. Frame timing takes over after that first selection.

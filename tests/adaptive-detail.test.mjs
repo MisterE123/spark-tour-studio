@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
+import {guardedXrFocusBudget} from '../shared/radix-performance.mjs';
 import {PerformanceSettingsSchema,PerformancePresetSchema,presetFile} from '../shared/performance.mjs';
 
 function harness(){const controller=new AdaptiveDetailController();let time=0;const trace=[];return {controller,trace,drive(duration,{fps=60,targetFps=60,eligible=true,context='scene:desktop',immersive=false,minimumScale=0,paused=false,shownSplats}={}){const end=time+duration;while(time<end){const before=controller.scale,step=1000/(typeof fps==='function'?fps(before):fps);controller.sample({time,frameMs:step,targetFps,eligible,context,immersive,minimumScale,paused,shownSplats});if(before!==controller.scale)trace.push({time,scale:controller.scale});time+=step;}return controller.scale;},stall(ms){time+=ms;return controller.sample({time,frameMs:ms,targetFps:60,eligible:true,context:'scene:desktop'});}};}
@@ -22,6 +23,27 @@ test('sustained XR overload stops at the original Aerial geometry floor',()=>{
  c.reset(.1875);
  for(let time=0;time<60000;time+=100)c.sample({time,frameMs:100,targetFps:90,eligible:true,immersive:true,minimumScale:floor});
  assert.equal(c.scale,floor);
+});
+
+test('tracked stereo admits bounded focus detail and releases it under persistent long frames',()=>{
+ const c=new AdaptiveDetailController(),authored=4000000,floor=55298/authored;
+ const focus=guardedXrFocusBudget(authored,55298)/authored;
+ assert.equal(guardedXrFocusBudget(authored,55298),165894);
+ assert.equal(guardedXrFocusBudget(authored,435207),585207);
+ assert.equal(guardedXrFocusBudget(50000,43000),50000);
+ assert.equal(guardedXrFocusBudget(authored,810000),810000);
+ c.reset(floor);let time=0;
+ function drive(frames,ms,eligible=true,context='aerial'){
+  for(let i=0;i<frames;i++){time+=ms;c.sample({time,frameMs:ms,targetFps:90,eligible,immersive:true,minimumScale:floor,focusScale:focus,context});}
+ }
+ drive(150,30,false);assert.equal(c.scale,floor,'hidden frames cannot fund an upgrade');
+ drive(25,30);assert.equal(c.scale,floor,'fresh entry waits for tracked timing');
+ drive(140,30);assert.equal(c.scale,focus,'moderate load retains some detail around the head direction');
+ drive(1,600);drive(70,30);assert.equal(c.scale,focus,'an isolated stall is insufficient to shed the focus detail');
+ drive(100,100);assert.equal(c.scale,floor,'severe sustained stalls relinquish optional detail');
+ drive(250,60);assert.equal(c.scale,floor,'marginal cadence does not cycle between the two budgets');
+ drive(300,35);assert.equal(c.scale,focus,'focus detail returns after pressure passes even below display cadence');
+ drive(1200,1000/90);assert.ok(c.scale>focus,'healthy cadence can refine beyond the allowance');
 });
 
 test('sustained low visible cadence adapts even if streaming continues, within a fixed authored ceiling',()=>{

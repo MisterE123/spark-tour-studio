@@ -4,10 +4,10 @@ import fs from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 
 const root=new URL('../src/rendering/radix/',import.meta.url);
-test('pinned Radix distributions and full World Labs MIT notice retain original bytes',async()=>{
+test('the pinned and locally patched Radix modules and upstream MIT notice match their recorded bytes',async()=>{
  const provenance=JSON.parse(await fs.readFile(new URL('vendor/PROVENANCE.json',root),'utf8'));
  assert.equal(provenance.name,'@sparkjsdev/radix');assert.equal(provenance.version,'0.0.1');assert.equal(provenance.license,'MIT');
- for(const [file,expected]of [['radix.module.js',provenance.moduleSha256],['radix-core.module.js',provenance.coreModuleSha256],['LICENSE','a43f71c4260b96d6ae73e29285fb8896cbe5c7e85996f7b5aa7cbb2a6dceaea2']])assert.equal(createHash('sha256').update(await fs.readFile(new URL('vendor/'+file,root))).digest('hex'),expected,file+' differs from its pinned published bytes');
+ for(const [file,expected]of [['radix.module.js',provenance.patchedModuleSha256],['radix-core.module.js',provenance.coreModuleSha256],['LICENSE','a43f71c4260b96d6ae73e29285fb8896cbe5c7e85996f7b5aa7cbb2a6dceaea2']])assert.equal(createHash('sha256').update(await fs.readFile(new URL('vendor/'+file,root))).digest('hex'),expected,file+' differs from its recorded bytes');
  const notice=(await fs.readFile(new URL('vendor/LICENSE',root),'utf8')).replaceAll('\r','').trim(),third=(await fs.readFile(new URL('../THIRD_PARTY.md',import.meta.url),'utf8')).replaceAll('\r','');
  assert.ok(third.includes(notice),'full upstream permission notice accompanies the distinct adapter attribution');
  assert.match(third,/adapted \*\*SOGS \/ streamed LoD adapter\*\*/);assert.match(third,/PlayCanvas splat-transform/);

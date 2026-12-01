@@ -5,7 +5,7 @@
 export class AdaptiveDetailController {
  constructor(){this.scale=1;this.context='';this.resetHistory();}
  reset(initialScale=1){if(!Number.isFinite(initialScale)||initialScale<=0||initialScale>1)throw Error('Initial automatic detail scale must be greater than zero and at most one.');this.context='';this.resetHistory();this.scale=initialScale;return this.scale;}
- resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.interrupt();}
+ resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.xrFocusReleased=false;this.interrupt();}
  /** Break frame continuity while preserving accepted detail and prior trial results. */
  interrupt(){this.lastTime=undefined;this.clearObservation();}
  clearObservation(){
@@ -17,6 +17,7 @@ export class AdaptiveDetailController {
   this.cancelDesktopTrial();
   this.settledSince=undefined;this.average=undefined;
   this.slowMs=0;this.fastMs=0;
+  this.focusPressureMs=0;this.focusRecoveryMs=0;
   this.resetDesktopWindow();
  }
  cancelDesktopTrial(){
@@ -26,15 +27,15 @@ export class AdaptiveDetailController {
  }
  /** `eligible` excludes hidden/loading/tracking loss. `paused` only holds a
   * short visible comfort fade; its intervals are not performance evidence.
-  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,paused?:boolean,shownSplats?:number,holdRecovery?:boolean}} sample */
- sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,paused=false,shownSplats,holdRecovery=false}){
+  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,focusScale?:number,paused?:boolean,shownSplats?:number,holdRecovery?:boolean}} sample */
+ sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,focusScale=minimumScale,paused=false,shownSplats,holdRecovery=false}){
   if(context!==this.context){this.context=context;this.resetHistory();}
   const elapsed=this.lastTime===undefined?0:time-this.lastTime;this.lastTime=time;
   // A hidden/ineligible view, breakpoint-sized gap or invalid clock restarts
   // observation. Repeated visible frames up to five seconds can be genuine
   // low-end rendering; rejecting every interval over one second prevented
   // those devices from ever reducing their detail.
-  if(![time,frameMs,targetFps,elapsed,minimumScale].every(Number.isFinite)||targetFps<1||frameMs<=0||frameMs>5000||elapsed<0||elapsed>5000||minimumScale<0){this.interrupt();return this.scale;}
+  if(![time,frameMs,targetFps,elapsed,minimumScale,focusScale].every(Number.isFinite)||targetFps<1||frameMs<=0||frameMs>5000||elapsed<0||elapsed>5000||minimumScale<0){this.interrupt();return this.scale;}
   // The selector supplies the minimum geometry for the current coverage policy.
   const floor=immersive?Math.min(1,minimumScale):0;
   if(this.scale<floor){this.scale=floor;this.clearObservation();}
@@ -70,10 +71,10 @@ export class AdaptiveDetailController {
   // interval must not satisfy the whole decision window by itself.
   const observed=Math.min(elapsed,1000);
   return immersive
-   ?this.sampleImmersive(time,observed,budget,floor,holdRecovery)
+   ?this.sampleImmersive(time,frameMs,observed,budget,floor,Math.max(floor,Math.min(1,focusScale)),holdRecovery)
    :this.sampleDesktop(time,frameMs,observed,budget,shownSplats);
  }
- sampleImmersive(time,observed,budget,floor,holdRecovery){
+ sampleImmersive(time,frameMs,observed,budget,floor,focusFloor,holdRecovery){
   const healthy=this.average<budget*1.02;
   if(this.average>budget*1.1){this.slowMs+=observed;this.fastMs=0;}
   else if(healthy){this.fastMs+=observed;this.slowMs=0;}
@@ -82,7 +83,26 @@ export class AdaptiveDetailController {
   // uninterrupted seconds; sustained hold cadence still drains that credit.
   else{this.slowMs=0;this.fastMs=Math.max(0,this.fastMs-observed);}
   let next=this.scale;
-  if(this.slowMs>=500&&time-this.lastChange>=1500)next=Math.max(floor,Math.min(this.scale,.01),this.scale*(this.average>budget*1.75?.5:.75));
+  // Persistent long intervals can relinquish the optional focus detail. A
+  // single slow upload must not drain the reserve. Once the long intervals
+  // pass, allow a gradual retry even on a headset below display cadence.
+  const limit=Math.max(70,5*budget),longFrames=this.average>limit;
+  if(focusFloor>floor){
+   this.focusPressureMs=longFrames&&frameMs>limit?this.focusPressureMs+observed:0;
+   this.focusRecoveryMs=this.xrFocusReleased&&this.average<limit*.75&&frameMs<limit
+    ?this.focusRecoveryMs+observed:0;
+   if(this.focusPressureMs>=1000)this.xrFocusReleased=true;
+   if(this.focusRecoveryMs>=3500)this.xrFocusReleased=false;
+  }
+  const retained=this.xrFocusReleased?floor:focusFloor;
+  if(!holdRecovery&&!longFrames&&this.scale<retained&&time-this.lastChange>=1500){
+   // A scene with costly whole-scene coverage may enter at its coarse floor.
+   // Admit focus detail over two decisions once tracked timing is available.
+   next=Math.min(retained,this.scale+(retained-floor)/2);
+  }else if(this.slowMs>=500&&time-this.lastChange>=1500){
+   const lower=Math.max(retained,.01,this.scale*(this.average>budget*1.75?.5:.75));
+   next=Math.min(this.scale,lower);
+  }
   else if(!holdRecovery&&healthy&&this.fastMs>=8000&&time-this.lastChange>=10000)next=Math.min(1,this.scale+.05);
   if(next!==this.scale){const reduced=next<this.scale;this.scale=next;this.lastChange=time;this.slowMs=0;this.fastMs=0;if(reduced)this.settledSince=time;}
   return this.scale;

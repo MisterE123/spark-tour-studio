@@ -18,7 +18,7 @@ import {findPreMotionReturns} from './quest-pre-motion.mjs';
 // OVR_multiview2 is used only when the actual browser exposes the extension.
 const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs');
 const output=path.resolve('test-output','radix XR layers '+Date.now());await fs.mkdir(output,{recursive:true});
-const inspectObject=process.env.SPARK_XR_OBJECT_INSPECTOR==='1',fixtureFiles=Object.entries(sogLodFixture().files);
+const inspectObject=process.env.SPARK_XR_OBJECT_INSPECTOR==='1',vertexColor=process.env.SPARK_XR_VERTEX_COLOR==='1',fixtureFiles=Object.entries(sogLodFixture().files);
 for(const folder of ['scan','second-scan'])for(const[name,bytes]of fixtureFiles){const file=path.join(output,folder,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);}
 if(inspectObject)await fs.writeFile(path.join(output,'object.sog'),zipSync(Object.fromEntries(fixtureFiles.filter(([name])=>name.startsWith('0_0/')).map(([name,bytes])=>[name.slice(4),bytes]))));
 await fs.writeFile(path.join(output,'index.html'),'<!doctype html><link rel="icon" href="data:,"><style>html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden}</style><div id="stage"></div><script type="module" src="./harness.js"></script>');
@@ -182,6 +182,11 @@ state.snapshot=()=>({capabilities:state.capabilities,actualManager:runtime.rende
 state.ready=true;
 `);
 await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.worker':'src/navigation.worker.ts','paged-physics.worker':'src/paged-physics.worker.ts'},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'fixture-worker-urls',setup(builder){
+ if(vertexColor)builder.onLoad({filter:/[\\/]vendor[\\/]radix\.module\.js$/},async({path:source})=>{
+  const original=await fs.readFile(source,'utf8'),anchor='const vertexColor = eyes > 1 &&';
+  assert.equal(original.split(anchor).length,2,'find the stereo color shader selector');
+  return {contents:original.replace(anchor,'const vertexColor = !globalThis.testFragmentColor && eyes > 1 &&'),loader:'js',resolveDir:path.dirname(source)};
+ });
  if(process.env.SPARK_RADIX_XR_BASELINE==='1')builder.onLoad({filter:/[\\/]src[\\/]runtime\.ts$/},({path:source})=>({contents:execFileSync('git',['show','HEAD:src/runtime.ts'],{encoding:'utf8',windowsHide:true}),loader:'ts',resolveDir:path.dirname(source)}));
  builder.onResolve({filter:/^@dimforge\/rapier3d-compat\?url&no-inline$/},()=>({path:'physics-url',namespace:'fixture'}));builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default "./unused-physics.mjs"',loader:'js'}));
  builder.onLoad({filter:/[\\/](walking-routes|paged-collider)\.ts$/},async({path:source})=>({contents:(await fs.readFile(source,'utf8')).replaceAll('./navigation.worker.ts','./navigation.worker.js').replaceAll('./paged-physics.worker.ts','./paged-physics.worker.js'),loader:'ts',resolveDir:path.dirname(source)}));
@@ -190,10 +195,78 @@ if(process.env.SPARK_RADIX_PREPARE_ONLY==='1'){console.log('Prepared '+output);p
 const {server,url}=await startServer({root:output}),report={output,hardwareBoundary:'synthetic session and XRWebGLBinding; actual projection textures, Three XRManager, Radix, TourRuntime and GPU draws',rows:[]};let browser,page;
 try{
  const hardware=process.env.SPARK_XR_HARDWARE==='1',nativeResume=process.env.SPARK_XR_NATIVE_RESUME==='1',asyncOrder=process.env.SPARK_XR_ASYNC_ORDER==='1';
- const software=nativeResume||asyncOrder||inspectObject?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
+ const software=nativeResume||asyncOrder||inspectObject||vertexColor?['--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]:['--use-angle=swiftshader'];
  const args=['--enable-webgl','--enable-unsafe-webgpu',...(process.env.SPARK_XR_DRAFT_EXTENSIONS==='1'?['--enable-webgl-draft-extensions']:[]),...(hardware?[]:['--enable-unsafe-swiftshader',...software])];
  browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,timeout:30000,args});report.browser=browser.version();report.hardwareRequested=hardware;
- if(inspectObject){
+ if(vertexColor){
+  report.hardwareBoundary='synthetic XR session and XRGPUBinding with actual WebGPU draws into both projection textures';
+  page=await browser.newPage();
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(()=>{
+   globalThis.testFragmentColor=true;
+   globalThis.testColorShaderStages=[];
+   const createShaderModule=GPUDevice.prototype.createShaderModule;
+   GPUDevice.prototype.createShaderModule=function(descriptor){
+    if(descriptor.code.includes('vSplatRgb'))globalThis.testColorShaderStages.push({
+     stage:descriptor.code.includes('@vertex')?'vertex':'fragment',
+     converts:descriptor.code.includes('sRGBTransferEOTF')
+    });
+    return createShaderModule.call(this,descriptor);
+   };
+  });
+  await page.goto(url+'index.html?native&multiview=0');
+  await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
+  await page.evaluate(async()=>{
+   const r=test.runtime;
+   if(!test.capabilities.nativeWebGPU)throw Error('This test requires the WebGPU backend');
+   r.renderer.backend.device.addEventListener('uncapturederror',event=>test.errors.push(event.error.message));
+   r.applyPerformance({...r.performanceSettings,adaptiveDetail:false,radix:{...r.performanceSettings.radix,sortMode:'gpu'}});
+   await r.enterXR();
+   r.rig.position.set(0,0,0);r.rig.rotation.set(0,0,0);
+   r.mesh.position.set(0,0,-2);r.mesh.updateMatrixWorld(true);
+   r.overlay.visible=false;
+  });
+  await page.waitForFunction(()=>{
+   test.tick();
+   const r=test.runtime;
+   return r.backend.stats.loading===0&&r.backend.node.projected.eyes===2&&r.backend.node.encodeLinear.value===1&&r.backend.node.geometry.instanceCount>0;
+  });
+  report.color=await page.evaluate(async()=>{
+   const node=test.runtime.backend.node;
+   const read=async()=>{test.tick(2);return test.readNative(true);};
+   node.visible=false;
+   const background=await read();
+   node.visible=true;
+   const baseline=await read(),baselineShaderStages=globalThis.testColorShaderStages.splice(0);
+   globalThis.testFragmentColor=false;
+   node.buildMaterial(node.drawState.sorter);
+   const candidate=await read(),candidateShaderStages=globalThis.testColorShaderStages;
+   const eyeDifferences=candidate.map(({width,height,pixels},eye)=>{
+    let pixelsWithSplats=0,maxRgbDelta=0,changedRgb=0,changedAlpha=0;
+    for(let i=0;i<pixels.length;i+=4){
+     if([0,1,2].some(c=>baseline[eye].pixels[i+c]!==background[eye].pixels[i+c]))pixelsWithSplats++;
+     for(let c=0;c<3;c++){
+      const delta=Math.abs(pixels[i+c]-baseline[eye].pixels[i+c]);
+      if(delta)changedRgb++;
+      maxRgbDelta=Math.max(maxRgbDelta,delta);
+     }
+     if(pixels[i+3]!==baseline[eye].pixels[i+3])changedAlpha++;
+    }
+    return {width,height,pixelsWithSplats,maxRgbDelta,changedRgb,changedAlpha};
+   });
+   return {linear:node.encodeLinear.value,eyeDifferences,baselineShaderStages,candidateShaderStages,errors:test.errors};
+  });
+  const {linear,eyeDifferences,baselineShaderStages,candidateShaderStages}=report.color;
+  assert.equal(linear,1,'the splat draw uses the sRGB decoding branch');
+  assert.ok(baselineShaderStages.some(shader=>shader.stage==='fragment'&&shader.converts));
+  assert.ok(candidateShaderStages.some(shader=>shader.stage==='vertex'&&shader.converts));
+  assert.ok(candidateShaderStages.some(shader=>shader.stage==='fragment'&&!shader.converts));
+  assert.ok(candidateShaderStages.every(shader=>shader.stage!=='fragment'||!shader.converts));
+  assert.ok(eyeDifferences.every(eye=>eye.pixelsWithSplats>100&&eye.maxRgbDelta<=1&&eye.changedAlpha===0),JSON.stringify(eyeDifferences));
+  assert.deepEqual([...errors,...report.color.errors],[]);
+  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
+  console.log('PASS stereo vertex color conversion and complete projection texture parity. '+output);
+ }else if(inspectObject){
   report.hardwareBoundary='synthetic immersive session and XRGPUBinding; production TourRuntime, Radix and WebGPU draws into both projection textures';
   page=await browser.newPage();const errors=[],mainRequests=[];
   page.on('pageerror',error=>errors.push(error.message));

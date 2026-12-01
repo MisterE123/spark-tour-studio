@@ -269,11 +269,18 @@ function viewWeight(cosAngle: number): number {
   return 0.10 + 0.25 * Math.max(0, cosAngle) / OUTER_COS;
 }
 
-function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, forward: Vec3Like, nearest: number, penalty: number, useForwardIntersection: boolean): number {
+const XR_FOCUS_WIDTH = Math.tan(6 * Math.PI / 180);
+const XR_FOCUS_STRENGTH = .88;
+
+function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, forward: Vec3Like, nearest: number, penalty: number, useForwardIntersection: boolean, xrFocus?: { minDepth: number; slopeSq: number }): number {
   const cx = (bounds[b] + bounds[b + 3]) / 2 - eye.x;
   const cy = (bounds[b + 1] + bounds[b + 4]) / 2 - eye.y;
   const cz = (bounds[b + 2] + bounds[b + 5]) / 2 - eye.z;
   const centerDistance = Math.sqrt(cx * cx + cy * cy + cz * cz);
+  if (xrFocus) {
+    xrFocus.minDepth = Math.max(.03, .10 * centerDistance);
+    xrFocus.slopeSq = Infinity;
+  }
   // Several boxes can contain the eye. Their centers distinguish a nearby
   // surface from the far side of an overlapping region.
   const distance = Math.max(nearest, 0.35 * centerDistance);
@@ -283,8 +290,20 @@ function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, 
   const hx = (bounds[b + 3] - bounds[b]) / 2;
   const hy = (bounds[b + 4] - bounds[b + 1]) / 2;
   const hz = (bounds[b + 5] - bounds[b + 2]) / 2;
+  const far = depth + Math.abs(forward.x) * hx + Math.abs(forward.y) * hy + Math.abs(forward.z) * hz;
   const peripheral = distance * angular;
   const onAxis = 1 / (1 + Math.min(1, penalty));
+  function sampleXrFocus(probe: number): void {
+    if (!xrFocus || probe < xrFocus.minDepth || probe > far) return;
+    const dx = Math.max(0, Math.abs(cx - probe * forward.x) - hx);
+    const dy = Math.max(0, Math.abs(cy - probe * forward.y) - hy);
+    const dz = Math.max(0, Math.abs(cz - probe * forward.z) - hz);
+    xrFocus.slopeSq = Math.min(xrFocus.slopeSq, (dx * dx + dy * dy + dz * dz) / (probe * probe));
+  }
+  if (xrFocus) {
+    sampleXrFocus(Math.max(xrFocus.minDepth, depth));
+    sampleXrFocus(far);
+  }
   function rankAt(probe: number, focusDistance: number): number {
     if (probe <= 0) return peripheral;
     const mx = Math.max(0, Math.abs(cx - probe * forward.x) - hx);
@@ -310,19 +329,30 @@ function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, 
         return;
       }
       const a = (center - half) / direction, b = (center + half) / direction;
+      if (xrFocus && Math.abs(direction) >= 1e-9) {
+        sampleXrFocus(a);
+        sampleXrFocus(b);
+      }
       entry = Math.max(entry, Math.min(a, b));
       exit = Math.min(exit, Math.max(a, b));
     }
     intersectAxis(cx, hx, forward.x);
     intersectAxis(cy, hy, forward.y);
     intersectAxis(cz, hz, forward.z);
-    if (exit > entry) best = Math.min(best, (entry || exit) * onAxis);
+    if (exit > entry) {
+      best = Math.min(best, (entry || exit) * onAxis);
+      // A loose eye-containing box can hit its forward face before a probe
+      // based on its distant centroid. Keep that real foreground hit.
+      if (xrFocus && entry === 0 && exit < xrFocus.minDepth) {
+        xrFocus.minDepth = Math.max(.03, .10 * exit);
+        xrFocus.slopeSq = 0;
+      }
+    }
   }
   // A region can reach the foreground even when it has a long side. Its
   // thickness and the depth of any rearward center keep a thin box that
   // barely protrudes past the eye from receiving a near-zero focus distance.
   const near = Math.max(nearest, 0.35 * Math.max(-depth, Math.min(centerDistance, hx, hy, hz)));
-  const far = depth + Math.abs(forward.x) * hx + Math.abs(forward.y) * hy + Math.abs(forward.z) * hz;
   function consider(probe: number): void {
     if (probe * onAxis < best) best = Math.min(best, rankAt(probe, probe));
   }
@@ -363,6 +393,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
   const stereoPriority = canTrimCoverage && stereo?.active ? stereo : undefined;
   const stereoFocus = s.viewPriority ? stereoPriority : undefined;
   const penalty = Math.max(0, s.behindPenalty - 1);
+  const xrFocus = stereoFocus && penalty > 0 ? { minDepth: 0, slopeSq: Infinity } : undefined;
   const monoPriority = s.coverage.mode !== 'guarded-view' && s.viewPriority && penalty > 0 && stereo?.mono ? stereo : undefined;
   const logBase = Math.log(Math.max(1e-6, s.baseDistance));
   const logMultiplier = Math.log(Math.max(1.2, s.multiplier));
@@ -410,8 +441,10 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
       const near = nearest * fov < 2 * s.baseDistance;
       const monoVisible = monoPriority && near && monoPriority.visibleInMono(bounds, b);
       if (monoPriority) monoForeground[leaf] = Number(monoVisible);
-      let rankDistance = cameraPriorityDistance(bounds, b, eye, forward, nearest, penalty, !!stereoPriority || !!monoVisible) * fov;
-      if (monoVisible || stereoPriority && near && !stereoPriority.outside(bounds, b, 0)) {
+      const inStereoView = stereoPriority && (near || xrFocus) && !stereoPriority.outside(bounds, b, 0);
+      const focus = inStereoView ? xrFocus : undefined;
+      let rankDistance = cameraPriorityDistance(bounds, b, eye, forward, nearest, penalty, !!stereoPriority || !!monoVisible, focus) * fov;
+      if (monoVisible || near && inStereoView) {
         // A floor or wall can fill the close viewport while its loose box center
         // points sideways or behind the head. Give that foreground extent a
         // competing rank without giving a large box a zero distance.
@@ -422,6 +455,12 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
         rankDistance = Math.min(rankDistance, .7 * Math.max(nearest, .15 * centerDistance) * fov);
       }
       d[leaf] = rankDistance; // The pager uses the same priority for comparable pending files.
+      if (focus) {
+        // Concentrate competing stereo upgrades near the head ray. The budget
+        // fit uses this rank only when the requested ranges do not all fit.
+        const weight = Math.exp(-.5 * focus.slopeSq / (XR_FOCUS_WIDTH * XR_FOCUS_WIDTH));
+        rankDistance = Math.min(rankDistance, Math.max(focus.minDepth * fov, rankDistance * (1 - XR_FOCUS_STRENGTH * weight)));
+      }
       viewLogDistances[leaf] = (Math.log(Math.max(rankDistance, 1e-6)) - logBase - LOG_MIN) * BIN_SCALE;
     }
   }

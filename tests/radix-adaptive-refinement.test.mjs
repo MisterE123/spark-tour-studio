@@ -43,6 +43,70 @@ test.after(async () => {
 });
 const {parseLod, SogLodStream, defaultLodSettings, selectLevels, StereoCoverage} = api;
 
+test('stereo budget pressure favors the head ray while keeping guarded coverage and pager ranks', () => {
+  const boxes = [
+    {min: [-.2, -.2, -9], max: [.2, .2, -8]},
+    {min: [1.4, -.2, -2.4], max: [1.6, .2, -2.2]},
+    {min: [-.2, -.2, 3], max: [.2, .2, 4]},
+  ];
+  const tree = parseLod({
+    lodLevels: 2,
+    filenames: ['fine/meta.json', 'coarse/meta.json'],
+    tree: {
+      bound: {min: [-.2, -.2, -9], max: [1.6, .2, 4]},
+      children: boxes.map((bound, i) => ({
+        bound,
+        lods: [{file: 0, offset: 30 * i, count: 30}, {file: 1, offset: 10 * i, count: 10}],
+      })),
+    },
+  }, 'https://fixture.invalid/lod-meta.json');
+  const left = new THREE.PerspectiveCamera(90, 1, .1, 100);
+  const right = left.clone();
+  left.position.x = -.032;
+  right.position.x = .032;
+  left.updateMatrixWorld();
+  right.updateMatrixWorld();
+  const stereo = new StereoCoverage();
+  const matrix = new THREE.Matrix4();
+  stereo.update([left, right], matrix);
+  const settings = {
+    ...defaultLodSettings(false), viewPriority: true, behindPenalty: 2,
+    baseDistance: 20, budgetMode: 'limit', coverage: {mode: 'guarded-view'},
+  };
+  const eye = new THREE.Vector3();
+  const forward = new THREE.Vector3(0, 0, -1);
+  const leafIndices = boxes.map(box => {
+    return Array.from({length: tree.leaves}, (_, i) => i)
+      .find(i => Math.abs(tree.bounds[6 * i + 2] - box.min[2]) < 1e-5);
+  });
+  const select = (budget, eyes = stereo) => {
+    const levels = new Int8Array(tree.leaves);
+    const rank = new Float32Array(tree.leaves);
+    const stats = {};
+    const total = selectLevels(tree, eye, forward, {...settings, splatBudget: budget},
+      levels, rank, 1, .35, undefined, eyes, stats);
+    return {
+      levels: leafIndices.map(i => levels[i]),
+      rank: leafIndices.map(i => rank[i]),
+      total, floor: stats.guardedCoverageSplats,
+    };
+  };
+
+  const limited = select(40);
+  assert.equal(limited.total, 40);
+  assert.equal(limited.floor, 20);
+  assert.deepEqual(limited.levels, [0, 1, -1]);
+  assert.ok(limited.rank[1] < limited.rank[0], 'pager distances still reflect the closer peripheral range');
+  const spare = select(100);
+  assert.deepEqual(spare.levels, [0, 0, -1]);
+  assert.deepEqual(limited.rank, spare.rank, 'selection pressure does not change pager ordering');
+  assert.deepEqual(select(20).levels, [1, 1, -1]);
+
+  const mono = new StereoCoverage();
+  mono.update([left], matrix);
+  assert.deepEqual(select(40, mono).levels, [1, 0, -1], 'head-plane fallback keeps its existing priorities');
+});
+
 const authored = 4_000_000;
 const floor = 1_013_712;
 const coarse = 4;

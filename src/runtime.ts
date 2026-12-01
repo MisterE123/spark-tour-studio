@@ -15,7 +15,7 @@ import type {PerformanceSettings} from './model';
 import * as THREE from 'three';
 import {createRadixBackend} from './rendering/radix';
 import type {SplatBackend,SplatAssetGroup} from './rendering/backend';
-import {radixRenderSettings,radixPerformanceSettings,radixAdaptiveXrEntryScale,guardedXrEntryBudget} from '../shared/radix-performance.mjs';
+import {radixRenderSettings,radixPerformanceSettings,radixAdaptiveXrEntryScale,guardedXrEntryBudget,guardedXrFocusBudget} from '../shared/radix-performance.mjs';
 import type Rapier from '@dimforge/rapier3d-compat';
 import {physics as RAPIER} from '../shared/physics.mjs';
 import {loadPhysics} from './physics-loader';
@@ -556,13 +556,19 @@ export class TourRuntime {
   const refresh=(this.renderer.xr.getSession() as (XRSession&{frameRate?:number})|null)?.frameRate,targetFps=xr?(refresh||72):(this.performanceSettings.adaptiveTargetFps??60);
   const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!this.colliderLoading&&(xr||!this.menuOpen&&!this.currentPage);
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
-  const minimumScale=xr?Math.min(1,(this.backend.stats.guardedCoverageSplats??this.backend.stats.coarseCoverageSplats??0)/this.adaptiveBaseBudget):0;
+  const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
+  const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
+  // Actual per-eye selection on the foreground is required. An aggregate
+  // whole-scene floor alone can also come from a background or Distance mode.
+  const focusBudget=xr&&stats.backend==='webgpu'&&this.mesh?.stats.guardedCoverageSplats
+   ?guardedXrFocusBudget(this.adaptiveBaseBudget,coverage):0;
+  const focusScale=Math.max(minimumScale,Math.min(1,focusBudget/this.adaptiveBaseBudget));
   // Changing the display cadence in this session must keep the eye size
   // and geometry that made that cadence sustainable.
   const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown,holdRecovery:xr&&this.adaptiveRefresh.reduced});
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown,holdRecovery:xr&&this.adaptiveRefresh.reduced});
   if(xr){
-   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=minimumScale+1e-6;
+   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=(this.adaptiveDetail.xrFocusReleased?minimumScale:focusScale)+1e-6;
    this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});
   }
   this.syncAdaptiveSettings();

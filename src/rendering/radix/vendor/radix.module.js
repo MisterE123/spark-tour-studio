@@ -10375,7 +10375,7 @@ function setDrawNodes(material, options) {
   material.needsUpdate = true;
 }
 var nextDrawKey = 0;
-function drawNodes({ projection, eyes, projected, order, count, quads, encodeLinear }) {
+function drawNodes({ projection, eyes, projected, order, count, quads, encodeLinear, vertexColor }) {
   const params = SplatParams.nodes;
   const v = eyes === 1 ? uint19(0) : splatViewIndex;
   const types = { uv: "vec2", localDir: "vec3", localCross: "vec3", c2: "float" };
@@ -10420,7 +10420,8 @@ function drawNodes({ projection, eyes, projected, order, count, quads, encodeLin
     for (const name of projection.varyings) {
       varyings[name].assign(out.get(name));
     }
-    rgb2.assign(out.get("rgb"));
+    const color = out.get("rgb");
+    rgb2.assign(vertexColor ? select15(encodeLinear.greaterThan(0.5), sRGBTransferEOTF2(color), color) : color);
     opacity.assign(out.get("opacity"));
     cutoff.assign(out.get("cutoff"));
     return out.get("position");
@@ -10434,7 +10435,7 @@ function drawNodes({ projection, eyes, projected, order, count, quads, encodeLin
     If12(alpha.lessThan(params.minAlpha), () => {
       Discard2();
     });
-    const color = select15(encodeLinear.greaterThan(0.5), sRGBTransferEOTF2(rgb2), rgb2);
+    const color = vertexColor ? rgb2 : select15(encodeLinear.greaterThan(0.5), sRGBTransferEOTF2(rgb2), rgb2);
     return vec410(color.mul(alpha), alpha);
   });
   return { vertexNode: vertex(), fragmentNode: fragment() };
@@ -11072,7 +11073,10 @@ var SplatRenderer = class _SplatRenderer extends THREE13.Mesh {
     const projected = projection.reader(eyes).bind(arrays, "projected");
     const order = sorter ? (i) => sorter.values.element(i) : (i) => this.orderReader.load("index", i);
     const count = sorter ? sorter.count : this.orderCount;
-    const options = { projection, eyes, projected, order, count, quads: QUADS, encodeLinear: this.encodeLinear };
+    // Stereo WebGPU XR shades the same per-splat RGB across each footprint.
+    // Keep the output-encoding uniform so each target, including HDR, retains its color math.
+    const vertexColor = eyes > 1 && isWebGPUBackend(this.renderer) && this.renderer.xr.isPresenting;
+    const options = { projection, eyes, projected, order, count, quads: QUADS, encodeLinear: this.encodeLinear, vertexColor };
     if (this.drawState) {
       setDrawNodes(this.material, options);
     } else {

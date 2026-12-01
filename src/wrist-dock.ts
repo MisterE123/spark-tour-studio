@@ -102,7 +102,7 @@ export function createWristDock(group:THREE.Group,model:WristDockModel){
  ctx.save();
  ctx.translate(menuLeft,controlTop);
  rounded(ctx,menuWidth,controlHeight,12,open?'rgba(133,201,238,.23)':'rgba(255,255,255,.08)');
- drawMaterialSymbol(ctx,'image_arrow_up',13,11,28,open?accent:ink);
+ drawMaterialSymbol(ctx,'menu',13,11,28,open?accent:ink);
  ctx.restore();
  hitbox({x:menuLeft,y:controlTop,w:menuWidth,h:controlHeight},'Tour menu',{label:'Tour menu',action:menu});
 

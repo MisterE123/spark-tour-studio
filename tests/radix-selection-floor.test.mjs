@@ -58,7 +58,8 @@ test('both asymmetric eye frusta must lie ahead of the shared head to omit rear 
  const left=new THREE.PerspectiveCamera(90,1,.1,100),right=left.clone();
  left.position.x=-.032;right.position.x=.032;
  const view=new THREE.ArrayCamera([left,right]);
- backend.renderer.xr={isPresenting:true,getCamera:()=>view};
+ const session={frameRate:72};
+ backend.renderer.xr={isPresenting:true,getSession:()=>session,getCamera:()=>view};
  backend.settings.coverage={mode:'guarded-view'};
  const metadata=tree([[18,10],[18,10]]);
  metadata.bounds.set([-.5,-.5,-2,.5,.5,-1, -4.1,-.1,1.6,-4,.1,1.7]);

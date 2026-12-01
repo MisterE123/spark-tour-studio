@@ -83,7 +83,8 @@ test('XR draws each newest pose while sharing one outstanding streamed upload',a
  const camera=new THREE.PerspectiveCamera();
  const eyes=[new THREE.PerspectiveCamera(),new THREE.PerspectiveCamera()];
  const stereo=new THREE.ArrayCamera(eyes);
- const renderer={backend:{isWebGPUBackend:true,parameters:{},device:{queue,limits:{},features:new Set()}},hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:true,getCamera:()=>stereo},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
+ const session={frameRate:72};
+ const renderer={backend:{isWebGPUBackend:true,parameters:{},device:{queue,limits:{},features:new Set()}},hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:true,getSession:()=>session,getCamera:()=>stereo},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
  const backend=new RadixBackend(renderer),scene=new THREE.Scene();
  scene.add(backend.node);
  for(const name of ['first','second']){
@@ -136,9 +137,10 @@ function packedSplat(center,scales,rotation){
 }
 
 for(const immersive of [false,true])test(`Viewpoints-only visitor defers surface reads in ${immersive?'WebGPU XR':'desktop WebGL'}`,async()=>{
+ const session={frameRate:72};
  const graphics=immersive?{isWebGPUBackend:true,parameters:{},device:{limits:{},features:new Set()}}:{gl:{getParameter:()=>4096,getExtension:()=>null}};
  const camera=new THREE.PerspectiveCamera(),stereo=new THREE.ArrayCamera([camera,camera.clone()]);
- const renderer={backend:graphics,hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:immersive,getCamera:()=>stereo},setPixelRatio(){},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
+ const renderer={backend:graphics,hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:immersive,getSession:()=>immersive?session:null,getCamera:()=>stereo},setPixelRatio(){},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
  const density=Object.getOwnPropertyDescriptor(globalThis,'devicePixelRatio');
  Object.defineProperty(globalThis,'devicePixelRatio',{configurable:true,value:1});
  let backend;

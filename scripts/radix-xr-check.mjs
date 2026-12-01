@@ -103,7 +103,7 @@ state.aimTarget=item=>{
 };
 state.clickTarget=item=>{if(!item||state.aimTarget(item)!==item)return false;state.controlEvent('right','selectstart');state.controlEvent('right','selectend');state.tick(2);return true;};
 state.selectWristMenu=(close=false)=>{
- const right=state.controls[1],previous=right.pose.clone(),item=close?runtime.hud.children.find(child=>child.userData.label==='Close menu'):runtime.wristMenu;
+ const right=state.controls[1],previous=right.pose.clone(),item=close?runtime.hud.children.find(child=>child.userData.label==='Close menu'):runtime.wristDock.children.find(child=>child.userData.label==='Tour menu');
  const targetHit=state.clickTarget(item);
  right.pose.copy(previous);state.tick(2);return {targetHit,...state.controlSnapshot()};
 };
@@ -127,7 +127,10 @@ state.menuPixels=()=>{
 };
 state.openStory=()=>{
  const bubble=runtime.bubbles.children.find(child=>child.userData.id==='info');
- bubble.position.copy(runtime.bubbles.worldToLocal(runtime.trackedHeadPosition().addScaledVector(runtime.camera.getWorldDirection(new THREE.Vector3()),3)));
+ const head=runtime.trackedHeadPosition(),forward=runtime.camera.getWorldDirection(new THREE.Vector3());
+ const right=new THREE.Vector3(1,0,0).applyQuaternion(runtime.camera.getWorldQuaternion(new THREE.Quaternion()));
+ // Give the aimed bubble a clear sightline beside the raised wrist dock.
+ bubble.position.copy(runtime.bubbles.worldToLocal(head.addScaledVector(forward,3).addScaledVector(right,.75)));
  state.tick(3);
  return state.clickTarget(bubble);
 };

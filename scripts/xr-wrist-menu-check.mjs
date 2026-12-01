@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {chromium} from '@playwright/test';
+import {createServer} from 'vite';
+import {blankProject, newScene} from '../shared/project.mjs';
+import {floorGlb} from '../tests/fixtures.mjs';
+import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+
+const project = blankProject();
+// A small, solid magenta JPEG, deliberately unlike the neutral icon fallback.
+const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCAAnVJ/9k=';
+const gallery = newScene('gallery', 'Gallery', 'scan/lod-meta.json');
+gallery.collider = 'floor.glb';
+gallery.modes.push('explore');
+gallery.viewpoints.push(
+  ...Array.from({length: 7}, (_, index) => ({
+    ...gallery.viewpoints[0],
+    id: 'view-' + (index + 2),
+    name: 'View ' + (index + 2),
+    position: [(index + 1) / 4, 1.7, 3],
+  })),
+  {...gallery.viewpoints[0], id: 'private', name: 'Private entry', listed: false},
+);
+gallery.viewpoints[0].thumbnail = 'data:image/jpeg;base64,' + jpeg;
+const courtyard = newScene('courtyard', 'Courtyard', gallery.source);
+courtyard.modes = ['fly'];
+courtyard.thumbnailMode = 'custom';
+courtyard.thumbnail = 'custom.jpg';
+project.scenes = [gallery, courtyard];
+project.startScene = gallery.id;
+project.pages = [{
+  id: 'story',
+  title: 'Gallery story',
+  html: '',
+  blocks: [{type: 'text', text: Array.from({length: 35}, (_, index) => 'Story paragraph ' + index).join('\n')}],
+}];
+gallery.hotspots = [{id: 'story', label: 'Gallery story', kind: 'page', target: 'story', position: [0, 1.7, 1]}];
+
+const assets = new Map(Object.entries(sogLodFixture().files).map(([name, bytes]) => ['/scan/' + name, bytes]));
+const cacheDir = await mkdtemp(path.join(tmpdir(), 'spark-wrist-menu-'));
+let releaseFloor;
+const server = await createServer({
+  configFile: false,
+  cacheDir,
+  optimizeDeps: {entries: ['src/runtime.ts'], include: ['recast-navigation', 'recast-navigation/generators']},
+  server: {host: '127.0.0.1', port: 0, watch: null},
+  plugins: [{
+    name: 'wrist-menu-fixture',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = new URL(req.url, 'http://localhost').pathname;
+        if (name === '/wrist-menu') {
+          res.setHeader('Content-Type', 'text/html');
+          res.end('<!doctype html><main style="position:fixed;inset:0"></main>');
+        } else if (name === '/floor.glb') {
+          releaseFloor = () => {
+            if (!res.writableEnded) res.end(floorGlb());
+          };
+        } else if (name === '/custom.jpg') {
+          res.setHeader('Content-Type', 'image/jpeg');
+          res.end(Buffer.from(jpeg, 'base64'));
+        } else if (assets.has(name)) {
+          res.end(assets.get(name));
+        } else {
+          next();
+        }
+      });
+    },
+  }],
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({
+    channel: process.env.SPARK_TEST_BROWSER_CHANNEL || 'msedge',
+    args: ['--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({viewport: {width: 1000, height: 750}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/wrist-menu?radixBackend=webgpu-gl`);
+  await page.evaluate(async project => {
+    const {TourRuntime} = await import('/src/runtime.ts');
+    const runtime = await TourRuntime.create(document.querySelector('main'));
+    await runtime.load(project, {assetBaseUrl: './', sceneUrls: {}}, location.href);
+    window.wrist = {runtime};
+  }, project);
+  await page.waitForFunction(() => wrist.runtime.ready);
+
+  // Emulate poses at the controller boundary. The ray, target selection,
+  // trigger lifecycle, menus, reader and navigation are the production code.
+  await page.evaluate(() => {
+    const {runtime: r} = wrist;
+    const manager = r.renderer.xr;
+    const session = new EventTarget();
+    session.inputSources = [];
+    session.visibilityState = 'visible';
+    session.end = async () => { throw Error('Unexpected XR session end'); };
+    manager.getSession = () => session;
+    manager.updateCamera = () => {};
+    manager.getCamera = () => r.camera;
+    manager.isPresenting = true;
+    manager.dispatchEvent({type: 'sessionstart'});
+    r.onWristHome = () => { throw Error('Unexpected Home navigation'); };
+    r.renderer.setAnimationLoop(null);
+    r.renderer.render = () => {};
+    r.renderer.clearDepth = () => {};
+    r.backend.hasPresented = () => true;
+    r.camera.position.set(0, 1.6, 0);
+    r.jump('start', false);
+    r.xrFly = false;
+
+    const [left, right] = r.controllers;
+    for (const [index, hand] of [left, right].entries()) {
+      hand.userData.handedness = index ? 'right' : 'left';
+      hand.matrixAutoUpdate = true;
+      hand.visible = true;
+      hand.position.set(index ? .3 : -.32, 1.27, -.43);
+    }
+    wrist.tick = () => r.frame(Math.max(r.last + 16, performance.now()));
+    wrist.buttons = root => root.visible ? root.children.filter(child => child.visible && child.userData.label) : [];
+    wrist.dockButtons = () => wrist.buttons(r.wristDock);
+    wrist.menuButtons = () => wrist.buttons(r.hud);
+    wrist.button = label => [...wrist.menuButtons(), ...wrist.dockButtons()].find(child => child.userData.label === label);
+    wrist.hasThumbnailPixels = mesh => {
+      const canvas = mesh?.material.map?.image;
+      if (!canvas) return false;
+      const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let matches = 0;
+      for (let i = 0; i < data.length; i += 32) {
+        if (data[i] > 220 && data[i + 1] < 45 && data[i + 2] > 165 && data[i + 3] === 255) matches++;
+      }
+      return matches > 250;
+    };
+    wrist.projectedPanelsAreSeparate = (first, second) => {
+      const corners = mesh => {
+        const {width, height} = mesh.geometry.parameters;
+        return [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([x, y]) =>
+          mesh.localToWorld(r.rig.position.clone().set(x * width, y * height, 0)).project(r.camera));
+      };
+      const outlines = [corners(first), corners(second)];
+      // Rotated panels can share part of a bounding box without overlapping.
+      return outlines.some(outline => outline.some((corner, index) => {
+        const next = outline[(index + 1) % outline.length];
+        const project = point => (next.y - corner.y) * point.x - (next.x - corner.x) * point.y;
+        const [a, b] = outlines.map(points => points.map(project));
+        return Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a);
+      }));
+    };
+    wrist.aimAt = (point, hand = right) => {
+      r.scene.updateMatrixWorld(true);
+      r.overlay.updateMatrixWorld(true);
+      hand.lookAt(point);
+      hand.rotateY(Math.PI);
+      hand.updateWorldMatrix(true, false);
+      wrist.tick();
+      r.controllerRay(hand);
+      return r.hitUI(hand);
+    };
+    wrist.point = (object, hand) => {
+      if (!object?.visible) throw Error('Missing visible XR target');
+      const hit = wrist.aimAt(object.getWorldPosition(r.rig.position.clone()), hand);
+      if (hit !== object) throw Error(`XR ray hit ${hit?.userData.label ?? 'no action'} instead of ${object.userData.label ?? object.userData.badgeTitle}`);
+    };
+    wrist.click = (label, hand = right) => {
+      const target = label === 'wrist opener' ? wrist.dockButtons().find(child => child.userData.label === 'Tour menu') : wrist.button(label);
+      if (!target?.userData.action) throw Error('Missing enabled XR action: ' + label);
+      wrist.point(target, hand);
+      hand.dispatchEvent({type: 'selectstart'});
+      hand.dispatchEvent({type: 'selectend'});
+      wrist.tick();
+    };
+    wrist.grip = (hand = left) => {
+      hand.dispatchEvent({type: 'squeezestart'});
+      wrist.tick();
+    };
+    Object.assign(wrist, {left, right, session});
+    wrist.tick();
+  });
+  const click = label => page.evaluate(label => wrist.click(label), label);
+  const state = () => page.evaluate(() => {
+    const {runtime: r, session} = wrist;
+    return {
+      mode: r.mode, view: r.currentViewpoint, open: r.menuOpen, mount: r.hudMount,
+      dock: wrist.dockButtons().filter(child => child.userData.action).map(child => child.userData.label),
+      menu: wrist.menuButtons().filter(child => child.userData.action).map(child => child.userData.label),
+      dockPosition: r.wristDock.position.toArray(),
+      reader: r.currentPage?.id, offset: r.xrContent.offset, shade: r.readingShade.visible,
+      sameSession: r.renderer.xr.getSession() === session,
+    };
+  });
+  const includes = (actual, ...expected) => {
+    for (const label of expected) assert.ok(actual.includes(label), `Missing "${label}" in ${actual.join(', ')}`);
+  };
+
+  let menu = await state();
+  assert.equal(menu.open, false);
+  includes(menu.dock, 'Tour menu', 'Viewpoints', 'Walk', 'Drone', 'Starting view', 'View 2', 'Next viewpoints');
+  assert.ok(!menu.dock.includes('View 3'));
+  const dockPosition = menu.dockPosition;
+  await page.waitForFunction(() => wrist.hasThumbnailPixels(wrist.runtime.wristDock.getObjectByName('Wrist control artwork')));
+  assert.ok(await page.evaluate(() => {
+    const r = wrist.runtime, dock = r.wristDock;
+    const savedViews = dock.getObjectByName('Saved views');
+    const navigation = dock.getObjectByName('Navigation style selector');
+    if (!savedViews || !navigation) return false;
+    const aboveGap = savedViews.position.y - savedViews.geometry.parameters.height / 2;
+    const belowGap = navigation.position.y + navigation.geometry.parameters.height / 2;
+    const gap = dock.localToWorld(r.rig.position.clone().set(0, (aboveGap + belowGap) / 2, 0));
+    return aboveGap - belowGap > .03 && wrist.projectedPanelsAreSeparate(savedViews, navigation) &&
+      wrist.aimAt(gap)?.parent !== dock;
+  }), 'Saved viewpoints and movement styles occupy separate panels with a visible gap');
+  await click('wrist opener');
+  menu = await state();
+  assert.equal(menu.mount, 'hand');
+  assert.deepEqual(menu.dockPosition, dockPosition, 'Opening Scenes retains the left-wrist anchor');
+  includes(menu.menu, 'Gallery', 'Courtyard', 'Scenes', 'Settings', 'Tour help', 'Home', 'Exit VR');
+  includes(menu.dock, 'Viewpoints', 'Walk', 'Drone', 'Starting view');
+  assert.ok(!menu.dock.includes('Close menu'), 'Closing belongs to the expanded menu');
+  await page.waitForFunction(() => ['Gallery', 'Courtyard'].every(label => wrist.hasThumbnailPixels(wrist.button(label))));
+  await click('Close menu');
+  await click('Next viewpoints');
+  menu = await state();
+  includes(menu.dock, 'View 3', 'View 4');
+  assert.ok(!menu.dock.includes('Starting view'));
+  await click('Next viewpoints');
+  includes((await state()).dock, 'View 5', 'View 6');
+  await click('Next viewpoints');
+  menu = await state();
+  includes(menu.dock, 'View 7', 'View 8');
+  assert.ok(!menu.dock.includes('Private entry'));
+  await click('Previous viewpoints');
+  await click('View 5');
+  assert.equal((await state()).view, 'view-5');
+  assert.equal((await state()).open, false);
+
+  await click('Walk');
+  await page.waitForFunction(() => wrist.runtime.preparingMode);
+  menu = await state();
+  assert.equal(menu.mode, 'jumps', 'Walk waits for real collision data');
+  assert.ok(!menu.dock.includes('Walk'), 'Pending Walk cannot be submitted twice');
+  await page.waitForFunction(() => wrist.runtime.colliderLoading);
+  for (let i = 0; !releaseFloor && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(releaseFloor, 'Walk requested the real fixture collider');
+  releaseFloor();
+  await page.evaluate(() => wrist.runtime.modeTransition);
+  assert.equal((await state()).mode, 'explore');
+  includes((await state()).dock, 'Starting view');
+  await click('Starting view');
+  assert.equal((await state()).mode, 'jumps', 'A saved view can be selected directly from Walk');
+  assert.equal((await state()).view, 'start');
+  await click('Drone');
+  assert.equal((await state()).mode, 'fly');
+  includes((await state()).dock, 'Starting view', 'View 2');
+  await click('View 2');
+  assert.equal((await state()).mode, 'jumps', 'A saved view can be selected directly from Drone');
+  assert.equal((await state()).view, 'view-2');
+  await click('Drone');
+  await click('Viewpoints');
+  assert.equal((await state()).mode, 'jumps');
+  assert.ok((await state()).dock.some(label => /^Starting view|^View \d+$/.test(label)));
+
+  await page.evaluate(() => wrist.grip());
+  await click('Settings');
+  await click('Movement');
+  includes((await state()).menu, 'Turning', 'Increase Movement speed');
+  const previousSpeed = await page.evaluate(() => wrist.runtime.speedMultiplier);
+  await click('Increase Movement speed');
+  assert.ok(await page.evaluate(previous => wrist.runtime.speedMultiplier > previous, previousSpeed));
+  await click('Close menu');
+  await page.evaluate(() => {
+    wrist.left.visible = false;
+    wrist.tick();
+  });
+  await click('wrist opener');
+  menu = await state();
+  assert.equal(menu.mount, 'fallback');
+  includes(menu.menu, 'Gallery', 'Settings', 'Tour help');
+  includes(menu.dock, 'Viewpoints', 'Walk', 'Drone');
+  await click('Tour help');
+  await click('wrist opener');
+  includes((await state()).menu, 'Gallery', 'Courtyard');
+  await click('Close menu');
+  await page.evaluate(() => {
+    wrist.right.visible = false;
+    wrist.tick();
+  });
+  assert.deepEqual((await state()).dock, [], 'An untracked dock cannot intercept a ray');
+  await page.evaluate(() => {
+    wrist.left.visible = true;
+    wrist.tick();
+    wrist.click('wrist opener', wrist.left);
+  });
+  assert.equal((await state()).mount, 'fallback');
+  await page.evaluate(() => wrist.click('Close menu', wrist.left));
+  assert.equal((await state()).open, false);
+
+  await page.evaluate(async () => {
+    const r = wrist.runtime;
+    wrist.right.visible = true;
+    await r.visit({sceneId: 'gallery', kind: 'bubble', id: 'story'});
+    wrist.tick();
+    r.xrContent.scroll(.6);
+    wrist.tick();
+  });
+  const reader = await state();
+  assert.equal(reader.reader, 'story');
+  assert.ok(reader.shade && reader.offset > 0);
+  assert.ok(await page.evaluate(() => {
+    const r = wrist.runtime;
+    const card = r.hud.children.find(child => child.userData.contentCard);
+    return r.wristDock.children.filter(child => child.userData.blocks)
+      .every(panel => wrist.projectedPanelsAreSeparate(panel, card));
+  }), 'The reader leaves the shortcut dock visible below it');
+  await click('wrist opener');
+  menu = await state();
+  assert.equal(menu.shade, false);
+  includes(menu.menu, 'Back to content', 'Gallery');
+  await click('Back to content');
+  assert.equal((await state()).reader, 'story');
+  assert.equal((await state()).offset, reader.offset);
+  assert.equal((await state()).shade, true);
+  await click('Tour menu');
+  await click('Home');
+  includes((await state()).menu, 'Stay in VR', 'Return home');
+  await click('Stay in VR');
+  await click('Exit VR');
+  includes((await state()).menu, 'Stay in VR');
+  await click('Stay in VR');
+  includes((await state()).menu, 'Back to content', 'Courtyard');
+  await click('Courtyard');
+  await page.waitForFunction(() => {
+    wrist.tick();
+    return wrist.runtime.ready && wrist.runtime.active?.id === 'courtyard';
+  });
+  await page.evaluate(() => {
+    if (!wrist.runtime.menuOpen) wrist.grip();
+  });
+  menu = await state();
+  assert.equal(menu.mode, 'fly');
+  includes(menu.dock, 'Drone');
+  assert.ok(!menu.dock.some(label => ['Walk', 'Viewpoints', 'Starting view'].includes(label)));
+  assert.equal(await page.evaluate(() => !!wrist.runtime.wristDock.getObjectByName('Saved views')), false);
+  assert.ok(!menu.menu.includes('Back to content'));
+  assert.equal(menu.sameSession, true);
+  assert.deepEqual(errors, []);
+  console.log('PASS separate wrist controls and photo pagination, embedded/custom photo pixels, tracked-hand fallbacks, actual Walk transition, reader context and XR session continuity.');
+} finally {
+  releaseFloor?.();
+  await browser?.close();
+  await server.close();
+  await rm(cacheDir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
+}

@@ -146,6 +146,11 @@ export class XRContent {
   this.focusedPortrait=false;
   this.fitPhoto=false;
   this.photoAspects.clear();
+  this.detach();
+ }
+
+ /** Keep the reading position while another wrist panel owns the HUD. */
+ detach(){
   this.items=[];
   this.hud=undefined;
   this.track=undefined;

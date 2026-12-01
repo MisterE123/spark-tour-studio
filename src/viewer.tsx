@@ -7,7 +7,7 @@ import {sceneThumbnail,listedViewpoints} from '../shared/viewpoints.mjs';
 import {tourPerformanceSettings} from '../shared/performance.mjs';
 import {glassVariables} from '../shared/appearance.mjs';
 import {guideStorageKey} from '../shared/onboarding.mjs';
-import React,{useState,useEffect,useLayoutEffect,useRef} from 'react';
+import React,{useState,useEffect,useLayoutEffect,useRef,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {TourRuntime} from './runtime';import {SceneLoading,useSceneLoading} from './scene-loading';
 import type {Project,Hosting,Mode,Page,TourDestination} from './model';
@@ -18,6 +18,7 @@ import {TourDirectory} from './tour-directory';
 import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
 import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
+import {setVisitorXrMovement,subscribeVisitorXrMovement} from './wrist-settings';
 import './style.css';
 
 const homeHosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};
@@ -56,7 +57,7 @@ function Viewer(){
  const settingsDialog=useRef<HTMLDialogElement>(null),settingsClose=useRef<HTMLButtonElement>(null),settingsOpener=useRef<HTMLButtonElement|null>(null),pressedOutside=useRef(false);
  const [requested,setRequested]=useState<TourDestination|null>(null);
  const [captured,setCaptured]=useState(false),[guide,setGuide]=useState(false),[guideStep,setGuideStep]=useState(0),[guideSeen,setGuideSeen]=useState(true);
- const [speed,setSpeed]=useState(1),[snap,setSnap]=useState(true),[swapSticks,setSwapSticks]=useState(false),[muted,setMuted]=useState(false);
+ const [speed,setSpeed]=useState(1),[snap,setSnap]=useState(true),[swapSticks,setSwapSticks]=useState(false),[xrFly,setXrFly]=useState(false),[muted,setMuted]=useState(false);
  const base=new URL('./',location.href).href;
  useTourDocumentBranding(project,base);
  const branding=resolveBranding(project),brandLogo=brandUrl(branding.logo,base);
@@ -77,7 +78,11 @@ function Viewer(){
  useEffect(()=>{if(rt)rt.speedMultiplier=speed;},[rt,speed]);
  useEffect(()=>{if(!rt)return;rt.audio.setMuted(muted);return rt.audio.subscribeMuted(setMuted);},[rt]);
  useEffect(()=>{rt?.audio.setSuspended(!started);rt?.setHomeVisible(!started);},[rt,started]);
- useEffect(()=>{if(rt){rt.snap=snap;rt.swapSticks=swapSticks;}},[rt,snap,swapSticks]);
+ useEffect(()=>{
+  if(!rt)return;
+  rt.snap=snap;rt.swapSticks=swapSticks;rt.xrFly=xrFly;
+  return subscribeVisitorXrMovement(rt,()=>{setSnap(rt.snap);setSwapSticks(rt.swapSticks);setXrFly(rt.xrFly);});
+ },[rt]);
  useEffect(()=>{if(rt&&project)rt.applyPerformance(tourPerformanceSettings(project.performance));},[rt,project]);
  useEffect(()=>{if(!rt)return;const syncBlocked=()=>{if(rt.renderer.xr.isPresenting)return;rt.blocked=!started||settings||!!page||tourControls;if(rt.blocked)rt.releasePointer();};syncBlocked();rt.renderer.xr.addEventListener('sessionend',syncBlocked);return()=>rt.renderer.xr.removeEventListener('sessionend',syncBlocked);},[rt,started,settings,page,tourControls]);
  useLayoutEffect(()=>{
@@ -95,7 +100,8 @@ function Viewer(){
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
- const goHome=()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}};
+ const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);
+ useEffect(()=>{if(!rt)return;rt.onWristHome=goHome;return()=>{rt.onWristHome=undefined;};},[rt,goHome]);
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
@@ -160,8 +166,9 @@ function Viewer(){
    <InspectorSection title="Display" icon="tune" defaultOpen className="settings-group"><ViewerPerformance project={project} runtime={rt}/></InspectorSection>
    <InspectorSection title="Audio" icon={muted?'volume_off':'volume_up'} className="settings-group"><label className="check"><input type="checkbox" checked={muted} onChange={e=>{setMuted(e.target.checked);rt?.audio.setMuted(e.target.checked);}}/>Mute audio</label></InspectorSection>
    {supportsVR&&<InspectorSection title="VR controls" icon="head_mounted_device" className="settings-group">
-    <Field label="VR turning"><select value={snap?'snap':'smooth'} onChange={e=>{const next=e.target.value==='snap';setSnap(next);if(rt)rt.snap=next;}}><option value="snap">Snap · 30°</option><option value="smooth">Smooth</option></select></Field>
-    <label className="check"><input type="checkbox" checked={swapSticks} onChange={e=>{setSwapSticks(e.target.checked);if(rt)rt.swapSticks=e.target.checked;}}/>Swap movement thumbsticks</label>
+    <Field label="VR turning"><select value={snap?'snap':'smooth'} onChange={e=>{const next=e.target.value==='snap';if(rt)setVisitorXrMovement(rt,'snap',next);else setSnap(next);}}><option value="snap">Snap · 30°</option><option value="smooth">Smooth</option></select></Field>
+    <label className="check"><input type="checkbox" checked={swapSticks} onChange={e=>{if(rt)setVisitorXrMovement(rt,'swapSticks',e.target.checked);else setSwapSticks(e.target.checked);}}/>Swap movement thumbsticks</label>
+    <Field label="VR view transitions"><select value={xrFly?'fly':'fade'} onChange={e=>{const next=e.target.value==='fly';if(rt)setVisitorXrMovement(rt,'xrFly',next);else setXrFly(next);}}><option value="fade">Fade</option><option value="fly">Fly</option></select></Field>
     <p className="muted">Hold a trigger to aim, release to teleport. Grip opens the tour menu. In Drone mode, one stick moves and the other lifts and turns.</p>
    </InspectorSection>}
    <InspectorSection title="Controls help" icon="help" className="settings-group"><button onClick={()=>started?openGuide():begin(true)} disabled={!rt||!project}><Icon name="help"/>Show me around</button><ControlsHelp/></InspectorSection>

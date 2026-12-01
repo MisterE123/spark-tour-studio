@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build && node scripts/licenses.mjs && node scripts/bundle-meshing.mjs",
     "test": "node --test tests/*.test.mjs",
+    "check:xr-wrist-menu": "node scripts/xr-wrist-menu-check.mjs",
     "editor": "electron .",
     "launcher": "node scripts/build-launcher.mjs",
     "package": "npm run package:experimental",

@@ -6,7 +6,7 @@ import type {TourRuntime} from './runtime';
 import {defaultPerformance,PerformanceSettingsSchema,presetFile,tourPerformanceSettings} from '../shared/performance.mjs';
 import {RENDERER_EXPERIMENT} from '../shared/renderer-experiment.mjs';
 import {RadixPerformanceControls,RadixPerformanceStats} from './radix-performance-editor';
-import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
+import {applyVisitorPerformance,applyVisitorPreset,lockedVisitorRadixKeys,selectedVisitorPreset} from './performance-controls';
 const controls:[keyof PerformanceSettings,string,number,number,number,string][]=[
  ['adaptiveTargetFps','Target frame rate',30,60,5,'Desktop frame-rate goal for automatic detail adjustment. VR uses the headset refresh rate.'],
  ['pixelRatio','Resolution cap',.5,2,.1,'Maximum desktop pixels per CSS pixel. Lower values reduce GPU load.'],
@@ -73,29 +73,15 @@ export function PerformanceEditor({project,change,runtime,session,setSession}:{p
 }
 export function ViewerPerformance({project,runtime}:{project:Project|null;runtime:TourRuntime|null}){
  const library=project?.performance||defaultPerformance();
- const [selected,setSelected]=useState(library.defaultSettings?'':library.defaultPresetId),[value,setValue]=useState(runtime?.performanceSettings||tourPerformanceSettings(library));
+ const [,setRevision]=useState(0);
  useEffect(()=>{
   if(!runtime)return;
-  // Configuration can arrive after Settings is already open. Observe the actual
-  // runtime rather than capturing its constructor defaults in a props effect.
-  const sync=(settings:PerformanceSettings)=>{const key=JSON.stringify(runtime.basePerformanceSettings);setValue(settings);setSelected(previous=>library.presets.some(p=>p.id===previous&&JSON.stringify(p.settings)===key)?previous:library.presets.find(p=>JSON.stringify(p.settings)===key)?.id||'');};
-  sync(runtime.performanceSettings);return runtime.subscribePerformance(sync);
- },[runtime,project]);
+  const sync=()=>setRevision(value=>value+1);
+  const unsubscribe=runtime.subscribePerformance(sync);
+  sync();
+  return unsubscribe;
+ },[runtime]);
  if(!project||!runtime)return <p role="status" className="muted">Loading tour settings…</p>;
- const activeView=runtime.active?.viewpoints.find(view=>view.id===runtime.currentViewpoint);
- const lockedRadixKeys=[...new Set([...Object.keys(runtime.active?.performance?.radix||{}),...Object.keys(activeView?.performance?.radix||{})])] as (keyof RadixPerformanceSettings)[];
- if(lockedRadixKeys.includes('lodRangeMin')&&!lockedRadixKeys.includes('lodRangeMax'))lockedRadixKeys.push('lodRangeMax');
- if(lockedRadixKeys.includes('lodRangeMax')&&!lockedRadixKeys.includes('lodRangeMin'))lockedRadixKeys.push('lodRangeMin');
- const apply=(settings:PerformanceSettings)=>{
-  // The controls display the effective scene values. Carry only visitor edits
-  // back to the baseline so this scene's policies never leak into the next.
-  const specific=radixPerformanceSettings(settings),base=radixPerformanceSettings(runtime.basePerformanceSettings);
-  if(lockedRadixKeys.length){
-   const radix={...specific,...Object.fromEntries(lockedRadixKeys.map(key=>[key,base[key]]))};
-   if(radix.lodSelection===undefined)delete radix.lodSelection;
-   settings={...settings,radix};
-  }
-  runtime.applyPerformance(settings);setSelected('');
- };
- return <><PerformanceStats runtime={runtime}/><label className="field"><span>Performance preset</span><select aria-label="Performance preset" value={selected} onChange={e=>{const p=library.presets.find(p=>p.id===e.target.value)!;runtime.applyPerformance(p.settings);setSelected(p.id);}}><option value="" disabled>Custom adjustments</option>{library.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{!!lockedRadixKeys.length&&<p className="muted">Some detail distances and streaming policies are authored for this scene or viewpoint. Device budgets, resolution and other controls remain adjustable.</p>}<InspectorSection title="Advanced performance" icon="tune"><PerformanceControls value={value} lockedRadixKeys={lockedRadixKeys} onChange={apply}/></InspectorSection></>;
+ const lockedRadixKeys=lockedVisitorRadixKeys(runtime);
+ return <><PerformanceStats runtime={runtime}/><label className="field"><span>Performance preset</span><select aria-label="Performance preset" value={selectedVisitorPreset(runtime,library)} onChange={e=>{const preset=library.presets.find(p=>p.id===e.target.value);if(preset)applyVisitorPreset(runtime,preset);}}><option value="" disabled>Custom adjustments</option>{library.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{!!lockedRadixKeys.length&&<p className="muted">Some detail distances and streaming policies are authored for this scene or viewpoint. Device budgets, resolution and other controls remain adjustable.</p>}<InspectorSection title="Advanced performance" icon="tune"><PerformanceControls value={runtime.performanceSettings} lockedRadixKeys={lockedRadixKeys} onChange={settings=>applyVisitorPerformance(runtime,settings)}/></InspectorSection></>;
 }

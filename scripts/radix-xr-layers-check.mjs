@@ -164,7 +164,7 @@ state.content=()=>{
  });
  return {page:runtime.currentPage?.id,visible:runtime.hud.visible,mount:runtime.hudMount,shade:runtime.readingShade.visible,anchor:runtime.hud.getWorldPosition(new THREE.Vector3()).toArray(),physicalWidth:width*card.getWorldScale(new THREE.Vector3()).x,center:eyes.map(eye=>runtime.hud.getWorldPosition(new THREE.Vector3()).project(eye).toArray()),regions,pixels:state.compare(regions),surfaces:runtime.hud.children.flatMap(object=>{const image=object.material?.map?.image;return image?[[image.width,image.height]]:[];}),images:runtime.hud.children.filter(object=>object.userData.imageState).map(object=>object.userData.imageState)};
 };
-state.mount=()=>({kind:runtime.hudMount,anchor:runtime.hud.position.toArray(),leftPointing:runtime.controllers.find(c=>c.userData.handedness==='left').userData.rayLine.visible,rightPointing:runtime.controllers.find(c=>c.userData.handedness==='right').userData.rayLine.visible});
+state.mount=()=>({kind:runtime.hudMount,anchor:runtime.hud.position.toArray(),dock:runtime.wristDock.position.toArray(),relative:runtime.wristDock.worldToLocal(runtime.hud.position.clone()).toArray(),leftPointing:runtime.controllers.find(c=>c.userData.handedness==='left').userData.rayLine.visible,rightPointing:runtime.controllers.find(c=>c.userData.handedness==='right').userData.rayLine.visible});
 state.tonePixels=()=>{
  const image=state.button('Enlarge image'),eyes=runtime.renderer.xr.getCamera().cameras;
  const samples=()=>state.read().map(({pixels,width,height},index)=>{
@@ -178,7 +178,7 @@ state.tonePixels=()=>{
  const motionVisible=runtime.fade.visible,motion=samples();
  runtime.fadeUntil=0;state.tick(2);return {dimmed,undimmed,motion,motionVisible};
 };
-state.snapshot=()=>({capabilities:state.capabilities,actualManager:runtime.renderer instanceof WebGPURenderer&&runtime.renderer.xr.constructor.name==='XRManager',identities:{renderer:runtime.renderer===state.identity.renderer,manager:runtime.renderer.xr===state.identity.manager,camera:runtime.camera===state.identity.camera,rig:runtime.rig===state.identity.rig,array:runtime.renderer.xr.getCamera()===state.identity.array,canvas:runtime.renderer.domElement===state.identity.canvas,session:runtime.renderer.xr.getSession()===state.sessions[0]},presenting:runtime.renderer.xr.isPresenting,multiview:runtime.renderer.xr.useMultiview(),projectionLayer:runtime.renderer.xr._glProjLayer===state.layers.at(-1),output:runtime.renderer.getOutputRenderTarget()===runtime.renderer.xr._xrRenderTarget,eyes:runtime.renderer.xr.getCamera().cameras.map(eye=>({position:eye.getWorldPosition(new THREE.Vector3()).toArray(),viewport:eye.viewport.toArray(),determinant:eye.matrixWorld.determinant()})),hudVisible:runtime.hud.visible,menuOpen:runtime.menuOpen,wristVisible:runtime.wristMenu.visible,controllers:runtime.controllers.map(c=>({visible:c.visible,hand:c.userData.handedness})),layers:state.layers.map(l=>({width:l.textureWidth,height:l.textureHeight,array:l.array,init:l.init})),stats:{...runtime.backend.stats},errors:state.errors,statuses:state.statuses,glError:gl.getError()});
+state.snapshot=()=>({capabilities:state.capabilities,actualManager:runtime.renderer instanceof WebGPURenderer&&runtime.renderer.xr.constructor.name==='XRManager',identities:{renderer:runtime.renderer===state.identity.renderer,manager:runtime.renderer.xr===state.identity.manager,camera:runtime.camera===state.identity.camera,rig:runtime.rig===state.identity.rig,array:runtime.renderer.xr.getCamera()===state.identity.array,canvas:runtime.renderer.domElement===state.identity.canvas,session:runtime.renderer.xr.getSession()===state.sessions[0]},presenting:runtime.renderer.xr.isPresenting,multiview:runtime.renderer.xr.useMultiview(),projectionLayer:runtime.renderer.xr._glProjLayer===state.layers.at(-1),output:runtime.renderer.getOutputRenderTarget()===runtime.renderer.xr._xrRenderTarget,eyes:runtime.renderer.xr.getCamera().cameras.map(eye=>({position:eye.getWorldPosition(new THREE.Vector3()).toArray(),viewport:eye.viewport.toArray(),determinant:eye.matrixWorld.determinant()})),hudVisible:runtime.hud.visible,menuOpen:runtime.menuOpen,wristVisible:runtime.wristDock.visible,controllers:runtime.controllers.map(c=>({visible:c.visible,hand:c.userData.handedness})),layers:state.layers.map(l=>({width:l.textureWidth,height:l.textureHeight,array:l.array,init:l.init})),stats:{...runtime.backend.stats},errors:state.errors,statuses:state.statuses,glError:gl.getError()});
 state.ready=true;
 `);
 await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.worker':'src/navigation.worker.ts','paged-physics.worker':'src/paged-physics.worker.ts'},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'fixture-worker-urls',setup(builder){
@@ -749,23 +749,23 @@ try{
   row.mount=await page.evaluate(()=>{
    const initial=test.mount(),left=test.controls[0];left.pose.elements[12]+=.10;test.tick(3);const moved=test.mount();
    const scene=test.runtime.active.id;left.untracked=true;test.tick(3);const fallback=test.mount();
-   const settings=test.click(test.button('Settings'));const settingsOpen=!!test.button('Turning: 30° snap');
+   const settings=test.click(test.button('Settings'));const settingsOpen=!!test.button('Movement');
    left.untracked=false;test.tick(3);const restored=test.mount();
    const right=test.controls[1];right.untracked=true;test.tick(3);const leftFallback=test.mount();
    const leftCanSelect=test.click(test.button('Movement'),'left');right.untracked=false;test.tick(3);
    return {initial,moved,fallback,settings,settingsOpen,restored,leftFallback,leftCanSelect,scene,closed:test.click(test.button('Close menu'))};
   });
   assert.deepEqual([row.mount.initial.kind,row.mount.initial.leftPointing,row.mount.initial.rightPointing],['hand',false,true]);
-  assert.ok(Math.abs(row.mount.moved.anchor[0]-row.mount.initial.anchor[0]-.1)<1e-5,'the menu tracks the left hand without moving the headset');
+  assert.ok(Math.abs(row.mount.moved.anchor[0]-row.mount.initial.anchor[0]-.1)<1e-5&&row.mount.moved.relative.every((n,i)=>Math.abs(n-row.mount.initial.relative[i])<1e-5),'the menu tracks the left hand and retains its position above the dock while facing the headset');
   assert.equal(row.mount.fallback.kind,'fallback');assert.ok(row.mount.fallback.rightPointing&&row.mount.settings&&row.mount.settingsOpen);
   assert.equal(row.mount.restored.kind,'hand');assert.equal(row.mount.closed,true,'the right ray can close the hand menu');
   assert.deepEqual([row.mount.leftFallback.kind,row.mount.leftFallback.leftPointing,row.mount.leftCanSelect],['fallback',true,true],'single-left-hand tracking can operate the fallback menu');
   row.closed=await page.evaluate(()=>test.snapshot());assert.equal(row.closed.menuOpen,false);assert.equal(row.closed.hudVisible,false);assert.ok(Object.values(row.closed.identities).every(Boolean));
   const crossed=await page.evaluate(()=>{
    test.aimBubble(0);test.event('selectstart','right');test.event('squeezestart','left');test.tick(3);
-   const overNewMenu=test.aim(test.button('Scenes'))===test.button('Scenes');
+   const overNewMenu=test.aim(test.button('Settings'))===test.button('Settings');
    test.event('selectend','right');test.tick(3);
-   const untouched=test.runtime.menuTab==='move'&&!test.runtime.currentPage;
+   const untouched=test.runtime.wristNavigation.tab==='scenes'&&!test.runtime.currentPage;
    test.event('squeezestart','left');test.tick(3);return {overNewMenu,untouched};
   });
   assert.deepEqual(crossed,{overNewMenu:true,untouched:true},'a press on a bubble cannot activate a menu action that appears before release');
@@ -787,17 +787,19 @@ try{
    assert.ok(tone.dimmed.every((eye,index)=>eye.content>140&&Math.abs(eye.content-tone.undimmed[index].content)<12&&eye.world.every((sample,corner)=>sample>0&&sample<tone.undimmed[index].world[corner]*.9)),'reading shade dims the visible world across both eyes while leaving the card bright: '+JSON.stringify(tone));
    assert.ok(tone.motionVisible&&tone.motion.every((eye,index)=>eye.content>140&&Math.abs(eye.content-tone.dimmed[index].content)<12&&eye.world.every((sample,corner)=>sample<tone.dimmed[index].world[corner])),'motion fades and content shade remain separate without dimming the card: '+JSON.stringify(tone));
    const returned=await page.evaluate(()=>{
-    const r=test.runtime,initial=r.hud.position.toArray();
+    const r=test.runtime,initial=test.mount();
     test.controls[0].pose.elements[12]+=.08;test.tick(3);
-    const moved=r.hud.position.toArray(),worldBlocked=test.aim(test.bubble())!==test.bubble();
+    const moved=test.mount(),worldBlocked=test.aim(test.bubble())!==test.bubble();
     const viaMenu=test.click(test.button('Tour menu'));
     const returned={page:r.currentPage,visible:r.hud.visible,mount:r.hudMount,shade:r.readingShade.visible,fade:r.fade.visible};
-    test.event('squeezestart','left');test.tick(3);return {initial,moved,worldBlocked,viaMenu,returned};
+    const back=test.click(test.button('Back to content')),resumed=r.currentPage?.id,shadeRestored=r.readingShade.visible;
+    test.click(test.button('Close content'));return {initial,moved,worldBlocked,viaMenu,returned,back,resumed,shadeRestored};
    });
-   assert.ok(Math.abs(returned.moved[0]-returned.initial[0]-.08)<1e-5,'open content follows the left hand while the headset is still');
+   assert.ok(Math.abs(returned.moved.anchor[0]-returned.initial.anchor[0]-.08)<1e-5&&returned.moved.relative.every((n,i)=>Math.abs(n-returned.initial.relative[i])<1e-5),'open content follows the left hand and remains positioned above the dock');
    assert.equal(returned.worldBlocked,true,'an open panel prevents activation of world bubbles');
    assert.equal(returned.viaMenu,true,'right ray selects the Tour menu action on the wrist');
-   assert.deepEqual(returned.returned,{page:null,visible:true,mount:'hand',shade:false,fade:false},'Tour menu replaces the reading card and its dimming');
+   assert.deepEqual(returned.returned,{page:null,visible:true,mount:'hand',shade:false,fade:false},'Tour menu suspends the reading card and its dimming');
+   assert.ok(returned.back&&returned.resumed==='bubble-page'&&returned.shadeRestored,'Back to content restores the same reader and its dimming');
   }
   row.scroll=await page.evaluate(()=>{
    const r=test.runtime,left=test.controls[0],right=test.controls[1],motion=()=>[r.rig.position.toArray(),r.rig.rotation.y];

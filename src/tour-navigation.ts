@@ -14,3 +14,9 @@ export const tourSections = {
   views: 'Viewpoints',
   options: 'Settings',
 } as const;
+
+/** Captured viewpoints carry embedded image URLs; custom scene covers can be project paths. */
+export function tourThumbnailUrl(reference:string|undefined,base:string):string {
+ if(!reference)return '';
+ try{return new URL(reference,base).href;}catch{return '';}
+}

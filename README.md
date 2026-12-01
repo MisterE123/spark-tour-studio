@@ -1,10 +1,10 @@
 # 3DGS Perspectives Studio
 
-Windows authoring application and a shared Radix / Three.js web viewer on the experimental `Experiemental-Radix-SOGS` branch. Exported tours include a website, editable JSON, locally bundled runtime code, and a Windows launcher. See the [Radix experiment guide](RADIX_EXPERIMENT.md) for compatibility and testing.
+Windows authoring application with a shared Radix / Three.js web viewer. Scenes can use streamed SOGS or a single SOG file. Existing RAD projects open in Studio so authors can replace their scene assets with SOGS. Previously exported tours keep their bundled viewer. See the [Radix guide](RADIX_EXPERIMENT.md) for conversion options and format compatibility.
 
 ## Run
 
-Use the experimental portable editor EXE in `experimental-release/`, or develop with Node.js 24 on Windows:
+To develop locally, use Node.js 24 on Windows:
 
 ```powershell
 npm ci
@@ -14,7 +14,7 @@ npm run launcher
 npm run editor
 ```
 
-`npm run package:experimental` builds the Windows x64 portable editor, unsigned tour launcher, and local web runtime. It bundles the SOGS converter and may download pinned build dependencies. The packaged editor and launcher include the runtimes they need.
+On `main`, `npm run package` builds the Windows x64 portable Studio in `release/`, including the SOGS converter, local web runtime, and unsigned tour launcher. `npm run package:experimental` creates a separately labeled preview in `experimental-release/`. Packaging may download pinned build dependencies. The editor and launcher include the runtimes they need.
 
 For web development, `npm run dev` serves the viewer. The desktop editor uses the production build; run `npm run build` before reopening it. `editor.html` in a regular browser explains how to launch the desktop application.
 
@@ -327,7 +327,7 @@ In Views, uncheck **Listed in visitor views** to hide a viewpoint from the visit
 
 3DGS Perspectives Studio's original code is MIT-licensed; see [LICENSE](LICENSE). Bundled dependencies retain their respective terms and notices in [THIRD_PARTY.md](THIRD_PARTY.md) and the exported `licenses/` directory. Tour authors retain responsibility for their own scan and media rights.
 
-The **Radix SOGS experimental builds** workflow checks Windows x64 packaging, bundled conversion, software WebGPU and WebGL rendering, and the exported visitor. Ordinary pushes to `Experiemental-Radix-SOGS` run the full checks, upload the verified ZIP, and publish a separate experimental prerelease. The ZIP contains the portable editor, tour launcher, web runtime template, notices, and SHA-256 checksums. The web runtime template needs authored content exported from the editor.
+The Windows build on `main` verifies the Radix renderer, SOGS conversion, and the packaged editor and viewer. The experimental branch runs the same Radix checks for its separately labeled build. Ordinary pushes to `Experiemental-Radix-SOGS` run the full checks, upload the verified ZIP, and publish a separate experimental prerelease. The ZIP contains the portable editor, tour launcher, web runtime template, notices, and SHA-256 checksums. The web runtime template needs authored content exported from the editor.
 
 To run the full branch workflow and upload the candidate ZIP without publishing a GitHub Release, include `[test candidate]` in the tip commit message. You can also run the workflow on `Experiemental-Radix-SOGS` with **Publish a prerelease after the full checks pass** left unchecked. The experimental workflow uses `radix-sogs-experiment-*` tags for publication. Stable `vX.Y.Z` tags belong to the stable workflow on `main`.
 

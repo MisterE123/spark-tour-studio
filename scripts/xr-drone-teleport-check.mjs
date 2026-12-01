@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {chromium} from '@playwright/test';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {encodeCollisionTile,collisionCellId,collisionTileBounds,collisionSha256} from '../shared/paged-collision.mjs';
-import {radPointsFixture} from '../tests/fixtures.mjs';
+import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
 const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs'),{PagedCollisionWriter}=require('../desktop/paged-collision.cjs');
 const root=path.resolve('test-output','XR Drone teleport '+Date.now());await fs.mkdir(path.join(root,'config'),{recursive:true});
@@ -15,20 +15,36 @@ const root=path.resolve('test-output','XR Drone teleport '+Date.now());await fs.
 const coord=[0,0,0],occupied=[];for(let x=0;x<40;x++)for(let y=7;y<40;y++)for(let z=0;z<40;z++)occupied.push(collisionCellId(x,y,z,40));
 const bytes=encodeCollisionTile({coord,tileCells:40,occupied}),entry={key:'0,0,0',coord,url:'tiles/0_0_0.scv',bytes:bytes.length,sha256:await collisionSha256(bytes),bounds:collisionTileBounds(coord,8),voxels:occupied.length};
 const manifest={format:'spark-tour-collision',version:1,representation:'allowed-space',detail:.2,tileCells:40,tileSize:8,coordinateSystem:'generation',sourceTransform:{position:[0,0,0],rotation:[0,0,0],scale:1},bounds:{min:[0,0,0],max:[8,8,8]},tiles:[entry]},writer=await PagedCollisionWriter.create(root);await writer.writeTile(entry,bytes);const ref=await writer.finalize(manifest);
-const project=blankProject(),scene=newScene('first','Drone clearance','scan.rad');scene.collider=ref;scene.modes=['jumps','fly','explore'];scene.viewpoints[0].position=[2.3,2.1,3];scene.walkStart=scene.entry;project.scenes=[scene];project.startScene=scene.id;
-const splat=radPointsFixture([[2.3,.5,5]]).rad,chunkStart=8+Math.ceil(splat.readUInt32LE(4)/8)*8,chunkMetaBytes=splat.readUInt32LE(chunkStart+4),chunkMeta=JSON.parse(splat.toString('utf8',chunkStart+8,chunkStart+8+chunkMetaBytes)),payloadStart=chunkStart+16+Math.ceil(chunkMetaBytes/8)*8,scales=chunkMeta.properties.find(property=>property.property==='scales');for(let axis=0;axis<3;axis++)splat.writeFloatLE(.5,payloadStart+scales.offset+axis*4);
-await fs.writeFile(path.join(root,'scan.rad'),splat);await fs.writeFile(path.join(root,'config/tour.json'),JSON.stringify(project));await fs.writeFile(path.join(root,'config/hosting.json'),'{}');
-const {server,url}=await startServer({root:process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist'),resolve:name=>/^(config|colliders)\//.test(name)||name==='scan.rad'?{root,relative:name}:undefined});
-const browserServer=await chromium.launchServer({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']}),browser=await chromium.connect(browserServer.wsEndpoint());let page;const errors=[],reports=[];
+const project=blankProject(),scene=newScene('first','Drone clearance','scan/lod-meta.json');scene.collider=ref;scene.modes=['jumps','fly','explore'];scene.walkStart=scene.entry;project.scenes=[scene];project.startScene=scene.id;
+// Center the synthetic cluster on the low aiming target. Viewpoints and the
+// collider are children of the scene transform, so compensate in both.
+const sceneOrigin=[2.3,-.01,4.964],sceneScale=.3;
+scene.transform={position:sceneOrigin,rotation:[0,0,0],scale:sceneScale};
+scene.colliderTransform={position:sceneOrigin.map(value=>-value/sceneScale),rotation:[0,0,0],scale:1/sceneScale};
+scene.viewpoints[0].position=[2.3,2.1,3].map((value,axis)=>(value-sceneOrigin[axis])/sceneScale);
+for(const [name,bytes] of Object.entries(sogLodFixture().files)){
+ const file=path.join(root,'scan',name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);
+}
+await fs.writeFile(path.join(root,'config/tour.json'),JSON.stringify(project));await fs.writeFile(path.join(root,'config/hosting.json'),'{}');
+const {server,url}=await startServer({root:process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist'),resolve:name=>/^(config|colliders|scan)\//.test(name)?{root,relative:name}:undefined});
+const browserServer=await chromium.launchServer({channel:process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?undefined:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']}),browser=await chromium.connect(browserServer.wsEndpoint());let page;const errors=[],reports=[];
 // A page-side timeout cannot stop a microtask-starved XR loop. This deadline
 // lives in Node and kills only the browser owned by this test.
 const watchdog=setTimeout(async()=>{await fs.writeFile(path.join(root,'watchdog.json'),JSON.stringify({error:'Drone teleport exceeded the 90 second external deadline.'}));await browserServer.kill().catch(()=>{});},90000);
 try{
  page=await browser.newPage({viewport:{width:1000,height:750}});page.setDefaultTimeout(15000);page.on('pageerror',error=>errors.push(error.message));
- await page.addInitScript(()=>{Object.defineProperty(window,'XRWebGLBinding',{configurable:true,value:undefined});window.XRWebGLLayer=class{constructor(){this.framebufferWidth=1000;this.framebufferHeight=750;this.framebuffer=null;this.ignoreDepthValues=true;}getViewport(view){return {x:view.eye==='left'?0:500,y:0,width:500,height:750};}};});
- await page.goto(url+'?diagnostics=1');await page.getByRole('button',{name:'Enter tour',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime?.ready);
+ await page.addInitScript(()=>{Object.defineProperty(window,'XRWebGLBinding',{configurable:true,value:undefined});window.XRWebGLLayer=class{constructor(session,gl){
+  this.framebufferWidth=1000;this.framebufferHeight=750;this.ignoreDepthValues=true;
+  this.framebuffer=gl.createFramebuffer();const color=gl.createTexture(),depth=gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,this.framebuffer);
+  gl.bindTexture(gl.TEXTURE_2D,color);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,1000,750);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,1000,750);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete XR test framebuffer');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ }getViewport(view){return {x:view.eye==='left'?0:500,y:0,width:500,height:750};}};});
+ await page.goto(url+'?diagnostics=1&radixBackend=webgpu-gl');await page.getByRole('button',{name:'Enter tour',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime?.ready);
  await page.evaluate(async()=>{
-  const r=window.tourRuntime;r.setMode('fly');await r.modeTransition;r.renderer.setAnimationLoop(null);r.renderer.getContext().makeXRCompatible=async()=>{};
+  const r=window.tourRuntime;r.setMode('fly');await r.modeTransition;r.renderer.backend.makeXRCompatible=async()=>{};
   const V=r.rig.position.constructor,M=r.rig.matrix.constructor,Q=r.rig.quaternion.constructor,head=new V(.2,1.6,.1),orientation=new Q(),unit=new V(1,1,1),up=new V(0,1,0);
   class Session extends EventTarget{
    inputSources=['left','right'].map(handedness=>({handedness,targetRaySpace:{},gamepad:{axes:[0,0,0,0]}}));enabledFeatures=[];environmentBlendMode='opaque';visibilityState='visible';referenceSpace=new EventTarget();renderState={};active=true;
@@ -42,15 +58,21 @@ try{
   const nativeRay=r.mesh.raycast.bind(r.mesh);r.mesh.raycast=(raycaster,hits)=>{const count=hits.length;nativeRay(raycaster,hits);state.splatHits+=hits.length-count;};
   const nativePrepare=r.pagedCollider.prepare.bind(r.pagedCollider);r.pagedCollider.prepare=async function(point,radius,options={}){if(!options.signal)return nativePrepare(point,radius,options);const job={id:state.jobs.length,point:[point.x,point.y,point.z],signal:options.signal,settled:false};state.jobs.push(job);try{if(state.hold)await new Promise(resolve=>job.release=resolve);if(state.rejectNext){state.rejectNext=false;throw Error('Deliberate preparation rejection for retry/backoff regression.');}return await nativePrepare(point,radius,options);}finally{job.settled=true;}};
   state.snapshot=()=>{const manager=r.renderer.xr,camera=manager.getCamera(),eyes=camera.cameras.map(camera=>new V().setFromMatrixPosition(camera.matrixWorld)),midpoint=eyes[0].clone().add(eyes[1]).multiplyScalar(.5),expected=r.rig.localToWorld(head.clone());return {frames:state.frames,timers:state.timers,mode:r.mode,unit:r.xrUnit,position:r.rig.position.toArray(),head:r.trackedHeadPosition().toArray(),point:r.teleportPoint?.toArray(),aimPoint:r.teleportAim?.point?.toArray(),aimHead:r.teleportAim?.head?.toArray(),state:r.teleportAim?.state,query:r.teleportQuery?.id,ring:r.teleportRing.visible,color:r.teleportRing.material.color.getHex(),jobs:state.jobs.map(job=>({id:job.id,point:job.point,aborted:job.signal.aborted,settled:job.settled})),splatHits:state.splatHits,eyeError:midpoint.distanceTo(expected),eyeDeterminants:camera.cameras.map(camera=>camera.matrixWorld.determinant()),session:manager.getSession()===session,renderer:r.renderer===state.renderer,canvas:r.renderer.domElement===state.canvas,manager:manager===state.manager,camera:r.camera===state.camera,rig:r.rig===state.rig,stereo:camera===state.stereo,eyes:camera.cameras.every((eye,index)=>eye===state.eyes[index]),ended:state.ended};};
-  // Audit the actual per-eye splat render boundary, not a later snapshot. Three
-  // calls onAfterRender directly after submitting that eye's draw. An isolated
-  // WebGL draw-call audit also verified this boundary against drawElementsInstanced.
-  // Derive the expected pose directly; observing must not refresh any matrices.
-  const drawAudit=state.drawAudit={draws:0,perEye:[0,0],maxEyeError:0,maxHeadError:0,maxDeterminantError:0,badCount:0,bad:[],postRelease:false,firstAfter:[null,null]},nativeAfter=r.spark.onAfterRender;
-  r.spark.onAfterRender=function(...args){try{const [renderer,scene,camera,geometry]=args,views=renderer.xr.getCamera().cameras,index=views.indexOf(camera);if(index<0||geometry.instanceCount<=0)return;
-   const expected=head.clone().add(new V(index?.032:-.032,0,0).applyQuaternion(orientation)).multiply(r.rig.scale).applyQuaternion(r.rig.quaternion).add(r.rig.position),actual=new V().setFromMatrixPosition(camera.matrixWorld),expectedHead=head.clone().multiply(r.rig.scale).applyQuaternion(r.rig.quaternion).add(r.rig.position),actualHead=new V().setFromMatrixPosition(views[0].matrixWorld).add(new V().setFromMatrixPosition(views[1].matrixWorld)).multiplyScalar(.5),eyeError=actual.distanceTo(expected),headError=actualHead.distanceTo(expectedHead),determinantError=Math.abs(camera.matrixWorld.determinant()-1),sample={draw:drawAudit.draws,frame:state.frames,eye:index,instances:geometry.instanceCount,position:r.rig.position.toArray(),eyeError,headError,determinantError};
-   drawAudit.draws++;drawAudit.perEye[index]++;drawAudit.maxEyeError=Math.max(drawAudit.maxEyeError,eyeError);drawAudit.maxHeadError=Math.max(drawAudit.maxHeadError,headError);drawAudit.maxDeterminantError=Math.max(drawAudit.maxDeterminantError,determinantError);if(!(eyeError<1e-6&&headError<1e-6&&determinantError<1e-6&&renderer===r.renderer&&scene===r.scene)){drawAudit.badCount++;if(drawAudit.bad.length<8)drawAudit.bad.push(sample);}if(drawAudit.postRelease&&!drawAudit.firstAfter[index])drawAudit.firstAfter[index]=sample;
-  }finally{nativeAfter.apply(this,args);}};
+  // Three submits Radix with an ArrayCamera, then issues a separate WebGL
+  // draw for each eye. Observe that submission with its active viewport.
+  // Derive the expected pose directly without refreshing any matrices.
+  const drawAudit=state.drawAudit={draws:0,perEye:[0,0],maxEyeError:0,maxHeadError:0,maxDeterminantError:0,badCount:0,bad:[],postRelease:false,firstAfter:[null,null]};
+  const backend=r.renderer.backend,nativeDraw=backend._draw,gl=backend.gl;
+  backend._draw=function(object,buffer,first,vertices,instances,program){
+   nativeDraw.call(this,object,buffer,first,vertices,instances,program);
+   if(object!==r.backend.node||!r.renderer.xr.isPresenting||instances<=0||vertices<=0)return;
+   const views=r.renderer.xr.getCamera().cameras,viewportX=gl.getParameter(gl.VIEWPORT)[0];
+   const index=views.findIndex(eye=>eye.viewport.x===viewportX);
+   if(index<0)throw Error('Unrecognized viewport for Radix XR draw');
+   const camera=views[index];
+   const expected=head.clone().add(new V(index?.032:-.032,0,0).applyQuaternion(orientation)).multiply(r.rig.scale).applyQuaternion(r.rig.quaternion).add(r.rig.position),actual=new V().setFromMatrixPosition(camera.matrixWorld),expectedHead=head.clone().multiply(r.rig.scale).applyQuaternion(r.rig.quaternion).add(r.rig.position),actualHead=new V().setFromMatrixPosition(views[0].matrixWorld).add(new V().setFromMatrixPosition(views[1].matrixWorld)).multiplyScalar(.5),eyeError=actual.distanceTo(expected),headError=actualHead.distanceTo(expectedHead),determinantError=Math.abs(camera.matrixWorld.determinant()-1),sample={draw:drawAudit.draws,frame:state.frames,eye:index,instances,position:r.rig.position.toArray(),eyeError,headError,determinantError};
+   drawAudit.draws++;drawAudit.perEye[index]++;drawAudit.maxEyeError=Math.max(drawAudit.maxEyeError,eyeError);drawAudit.maxHeadError=Math.max(drawAudit.maxHeadError,headError);drawAudit.maxDeterminantError=Math.max(drawAudit.maxDeterminantError,determinantError);if(!(eyeError<1e-6&&headError<1e-6&&determinantError<1e-6&&object.parent===r.scene)){drawAudit.badCount++;if(drawAudit.bad.length<8)drawAudit.bad.push(sample);}if(drawAudit.postRelease&&!drawAudit.firstAfter[index])drawAudit.firstAfter[index]=sample;
+  };
   state.setScale=async scale=>{r.active.vrScale=scale;await state.nextFrames();await r.pagedCollider.ensure(r.trackedHeadPosition());await state.nextFrames();state.aim(0);state.aim(1);await state.nextFrames();};
   session.addEventListener('end',()=>state.ended=true);state.interval=setInterval(()=>state.timers++,5);r.renderer.setAnimationLoop((time,frame)=>{r.frame(time,frame);state.frames++;});await r.renderer.xr.setSession(session);const changed=new Event('inputsourceschange');Object.assign(changed,{added:session.inputSources,removed:[]});session.dispatchEvent(changed);
   state.renderer=r.renderer;state.canvas=r.renderer.domElement;state.manager=r.renderer.xr;state.camera=r.camera;state.rig=r.rig;state.stereo=r.renderer.xr.getCamera();state.eyes=[...state.stereo.cameras];state.aim(0);state.aim(1);
@@ -59,7 +81,7 @@ try{
  // The original bug: a low obstacle intersects an irrelevant standing body,
  // while real paged coverage and Rapier accept the destination camera sphere.
  await page.evaluate(()=>xrDrone.event('selectstart'));await page.waitForFunction(()=>window.tourRuntime.teleportPoint);
- const valid=await page.evaluate(()=>{const r=window.tourRuntime,p=r.teleportPoint,head=r.droneTeleportHead(p),center=p.clone().add(new r.rig.position.constructor(0,.87,0));return {...xrDrone.snapshot(),standing:r.pagedCollider.allows(center,.6,.24),camera:r.clearXRFeetPosition(p,r.flyRadius),known:r.pagedCollider.probeHeadMotion(head,head,r.flyRadius)};});assert.equal(valid.standing,false);assert.equal(valid.camera,true);assert.equal(valid.known,'clear');assert.equal(valid.color,0x9fffc8);assert.ok(valid.splatHits>0,'the target is obtained through actual Spark raycasting');
+ const valid=await page.evaluate(()=>{const r=window.tourRuntime,p=r.teleportPoint,head=r.droneTeleportHead(p),center=p.clone().add(new r.rig.position.constructor(0,.87,0));return {...xrDrone.snapshot(),standing:r.pagedCollider.allows(center,.6,.24),camera:r.clearXRFeetPosition(p,r.flyRadius),known:r.pagedCollider.probeHeadMotion(head,head,r.flyRadius)};});assert.equal(valid.standing,false);assert.equal(valid.camera,true);assert.equal(valid.known,'clear');assert.equal(valid.color,0x9fffc8);assert.ok(valid.splatHits>0,'the target is obtained through actual Radix surface raycasting');
  const reached=await page.evaluate(()=>{const r=window.tourRuntime,point=r.teleportPoint.toArray(),height=r.trackedHeadPosition().y-r.rig.position.y;xrDrone.event('selectend');return {point,height,position:r.rig.position.toArray(),head:r.trackedHeadPosition().toArray()};});assert.ok(Math.abs(reached.head[0]-reached.point[0])<1e-6&&Math.abs(reached.head[2]-reached.point[2])<1e-6,'feet anchor preserves the physical horizontal headset offset');assert.ok(Math.abs(reached.head[1]-reached.point[1]-reached.height)<1e-6);reports.push({case:'camera-clear-standing-body-blocked',valid,reached});
  // Use real VR scale to put the destination head outside the currently baked
  // vertical window. Hold only its real prepare call, leaving all geometry and
@@ -97,6 +119,6 @@ try{
  const final=await page.evaluate(()=>xrDrone.snapshot());report.final=final;
  const rendered=await page.evaluate(()=>xrDrone.drawAudit);report.rendered=rendered;
  assert.ok(rendered.draws>0&&rendered.perEye.every(count=>count>0),'both stereo eyes actually render loaded splats');assert.equal(rendered.badCount,0,JSON.stringify(rendered.bad));assert.ok(rendered.maxEyeError<1e-6&&rendered.maxHeadError<1e-6&&rendered.maxDeterminantError<1e-6,'every actual splat draw uses coherent rigid stereo views');
- for(const [index,draw] of rendered.firstAfter.entries()){assert.ok(draw&&draw.eye===index&&draw.instances>0&&draw.draw>=release.drawsBefore,'the first post-release splat draw is observed for each eye');assert.deepEqual(draw.position,release.immediate.position,'the first rendered eye already uses the native landing');assert.ok(draw.eyeError<1e-6&&draw.headError<1e-6&&draw.determinantError<1e-6,'the first rendered eye is coherent without waiting for later convergence');}
+ for(const [index,draw] of rendered.firstAfter.entries()){assert.ok(draw&&draw.eye===index&&draw.instances>0&&draw.draw>=release.drawsBefore&&draw.frame===release.immediate.frames,'the first post-release splat draw is observed for each eye');assert.deepEqual(draw.position,release.immediate.position,'the first rendered eye already uses the native landing');assert.ok(draw.eyeError<1e-6&&draw.headError<1e-6&&draw.determinantError<1e-6,'the first rendered eye is coherent without waiting for later convergence');}
  assert.ok(final.frames>release.immediate.frames,'stereo validation samples a completed post-teleport XR frame');assert.deepEqual(final.position,release.immediate.position,'the completed XR frame preserves the native landing');assert.ok(final.eyeError<1e-6&&final.eyeDeterminants.every(value=>Math.abs(value-1)<1e-6));assert.ok(final.session&&final.renderer&&final.canvas&&final.manager&&final.camera&&final.rig&&final.stereo&&final.eyes&&!final.ended);assert.deepEqual(errors,[]);await fs.writeFile(path.join(root,'result.json'),JSON.stringify({reports,final,errors},null,2));console.log('PASS actual Three XR Drone camera clearance, scaled neutral preparation, native release, canceled same-target ownership, blocked/tracking/moved/mode invalidation, stereo continuity and frame/timer liveness. '+root);
 }catch(error){if(page){await fs.writeFile(path.join(root,'failure.json'),JSON.stringify({error:String(error),errors,reports,state:await page.evaluate(()=>window.xrDrone?.snapshot()).catch(()=>null),rendered:await page.evaluate(()=>window.xrDrone?.drawAudit).catch(()=>null)},null,2));await page.screenshot({path:path.join(root,'failure.png'),timeout:3000}).catch(()=>{});}throw error;}finally{if(page)await page.evaluate(async()=>{if(window.xrDrone){xrDrone.jobs.forEach(job=>job.release?.());clearInterval(xrDrone.interval);await xrDrone.session.end();}window.tourRuntime?.dispose();}).catch(()=>{});clearTimeout(watchdog);await browser.close().catch(()=>{});await browserServer.close().catch(()=>{});server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

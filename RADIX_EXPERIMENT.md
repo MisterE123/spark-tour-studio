@@ -1,9 +1,8 @@
 # Radix / SOGS experiment
 
-Branch: `Experiemental-Radix-SOGS` (the requested spelling).
-Based on the released Studio **1.23.0**. Main and its portable executable are
-separate from this experiment. Ordinary branch pushes run the full experimental
-workflow and publish a clearly labeled **experimental prerelease** after the
+The Radix renderer and SOGS authoring workflow are included in `main`.
+The development branch `Experiemental-Radix-SOGS` also builds a separately
+labeled preview. Ordinary pushes to that branch run the experimental workflow and publish a clearly labeled **experimental prerelease** after the
 checks pass, with a unique `radix-sogs-experiment-*` tag and checksums. Stable
 `v*` tags stay on the stable release workflow.
 

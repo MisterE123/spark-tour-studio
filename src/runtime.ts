@@ -541,7 +541,8 @@ export class TourRuntime {
   if(settingsChanged||scale!==this.appliedAdaptiveScale){
    const settings=radixRenderSettings(this.performanceSettings,scale,immersive);
    if(settings.coverage.mode!=='guarded-view')this.discountXrEntryRear=false;
-   this.backend.applySettings({...settings,discountXrEntryRear:this.discountXrEntryRear,preferNearbySurfaces:immersive&&this.mode!=='jumps'});
+   const preferNearbySurfaces=immersive&&(this.mode==='fly'||this.mode==='explore');
+   this.backend.applySettings({...settings,discountXrEntryRear:this.discountXrEntryRear,preferNearbySurfaces});
    this.appliedAdaptiveScale=scale;
   }
  }

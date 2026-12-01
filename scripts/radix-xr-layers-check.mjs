@@ -338,14 +338,15 @@ try{
    const reset=test.click(test.button('Reset object view')),resetPixels=await readObject();
    const scrolled=test.click(test.button('Down'))&&r.xrContent.offset>0;
    const position=asset.matrixWorld.toArray(),eyes=r.renderer.xr.getCamera().cameras;
-   const eyesBefore=eyes.map(eye=>eye.matrixWorld.elements[12]);
+   const eyesBefore=eyes.map(eye=>eye.matrixWorld.elements[12]),wristBefore=r.hud.position.x;
+   const left=r.controllers.find(controller=>controller.userData.handedness==='left'),leftBefore=left.matrixWorld.elements[12];
    test.controls[0].gamepad.axes[2]=.85;test.controls[0].gamepad.axes[3]=-.85;
    test.controls[1].gamepad.axes[2]=.85;test.controls[1].gamepad.axes[3]=-.85;
    test.head.x+=.08;test.controls[0].pose.elements[12]+=.07;
    test.aimPoint(r.rig.localToWorld(test.head.clone().set(1,.3,-2)));
    test.event('selectstart','right');test.tick(6);test.event('selectend','right');test.tick(4);
    const paused={...p.counters};
-   const held={sameMesh:r.mesh===p.mesh,sameScene:r.active===p.scene,sameOrder:r.backend.node.collection===p.mainCollection,sameSession:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayer:test.layers.at(-1)===p.layer,sameRigPosition:r.rig.position.toArray(),sameRigRotation:r.rig.quaternion.toArray(),mainFrames:r.backend.stats.frames-p.frames,teleport:!!(r.teleportController||r.teleportPoint||r.teleportRing.visible),anchorStable:position.every((v,i)=>v===asset.matrixWorld.elements[i]),eyeMotion:eyes.map((eye,i)=>eye.matrixWorld.elements[12]-eyesBefore[i]),wristMotion:r.hud.position.x-wrist.position[0]};
+   const held={sameMesh:r.mesh===p.mesh,sameScene:r.active===p.scene,sameOrder:r.backend.node.collection===p.mainCollection,sameSession:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayer:test.layers.at(-1)===p.layer,sameRigPosition:r.rig.position.toArray(),sameRigRotation:r.rig.quaternion.toArray(),mainFrames:r.backend.stats.frames-p.frames,teleport:!!(r.teleportController||r.teleportPoint||r.teleportRing.visible),anchorStable:position.every((v,i)=>v===asset.matrixWorld.elements[i]),eyeMotion:eyes.map((eye,i)=>eye.matrixWorld.elements[12]-eyesBefore[i]),controllerMotion:left.matrixWorld.elements[12]-leftBefore,wristMotion:r.hud.position.x-wristBefore};
    test.head.x-=.08;
    for(const source of test.controls)source.gamepad.axes.fill(0);
    return {paused,initial:p.initial,held,wrist,clicks,reset,scrolled,orbitChanged,zoomChanged,position:p.rigPosition,rotation:p.rigRotation,resetPixels:resetPixels.map((pixels,i)=>diff(pixels,before[i])),readerPixels:withReader.map((pixels,i)=>diff(pixels,before[i])),objectPixels:before.map((pixels,i)=>diff(pixels,background[i])),orbitPixels:rotated.map((pixels,i)=>diff(pixels,before[i])),zoomPixels:zoomed.map((pixels,i)=>diff(pixels,rotated[i])),stereoPixels:diff(before[0],before[1])};
@@ -366,7 +367,13 @@ try{
   assert.deepEqual([result.paused.mainSceneDraws,result.paused.mainTileUpdates],[result.initial.mainSceneDraws,result.initial.mainTileUpdates]);
   assert.ok(result.paused.objectSceneDraws>20&&result.held.mainFrames===0);
   assert.ok(result.held.sameMesh&&result.held.sameScene&&result.held.sameOrder&&result.held.sameSession&&result.held.sameLayer&&result.held.anchorStable);
-  assert.ok(!result.held.teleport&&result.held.eyeMotion.every(delta=>Math.abs(delta-.08)<1e-5)&&Math.abs(result.held.wristMotion-.07)<1e-5);
+  assert.equal(result.held.teleport,false,'object inspection suppresses teleport');
+  assert.ok(result.held.eyeMotion.every(delta=>Math.abs(delta-.08)<1e-5),'both projection eyes track the head: '+JSON.stringify(result.held.eyeMotion));
+  assert.ok(Math.abs(result.held.controllerMotion-.07)<1e-5,'the tracked left controller follows the synthetic pose exactly: '+result.held.controllerMotion);
+  // The viewer-facing wrist card's rotated vertical offset contributes a small
+  // horizontal component when the relative head and controller poses change.
+  const offsetMotion=result.held.wristMotion-result.held.controllerMotion;
+  assert.ok(Math.abs(offsetMotion)<.001,'the wrist card tracks the controller within 1 mm of rotation drift: '+offsetMotion);
   assert.deepEqual(result.held.sameRigPosition,result.position);assert.deepEqual(result.held.sameRigRotation,result.rotation);
   assert.ok(result.closedPage&&result.sameSessionAfterClose&&result.sameLayerAfterClose&&result.sameSceneAfterClose&&result.mainDrawsAfterClose>0&&result.mainTileUpdatesAfterClose>0);
   assert.deepEqual(result.positionAfterClose,result.position);assert.deepEqual(result.rotationAfterClose,result.rotation);

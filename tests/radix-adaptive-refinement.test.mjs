@@ -831,3 +831,79 @@ test('the pager restores stereo coverage before its timer on roll, snap or missi
     stream.dispose();
   }
 });
+
+test('stationary focus can earn the full center range over successive grants and discards credit on movement', () => {
+  const fixture = xrTree({
+    facade:[[-.5,-.5,-8],[.5,.5,-7]],
+    ground:[[.7,-.2,-2],[1,.2,-1.7]],
+  }, {facade:[74752,22563], ground:[200000,180000]});
+  const facade = xrLeaf(fixture,'facade'), ground = xrLeaf(fixture,'ground');
+  const camera = new THREE.PerspectiveCamera(90,1,.1,100);
+  camera.updateMatrixWorld();
+  const settings = {...defaultLodSettings(false),baseDistance:.01,splatBudget:202563};
+  const stream = new SogLodStream({renderer:{},tree:fixture,camera,matrixWorld:new THREE.Matrix4(),settings,degree:0});
+  readyFiles(stream);
+  const grant = {advance:true,stepSplats:4096,maxBudget:202563,maxExtra:65536};
+  let frame = 0;
+  const advance = detail => stream.update(++frame * 100,0,[camera],false,detail);
+  try {
+    for(let i=0;i<20;i++) advance();
+    assert.equal(stream.shown[facade],1);
+    for(let i=0;i<8;i++) advance(grant);
+    assert.equal(stream.shown[facade],1);
+    advance();
+    for(let i=0;i<12;i++) advance(grant);
+    assert.equal(stream.shown[facade],1,'old credits cannot pay for the new view');
+    for(let i=0;i<4;i++) advance(grant);
+    assert.equal(stream.shown[facade],0);
+    assert.equal(stream.shown[ground],1);
+    assert.equal(stream.stats.stationaryDetailSplats,52189);
+    advance();
+    assert.equal(stream.shown[facade],1);
+    assert.equal(stream.stats.stationaryDetailSplats,0);
+  } finally { stream.dispose(); }
+});
+
+test('under XR pressure a streamed focal upgrade and its resident payment appear and leave in the same draw', () => {
+  const fixture=xrTree({
+    center:[[-.2,-.2,-8],[.2,.2,-7]],
+    side:[[4,-.2,-8],[4.4,.2,-7]],
+  }, {center:[6000,2000],side:[10000,2500]});
+  const center=xrLeaf(fixture,'center'), side=xrLeaf(fixture,'side');
+  const camera=new THREE.PerspectiveCamera(90,1,.1,100);
+  camera.updateMatrixWorld();
+  const settings={...defaultLodSettings(false),rangeMin:1,rangeMax:1,underfillLimit:0};
+  const stream=new SogLodStream({renderer:{},tree:fixture,camera,matrixWorld:new THREE.Matrix4(),settings,degree:0});
+  readyFiles(stream);
+  const detail={advance:true,exchangeOnly:true,maxExtra:0,maxBudget:12000,stepSplats:0};
+  let n=0;
+  const tick=options=>stream.update(++n*100,0,[camera,camera],false,options);
+  try {
+    for(let i=0;i<20;i++) tick();
+    // Supply a settled moving selection, as if distance fitting chose a nearer peripheral leaf.
+    settings.rangeMin=0;
+    stream.desired[center]=1;stream.desired[side]=0;
+    stream.changed=true;
+    for(let i=0;i<10;i++) tick();
+    const before=stream.stats.shown;
+    assert.equal(before,12000);
+    const load=stream.readMetadata;
+    let held;
+    stream.readMetadata=job=>{held=job;};
+    for(let i=0;i<3;i++) tick(detail);
+    assert.ok(held);
+    assert.equal(stream.shown[side],0,'the donor stays sharp while the focal chunk is pending');
+    assert.equal(stream.shown[center],1);
+    load(held);
+    for(let i=0;i<3;i++)tick(detail);
+    assert.equal(stream.shown[center],0);
+    assert.equal(stream.shown[side],1);
+    assert.equal(stream.stats.stationaryExchangeSplats,4000);
+    assert.ok(stream.stats.shown<=before);
+    tick();
+    assert.equal(stream.shown[side],0);
+    assert.equal(stream.shown[center],1);
+    assert.equal(stream.stats.stationaryExchangeSplats,0);
+    assert.equal(stream.stats.shown,before);
+  } finally {stream.dispose();}
+});

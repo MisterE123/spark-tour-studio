@@ -5,6 +5,7 @@ export interface StationaryDetail {
  advance:boolean;
  stepSplats:number;
  maxExtra?:number;
+ exchangeOnly?:boolean;
 }
 
 const DWELL_MS=450;
@@ -27,6 +28,8 @@ export class DesktopDetail {
  private settledFrame=false;
  private generation=0;
  private baseline=0;
+ private slowFrames=0;
+ private slowSince=0;
 
  get waitingForGpu(){return this.pending;}
 
@@ -36,7 +39,7 @@ export class DesktopDetail {
   if(asset!==this.asset||!this.camera.equals(camera.matrixWorld)||!this.projection.equals(camera.projectionMatrix)||
     !this.transform.equals(transform)||this.width!==width||this.height!==height||elapsed>MAX_GAP_MS||elapsed<=0){
    this.asset=asset;this.camera.copy(camera.matrixWorld);this.projection.copy(camera.projectionMatrix);this.transform.copy(transform);
-   this.width=width;this.height=height;this.stationarySince=time;this.nextStep=time+DWELL_MS;this.average=0;this.baseline=0;
+   this.width=width;this.height=height;this.stationarySince=time;this.nextStep=time+DWELL_MS;this.average=0;this.baseline=0;this.slowFrames=0;
    this.settledFrame=false;this.generation++;
    return;
   }
@@ -45,14 +48,22 @@ export class DesktopDetail {
   if(!this.baseline)this.baseline=this.average;
   // A slow renderer may still have headroom for a small upgrade. Stop if
   // refinement materially worsens cadence, and wait before retrying.
-  if(this.average>Math.max(this.baseline*1.18,this.baseline+7)){
+  const slowThreshold=Math.max(this.baseline*1.18,this.baseline+7);
+  if(elapsed>slowThreshold){
+   if(this.slowFrames++===0)this.slowSince=time;
+  }else this.slowFrames=0;
+  // A screenshot or a single scheduling hitch does not establish that the
+  // applied geometry is too expensive. Pause new work on the first miss;
+  // withdraw visible refinement only on sustained slower callbacks.
+  const slow=this.average>slowThreshold;
+  if(slow && this.slowFrames>=3 && time-this.slowSince>=250){
    this.stationarySince=time;
    this.nextStep=time+DWELL_MS*2;
    this.baseline=0;
    this.settledFrame=false;this.generation++;
    return;
   }
-  const advance=this.settledFrame&&!this.pending&&time>=this.nextStep;
+  const advance=!slow&&this.settledFrame&&!this.pending&&time>=this.nextStep;
   if(advance)this.nextStep=time+Math.max(STEP_MS,4*this.average);
   // Keep per-step geometry smaller for genuinely long frames while allowing
   // repeated steady slow frames to build detail instead of disqualifying them.

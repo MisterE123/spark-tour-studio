@@ -1,0 +1,167 @@
+{
+  "previousViewerAsset": "viewer-DioTKgh7.js",
+  "updatedViewerAsset": "viewer-CTY3D1SF.js",
+  "renderer": "Edge desktop WebGPU GPU sorting with production viewer bundles and captured headset pose midpoints",
+  "imageSizePixels": [
+    960,
+    960
+  ],
+  "cropSideFractionOfImage": 0.24,
+  "innerCropSideFractionOfImage": 0.08,
+  "configuredMovingBudget": 425000,
+  "adaptiveDetail": false,
+  "notes": [
+    "The replay uses a symmetric mono projection with the captured forward orientation. It measures rendered scene detail on desktop.",
+    "The forced reference preserves the prior moving selection outside the center crop and switches every conservative box overlap with an available level-zero range to that range.",
+    "Box counts and center-ray intersections include overlapping or occluded bounds. Smaller pixel errors indicate closer rendered agreement with the forced reference.",
+    "North Graveyard has a coarsest selection of 748,652 splats under the fixed nominal budget.",
+    "Church baseline center RGB error ranged from 18.723 to 19.197 over three repeats. The report uses the lowest-error repeat.",
+    "A preceding build showed variation across marker runs. The updated results use fresh, uninterrupted 30-second stops on the release candidate."
+  ],
+  "runs": [
+    {
+      "scene": "North Graveyard",
+      "view": "Rumberger marker",
+      "levelZeroAvailableLeavesInCrop": 14,
+      "referenceShownSplats": 1036938,
+      "positiveRayBoxEntryDistanceSceneUnits": [
+        0.763,
+        0.868,
+        0.991,
+        1.296,
+        1.313,
+        44.905,
+        55.643
+      ],
+      "movingImageMatch": true,
+      "moving": {
+        "shownSplats": 748652,
+        "levelZeroLeavesInCrop": 0,
+        "positiveDistanceRayLevels": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "cropError": {
+          "rgbRmse": 28.587,
+          "luminanceGradientRmse": 11.907
+        },
+        "innerCropError": {
+          "rgbRmse": 29.949,
+          "luminanceGradientRmse": 14.336
+        }
+      },
+      "previousAt12s": {
+        "shownSplats": 781279,
+        "levelZeroLeavesInCrop": 5,
+        "positiveDistanceRayLevels": [
+          0,
+          0,
+          4,
+          4,
+          0,
+          4,
+          4
+        ],
+        "cropError": {
+          "rgbRmse": 15.907,
+          "luminanceGradientRmse": 7.235
+        },
+        "innerCropError": {
+          "rgbRmse": 9.758,
+          "luminanceGradientRmse": 5.599
+        }
+      },
+      "stationaryExtraSplatsAfterEligibilityDrop": 0,
+      "updatedAt30s": {
+        "shownSplats": 920527,
+        "levelZeroLeavesInCrop": 5,
+        "positiveDistanceRayLevels": [
+          0,
+          0,
+          0,
+          1,
+          0,
+          4,
+          4
+        ],
+        "cropError": {
+          "rgbRmse": 3.749,
+          "luminanceGradientRmse": 2.739
+        },
+        "innerCropError": {
+          "rgbRmse": 0.228,
+          "luminanceGradientRmse": 0.154
+        }
+      }
+    },
+    {
+      "scene": "Hungars Aerial",
+      "view": "Church front",
+      "levelZeroAvailableLeavesInCrop": 54,
+      "referenceShownSplats": 1838285,
+      "positiveRayBoxEntryDistanceSceneUnits": [
+        6.823,
+        13.49,
+        15.928
+      ],
+      "movingImageMatch": true,
+      "moving": {
+        "shownSplats": 424868,
+        "levelZeroLeavesInCrop": 4,
+        "positiveDistanceRayLevels": [
+          2,
+          2,
+          3
+        ],
+        "cropError": {
+          "rgbRmse": 19.087,
+          "luminanceGradientRmse": 14.295
+        },
+        "innerCropError": {
+          "rgbRmse": 17.175,
+          "luminanceGradientRmse": 13.108
+        }
+      },
+      "previousAt12s": {
+        "shownSplats": 457762,
+        "levelZeroLeavesInCrop": 7,
+        "positiveDistanceRayLevels": [
+          2,
+          2,
+          3
+        ],
+        "cropError": {
+          "rgbRmse": 18.723,
+          "luminanceGradientRmse": 14.027
+        },
+        "innerCropError": {
+          "rgbRmse": 17.214,
+          "luminanceGradientRmse": 13.124
+        }
+      },
+      "stationaryExtraSplatsAfterEligibilityDrop": 0,
+      "updatedAt30s": {
+        "shownSplats": 614490,
+        "levelZeroLeavesInCrop": 7,
+        "positiveDistanceRayLevels": [
+          0,
+          0,
+          1
+        ],
+        "cropError": {
+          "rgbRmse": 3.08,
+          "luminanceGradientRmse": 2.644
+        },
+        "innerCropError": {
+          "rgbRmse": 0.124,
+          "luminanceGradientRmse": 0.11
+        }
+      }
+    }
+  ]
+}

@@ -24,6 +24,9 @@ export class XrDetail {
  private probe = false;
  private timely = false;
  private pressured = false;
+ private lastLate = -Infinity;
+ private slowSince = Infinity;
+ private nextExchange = Infinity;
  private period = 1000 / 72;
 
  interrupt() {
@@ -44,13 +47,14 @@ export class XrDetail {
   if (this.session !== session || this.asset !== asset || !this.rig.equals(rig.matrixWorld)
     || !this.model.equals(asset.matrixWorld) || Math.abs(this.rotation.dot(this.anchorRotation)) < COS_HALF_ANGLE
     || this.position.distanceToSquared(this.anchor) > headTravel * headTravel
-    || elapsed <= 0 || elapsed > 3 * this.period) {
+    || elapsed <= 0 || elapsed > Math.max(120, 3 * this.period)) {
    this.session = session;
    this.asset = asset;
    this.rig.copy(rig.matrixWorld);
    this.model.copy(asset.matrixWorld);
    this.anchor.copy(this.position);
    this.anchorRotation.copy(this.rotation);
+   this.lastLate = -Infinity; this.slowSince = Infinity; this.nextExchange = Infinity;
    this.interval = this.period;
    this.next = time + DWELL_MS;
    this.timely = false;
@@ -59,11 +63,19 @@ export class XrDetail {
    return;
   }
   this.interval += .15 * (elapsed - this.interval);
-  if (this.interval > this.period * 1.35) {
+  if (elapsed > 3*this.period || this.interval > this.period*1.35) this.lastLate=time;
+  if (time-this.lastLate < DWELL_MS) {
+   if (!Number.isFinite(this.slowSince)) {
+    this.slowSince=time;
+    this.nextExchange=time+1000;
+   }
    this.timely = false;
    this.next = time + DWELL_MS;
-   return;
+   const advance=time>=this.nextExchange;
+   if(advance)this.nextExchange=time+1000;
+   return {maxBudget,maxExtra:0,stepSplats:0,advance,exchangeOnly:true};
   }
+  this.slowSince=Infinity;
   let advance = false;
   if (time >= this.next && !this.pending) {
    // Probe after the stereo draw. A successful previous probe permits one admission.
@@ -72,7 +84,7 @@ export class XrDetail {
    this.timely = false;
    this.next = time + (advance || this.pressured ? STEP_MS : this.period);
   }
-  return this.pressured ? undefined : {maxBudget, maxExtra:16_384, advance, stepSplats:4096};
+  return this.pressured ? undefined : {maxBudget, maxExtra:65_536, advance, stepSplats:4096};
  }
 
  afterRender(queue: GPUQueue) {

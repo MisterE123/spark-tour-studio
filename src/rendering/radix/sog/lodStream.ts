@@ -25,6 +25,8 @@ import { ArrayData, GpuArrays, SplatCollection, type AnySplatObject } from "../v
 import { closePrepared, prepareSogGpu, uploadSogGpu, type PreparedSog } from "./gpuDecode.js";
 import { availableLevel, fovScale, selectLevels, type LodSettings, type SogLodTree } from "./lod.js";
 import {StereoCoverage, XR_GUARD_ANGLE} from './stereo-coverage.js';
+import {planStationaryExchange, type StationaryExchange} from './stationary-exchange.js';
+import {StationaryFocus} from './stationary-focus.js';
 import { Resident } from "./resident.js";
 import { MAX_RANGES, RANGES_BUNDLE, sogObject, type SogArrays, type SogSelection } from "./sh.js";
 import { fetchBytes, urlSource, type SogSource } from "./sog.js";
@@ -35,7 +37,10 @@ const MAX_LOADS = 4;
 const MIN_SELECT_MS = 100;
 const MAX_POOLED = 64;
 const MAX_STATIONARY_CHUNK_SPLATS = 196_608;
-const stationaryBudget = (movingBudget: number) => movingBudget + Math.min(32_768, Math.floor(movingBudget * .08));
+// Additional budget is earned one successful scheduling interval at a time.
+// Only directly observed surfaces may use the larger allowance.
+const peripheralAllowance = (budget: number) => Math.min(32_768, Math.floor(budget * .08));
+const focusAllowance = (budget: number, cap = 196_608) => Math.min(cap, Math.floor(budget * .45));
 
 // Load tiers, the higher first
 const PREFETCH = 0;
@@ -93,6 +98,7 @@ export interface LodStats {
   listSplats: number;
   listMs: number;
   stationaryDetailSplats: number;
+  stationaryExchangeSplats: number;
   // Files wanted and not resident, per tier (TIERS order)
   waiting: number[];
 }
@@ -142,6 +148,11 @@ export class SogLodStream {
   private readonly toObject = new THREE.Matrix4();
   private readonly stereoCoverage = new StereoCoverage();
   private readonly stationaryCoverage = new StereoCoverage();
+  private readonly stationaryFocus = new StationaryFocus();
+  private stationaryCredit = 0;
+  private focusedLeaf = -1;
+  private exchange?: StationaryExchange;
+  private exchangeChecked = false;
   private readonly onError?: (error: Error) => void;
   private readonly unlinkAbort?: () => void;
   private pendingBytes = 0;
@@ -196,7 +207,7 @@ export class SogLodStream {
       selections: 0, selected: 0, shown: 0, shownLevels: new Array<number>(tree.levels).fill(0),
       residentFiles: 0, residentSplats: 0, loading: 0, loaded: 0, evicted: 0, failed: 0, decodeMs: 0, lists: 0, listSplats: 0, listMs: 0,
       waiting: TIERS.map(() => 0),
-      stationaryDetailSplats: 0,
+      stationaryDetailSplats: 0, stationaryExchangeSplats: 0,
     };
     this.applyTints();
     if (signal?.aborted) this.dispose();
@@ -272,6 +283,9 @@ export class SogLodStream {
         continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats);
       this.stereoCoverage.remember();
       this.stats.selections += 1;
+      if (this.exchange) {
+        if (this.exchange.target.to < s.rangeMin || this.exchange.donors.some(d=>d.to>s.rangeMax)) this.endExchange();
+      } else this.exchangeChecked=false;
       // An automatic-budget trial can leave the actual coverage unchanged.
       // Keep refinements whose underlying moving ranges still match.
       for (const [leaf, level] of this.stationaryLevels) {
@@ -281,8 +295,15 @@ export class SogLodStream {
       }
       this.changed = true;
     }
-    if (!stationary || s.freeze || this.stats.selected + this.stats.stationaryDetailSplats >
-      stationaryBudget(Math.max(stationary.maxBudget, this.stats.selected))) {
+    if (!stationary?.exchangeOnly || s.freeze) this.endExchange();
+    if (stationary?.exchangeOnly && !s.freeze) {
+      this.clearStationaryDetail();
+      if (stationary.advance && !this.exchangeChecked && this.baseReady && !this.dirty && !this.changed) {
+        this.stationaryCoverage.update(cameras,this.matrixWorld);
+        if (this.stationaryCoverage.active) this.planExchange();
+      }
+    } else if (!stationary || s.freeze || this.stats.stationaryDetailSplats >
+      focusAllowance(Math.max(stationary.maxBudget, this.stats.selected), stationary.maxExtra)) {
       this.clearStationaryDetail();
     } else if (stationary.advance && this.baseReady && this.jobs.size === 0 && !this.dirty && !this.changed && !this.uploadedAfterRender) {
       this.stationaryCoverage.update(cameras, this.matrixWorld);
@@ -300,6 +321,7 @@ export class SogLodStream {
     const redraw = this.changed || uploaded;
     this.changed = false;
     this.uploadedAfterRender = false;
+    if (uploaded && !this.exchange) this.exchangeChecked=false;
     if (redraw) {
       this.show(now);
       if (uploaded) this.demand = this.priorities();
@@ -317,27 +339,57 @@ export class SogLodStream {
     return landed !== undefined;
   }
 
+  private endExchange() {
+    if (this.exchange) this.changed = true;
+    this.exchange=undefined;
+    this.exchangeChecked=false;
+  }
+
+  private planExchange() {
+    this.exchangeChecked=true;
+    this.stationaryFocus.update(this.tree.bounds,this.shown,this.eye,this.camera,this.toObject,this.stationaryCoverage);
+    this.exchange=planStationaryExchange(this.tree,this.shown,this.stationaryFocus,
+      {min:Math.max(0,Math.floor(this.settings.rangeMin)),max:Math.min(this.tree.levels-1,Math.floor(this.settings.rangeMax))},
+      (leaf,level)=>{
+        const index=this.tree.file[leaf*this.tree.levels+level];
+        if (index<0) return;
+        const file=this.files[index], size=file.splats||file.required;
+        if (file.state==='resident') return 'resident';
+        if (file.state==='idle' && size<=MAX_STATIONARY_CHUNK_SPLATS &&
+            size+this.stats.residentSplats<=this.settings.residentBudget) return 'loadable';
+      });
+    if(this.exchange)this.changed=true;
+  }
   private clearStationaryDetail() {
+    this.stationaryCredit = 0;
+    this.focusedLeaf = -1;
     this.stationaryFailures.clear();
     if (!this.stationaryLevels.size) return;
     this.stationaryLevels.clear();
     this.changed = true;
   }
 
-  private addStationaryDetail({maxBudget,stepSplats,maxExtra=60_000}: StationaryDetail) {
+  private addStationaryDetail({maxBudget,stepSplats,maxExtra}: StationaryDetail) {
     const {tree, stats} = this;
     if ((!this.stationaryCoverage.mono && !this.stationaryCoverage.active) || !stats.shown) return;
     const baseCount = stats.shown - stats.stationaryDetailSplats;
-    const totalLimit = Math.min(maxExtra, Math.max(1024, Math.floor(baseCount * .1)));
+    const budget = Math.max(maxBudget, stats.selected);
+    const totalLimit = Math.min(focusAllowance(budget,maxExtra), Math.max(1024,Math.floor(baseCount*.45)));
+    const outsideLimit = Math.min(peripheralAllowance(budget), Math.max(1024,Math.floor(baseCount*.1)));
     const stepLimit = Math.min(stepSplats, Math.max(256, Math.floor(baseCount * .05)));
     // Reserve a small stationary-only margin even when the moving selection
     // already fills its budget. The moving levels remain resident below.
-    const allowance = Math.min(stepLimit, totalLimit - stats.stationaryDetailSplats,
-      stationaryBudget(Math.max(maxBudget, stats.selected)) - stats.selected - stats.stationaryDetailSplats);
-    const minimumStep = Math.min(128, Math.max(1, Math.floor(stepLimit * .03)));
-    if (allowance <= 0) return;
+    const remaining = totalLimit - stats.stationaryDetailSplats;
+    if (remaining <= 0) return;
+    // A detail level replaces a whole leaf range. Save unused grants so dense
+    // center ranges can eventually fit without raising the overall draw limit.
+    // Packed level-zero ranges can be much larger than one grant. Only a foreground
+    // range may spend this much, after several successful GPU observations.
+    const grantLimit = 65_536;
+    this.stationaryCredit = Math.min(remaining, grantLimit, this.stationaryCredit + stepLimit);
+    this.stationaryFocus.update(tree.bounds, this.shown, this.eye, this.camera, this.toObject, this.stationaryCoverage);
     const firstLevel = Math.max(0, Math.floor(this.settings.rangeMin));
-    let bestLeaf = -1, bestLevel = -1, bestDistance = Infinity;
+    const candidates: { leaf: number; finer: number; extra: number; band: number; distance: number; file: LodFile }[] = [];
     for (let leaf = 0; leaf < tree.leaves; leaf++) {
       const current = this.shown[leaf], pending = this.stationaryLevels.get(leaf);
       if (current <= firstLevel || this.baseShown[leaf] !== this.desired[leaf] ||
@@ -349,7 +401,7 @@ export class SogLodStream {
       const index = base + finer, file = this.files[tree.file[index]];
       const extra = tree.count[index] - tree.count[base + current];
       const chunkSplats = file.splats || file.required;
-      if (extra < minimumStep || extra > allowance || tree.count[index] > stepSplats || file.state === 'failed' ||
+      if (extra > remaining || extra > grantLimit || file.state === 'failed' ||
         this.stationaryFailures.has(file) ||
         (file.state !== 'resident' && (chunkSplats > MAX_STATIONARY_CHUNK_SPLATS ||
           stats.residentSplats + chunkSplats > this.settings.residentBudget))) continue;
@@ -358,13 +410,35 @@ export class SogLodStream {
       const dy = Math.max(bounds[b + 1] - this.eye.y, this.eye.y - bounds[b + 4], 0);
       const dz = Math.max(bounds[b + 2] - this.eye.z, this.eye.z - bounds[b + 5], 0);
       const distance = dx*dx + dy*dy + dz*dz;
-      if (distance < bestDistance) {
-        bestDistance = distance; bestLeaf = leaf; bestLevel = finer;
-      }
+      const band = this.stationaryFocus.band(leaf);
+      if (band === 3 && (extra > stepLimit || extra + stats.stationaryDetailSplats > outsideLimit)) continue;
+      candidates.push({leaf, finer, extra:Math.max(0,extra), band, distance, file});
     }
-    if (bestLeaf < 0) return;
-    this.stationaryLevels.set(bestLeaf, bestLevel);
-    this.changed = true;
+    candidates.sort((a,b) => a.band-b.band ||
+      Number(b.leaf===this.focusedLeaf)-Number(a.leaf===this.focusedLeaf) ||
+      (a.band<3 ? this.stationaryFocus.distance(a.leaf)-this.stationaryFocus.distance(b.leaf) : 0) ||
+      a.distance-b.distance || a.leaf-b.leaf);
+    let admitted = 0, spent = 0;
+    for (const item of candidates) {
+      // Finish this part of the view before spending the remaining allowance
+      // elsewhere. Do not reserve more than one new network request per grant.
+      if (item.band !== candidates[0].band || admitted >= 12) break;
+      if (spent + item.extra > this.stationaryCredit ||
+          (item.band === 3 && spent + item.extra + stats.stationaryDetailSplats > outsideLimit)) break;
+      this.stationaryLevels.set(item.leaf,item.finer);
+      this.changed = true;
+      spent += item.extra;
+      admitted++;
+      if (item.band < 3 && item.finer > firstLevel) {
+        // Finish this surface before a batch of cheaper intermediate levels
+        // can consume the space required for its last whole-range replacement.
+        this.focusedLeaf = item.leaf;
+        break;
+      }
+      if (item.leaf === this.focusedLeaf) this.focusedLeaf = -1;
+      if (item.file.state !== 'resident') break;
+    }
+    this.stationaryCredit -= spent;
   }
 
   // What each file's object draws (checks): the file, its level, the
@@ -472,7 +546,18 @@ export class SogLodStream {
         if (!priority.has(movingFile)) want(movingFile, PREFETCH, distance[leaf]);
       }
     }
-    return priority;
+    if (this.exchange) {
+      for (const change of [this.exchange.target,...this.exchange.donors]) {
+        const base=change.leaf*tree.levels;
+        for(const level of [change.to,change.from]){
+          const file=this.files[tree.file[base+level]];
+          if (!priority.has(file)){
+            want(file,PREFETCH,distance[change.leaf]);
+            if(change===this.exchange.target && level===change.to)this.stationaryFiles.add(file);
+          }
+        }
+      }
+    }    return priority;
   }
 
   private schedule(now: number) {
@@ -508,6 +593,12 @@ export class SogLodStream {
       file.splats = source.meta.count;
       if (source.meta.count > MAX_STATIONARY_CHUNK_SPLATS || this.stats.residentSplats + source.meta.count > this.settings.residentBudget) {
         const blocked = [...this.stationaryLevels].filter(([leaf, level]) => this.files[this.tree.file[leaf * this.tree.levels + level]] === file);
+        if (this.exchange && this.stationaryFiles.has(file)) {
+          this.exchange=undefined;
+          this.changed=true;
+          this.endJob(job,'idle');
+          return;
+        }
         if (blocked.length) {
           for (const [leaf] of blocked) this.discardPendingUpgrade(leaf);
           this.changed = true;
@@ -567,6 +658,7 @@ export class SogLodStream {
     if (!canceled && job.stationary && this.stationaryFiles.has(job.file)) {
       // Optional detail must never fail the current tour. If normal streaming
       // later requests this file, it can retry and report a genuine error.
+      this.exchange=undefined;
       this.stationaryFailures.add(job.file);
       for (const [leaf, level] of this.stationaryLevels) {
         if (this.files[this.tree.file[leaf * this.tree.levels + level]] === job.file) this.discardPendingUpgrade(leaf);
@@ -637,22 +729,33 @@ export class SogLodStream {
     stats.shownLevels.fill(0);
     stats.shown = 0;
     stats.stationaryDetailSplats = 0;
-    for (let leaf = 0; leaf < tree.leaves; leaf += 1) {
+    stats.stationaryExchangeSplats = 0;
+    // Resolve all ordinary moving levels first. A paid upgrade and its
+    // donors become visible in the same draw, only after all are resident.
+    for (let leaf = 0; leaf < tree.leaves; leaf++) {
+      const want = desired[leaf], target = this.target(leaf);
       let level = -1;
-      const want = desired[leaf];
       if (want >= 0) {
-        const target = this.target(leaf);
-        if (this.resident(leaf, target)) {
-          level = target;
-        } else if (this.resident(leaf, baseShown[leaf])) {
-          level = baseShown[leaf];
-        } else {
-          for (let step = 1; step < tree.levels && level < 0; step += 1) {
-            level = this.resident(leaf, want + step) ? want + step : this.resident(leaf, want - step) ? want - step : -1;
-          }
-        }
+        if (this.resident(leaf,target)) level=target;
+        else if(this.resident(leaf,baseShown[leaf])) level=baseShown[leaf];
+        else for(let step=1;step<tree.levels && level<0;step++)
+          level=this.resident(leaf,want+step)?want+step:this.resident(leaf,want-step)?want-step:-1;
       }
-      baseShown[leaf] = level;
+      baseShown[leaf]=level;
+    }
+    const exchange=this.exchange;
+    let exchangeLevels:Map<number,number>|undefined;
+    if(exchange){
+      const changes=[exchange.target,...exchange.donors];
+      if(changes.some(c=>baseShown[c.leaf]!==c.from)) this.endExchange();
+      else if(changes.every(c=>this.resident(c.leaf,c.to))) {
+        exchangeLevels=new Map(changes.map(c=>[c.leaf,c.to]));
+        const {leaf,from,to}=exchange.target, base=leaf*tree.levels;
+        stats.stationaryExchangeSplats=tree.count[base+to]-tree.count[base+from];
+      }
+    }
+    for (let leaf=0;leaf<tree.leaves;leaf++){
+      let level=exchangeLevels?.get(leaf)??baseShown[leaf];
       const finer = this.stationaryLevels.get(leaf);
       if (level >= 0 && finer !== undefined && finer < level) {
         const painted = this.resident(leaf, finer) ? finer : shown[leaf];

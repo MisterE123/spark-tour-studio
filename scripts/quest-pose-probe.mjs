@@ -1,6 +1,6 @@
 // Standalone so the same function can run in a remote debugging target.
 // Install during a diagnostic tour session and uninstall after collecting.
-export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity = 240) {
+export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity = 240, keepOpening = false) {
   const node = runtime?.backend?.node;
   if (typeof runtime?.frame !== 'function' || typeof node?.onBeforeRender !== 'function') {
     throw new Error('TourRuntime with the Radix draw callback is required');
@@ -9,6 +9,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
   const draw = node.onBeforeRender;
   const limit = Number.isFinite(capacity) ? Math.max(1, Math.min(2000, Math.floor(capacity))) : 240;
   const history = new Array(limit);
+  const opening = [];
   let size = 0, next = 0, current, views, lastTime;
   const rig = runtime.rig;
   const expected = rig.matrixWorld.clone(), actual = expected.clone();
@@ -35,7 +36,8 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
             // Locomotion/scene scale applies to physical translation; report
             // the residual in tracking-space meters rather than tour units.
             const units = Math.hypot(...rig.matrixWorld.elements.slice(0, 3));
-            return {eye: view.eye, drawnPose:snapshot(b,qb),angleErrorDeg: qa.normalize().angleTo(qb.normalize()) * 180 / Math.PI,
+            const viewport=camera.cameras[index].viewport;
+            return {eye: view.eye, viewport:viewport?[viewport.z,viewport.w]:undefined,drawnPose:snapshot(b,qb),angleErrorDeg: qa.normalize().angleTo(qb.normalize()) * 180 / Math.PI,
               positionErrorM: units > 0 ? a.distanceTo(b) / units : null};
           });
           current.poseStatus = 'sampled';
@@ -65,6 +67,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
     finally {
       current.durationMs = performance.now() - start;
       history[next] = current;
+      if (keepOpening && opening.length < limit) opening.push(current);
       next = (next + 1) % limit;
       size = Math.min(size + 1, limit);
       current = views = undefined;
@@ -74,6 +77,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
   runtime.frame = sampledFrame;
   return {
     latest() {return size ? history[(next-1+limit)%limit] : undefined;},
+    opening() {return opening.slice();},
     snapshot() {
       return {capacity: limit, frames: Array.from({length:size}, (_,i) => history[(next-size+i+limit)%limit])};
     },

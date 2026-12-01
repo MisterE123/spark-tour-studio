@@ -1,5 +1,5 @@
 // USB debugging only. Starts the real visitor flow; no casting or screen recording.
-// node scripts/quest-repro-check.mjs PORT ORIGIN SECONDS [--image] [--desk-flight]
+// node scripts/quest-repro-check.mjs PORT ORIGIN SECONDS [--image] [--desk-flight] [--full-eyes]
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright';
@@ -12,6 +12,7 @@ if (!/^\d+$/.test(port) || !origin || !Number.isInteger(seconds) || seconds < 1 
  throw Error('Expected forwarded CDP port, tour origin and duration (1–1200 seconds)');
 const burst = process.argv.includes('--burst'), image = !burst && process.argv.includes('--image'), flight = process.argv.includes('--desk-flight');
 const deskTurn=flight&&process.argv.includes('--desk-turn');
+const fullEyes=process.argv.includes('--full-eyes');
 const recover=process.argv.find(arg=>arg.startsWith('--recover='))?.slice(10);
 if(recover&&!/^quest-repro-\d+$/.test(recover))throw Error('Expected a printed quest-repro directory name');
 const dir = path.resolve('test-output',recover??('quest-repro-'+Date.now()));
@@ -68,6 +69,7 @@ try {
  // A DOM click on the enabled visitor button avoids waiting for consecutive
  // 2D frames; immersive state and both eyes are checked below.
  await page.waitForFunction(button=>button.isConnected&&!button.disabled,await enter.elementHandle(),{polling:150,timeout:60000});
+ if(fullEyes)await page.locator('.title-screen select').selectOption({label:'Hungars Aerial'},{force:true});
  await enter.evaluate(button=>button.click());
  await page.waitForFunction(()=>window.tourRuntime?.ready,null,{timeout:60000});
  await page.evaluate(async()=>{
@@ -75,6 +77,13 @@ try {
   if(!scene)throw Error('Missing Hungars Aerial');
   if(r.active.id!==scene.id)await r.selectScene(scene.id);
   if(r.mode!=='jumps')await r.setMode('jumps');
+ });
+ if(fullEyes)await page.evaluate(()=>{
+  const r=window.tourRuntime,viewport=r.backend.xrViewport;
+  if(!viewport)throw Error('Missing XR viewport control');
+  viewport.setScale(1);
+  r.backend.xrViewport={supported:false,setScale:()=>viewport.setScale(1)};
+  window.questRestoreViewport=()=>{r.backend.xrViewport=viewport;};
  });
  if(deskTurn)await page.evaluate(()=>{
   const r=window.tourRuntime,frame=r.frame;let prior,start;
@@ -91,7 +100,7 @@ try {
   };
   window.questUndoDeskTurn=()=>{r.frame=frame;};
  });
- await page.evaluate('window.__questPoseProbe=('+installQuestPoseProbe.toString()+')(window.tourRuntime,600);void 0');
+ await page.evaluate('window.__questPoseProbe=('+installQuestPoseProbe.toString()+')(window.tourRuntime,600,'+fullEyes+');void 0');
  if (image) {
   const {installQuestImageWitness} = await import('./quest-image-witness.mjs');
   const sampling = process.argv.includes('--all-images') ? {everyFrames:1,capacity:240} : {everyFrames:12,capacity:120};
@@ -139,6 +148,7 @@ try {
   if(sample.frames.length)last=sample.frames.at(-1).timeMs;
   if(sample.images?.length)lastImage=sample.images.at(-1).frame;
   await fs.appendFile(path.join(dir,'frames.ndjson'),JSON.stringify(sample)+'\n');
+  if(fullEyes&&sample.visibility==='visible'&&sample.frames.some(f=>f.eyes.some(e=>e.viewport?.[0]!==1680||e.viewport?.[1]!==1760)))throw Error('Quest eye size differed from the original 1680 × 1760. See frames.ndjson.');
   await new Promise(resolve=>setTimeout(resolve,1000));
  }
  if(image)await fs.writeFile(path.join(dir,'images.json'),JSON.stringify(await page.evaluate(()=>window.__questImageProbe.snapshot())));
@@ -149,5 +159,6 @@ try {
   if(flight)window.tourRuntime?.setTouch(0,0);
   window.__questBurst?.uninstall();window.__questImageProbe?.uninstall();window.__questPoseProbe?.uninstall();
   window.questUndoDeskTurn?.();delete window.questUndoDeskTurn;
+  window.questRestoreViewport?.();delete window.questRestoreViewport;
  },flight).catch(error=>console.warn('Probe cleanup unavailable:',error.message));}finally{await browser.close();}
 }

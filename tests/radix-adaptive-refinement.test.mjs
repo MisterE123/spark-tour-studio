@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import * as THREE from 'three';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
-import {radixRenderSettings} from '../shared/radix-performance.mjs';
+import {guardedXrEntryBudget,radixRenderSettings} from '../shared/radix-performance.mjs';
 
 const outputRoot = path.resolve('test-output');
 await fs.mkdir(outputRoot, {recursive: true});
@@ -469,6 +469,21 @@ test('automatic stereo entry carries the original allowance for visible refineme
   assert.equal(choose({splatBudget:35}),30,'the first feedback budget keeps the initial selection');
   assert.equal(choose({}),50,'steady-state tuning may fund all the front detail');
   assert.equal(choose({discountXrEntryRear:true,splatBudget:10}),20,'the stereo guard wins even with an undersized preset');
+});
+
+test('a lighter Aerial overview limits fresh-entry work until headset frame timing permits refinement',()=>{
+  const budget=750000,whole=90342,guarded=56862;
+  const opening=guardedXrEntryBudget(budget,whole,guarded);
+  assert.equal(opening,113724);
+  assert.equal(guardedXrEntryBudget(budget,699824,450000),500176);
+  assert.equal(guardedXrEntryBudget(10000,1000,800),9800);
+  assert.equal(guardedXrEntryBudget(budget,1000,800),50000);
+  assert.equal(guardedXrEntryBudget(40000,whole,guarded),40000);
+  const controller=new AdaptiveDetailController();
+  controller.reset(opening/budget);
+  for(let frame=0;frame<1000;frame++)controller.sample({time:frame*1000/90,frameMs:1000/90,
+    targetFps:90,eligible:true,immersive:true,minimumScale:guarded/budget});
+  assert.ok(controller.scale*budget>opening,'healthy frames can restore detail beyond the entry ceiling');
 });
 
 function foregroundFixture(boxes, counts) {

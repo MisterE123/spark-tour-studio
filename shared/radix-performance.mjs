@@ -60,11 +60,13 @@ export function radixAdaptiveXrEntryScale(settings){
  return settings?.adaptiveDetail?Math.min(1,750000/radixPerformanceSettings(settings).selectedSplatBudget):1;
 }
 
-/** Keep the opening budget's allowance for fine detail. Do not immediately
- * spend the cost of coarse ranges outside both eyes on extra upgrades.
- * The normal frame-rate controller takes over after this first selection. */
+/** Before the headset has reported its cadence, allow up to one extra visible
+ * coarse pass worth of refinement. The 50k minimum opening ceiling lets small
+ * scenes resolve immediately. After entry, frame timing governs refinement. */
 export function guardedXrEntryBudget(budget,whole,guarded){
- return Math.max(1,Math.min(budget,guarded+Math.max(0,budget-whole)));
+ const allowance=Math.max(0,budget-whole);
+ const openingCeiling=Math.max(50000,2*guarded);
+ return Math.max(1,Math.min(budget,guarded+allowance,openingCeiling));
 }
 
 const common=z.object({

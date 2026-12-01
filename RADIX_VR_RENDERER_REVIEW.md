@@ -6,6 +6,20 @@ The original review below follows the experimental branch through `2cc9702`. The
 
 ## Follow-up on the connected Quest 3
 
+### Fresh entry with the lighter Aerial overview
+
+The 8 m Aerial test asset has a 90,342-splat coarse tier. Automatic detail previously treated the difference between that cost and the preset ceiling as immediately affordable. On the Quest this requested over 715,000 splats before frame timing was available. The selector now admits limited refinement over the coarse ranges visible to either eye. Frame timing takes over after that first selection.
+
+We refreshed the same export and entered Aerial in Viewpoints three times on a wall-powered Quest 3. Each eight-second recording used Wi-Fi debugging, native WebGPU sorting, a 90 Hz display and 1,680 × 1,760 per eye. The headset rested on the desk. The middle run used the prior packaged viewer. The other two used the new viewer.
+
+| Run | Opening budget | Highest sampled draw | Fresh FPS after 2 s | First frame interval | First projection shader build, CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Candidate, first | 108,630 | 104,204 | 28.8 | 471 ms | 273 ms |
+| Prior viewer | 715,064 | 410,258 | 21.4 | 497 ms | 277 ms |
+| Candidate, repeat | 110,596 | 106,144 | 29.6 | 477 ms | 276 ms |
+
+The smaller opening request improved early frame delivery in these runs. The first projection shader build still took about 275 ms. The two candidate runs remained well below display cadence. Head movement, wearer comfort, sustained performance and the separate 16 m import still need testing. [Per-run evidence and capture IDs](test-output/quest-entry-wifi-comparison.json)
+
 The viewer already suspends its flat-window scene draw in VR. A live probe counted 60 immersive callbacks in 4.5 seconds, each with one stereo scene draw and one stereo overlay. There were zero acquisitions of a new image for the browser canvas. Both eyes used the tracked stereo camera. The wrist overlay and final color conversion contribute to the headset image. [Draw counts](test-output/renderer-fixes-immersion-draws.json)
 
 We tested fresh entry to Hungars Aerial in Viewpoints on Quest Browser using the original 699,824-splat coarse asset, native WebGPU sorting, a 90 Hz display and 1,680 × 1,760 per eye. The candidate retains resident coarse files for a turn, excludes leaf ranges safely outside both eyes from selection, and lets automatic detail follow the remaining coverage cost. In the common 3–14 second interval the original delivered 10.87 fresh frames/s with a median 675,892 splats shown. The candidate delivered 13.46 with 451,561 shown. The two physical starting poses differed and the candidate used a local relay. This single pair measures delivered cadence at these poses. It cannot establish a universal speedup or network load time. A separate desktop replay held the eye matrices identical. [Physical pair](test-output/renderer-fixes-quest-comparison.json) · [Matched desktop entries](test-output/radix-cold-entry-20261130/compare-exact.json)

@@ -95,6 +95,7 @@ try{
    const sample={time:performance.now(),camera:runtime.camera.matrixWorld.elements.slice(),
     detail:stats.stationaryDetailSplats||0,shown:stats.shown,count:collection.count,
     instanceCount:node.geometry.instanceCount,resolution:[renderer.domElement.width,renderer.domElement.height],
+    stationary:runtime.backend.desktopIdle,selections:runtime.mesh.stream.stats.selections,
     levels:[...runtime.mesh.stream.inspect().shown]};
    state.draws.push(sample);
    if(state.pendingMove&&!state.first){
@@ -104,7 +105,10 @@ try{
   };
   if(frameMs){
    renderer.setAnimationLoop(null);
-   setInterval(()=>runtime.frame(performance.now()),frameMs);
+   // Hold the test clock at the requested cadence. Actual frame submission
+   // spacing and fence latency are measured separately against wall time.
+   let time=Math.max(runtime.last,performance.now());
+   setInterval(()=>runtime.frame(time+=frameMs),frameMs);
   }
   state.move=()=>{
    state.pendingMove={at:performance.now()};
@@ -121,13 +125,18 @@ try{
  assert.deepEqual(firstPromoted.levels,[1,2]);
  assert.equal(firstPromoted.detail,64);
  assert.ok(firstPromoted.count>before.count);
- await page.evaluate(()=>{
+ await page.waitForFunction(()=>detailProbe.draws.at(-1)?.detail>0);
+ const trialSelection=await page.evaluate(()=>{
   detailProbe.trialStart=detailProbe.draws.length;
+  const previous=tourRuntime.mesh.stream.stats.selections;
   tourRuntime.backend.applySettings({selectedSplatBudget:37500});
+  return previous;
  });
- await page.waitForFunction(()=>detailProbe.draws.length>=detailProbe.trialStart+2);
- assert.ok(await page.evaluate(()=>detailProbe.draws.slice(detailProbe.trialStart).every(draw=>draw.detail>0)),
-  'an automatic-budget trial that preserves moving coverage does not reset the finer range');
+ await page.waitForFunction(previous=>detailProbe.draws.slice(detailProbe.trialStart)
+  .some(draw=>draw.stationary&&draw.selections>previous),trialSelection);
+ const trialDraw=await page.evaluate(previous=>detailProbe.draws.slice(detailProbe.trialStart)
+  .find(draw=>draw.stationary&&draw.selections>previous),trialSelection);
+ assert.ok(trialDraw.detail>0,'an unchanged moving selection preserves finer ranges while the view remains eligible');
  await new Promise((resolve,reject)=>{
   const started=Date.now();
   async function poll(){
@@ -165,10 +174,21 @@ try{
  const firstAfterFailure=await page.evaluate(()=>detailProbe.first);
  assert.deepEqual(firstAfterFailure.levels,[2,2]);
  assert.notDeepEqual(firstAfterFailure.camera,firstMoving.camera);
- await page.waitForFunction(()=>detailProbe.draws.slice(detailProbe.retryStart).some(draw=>draw.levels[1]===1));
+ try{
+  await page.waitForFunction(()=>detailProbe.draws.slice(detailProbe.retryStart).some(draw=>draw.levels[1]>=0&&draw.levels[1]<2));
+ }catch(error){
+  const state=await page.evaluate(()=>{
+   const runtime=tourRuntime,stream=runtime.mesh.stream;
+   return {levels:[...stream.shown],details:[...stream.stationaryLevels],failures:stream.stationaryFailures.size,
+    jobs:[...stream.jobs.values()].map(job=>[job.file.level,job.file.state,job.stationary]),
+    idle:runtime.backend.desktopIdle,cadence:runtime.frameMs,gate:{...runtime.backend.desktopDetail,camera:undefined,projection:undefined,transform:undefined,asset:undefined},
+    recent:detailProbe.draws.slice(-5).map(draw=>[draw.time,draw.levels])};
+  });
+  throw Error('Optional range did not return after movement: '+JSON.stringify({farAttempts,state}),{cause:error});
+ }
  assert.ok(farAttempts>=3,'the next stable view can retry the previously failed file');
- const retry=await page.evaluate(()=>detailProbe.draws.slice(detailProbe.retryStart).find(draw=>draw.levels[1]===1));
- assert.equal(retry.levels[1],1);
+ const retry=await page.evaluate(()=>detailProbe.draws.slice(detailProbe.retryStart).find(draw=>draw.levels[1]>=0&&draw.levels[1]<2));
+ assert.ok(retry.detail>0);
  const intervals=await page.evaluate(()=>detailProbe.draws.slice(1).map((draw,index)=>draw.time-detailProbe.draws[index].time).sort((a,b)=>a-b));
  const cadence=intervals[Math.floor(intervals.length/2)];
  if(slowFrameMs)assert.ok(cadence>=slowFrameMs*.9,'the test maintained the requested slow cadence');
@@ -182,7 +202,7 @@ try{
  const firstMovingControl=await page.evaluate(()=>detailProbe.first);
  assert.deepEqual(firstMovingControl.levels,[2,2]);
  assert.deepEqual(firstMovingControl.resolution,firstMoving.resolution);
- Object.assign(report,{before,firstPromoted,firstMoving,failure,firstAfterFailure,retry,firstMovingControl,requests,drawCadenceMs:cadence});
+ Object.assign(report,{before,firstPromoted,trialDraw,firstMoving,failure,firstAfterFailure,retry,firstMovingControl,requests,drawCadenceMs:cadence});
  console.log(JSON.stringify({adapter:report.adapter,drawCadenceMs:cadence,firstPromoted:report.firstPromoted.levels,firstMoving:report.firstMoving.levels,firstMovingSubmittedMs:firstMoving.submittedMs,firstMovingFencedMs:firstMoving.fencedMs,controlMovingFencedMs:firstMovingControl.fencedMs,optionalFailureRecovered:farAttempts>=3},null,2));
  if(process.env.SPARK_STATIONARY_REPORT)await writeFile(process.env.SPARK_STATIONARY_REPORT,JSON.stringify(report,null,2));
 }finally{

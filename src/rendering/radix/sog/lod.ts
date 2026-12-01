@@ -72,6 +72,8 @@ export interface LodSettings {
   discountXrEntryRear?: boolean;
   // Prioritize upgrades toward the view when eligible detail exceeds the budget.
   viewPriority?: boolean;
+  // Prefer broad nearby surfaces during free-navigation stereo budget fits.
+  preferNearbySurfaces?: boolean;
   budgetMode: BudgetMode;
   // Levels coarser than the selected one a leaf may show while the
   // selected one loads (the finest resident in that window; 0: the
@@ -444,6 +446,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
       const inStereoView = stereoPriority && (near || xrFocus) && !stereoPriority.outside(bounds, b, 0);
       const focus = inStereoView ? xrFocus : undefined;
       let rankDistance = cameraPriorityDistance(bounds, b, eye, forward, nearest, penalty, !!stereoPriority || !!monoVisible, focus) * fov;
+      let broadStereoRank = Infinity;
       if (monoVisible || near && inStereoView) {
         // A floor or wall can fill the close viewport while its loose box center
         // points sideways or behind the head. Give that foreground extent a
@@ -452,12 +455,26 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
         const cy = (bounds[b + 1] + bounds[b + 4]) / 2 - eye.y;
         const cz = (bounds[b + 2] + bounds[b + 5]) / 2 - eye.z;
         const centerDistance = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        rankDistance = Math.min(rankDistance, .7 * Math.max(nearest, .15 * centerDistance) * fov);
+        const extentDistance = Math.max(nearest, .15 * centerDistance) * fov;
+        rankDistance = Math.min(rankDistance, .7 * extentDistance);
+        if (focus && s.preferNearbySurfaces && s.baseDistance > 0) {
+          // Broad, nearby regions can fill part of either eye even when their
+          // centers are far from the head ray. Give them more weight during
+          // the stereo budget fit. Fade out for distant or thin boxes, where
+          // the original foreground weight is a better estimate.
+          const shortestExtent = Math.min(bounds[b + 3] - bounds[b], bounds[b + 4] - bounds[b + 1], bounds[b + 5] - bounds[b + 2]);
+          const relativeExtent = shortestExtent * fov / s.baseDistance;
+          const relativeNear = nearest * fov / s.baseDistance;
+          const breadth = Math.max(0, Math.min(1, (relativeExtent - .20) / .22));
+          const proximity = Math.max(0, Math.min(1, (1.55 - relativeNear) / .36));
+          broadStereoRank = (.7 - .43 * breadth * proximity) * extentDistance;
+        }
       }
-      d[leaf] = rankDistance; // The pager uses the same priority for comparable pending files.
+      d[leaf] = rankDistance; // Keep pager priority independent of the stereo budget fit.
       if (focus) {
         // Concentrate competing stereo upgrades near the head ray. The budget
         // fit uses this rank only when the requested ranges do not all fit.
+        rankDistance = Math.min(rankDistance, broadStereoRank);
         const weight = Math.exp(-.5 * focus.slopeSq / (XR_FOCUS_WIDTH * XR_FOCUS_WIDTH));
         rankDistance = Math.min(rankDistance, Math.max(focus.minDepth * fov, rankDistance * (1 - XR_FOCUS_STRENGTH * weight)));
       }

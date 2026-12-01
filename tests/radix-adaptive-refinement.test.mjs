@@ -586,6 +586,43 @@ test('under immersive pressure a close floor spanning the view gains detail whil
   assert.deepEqual(select(budget,undefined,desktop),select(budget,coverageOnly,desktop));
 });
 
+test('a tight stereo budget refines broad nearby surfaces on both sides of the view',()=>{
+  const tree=xrTree({
+    center:[[-1,-1,-14],[1,1,-12]],
+    leftWall:[[-13,-4,-13],[-7,4,-7]],
+    rightWall:[[7,-4,-13],[13,4,-7]],
+    background:[[2,-4,-23],[11,4,-17]],
+    rear:[[-3,-3,10],[3,3,15]],
+  },{
+    center:[120,40,8],leftWall:[150,40,8],rightWall:[150,40,8],
+    background:[150,72,8],rear:[120,40,8],
+  });
+  const stereo=new StereoCoverage();
+  stereo.update(stereoEyes(90,1),new THREE.Matrix4());
+  const settings={...defaultLodSettings(false),baseDistance:25,splatBudget:128,
+    viewPriority:true,preferNearbySurfaces:true,coverage:{mode:'guarded-view'}};
+  const select=(overrides={})=>{
+    const levels=new Int8Array(tree.leaves),stats={};
+    const count=selectLevels(tree,new THREE.Vector3(),new THREE.Vector3(0,0,-1),{...settings,...overrides},
+      levels,new Float32Array(tree.leaves),2.4,.35,undefined,stereo,stats);
+    return {count,guarded:stats.guardedCoverageSplats,
+      levels:['center','leftWall','rightWall','background','rear'].map(id=>levels[xrLeaf(tree,id)])};
+  };
+
+  const pressured=select();
+  assert.equal(pressured.count,128);
+  assert.equal(pressured.guarded,32);
+  assert.deepEqual(pressured.levels,[1,1,1,2,-1],
+    'both nearer wall regions gain the medium level while the center and guarded coverage are retained');
+  const previous={count:128,guarded:32,levels:[1,2,2,1,-1]};
+  assert.deepEqual(select({preferNearbySurfaces:undefined}),previous,'the optional preference defaults to the original selector');
+  assert.deepEqual(select({preferNearbySurfaces:false}),previous,'Viewpoints leaves retain their original selection');
+  assert.deepEqual(select({splatBudget:32}),{count:32,guarded:32,levels:[2,2,2,2,-1]});
+  assert.deepEqual(select({rangeMin:2}),{count:32,guarded:32,levels:[2,2,2,2,-1]});
+  assert.deepEqual(select({splatBudget:600}),{count:412,guarded:32,levels:[1,0,0,1,-1]},
+    'affordable authored selections still follow the distance caps');
+});
+
 test('mono foreground detail follows the viewport in portrait, landscape and a modest roll',()=>{
   const boxes={bevel:[[-2,-1.03,-1.62],[1.3,-.75,3.2]],face:[[-.4,-.28,-2.02],[.44,.65,-1.72]],
     middle:[[1.1,-.2,-3.2],[1.7,.68,-2.7]],upper:[[.55,.4,-4],[1.2,1.8,-2.5]],

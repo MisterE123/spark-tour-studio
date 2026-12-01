@@ -93,7 +93,12 @@ export class TourRuntime {
  private preferredMode?:Mode;
  private movementMode:Mode='jumps';
  get mode(){return this.movementMode;}
- set mode(mode:Mode){if(mode===this.movementMode)return;this.movementMode=mode;this.clearBubbleOcclusion();}
+ set mode(mode:Mode){
+  if(mode===this.movementMode)return;
+  const changesDetailPriority=(mode==='jumps')!==(this.movementMode==='jumps');
+  this.movementMode=mode;this.clearBubbleOcclusion();
+  if(changesDetailPriority&&this.renderer?.xr.isPresenting)this.syncAdaptiveSettings(true,true);
+ }
  // The room's forward direction is independent of the authored tour heading.
  private xrLocalYaw?:number;
  private requestedXRExit=false;
@@ -536,7 +541,7 @@ export class TourRuntime {
   if(settingsChanged||scale!==this.appliedAdaptiveScale){
    const settings=radixRenderSettings(this.performanceSettings,scale,immersive);
    if(settings.coverage.mode!=='guarded-view')this.discountXrEntryRear=false;
-   this.backend.applySettings({...settings,discountXrEntryRear:this.discountXrEntryRear});
+   this.backend.applySettings({...settings,discountXrEntryRear:this.discountXrEntryRear,preferNearbySurfaces:immersive&&this.mode!=='jumps'});
    this.appliedAdaptiveScale=scale;
   }
  }

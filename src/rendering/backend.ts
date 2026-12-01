@@ -7,6 +7,7 @@ export interface RadixRenderSettings {
  selectedSplatBudget:number;residentSplatBudget:number;
  coverage:RadixCoveragePolicy;
  discountXrEntryRear?:boolean;
+ preferNearbySurfaces?:boolean;
  lodBaseDistance:number;lodMultiplier:number;lodBehindPenalty:number;lodUnderfill:number;
  lodRangeMin:number;lodRangeMax:number;lodBudgetMode:'limit'|'target';lodUpdateDistance:number;lodUpdateAngle:number;viewPriority:boolean;
  maxShDegree:number;minAlpha:number;maxStdDev:number;minPixelRadius:number;maxPixelRadius:number;minContribution:number;blurAmount:number;preBlurAmount:number;sortGuard:number;

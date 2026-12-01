@@ -106,6 +106,7 @@ class RadixAsset extends SplatAssetGroup {
   const coverageChanged=this.lod.coverage.mode!==settings.coverage.mode||this.lod.rangeMin!==settings.lodRangeMin||this.lod.rangeMax!==settings.lodRangeMax;
   this.ownSettings={...settings};this.updateDistances();
   this.lod.discountXrEntryRear=settings.discountXrEntryRear;
+  this.lod.preferNearbySurfaces=settings.preferNearbySurfaces;
   Object.assign(this.lod,{splatBudget:settings.selectedSplatBudget,coverage:settings.coverage,viewPriority:settings.viewPriority,residentBudget:settings.residentSplatBudget,multiplier:settings.lodMultiplier,behindPenalty:settings.lodBehindPenalty,underfillLimit:settings.lodUnderfill,rangeMin:settings.lodRangeMin,rangeMax:settings.lodRangeMax,budgetMode:settings.lodBudgetMode,updateAngle:settings.lodUpdateAngle});
   if(this.stream){
    const tree=this.stream.tree;

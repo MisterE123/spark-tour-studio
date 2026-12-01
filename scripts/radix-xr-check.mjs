@@ -242,6 +242,48 @@ try{
    }
   }
  }
+ report.navigationDetail=await page.evaluate(async()=>{
+  const r=test.runtime,stream=r.mesh.stream,preset=r.basePerformanceSettings;
+  r.applyPerformance({...preset,adaptiveDetail:true});
+  const reselect=async()=>{
+   const before=stream.stats.selections,deadline=performance.now()+10000;
+   while(performance.now()<deadline){
+    test.tick();
+    if(stream.stats.selections>before)return;
+    await new Promise(resolve=>setTimeout(resolve,10));
+   }
+   throw Error('Timed out waiting for LoD reselection at a fixed camera pose: '+JSON.stringify({
+    pause:stream.paused,dirty:stream.dirty,clock:test.time,last:stream.selectedAt,
+    sort:r.backend.node.sortMode,applied:r.backend.node.view?.order?.collection===r.backend.node.collection,
+    collection:r.backend.node.collection.count,loading:r.loading,ready:r.ready,
+   }));
+  };
+  r.adaptiveDetail.reset(.4);r.syncAdaptiveSettings();
+  await reselect();
+  const position=r.rig.position.clone(),rotation=r.rig.quaternion.clone();
+  const snapshot=()=>({mode:r.mode,preferred:stream.settings.preferNearbySurfaces,scale:r.adaptiveDetailScale,
+   budget:stream.settings.splatBudget,selections:stream.stats.selections,levels:Array.from(stream.desired),
+   head:r.backend.head.matrixWorld.elements.slice()});
+  const fixedHead=r.backend.head.matrixWorld.clone(),rows=[snapshot()];
+  try{
+   for(const mode of ['fly','explore','jumps']){
+    r.setMode(mode);await r.modeTransition;
+    // Isolate renderer invalidation from the relocation built into mode changes.
+    r.rig.position.copy(position);r.rig.quaternion.copy(rotation);r.flight=undefined;r.blocked=true;
+    if(mode!=='explore')await reselect();
+    else test.tick();
+    const next=snapshot();
+    next.cameraError=Math.max(...next.head.map((n,i)=>Math.abs(n-fixedHead.elements[i])));
+    rows.push(next);
+   }
+   return rows;
+  }finally{r.blocked=false;r.applyPerformance(preset);}
+ });
+ assert.deepEqual(report.navigationDetail.map(row=>[row.mode,row.preferred]),[['jumps',false],['fly',true],['explore',true],['jumps',false]]);
+ const [initialDetail,droneDetail,walkDetail,namedDetail]=report.navigationDetail;
+ assert.ok([droneDetail,walkDetail,namedDetail].every(row=>row.cameraError<1e-8&&row.scale===initialDetail.scale&&row.budget===initialDetail.budget),'mode policy changes preserve the live budget at the same tracked pose');
+ assert.ok(droneDetail.selections>initialDetail.selections&&namedDetail.selections>walkDetail.selections,'the policy change invalidates selection even when the pose is unchanged');
+ assert.deepEqual(namedDetail.levels,initialDetail.levels,'reentering Viewpoints restores the original ranges');
  await progress('Switching SOG scenes without changing the XR session');await page.evaluate(()=>test.change('b'));await pump(()=>test.changeDone&&test.runtime.ready,'second SOG first draw');const changed=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));report.changed=changed;assert.equal(changed.snapshot.scene,'b');assert.ok(Object.values(changed.snapshot.identities).every(Boolean));assert.equal(changed.snapshot.views,1);assert.ok(changed.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2));
  await progress('Recovering a failed destination inside the same session');await page.evaluate(()=>test.change('bad'));await pump(()=>test.changeDone&&!test.runtime.loading,'failed destination');const failed=await page.evaluate(()=>test.snapshot());report.failed=failed;assert.ok(failed.statuses.some(value=>value.error&&/404/.test(value.text)));assert.ok(Object.values(failed.identities).every(Boolean));await page.evaluate(()=>test.change('a'));await pump(()=>test.changeDone&&test.runtime.ready,'recovered SOG');report.recovered=await page.evaluate(()=>test.snapshot());assert.ok(Object.values(report.recovered.identities).every(Boolean));
  await progress('Retaining Walk during transformed scene and VR-scale changes');await page.evaluate(()=>test.mode('explore'));await pump(()=>test.modeDone&&!test.runtime.preparingMode,'walk before scaled scene');await page.evaluate(()=>test.change('b'));await pump(()=>test.changeDone&&test.runtime.ready,'scaled walking scene');report.scaledWalk=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));assert.equal(report.scaledWalk.snapshot.mode,'explore');assert.ok(report.scaledWalk.snapshot.world&&report.scaledWalk.snapshot.body);assert.ok(Object.values(report.scaledWalk.snapshot.identities).every(Boolean));assert.ok(report.scaledWalk.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2&&row.eyes.every(eye=>Math.abs(eye.determinant-1)<1e-6)));

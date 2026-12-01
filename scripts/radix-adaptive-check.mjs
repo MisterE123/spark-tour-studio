@@ -99,7 +99,13 @@ runtime.adaptiveDetail.sample=input=>{
  return sampleDetail(input);
 };
 state.snapshot=()=>({observedTargetFps:state.observedTargetFps,ready:runtime.ready,scale:runtime.adaptiveDetailScale,backend:runtime.backend.stats.backend,settings:runtime.backend.settings,budget:runtime.mesh?.stream?.settings.splatBudget,selected:runtime.backend.stats.selected,shown:runtime.backend.stats.shown,loading:runtime.backend.stats.loading,phase:runtime.mesh?.stats.phase,base:runtime.basePerformanceSettings,effective:runtime.performanceSettings,quality:runtime.quality,session:runtime.renderer.xr.getSession()===state.sessions[0],manager:runtime.renderer.xr.constructor.name,eyes:runtime.renderer.xr.getCamera().cameras.length,xrIdentity:state.xrRefs?{renderer:runtime.renderer===state.xrRefs.renderer,camera:runtime.camera===state.xrRefs.camera,rig:runtime.rig===state.xrRefs.rig,manager:runtime.renderer.xr===state.xrRefs.manager}:undefined,menuOpen:runtime.menuOpen,contentOpen:!!runtime.currentPage,sort:{applied:runtime.backend.node.view?.order?.collection===runtime.backend.node.collection,collection:runtime.backend.node.collection.count,order:runtime.backend.node.view?.order?.collection.count,visible:runtime.backend.node.view?.order?.visible,autoSorting:runtime.backend.node.view?.autoSorting,pending:runtime.backend.node.view?.pending?.size,instances:runtime.backend.node.geometry.instanceCount,preparedAt:runtime.backend.node.preparedAt,renderCalls:runtime.renderer.info.render.calls,drawCalls:runtime.renderer.info.render.drawCalls},controller:{average:runtime.adaptiveDetail.average,settledSince:runtime.adaptiveDetail.settledSince,lastTime:runtime.adaptiveDetail.lastTime,context:runtime.adaptiveDetail.context}});
-state.halt=()=>{runtime.renderer.setAnimationLoop(null);state.time=performance.now();runtime.last=state.time;};
+state.alignClock=()=>{
+ runtime.last=state.time;
+ // Explicit clock jumps already account for elapsed time in feedback.
+ // Keep the desktop draw clock aligned so settle() does not count it again.
+ if(!runtime.renderer.xr.isPresenting)runtime.lastDesktopDraw=state.time;
+};
+state.halt=()=>{runtime.renderer.setAnimationLoop(null);state.time=performance.now();state.alignClock();};
 state.tick=async(duration,fps)=>{
  const step=1000/fps,frames=Math.ceil(duration/step),before=runtime.adaptiveDetailScale;
  for(let i=0;i<frames;i++){
@@ -124,7 +130,7 @@ state.settle=async()=>{
 };
 state.feedback=async(duration,fps,fadeEvery=0)=>{
  const start=state.time;while(state.time-start<duration){const step=1000/(typeof fps==='function'?fps(runtime.adaptiveDetailScale):fps);state.time+=step;const opacity=fadeEvery&&(state.time-start)%fadeEvery<220?.95:0;runtime.updateAdaptivePerformance(state.time,step,runtime.renderer.xr.isPresenting,runtime.xrInputSuspended,opacity);}
- if(!runtime.renderer.xr.isPresenting)runtime.last=state.time;
+ if(!runtime.renderer.xr.isPresenting)state.alignClock();
  return state.settle();
 };
 state.feedbackMisses=async(duration,period)=>{
@@ -163,7 +169,7 @@ state.opposedPixels=async()=>{
  });
 };
 state.startXR=async()=>{runtime.renderer.backend.makeXRCompatible=async()=>{};runtime.renderer.setAnimationLoop((time,frame)=>runtime.frame(time,frame));await runtime.enterXR();state.xrRefs={renderer:runtime.renderer,camera:runtime.camera,rig:runtime.rig,manager:runtime.renderer.xr};const before=state.time;state.time=Math.max(state.time,performance.now());if(state.time<before||state.time<(runtime.mesh?.stream?.selectedAt||0))throw Error('The isolated cadence clock must remain monotonic across XR entry');runtime.last=state.time;};
-state.reset=patch=>{runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());runtime.last=state.time;};
+state.reset=patch=>{runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());state.alignClock();};
 state.ready=true;
 `);
 await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.worker':'src/navigation.worker.ts','paged-physics.worker':'src/paged-physics.worker.ts'},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'isolated-urls',setup(builder){

@@ -100,6 +100,7 @@ try{
   // renderer, pager and Walk physics for the ensuing camera motion and draws.
   for(let i=0;i<1200;i++){const frameMs=cadence();probe.time+=frameMs;r.updateAdaptivePerformance(probe.time,frameMs,false,false,0);}
   r.last=probe.time;
+   r.lastDesktopDraw=probe.time;
  });
  async function until(label,condition,arg){
   const deadline=Date.now()+30000;

@@ -517,11 +517,10 @@ export class TourRuntime {
   this.adaptiveRefresh.interrupt();
   this.framePerformance.pause();
   this.adaptiveDetail.interrupt();
-  this.syncAdaptiveSettings(this.renderer.xr.isPresenting);
+  this.syncAdaptiveSettings();
  }
- private syncAdaptiveSettings(immersive:boolean,settingsChanged=false){
+ private syncAdaptiveSettings(immersive=this.renderer.xr.isPresenting,settingsChanged=false){
   const scale=this.adaptiveDetail.scale;
-  this.backend.xrViewport?.setScale(immersive&&this.performanceSettings.adaptiveDetail?this.adaptiveDetail.viewportScale:1);
   if(settingsChanged||scale!==this.appliedAdaptiveScale){
    this.backend.applySettings(radixRenderSettings(this.performanceSettings,scale,immersive));
    this.appliedAdaptiveScale=scale;
@@ -539,15 +538,12 @@ export class TourRuntime {
   // Changing the display cadence in this session must keep the eye size
   // and geometry that made that cadence sustainable.
   const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
-  // A smaller authored framebuffer should not be multiplied down below the
-  // quarter-native resolution measured on Quest. The XR session owns its layer size.
-  const minimumViewportScale=xr&&this.backend.xrViewport?.supported?Math.min(1,Math.max(.25,.25/this.renderer.xr.getFramebufferScaleFactor())):1;
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,minimumViewportScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown,holdRecovery:xr&&this.adaptiveRefresh.reduced});
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,immersive:xr,context,shownSplats:xr?undefined:this.backend.stats.shown,holdRecovery:xr&&this.adaptiveRefresh.reduced});
   if(xr){
-   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=minimumScale+1e-6&&this.adaptiveDetail.viewportScale<=minimumViewportScale+1e-6;
+   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=minimumScale+1e-6;
    this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});
   }
-  this.syncAdaptiveSettings(xr);
+  this.syncAdaptiveSettings();
  }
  setQuality(q:number){const settings=radixPerformanceSettings(this.performanceBase),factor=THREE.MathUtils.clamp(q,.25,2);this.applyPerformance({...this.performanceBase,radix:{...settings,selectedSplatBudget:Math.max(50000,Math.min(settings.residentSplatBudget,Math.round(settings.selectedSplatBudget*factor/this.quality)))}});this.quality=factor;}
  setTouch(x:number,y:number){if(Math.abs(x)+Math.abs(y)>.01)this.navigator?.takeControl();this.touch.set(THREE.MathUtils.clamp(x,-1,1),THREE.MathUtils.clamp(y,-1,1));}

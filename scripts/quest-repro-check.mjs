@@ -78,13 +78,6 @@ try {
   if(r.active.id!==scene.id)await r.selectScene(scene.id);
   if(r.mode!=='jumps')await r.setMode('jumps');
  });
- if(fullEyes)await page.evaluate(()=>{
-  const r=window.tourRuntime,viewport=r.backend.xrViewport;
-  if(!viewport)throw Error('Missing XR viewport control');
-  viewport.setScale(1);
-  r.backend.xrViewport={supported:false,setScale:()=>viewport.setScale(1)};
-  window.questRestoreViewport=()=>{r.backend.xrViewport=viewport;};
- });
  if(deskTurn)await page.evaluate(()=>{
   const r=window.tourRuntime,frame=r.frame;let prior,start;
   r.frame=function(time,xr){
@@ -140,7 +133,7 @@ try {
    const texture=xr._xrRenderTarget && r.renderer.backend.get(xr._xrRenderTarget.texture).texture;
    return {at:Date.now(), backend:r.backend.stats.backend,visibility:xr.getSession()?.visibilityState,mode:r.mode,scene:r.active?.name,
     position:r.rig.position.toArray(),rotation:r.rig.quaternion.toArray(),shown:r.backend.stats.shown,
-    refresh:xr.getSession()?.frameRate,adaptiveScale:r.adaptiveDetail.scale,viewportScale:r.adaptiveDetail.viewportScale,reducedRefresh:r.adaptiveRefresh?.reduced,
+    refresh:xr.getSession()?.frameRate,adaptiveScale:r.adaptiveDetail.scale,reducedRefresh:r.adaptiveRefresh?.reduced,
     loading:r.backend.stats.loading,frameMs:r.frameMs,textureUsage:texture?.usage,eyeWidths:xr.getCamera().cameras.map(c=>c.viewport.z),
     images:window.__questImageProbe?.snapshot().rows.filter(i=>i.frame>lastImage && i.status!=='pending'),
     burst:window.__questBurst?.progress(),frames:window.__questPoseProbe.snapshot().frames.filter(f=>f.timeMs>last)};
@@ -159,6 +152,5 @@ try {
   if(flight)window.tourRuntime?.setTouch(0,0);
   window.__questBurst?.uninstall();window.__questImageProbe?.uninstall();window.__questPoseProbe?.uninstall();
   window.questUndoDeskTurn?.();delete window.questUndoDeskTurn;
-  window.questRestoreViewport?.();delete window.questRestoreViewport;
  },flight).catch(error=>console.warn('Probe cleanup unavailable:',error.message));}finally{await browser.close();}
 }

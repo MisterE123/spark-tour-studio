@@ -52,7 +52,7 @@ export function RadixPerformanceControls({value,onChange,lockedRadixKeys=[]}:{va
  return <div className="performance-controls" data-renderer="radix">
   <InspectorSection title="Automatic adjustment" icon="tune" defaultOpen>
    <label className="check"><input type="checkbox" checked={value.adaptiveDetail??false} onChange={event=>{if(event.target.checked)publish({...value,adaptiveDetail:true,adaptiveTargetFps:value.adaptiveTargetFps??60});else{const {adaptiveDetail,adaptiveTargetFps,...manual}=value;publish(manual);}}}/>Automatically adjust detail for smoother movement</label>
-   <p className="muted">When frames stay slow, the viewer tries a lower splat budget. In VR it can also reduce eye resolution and choose a headset refresh rate the scene can sustain. Turning this off restores the headset’s original rate.</p>
+   <p className="muted">When frames stay slow, the viewer tries a lower splat budget. VR keeps the session eye resolution and can choose a headset refresh rate the scene can sustain. Turning this off restores the headset’s original rate.</p>
    <label className="field"><span>Target frame rate</span><input aria-label="Target frame rate" type="number" min="30" max="60" step="5" disabled={!value.adaptiveDetail} value={value.adaptiveTargetFps??60} onChange={event=>{if(!event.target.value)return;publish({...value,adaptiveTargetFps:Number(event.target.value)});}}/><small className="muted">Desktop goal. VR follows the active headset refresh rate.</small></label>
   </InspectorSection>
   <InspectorSection title="Resolution & color" icon="tune" defaultOpen>{common(['pixelRatio','maxSh'])}</InspectorSection>

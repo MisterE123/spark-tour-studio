@@ -58,12 +58,14 @@ export async function checkXRViewport(page) {
    // the same node/renderer that actually draw each eye above.
    splats.visible=true;
    runtime.applyPerformance({...settings,adaptiveDetail:true});
-   for(let i=0;i<200&&acceptedScale===1;i++){
+   const entryScale=runtime.adaptiveDetailScale;
+   for(let i=0;i<200;i++){
     window.test.time+=86;
     window.test.tick();
     if(i%20===19)await runtime.renderer.backend.device.queue.onSubmittedWorkDone();
    }
-   if(acceptedScale>=1)throw Error('Sustained low XR cadence did not reach the active eye viewport');
+   if(runtime.adaptiveDetailScale>=entryScale)throw Error('Sustained overload must reduce splat detail');
+   if(acceptedScale!==1||requests.length!==restoredAt)throw Error('Automatic detail changed the native eye viewport');
    runtime.applyPerformance({...settings,adaptiveDetail:false});
    window.test.tick();
    if(acceptedScale!==1)throw Error('Disabling automatic detail must restore eye resolution within the session');

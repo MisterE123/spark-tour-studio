@@ -3,6 +3,7 @@ import type {TourRuntime} from './runtime';import {loadTourRuntime} from './runt
 import {blankProject,newScene,validateProject,renderPage,ProjectSchema,HostingSchema} from '../shared/project.mjs';
 import {renderRichText,resolveRichReference,resolveContentResource,normalizeContentReference} from '../shared/rich-text.mjs';
 import {Icon,IconButton,type IconName} from './icons';
+import {ObjectInspectorView} from './object-inspector-view';
 import './style.css';
 import './rich-text.css';
 import './runtime-startup.css';
@@ -15,22 +16,22 @@ export function Stage({onReady,onError,retryKey=0}:{onReady:(r:TourRuntime|null)
  const host=useRef<HTMLDivElement>(null),callbacks=useRef({onReady,onError});callbacks.current={onReady,onError};
  const [error,setError]=useState(''),[preparing,setPreparing]=useState(true),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
-  let canceled=false,started=false,runtime:TourRuntime|undefined,afterPaint:ReturnType<typeof setTimeout>|undefined;
+  const preparation=new AbortController();let canceled=false,started=false,runtime:TourRuntime|undefined,afterPaint:ReturnType<typeof setTimeout>|undefined;
   setError('');setPreparing(true);callbacks.current.onError?.('');callbacks.current.onReady(null);
   const warm=()=>{
    if(canceled||started)return;started=true;clearTimeout(fallback);
-   void loadTourRuntime().then(({TourRuntime})=>{
+   void loadTourRuntime().then(async({TourRuntime})=>{
     if(canceled||!host.current)return;
-    runtime=new TourRuntime(host.current);setPreparing(false);callbacks.current.onReady(runtime);
+    const created=await TourRuntime.create(host.current,preparation.signal);if(canceled){created.dispose();return;}runtime=created;setPreparing(false);callbacks.current.onReady(runtime);
    }).catch(error=>{
     if(canceled)return;runtime?.dispose();runtime=undefined;callbacks.current.onReady(null);
     const message=String(error);setError(message);setPreparing(false);callbacks.current.onError?.(message);
    });
   };
   // React's title/config effects run immediately. Yield a visible frame before
-  // evaluating Spark or allocating a GPU context; hidden windows still warm up.
+  // evaluating the renderer or allocating a GPU context; hidden windows still warm up.
   const frame=requestAnimationFrame(()=>{afterPaint=setTimeout(warm,0);}),fallback=setTimeout(warm,100);
-  return()=>{canceled=true;cancelAnimationFrame(frame);clearTimeout(afterPaint);clearTimeout(fallback);runtime?.dispose();callbacks.current.onReady(null);};
+  return()=>{canceled=true;preparation.abort();cancelAnimationFrame(frame);clearTimeout(afterPaint);clearTimeout(fallback);runtime?.dispose();callbacks.current.onReady(null);};
  },[retryKey,attempt]);
  return <div className="stage" data-guide="scene" ref={host}>{!onError&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:'Preparing 3D viewer…'}</div>}</div>;
 }
@@ -45,7 +46,7 @@ export function ControlHints({mode,touch=false}:{mode:Mode;touch?:boolean}){retu
  {!touch&&mode!=='jumps'&&<ControlHint icon="open_with" title="Pan" keys="Right drag">Slide the view sideways or vertically.</ControlHint>}
  <ControlHint icon="chat_info" title="Open a story">{touch?'Tap':'Click'} a bubble. Scroll inside to see the full story.</ControlHint>
  </div>;}
-export function ControlsHelp(){return <div className="controls-reference"><h3><Icon name="visibility"/>Look & select</h3><ControlHints mode="fly"/><h3><Icon name="directions_walk"/>Walking</h3><p><kbd>Space / E</kbd>Jump <kbd>Shift / Q</kbd>Crouch. Click the ground to walk; <kbd>Esc</kbd> or movement keys stop the route.</p><h3><Icon name="head_mounted_device"/>Headsets & touch</h3><div className="control-hints"><ControlHint icon="open_with" title="Touch">Drag the scene to look; use the movement pad and height buttons.</ControlHint><ControlHint icon="head_mounted_device" title="VR trigger">Hold to aim; release to teleport or select a bubble.</ControlHint><ControlHint icon="menu" title="VR grip">Open or close the tour menu.</ControlHint><ControlHint icon="drone" title="VR drone">One thumbstick moves; the other lifts and turns.</ControlHint></div></div>;}
+export function ControlsHelp(){return <div className="controls-reference"><h3><Icon name="visibility"/>Look & select</h3><ControlHints mode="fly"/><h3><Icon name="directions_walk"/>Walking</h3><p><kbd>Space / E</kbd>Jump <kbd>Shift / Q</kbd>Crouch. Click the ground to walk; <kbd>Esc</kbd> or movement keys stop the route.</p><h3><Icon name="head_mounted_device"/>Headsets & touch</h3><div className="control-hints"><ControlHint icon="open_with" title="Touch">Drag the scene to look; use the movement pad and height buttons.</ControlHint><ControlHint icon="head_mounted_device" title="VR trigger">Hold to aim; release to teleport or select a bubble.</ControlHint><ControlHint icon="menu" title="VR grip">Open the menu on your left hand. Aim at an open page with your right controller and use its thumbstick to scroll.</ControlHint><ControlHint icon="drone" title="VR drone">One thumbstick moves; the other lifts and turns.</ControlHint></div></div>;}
 export function useMobileControls(){const [choice,setChoice]=useState(()=>{try{return localStorage.getItem('spark-mobile-controls')||'auto';}catch{return 'auto';}}),[detected,setDetected]=useState(()=>matchMedia('(any-pointer: coarse)').matches||navigator.maxTouchPoints>0);useEffect(()=>{const query=matchMedia('(any-pointer: coarse)'),update=()=>setDetected(query.matches||navigator.maxTouchPoints>0);query.addEventListener('change',update);return()=>query.removeEventListener('change',update);},[]);return {choice,enabled:choice==='on'||choice==='auto'&&detected,setChoice:(value:string)=>{setChoice(value);try{localStorage.setItem('spark-mobile-controls',value);}catch{}}};}
 export function MobileControlSetting({value,onChange}:{value:string;onChange:(value:string)=>void}){return <Field label="Mobile controls"><select aria-label="Mobile controls" value={value} onChange={e=>onChange(e.target.value)}><option value="auto">Automatic</option><option value="on">Always show</option><option value="off">Hide</option></select></Field>;}
 function TouchAction({label,down,up}:{label:string;down:()=>void;up:()=>void}){return <button aria-label={label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);down();}} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>{label}</button>;}
@@ -78,12 +79,20 @@ export function ContentModal({page,base,onClose,runtime}:{page:Page;base:string;
   return()=>{document.removeEventListener('keydown',key,true);document.removeEventListener('focusin',retainFocus);if(opener?.isConnected)opener.focus({preventScroll:true});};
  },[page.id]);
  useEffect(()=>{if(runtime)runtime.blocked=true;const listen=(e:MessageEvent)=>{if(e.source!==frame.current?.contentWindow)return;const data=e.data;if(!data||data.type!=='spark-tour-action')return;if(data.action==='close')close.current();else if(data.action==='scene'){const scene=runtime?.project?.scenes.find(s=>s.id===data.sceneId);if(scene&&(data.viewpointId===undefined||typeof data.viewpointId==='string'&&scene.viewpoints.some(v=>v.id===data.viewpointId))){void runtime?.selectScene(scene.id,data.viewpointId);close.current();}}else if(data.action==='viewpoint'&&runtime?.active?.viewpoints.some(v=>v.id===data.viewpointId)){runtime.jump(data.viewpointId);close.current();}};window.addEventListener('message',listen);return()=>{window.removeEventListener('message',listen);if(runtime){runtime.blocked=false;if(!runtime.renderer.xr.isPresenting)runtime.closeContent(page.id);}};},[page,runtime]);
- const custom=resolveContentResource(page.html,base);
- return <div className="modal-shade"><section ref={dialog} tabIndex={-1} className="content-modal" role="dialog" aria-modal="true" aria-label={page.title}><header><h2>{page.title}</h2><IconButton icon="close" label="Close content" onClick={onClose}>Close</IconButton></header>{custom?<iframe className="custom-content-frame" ref={frame} title={page.title} sandbox="allow-scripts allow-forms allow-popups" src={custom}/>:<div className="content-body" role="region" aria-label="Story content" tabIndex={0}>{page.blocks.map((block,index)=>{
+ const custom=resolveContentResource(page.html,base),inspect=page.objectSog!==undefined;
+ const links=inspect&&!!page.sceneLinks?.length&&<nav className="object-inspector-links" aria-label="Explore related scenes">{page.sceneLinks.map(link=><button type="button" key={link.id} disabled={!runtime?.project?.scenes.some(scene=>scene.id===link.sceneId)} onClick={()=>{runtime?.followSceneLink(link);close.current();}}><Icon name="image_arrow_up"/>{link.label}</button>)}</nav>;
+ const hasStory=!!(custom||links||page.blocks.some(block=>block.text||block.url||block.richText));
+ const story=custom?<iframe className="custom-content-frame" ref={frame} title={page.title} sandbox="allow-scripts allow-forms allow-popups" src={custom}/>:<div className="content-body" role="region" aria-label="Story content" tabIndex={0}>{page.blocks.map((block,index)=>{
   if(block.type==='text')return block.richText?<div key={index} className="rich-content" dangerouslySetInnerHTML={{__html:renderRichText(block.richText,base)}}/>:<p key={index}>{block.text}</p>;
   const url=block.type==='link'?resolveRichReference(block.url,base):resolveContentResource(block.url,base);
   if(block.type==='image')return url||block.text?<figure key={index}>{url&&<img src={url} alt={block.text}/>}{block.text&&<figcaption>{block.text}</figcaption>}</figure>:null;
   if(block.type==='link')return url||block.text?<p key={index}>{url?<a href={url} target="_blank" rel="noopener noreferrer">{block.text||normalizeContentReference(block.url)}</a>:block.text}</p>:null;
   return url?<iframe key={index} className="content-embed" title={block.text||'Embedded content'} src={url} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="fullscreen"/>:block.text?<p key={index}>{block.text}</p>:null;
- })}</div>}</section></div>;
+ })}{links}</div>;
+ return <div className={inspect?'modal-shade object-inspection-shade':'modal-shade'}>
+  <section ref={dialog} tabIndex={-1} className={inspect?'content-modal object-inspection-dialog'+(hasStory?'':' object-inspection-only'):'content-modal'} role="dialog" aria-modal="true" aria-label={page.title}>
+   <header><h2>{page.title}</h2><IconButton icon="close" label="Close content" onClick={onClose}>Close</IconButton></header>
+   {inspect?<><ObjectInspectorView page={page} runtime={runtime}/>{hasStory&&<div className="object-inspector-story">{story}{custom&&links}</div>}</>:story}
+  </section>
+ </div>;
 }

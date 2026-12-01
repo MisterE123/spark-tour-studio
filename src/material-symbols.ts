@@ -2,6 +2,8 @@
 // These vectors are part of the local application bundle; they never load a font or remote resource.
 import {bubbleIcons} from './bubble-icons';
 export const materialSymbols={
+  arrow_upward:'M440-160v-487L216-423l-56-57 320-320 320 320-56 57-224-224v487h-80Z',
+  arrow_downward:'M440-800v487L216-537l-56 57 320 320 320-320-56-57-224 224v-487h-80Z',
   chevron_left:'M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z',
   chevron_right:'m400-240-56-56 184-184-184-184 56-56 240 240-240 240Z',
   // Rotations of the bundled Google chevrons, for vertical scroll controls.
@@ -10,6 +12,7 @@ export const materialSymbols={
   chat_info:bubbleIcons.info,
   photo:bubbleIcons.viewpoint,
   image_arrow_up:bubbleIcons.scene,
+  home:'M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H520v-240h-80v240H160Zm320-350Z',
   menu:"M120-240v-80h720v80H120Zm0-200v-80h720v80H120Zm0-200v-80h720v80H120Z",
   folder_open:"M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640H447l-80-80H160v480l96-320h684L837-217q-8 26-29.5 41.5T760-160H160Zm84-80h516l72-240H316l-72 240Zm0 0 72-240-72 240Zm-84-400v-80 80Z",
   add:"M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z",

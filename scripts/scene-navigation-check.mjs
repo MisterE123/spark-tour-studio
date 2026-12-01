@@ -63,10 +63,10 @@ try{
   // Reload authored fixture data through a real selection. The viewer's React
   // state cannot observe this test's direct in-place project mutation alone.
   await select('b');await select('a');
-  const xr=r.renderer.xr,original=xr.isPresenting,button=r.button,labels=[];
-  xr.isPresenting=true;r.menuOpen=true;r.menuTab='views';r.button=function(text,...args){labels.push(text);return button.call(this,text,...args);};
-  try{r.refreshHud();require(labels.some(t=>t.includes('Starting view'))&&!labels.some(t=>t.includes('Private entry')),'XR menu filters unlisted views');}
-  finally{xr.isPresenting=original;r.button=button;r.menuOpen=false;r.refreshHud();}
+  const xr=r.renderer.xr,original=xr.isPresenting;
+  xr.isPresenting=true;r.refreshHud();
+  try{const labels=r.wristDock.children.map(object=>object.userData.label);require(labels.includes('Starting view')&&!labels.includes('Private entry'),'XR menu filters unlisted views');}
+  finally{xr.isPresenting=original;r.menuOpen=false;r.refreshHud();}
  });
  assert.equal(await page.locator('.tour-viewpoint').count(),1);
  await page.screenshot({path:path.join(root,'visitor.png')});

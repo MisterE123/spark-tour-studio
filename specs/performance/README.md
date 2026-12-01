@@ -40,7 +40,7 @@ Both adaptive fields are optional. When absent, the runtime uses off and 60 FPS 
 
 Sampling begins only with a ready, visible scene containing rendered splats, after four seconds of settling. Loading covers, empty frames, hidden tabs, editor geometry work, transitions, content panels and XR focus loss do not count. Initial network waiting alone cannot lower detail. Continuous streaming does not disable adaptation: sustained slow frame cadence while detail arrives can still reduce work. This measures the overall viewing cadence rather than separating GPU, decoding and CPU costs.
 
-Sustained frame times more than 20% above budget reduce the target by 25%, with at least five seconds between reductions. An isolated interval above 250 ms restarts sampling; three comparable slow intervals establish actual low cadence, so devices running at 2–3 FPS still receive help. Gaps above one second and inactive intervals restart sampling. Healthy cadence for six seconds permits a ten-percentage-point recovery without restarting the settling window; recovery never exceeds the authored target. A healthy new scene can recover from 25% to its full target in roughly 52 seconds. Scene or desktop/XR changes restart observation while retaining the device's current percentage. Desktop targets stop at 60 FPS so a normal 60 Hz display is not asked to reach 90 or 120 FPS. VR uses the headset's refresh rate and never resizes its framebuffer or changes tracking, locomotion, session identity, SH or precision. Test on actual target devices; lowering detail can soften fine foliage or distant surfaces, and cannot cure all fill-rate or CPU bottlenecks.
+In a browser window, sustained frame times more than 20% above the target frame interval trigger a trial budget reduction of up to 25%. The Radix viewer measures the benefit before retaining a reduction. Six seconds of healthy cadence allows a ten-percentage-point recovery up to the authored budget. A scene or viewpoint change starts a new observation. Desktop targets range from 30 to 60 FPS. Immersive VR follows the headset's refresh rate and uses its own response thresholds. Test the result on the target device.
 
 ExtSplats stores source coordinates as float32 rather than the compact pool's float16, reducing additional coordinate quantization while decoding RAD files. It cannot restore precision already lost when the source RAD was created. Spark's intermediate accumulator remains camera-relative and uses its normal compact encoding. See [Spark's precision and streaming documentation](https://sparkjs.dev/docs/lod-getting-started/#handling-huge-coordinates) and [ExtSplats encoding](https://sparkjs.dev/docs/ext-splats/).
 
@@ -52,4 +52,66 @@ The resolved tour settings apply when the editor opens a project or the viewer l
 
 Exports include individual `performance/<id>.performance.json` files, the resolved tour settings at `performance/active/preset.performance.json`, and this specification. The active copy uses a subdirectory so it cannot conflict with any named preset ID. These files are portable exchange copies, not a second source of configuration: edit `config/tour.json` or import a preset and re-export to change tour defaults. Importing creates and selects a new ID. Deleting the selected preset clears custom adjustments and selects the first remaining preset; deleting the last preset is disabled.
 
-The runtime integration uses Spark 2.4.0. The schema version tracks the preset contract, independently of the application or Spark release. Invalid data is reported rather than silently ignored.
+The stable runtime integration uses Spark 2.4.0. The schema version tracks the preset contract, independently of the application or renderer release. Invalid data is reported rather than silently ignored.
+
+## Experimental Radix settings
+
+The `Experiemental-Radix-SOGS` branch preserves the fields above and adds an optional `settings.radix` object. The experiment applies the shared `pixelRatio`, `maxSh`, `minPixelRadius`, `maxPixelRadius`, `maxStdDev`, `minAlpha`, `xrFoveation` and automatic-adjustment fields. Spark-specific tuning remains stored, but is not reinterpreted as Radix tuning. A project without the namespace uses Radix defaults in memory; merely opening and saving it does not add those defaults. Older stable versions that do not know the namespace reject presets containing it.
+
+`radix.schema.json` describes this block; `radix-balanced.performance.json` is a complete exchange example. Angles are degrees. Distances use the normalized scene's meters; the backend converts distance thresholds into each asset's local units. Named presets, custom tour adjustments, Save, recovery, Undo and portable export all use the existing preset library and exchange format.
+
+| Radix setting | Default | Meaning |
+| --- | --- | --- |
+| method | ewa | Projection method: ewa, 3dgut, htgs or raygs. |
+| sortBits | 24 | Sort key precision: 16, 24 or 32 bits. |
+| sortMode | auto | Automatic uses GPU sorting on WebGPU and worker sorting on WebGL2. Choose `xr-worker` for background sorting in immersive VR and automatic sorting in the browser. In this mode VR uses an all-direction order with an effective `sortGuard` of 0. Explicit `cpu` and `gpu` remain available. |
+| autoSortDistance / autoSortAngle | 0.05 / 5 | CPU sort movement and turning thresholds. GPU sorting runs each frame. |
+| selectedSplatBudget | 4,000,000 | Selected splats per asset, independent of saved Spark detail targets. A foreground and a splat background each receive this budget. |
+| residentSplatBudget | 16,000,000 | Retained splat-data target per asset; must be at least the selected budget. Required coarse coverage, textures and pending work also consume memory. |
+| lodBudgetMode | limit | limit uses distance thresholds and a budget cap; target raises detail toward the cap. |
+| lodSelection | omitted (Automatic) | `view` prioritizes the camera view and `distance` prioritizes proximity. Automatic uses camera view with automatic detail enabled and distance with a fixed budget. In VR, camera view follows the headset. |
+| lodBaseDistance / lodMultiplier | 5 / 3 | Detail transition distance and the factor between successive levels (multiplier range 1.2–10). |
+| lodRangeMin / lodRangeMax | 0 / 7 | Finest/coarsest allowed levels, clamped to the source's available levels. The minimum cannot exceed the maximum. |
+| lodBehindPenalty | 2 | Increased effective distance behind the camera. |
+| lodUnderfill | 5 | Coarser resident levels usable while selected data loads. |
+| lodUpdateDistance / lodUpdateAngle | 0.5 / 90 | Camera movement/turn needed to reconsider selected levels. |
+| minContribution | 0 | EWA projected opacity-area culling threshold; 0 disables it. |
+| blurAmount / preBlurAmount | 0.3 / 0 | Pixel-area antialiasing blur and additional pre-blur. |
+| sortGuard | 0 | CPU sort view margin; 0 keeps all splats in its sort. |
+| xrResolutionScale | 1 | Eye-buffer resolution factor, applied at the next XR session start. |
+
+In an ordinary browser window, automatic detail requests between 25% and 100% of each asset's selected budget. It tries a reduction after sustained slow frames, lets the new selection settle for four seconds, then observes two seconds of frame times. It keeps the reduction if the mean improves by at least 10% and at least 2 ms. Otherwise it restores the previous budget and can retry when the workload changes. Immersive VR uses headset-specific entry and feedback settings.
+
+Camera view priority works with either a fixed or an automatic budget. When all eligible levels fit, the viewer keeps them. Under pressure it spends refinements preferentially in front of the camera, including regions that overlap the center of the image. Directional detail updates follow turns of six degrees or the authored update angle if smaller. A behind-view distance factor of 1 gives all directions equal weight when ranking upgrades. Upgrades respect the preset ceiling and authored distance and level limits.
+
+In a browser window the selector keeps coarse coverage around the viewer. A reduced automatic budget can allow extra room above coarse coverage, up to 10% of the smaller of the reduced request and the coarse count.
+
+In VR, the initial automatic budget is capped at 750,000 splats per asset. With camera view priority, both tracked eye projections define the region to cover, with a margin for head motion and roll. On the first stereo selection, coarse ranges outside that region are discounted. Until the headset supplies frame timings, the request is also capped at twice the visible coarse count, with a minimum ceiling of 50,000 for small scenes. The authored budget still applies. Healthy frame timing can subsequently increase detail beyond this opening limit. The selector omits those ranges even when there is budget to spare. Their coarse files stay resident for turns and teleports. As frame timing changes, the minimum request follows the coarse cost of the protected region. A region visible to either eye keeps coverage. Fixed budgets, Distance priority and a behind-view distance factor of 1 retain whole-scene coarse coverage. Required coverage can exceed the requested budget.
+
+Once tracked frame timing is available, automatic native WebGPU stereo can retain an allowance for finer detail near the direction of the head. The allowance is capped at twice the guarded coarse count or 150,000 additional splats, whichever is smaller, and stays within both the authored budget and the 750,000 opening ceiling. Normal adaptive recovery can subsequently exceed that ceiling. Sustained severe stalls can release the allowance. A period of improved timing allows gradual recovery. This uses the headset orientation and does not require eye tracking or a change in eye resolution.
+
+The readout totals visible draw/sort splats, supplied fallback splats, selected detail and resident splats across the active foreground and background, and reports the actual WebGPU/WebGL2 backend. These counts describe splats. Memory use, transfer time and frame rate require separate measurements.
+
+### Per-scene detail policies
+
+Scene properties expose **Scene detail & distances**. Each control starts at the tour's current default; checking its override stores only that field. An aerial scene can retain detail farther away while a room keeps the tour's shorter distances. **Use tour defaults for this scene** removes the scene policy entirely. Existing projects stay unchanged until an override is authored.
+
+The scene object optionally stores `performance: {radix: {...}}`, validated by `scene.schema.json`. For example:
+
+```json
+{"performance":{"radix":{"lodBaseDistance":150,"lodMultiplier":2.5,"lodUpdateDistance":3}}}
+```
+
+Allowed overrides are `lodBaseDistance`, `lodMultiplier`, `lodRangeMin`, `lodRangeMax`, `lodBehindPenalty`, `lodUnderfill`, `lodBudgetMode`, `lodSelection`, `lodUpdateDistance`, `lodUpdateAngle`, `autoSortDistance` and `autoSortAngle`, with the same ranges and units as the corresponding tour settings. Omitted fields inherit. Device budgets, resolution, projection, sort backend, precision, color detail and XR settings remain tour or visitor controls. If a scene supplies only one allowed-level endpoint and a later tour preset puts the inherited opposite endpoint outside that range, the inherited endpoint is clamped to the authored endpoint. An explicitly authored reversed pair is rejected.
+
+Resolution order is tour defaults (selected preset or custom tour adjustments), then temporary visitor settings, then the current scene's authored policies. Applying a visitor preset preserves scene overrides. Scene changes resolve from the visitor's baseline again; a scene's distances do not leak into another scene. Visitor controls show the effective values and identify controls authored for the current scene. All device controls remain adjustable. Scene policies survive Save, Save As, recovery, Undo, duplication, source replacement and export as part of normal project data; reusable named preset files continue describing tour/device settings independently of any particular scene.
+
+### Per-viewpoint detail policies
+
+The View inspector also exposes **Viewpoint detail & distances**, inheriting the scene's effective defaults. Check only the controls the selected view needs to change, or choose **Use scene defaults for this viewpoint** to remove its policy. The viewpoint optionally stores the same sparse `performance: {radix: {...}}` structure, described by `viewpoint.schema.json`. It supports the same distance/detail policy fields and validation as scene overrides, with no copied defaults or per-view device budgets.
+
+Final precedence is tour defaults, temporary visitor adjustments, scene overrides, then the active viewpoint's overrides. An unlisted viewpoint can have its own policy too. Selecting another viewpoint or leaving the authored view resolves from the scene again; the previous view's values never become the next view's defaults. A one-sided viewpoint level endpoint constrains the inherited scene endpoint without changing the saved scene. All project persistence/export operations carry this optional viewpoint data unchanged.
+
+### Editor frame history
+
+The Scene inspector's collapsible **Frame performance** panel tracks raw rendered-frame intervals for the current scene in a bounded 60-second history. It displays current and average FPS, the slowest frame, and a count of frames lasting at least 50 ms. Graph buckets retain their slowest sample so a single stutter stays visible. **Reset** starts a fresh capture. Changing scenes or entering/leaving XR starts a separate capture rather than mixing refresh rates. Loading covers, hidden browser tabs and suspended XR intervals break continuity and do not become false stalls. Visible streaming and navigation preparation remain measured. The graph is editor UI only and never appears over the tour or on its landing screen. Frame cadence includes CPU work, GPU waiting and scheduling; it is not a GPU-only timer or a guarantee of smoothness on another device.

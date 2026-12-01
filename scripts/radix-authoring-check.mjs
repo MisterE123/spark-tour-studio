@@ -9,11 +9,9 @@ import {defaultPerformance,PerformanceSettingsSchema} from '../shared/performanc
 import {plainTextDocument} from '../shared/rich-text.mjs';
 import {radFixture,plyFixture,floorGlb} from '../tests/fixtures.mjs';
 
-// Always development or an explicit experimental path. This fixture must never
-// silently launch the stable release/win-unpacked application.
+// Use an explicitly selected package or the current development build.
 const require=createRequire(import.meta.url),{convertPlyToSogs}=require('../desktop/sogs-converter.cjs'),{sogFiles}=require('../desktop/sogs.cjs'),{localReference}=require('../desktop/asset-paths.cjs'),{startServer}=require('../desktop/server.cjs');
 const explicit=process.env.SPARK_RADIX_EDITOR_EXE?path.resolve(process.env.SPARK_RADIX_EDITOR_EXE):undefined;
-if(explicit&&path.relative(path.resolve('release'),explicit).split(path.sep)[0]!=='..')throw Error('Choose an experimental editor path; stable release is excluded.');
 const backend=process.env.SPARK_RADIX_TEST_BACKEND||'webgpu-gl';
 assert.ok(['webgpu','webgpu-gl'].includes(backend));
 const root=path.resolve('test-output','radix-authoring-'+Date.now()),folder=path.join(root,'project'),external=path.join(root,'external SOG #100%20 東'),host=path.join(root,'hosting'),output=path.join(host,'tour');

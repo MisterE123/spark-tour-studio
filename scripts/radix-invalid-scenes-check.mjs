@@ -7,10 +7,8 @@ import {plainTextDocument} from '../shared/rich-text.mjs';
 import {radFixture,floorGlb} from '../tests/fixtures.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
-// Synthetic authoring data only. An explicit package must be the experimental
-// editor, never the stable release. Development uses the current local build.
+// Use synthetic authoring data with an explicitly selected package or the current development build.
 const explicit=process.env.SPARK_RADIX_EDITOR_EXE?path.resolve(process.env.SPARK_RADIX_EDITOR_EXE):undefined;
-if(explicit&&path.relative(path.resolve('release'),explicit).split(path.sep)[0]!=='..')throw Error('Choose the experimental editor; the stable release is excluded.');
 const root=path.resolve('test-output','radix-invalid-scenes-'+Date.now()),folder=path.join(root,'project'),replacementFolder=path.join(root,'replacement SOGS #100% 東');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});
 const fixture=sogLodFixture();

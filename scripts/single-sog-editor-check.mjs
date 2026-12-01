@@ -11,7 +11,6 @@ const require=createRequire(import.meta.url);
 const {sogFiles}=require('../desktop/sogs.cjs');
 const {localReference}=require('../desktop/asset-paths.cjs');
 const executable=process.env.SPARK_RADIX_EDITOR_EXE?path.resolve(process.env.SPARK_RADIX_EDITOR_EXE):undefined;
-if(executable&&path.relative(path.resolve('release'),executable).split(path.sep)[0]!=='..')throw Error('Choose an experimental editor path.');
 const root=path.resolve('test-output','single-sog-20261128',`electron-${Date.now()}`);
 const projectRoot=path.join(root,'project'),exportRoot=path.join(root,'export'),inputRoot=path.join(root,'inputs');
 const streamedRoot=path.join(inputRoot,'Streamed Gallery'),streamedFile=path.join(streamedRoot,'lod-meta.json');

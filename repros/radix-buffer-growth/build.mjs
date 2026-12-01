@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
 import {zipSync} from 'fflate';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..');
@@ -11,12 +12,34 @@ for(let i=0;i<args.length;i++){if(args[i]==='--zip')continue;if(args[i]==='--evi
 const out=path.resolve(output||path.join(root,'test-output','radix-buffer-growth-standalone'));
 if(out===root||out===here||!out.startsWith(root+path.sep)||out===path.join(root,'release')||out.startsWith(path.join(root,'release')+path.sep))throw new Error('Choose a dedicated output directory inside the workspace, outside release/.');
 try{if((await fs.readdir(out)).length)throw new Error('Choose a new or empty output directory; stale investigation files must not enter the developer handoff.');}catch(error){if(error.code!=='ENOENT')throw error;}
-await fs.mkdir(out,{recursive:true});
-await build({entryPoints:[path.join(here,'app.js')],outfile:path.join(out,'app.js'),bundle:true,format:'esm',platform:'browser',target:'es2022',sourcemap:true,minify:false,legalComments:'eof',metafile:true}).then(async result=>{
- await fs.writeFile(path.join(out,'bundle-inputs.json'),JSON.stringify({inputs:Object.keys(result.metafile.inputs)},null,2));
- const forbidden=Object.keys(result.metafile.inputs).filter(name=>!name.startsWith('node_modules/three/')&&!name.startsWith('src/rendering/radix/vendor/')&&!name.startsWith('repros/radix-buffer-growth/'));
- if(forbidden.length)throw new Error('Unexpected application input: '+forbidden.join(', '));
-});
+const provenance=JSON.parse(await fs.readFile(path.join(root,'src/rendering/radix/vendor/PROVENANCE.json'),'utf8'));
+const response=await fetch(provenance.tarball);
+if(!response.ok)throw new Error('Could not download pinned Radix archive: HTTP '+response.status);
+const archive=Buffer.from(await response.arrayBuffer());
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+if(digest(archive)!==provenance.tarballSha256)throw new Error('Pinned published Radix archive changed unexpectedly.');
+const module=execFileSync('tar',['-xOf','-','package/dist/radix.module.js'],{input:archive});
+const sha256=digest(module);
+if(sha256!==provenance.moduleSha256)throw new Error('Pinned published Radix module changed unexpectedly.');
+
+// Keep the verified upstream bytes in the editable handoff, too. The npm
+// manifest for this release lists a mandatory macOS-only dependency.
+const source=path.join(out,'source'),vendor=path.join(source,'vendor');
+await fs.mkdir(vendor,{recursive:true});
+await fs.writeFile(path.join(vendor,'radix.module.js'),module);
+await fs.copyFile(path.join(root,'src/rendering/radix/vendor/LICENSE'),path.join(vendor,'LICENSE'));
+const app=await fs.readFile(path.join(here,'app.js'),'utf8');
+await fs.writeFile(path.join(source,'app.js'),app.replace("'../../src/rendering/radix/vendor/radix.module.js'","'./vendor/radix.module.js'"));
+for(const name of ['metrics.mjs','metrics.test.mjs'])await fs.copyFile(path.join(here,name),path.join(source,name));
+await fs.copyFile(path.join(root,'LICENSE'),path.join(source,'LICENSE'));
+await fs.writeFile(path.join(source,'package.json'),JSON.stringify({name:'radix-buffer-growth-repro',version:'1.0.0',private:true,type:'module',license:'MIT',scripts:{build:'esbuild app.js --bundle --format=esm --platform=browser --target=es2022 --sourcemap --outfile=../app.js',test:'node --test metrics.test.mjs'},dependencies:{three:'0.186.1'},devDependencies:{esbuild:'0.28.2'}},null,2));
+
+const sourceInput=path.relative(root,source).split(path.sep).join('/')+'/';
+const result=await build({absWorkingDir:root,entryPoints:[path.join(source,'app.js')],outfile:path.join(out,'app.js'),bundle:true,format:'esm',platform:'browser',target:'es2022',sourcemap:true,minify:false,legalComments:'eof',metafile:true});
+const inputs=Object.keys(result.metafile.inputs);
+const forbidden=inputs.filter(name=>!name.startsWith('node_modules/three/')&&!name.startsWith(sourceInput));
+if(forbidden.length||!inputs.includes(sourceInput+'vendor/radix.module.js'))throw new Error('Unexpected standalone bundle inputs: '+inputs.join(', '));
+await fs.writeFile(path.join(out,'bundle-inputs.json'),JSON.stringify({inputs},null,2));
 for(const name of ['index.html','README.md','REPORT.md','server.mjs'])await fs.copyFile(path.join(here,name),path.join(out,name));
 // The upstream handoff includes only the standalone allocation reproduction.
 // Never copy the directory wholesale: it also retains internal investigations.
@@ -32,18 +55,7 @@ await fs.copyFile(path.join(root,'src/rendering/radix/vendor/LICENSE'),path.join
 await fs.copyFile(path.join(root,'src/rendering/radix/vendor/PROVENANCE.json'),path.join(out,'licenses/RADIX-PROVENANCE.json'));
 await fs.copyFile(path.join(root,'node_modules/three/LICENSE'),path.join(out,'licenses/THREE-MIT.txt'));
 await fs.copyFile(path.join(root,'LICENSE'),path.join(out,'licenses/REPRO-MIT.txt'));
-// Editable handoff source uses the exact published npm package instead of this
-// checkout's pinned copy. The shipped offline bundle still uses the verified
-// module above; source rebuild requires only these two runtime dependencies.
-const source=path.join(out,'source');await fs.mkdir(source,{recursive:true});
-await fs.writeFile(path.join(source,'app.js'),(await fs.readFile(path.join(here,'app.js'),'utf8')).replace("'../../src/rendering/radix/vendor/radix.module.js'","'@sparkjsdev/radix'"));
-for(const name of ['metrics.mjs','metrics.test.mjs'])await fs.copyFile(path.join(here,name),path.join(source,name));
-await fs.copyFile(path.join(root,'LICENSE'),path.join(source,'LICENSE'));
-await fs.writeFile(path.join(source,'package.json'),JSON.stringify({name:'radix-buffer-growth-repro',version:'1.0.0',private:true,type:'module',license:'MIT',scripts:{build:'esbuild app.js --bundle --format=esm --platform=browser --target=es2022 --sourcemap --outfile=../app.js',test:'node --test metrics.test.mjs'},dependencies:{'@sparkjsdev/radix':'0.0.1',three:'0.186.1'},devDependencies:{esbuild:'0.28.2'}},null,2));
-const module=await fs.readFile(path.join(root,'src/rendering/radix/vendor/radix.module.js'));
-const sha256=createHash('sha256').update(module).digest('hex');
-if(sha256!=='8633fa532e88358df44b907dc2d01d7cc6206c4f0fa5ceed7f56bf26161442e6')throw new Error('Pinned published Radix module changed unexpectedly.');
-await fs.writeFile(path.join(out,'BUILD.json'),JSON.stringify({radix:'0.0.1',radixModuleSha256:sha256,three:JSON.parse(await fs.readFile(path.join(root,'node_modules/three/package.json'),'utf8')).version,created:new Date().toISOString(),offline:true},null,2));
+await fs.writeFile(path.join(out,'BUILD.json'),JSON.stringify({radix:provenance.version,radixModuleSha256:sha256,three:JSON.parse(await fs.readFile(path.join(root,'node_modules/three/package.json'),'utf8')).version,created:new Date().toISOString(),offline:true},null,2));
 console.log(out);
 if(args.includes('--zip')){
  const files={};const visit=async(directory,prefix='')=>{for(const entry of await fs.readdir(directory,{withFileTypes:true})){const relative=prefix+entry.name;if(entry.isDirectory())await visit(path.join(directory,entry.name),relative+'/');else files[relative]=new Uint8Array(await fs.readFile(path.join(directory,entry.name)));}};await visit(out);

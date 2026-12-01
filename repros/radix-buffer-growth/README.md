@@ -51,11 +51,13 @@ Optional URL parameters: `mode=sort|render`,
 - Notices and Radix provenance are in `licenses/`.
 
 The handoff's `source/` is independently rebuildable: run `npm install` and
-`npm run build` there. Exact dependency versions are pinned. The supplied
+`npm run build` there. The source includes the verified upstream Radix module,
+and the remaining dependencies use exact versions. The supplied
 browser bundle needs neither command to run.
 
 From a Studio source checkout with its dependencies installed, create a new
-output folder:
+output folder. The builder fetches and verifies the pinned Radix archive and
+uses the system `tar` executable to extract its module:
 
 ```powershell
 node repros/radix-buffer-growth/build.mjs test-output/radix-handoff-new --zip

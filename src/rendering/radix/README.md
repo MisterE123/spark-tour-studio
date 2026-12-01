@@ -10,7 +10,7 @@ This adapter uses **Radix 0.0.1**, an MIT-licensed preview by **World Labs Techn
 
 Local adaptations replace external imports with the pinned distribution, validate metadata and ranges, propagate cancellation, retain/release GPU resources, bound queued image preparation, retry streaming failures, report initial coverage failures, and apply the editor's source-local selection tint. Updating upstream means comparing those explicitly preserved adaptations rather than replacing the folder blindly.
 
-`index.ts`, `surface-proxy.ts` and `../backend.ts` are application integration code. They retain the application's navigation, physics, annotations and authoring model outside the renderer boundary.
+`index.ts`, `cpu-order-renderer.js`, `surface-proxy.ts` and `../backend.ts` are application integration code. They retain the application's navigation, physics, annotations and authoring model outside the renderer boundary.
 
 The metadata checks extracted into `shared/sog-metadata.mjs` serve both the desktop importer and the adapted visitor loader under the same notice.
 
@@ -30,7 +30,7 @@ For inspector memory regressions, count native WebGPU buffer creations and destr
 
 Assets expose local `bounds`, `stats`, `setMaxSh`, `invalidateTransform`, `setSelection`, `retry` and `dispose`. Initial failures reject `initialized`. Later detail failures call `onError`; they retain the coarse scene and can retry within the same document. An asset's optional `AbortSignal` cancels requests and invalidates pending results. `dispose` is idempotent.
 
-All attached splat assets share one combined collection. On the WebGL2 CPU-sort fallback, the LoD stream waits for the previous combined collection's sort to land before advancing, so a moving camera cannot indefinitely outrun newly selected detail. Reference-counted `release` callbacks keep old sort collections valid until retired.
+All attached splat assets share one combined collection. With CPU sorting on WebGL2 or WebGPU, the LoD stream waits for the previous combined collection's sort to land before advancing, so a moving camera cannot indefinitely outrun newly selected detail. Reference-counted `release` callbacks keep the last drawable collection alive while a populated replacement sorts. An empty collection retires the order and detaches its textures immediately. Rejected worker sorts retry with an increasing delay capped at two seconds, including for on-demand inspection views. The wrapper uses the pinned Radix view's pending versions and live-collection tracking. Review these internals when upgrading Radix.
 
 In stereo, the private shared head is the midpoint of the actual tracked eyes. Three's union-frustum camera is offset behind that point, so the adapter passes a private camera to Radix for LoD, projection and sorting while leaving the tracked eye matrices and camera rig unchanged. Before temporary decoder textures are disposed, the WebGL fallback clears the decoder's 2D/array texture bindings through the pinned Three backend's texture-state methods. This keeps the binding cache coherent with Radix's raw texture readbacks without resetting XR's framebuffer or other render state. Those compatibility methods must be reviewed when Three is updated.
 
@@ -61,5 +61,7 @@ Runtime code, workers, shaders and this license are bundled locally. No CDN depe
 ## Regression checks
 
 Run `node scripts/radix-backend-check.mjs` after preparing the bundled SOG conversion tools. The check creates a real Gaussian PLY, converts it to three streamed SOG levels, and exercises actual rendering, visible selection tint with stable shader programs, transformed coarse picking, world-meter LoD distances, first-draw readiness, scene continuity, failed initial coverage/retry, canceled image requests, resource disposal and synthetic stereo. Its default software graphics run records a WebGPU fallback honestly. Set `RADIX_BACKEND_HARDWARE=1` to allow the machine's hardware adapter; inspect the recorded **actual** backend and adapter information.
+
+Run `node scripts/radix-cpu-sort-check.mjs` with Playwright Chromium installed to check WebGL2 and WebGPU CPU ordering. The check observes actual pixels during a rejected sort, a populated replacement and unload with a worker result in flight.
 
 Graphics allocation/deletion instrumentation belongs only to this fixture. Product code contains no artificial network delay, test graphics hooks or device configuration changes. Synthetic stereo is not physical headset validation, and these functional checks are not frame-rate or image-quality benchmarks.

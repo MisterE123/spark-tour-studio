@@ -27,32 +27,40 @@ for(const[name,bytes]of Object.entries(fixture.files)){
  if(name.endsWith('/meta.json')){const meta=JSON.parse(new TextDecoder().decode(bytes));meta.scales.codebook.fill(-6);await fs.writeFile(file,JSON.stringify(meta));}
  else await fs.writeFile(file,bytes);
 }
-// Real but tiny SOG files on opposite sides of the tracked head. Repeated
-// ranges make the tight test budget exactly equal to whole-scene L2 coverage.
+// Real but tiny SOG files on opposite sides of the tracked head. Their
+// different heights let the projection images identify the rendered side.
+const opposedLeavesPerSide=64,opposedFiles=sogLodFixture().files;
+const opposedMetadata=JSON.parse(new TextDecoder().decode(opposedFiles['lod-meta.json']));
+// Keep one intermediate level affordable after a single healthy recovery
+// step even though all repeated ranges switch bands at the same distance.
+opposedMetadata.tree.lods[1].count=96;
+const opposedLevels=Object.values(opposedMetadata.tree.lods).map(({count})=>count*opposedLeavesPerSide);
 {
- const files=sogLodFixture().files,original=JSON.parse(new TextDecoder().decode(files['lod-meta.json']));
+ const files=opposedFiles,original=opposedMetadata;
  const filenames=[],children=[];
- for(const [side,z] of [['front',-5],['back',5]]){
+ for(const [side,y,z] of [['front',-.85,-5],['back',.85,5]]){
   const leaf=structuredClone(original.tree),offset=filenames.length;
+  leaf.bound.min[1]+=y;leaf.bound.max[1]+=y;
   leaf.bound.min[2]+=z;leaf.bound.max[2]+=z;
   for(const range of Object.values(leaf.lods))range.file+=offset;
   filenames.push(...original.filenames.map(file=>side+'/'+file));
-  for(let i=0;i<64;i++)children.push(leaf);
+  for(let i=0;i<opposedLeavesPerSide;i++)children.push(leaf);
   for(const [name,bytes] of Object.entries(files)){
    if(name==='lod-meta.json')continue;
    const file=path.join(output,'opposed',side,name);await fs.mkdir(path.dirname(file),{recursive:true});
    if(name.endsWith('/meta.json')){
-    const meta=JSON.parse(new TextDecoder().decode(bytes));meta.scales.codebook.fill(-6);
-    for(const bound of [meta.means.mins,meta.means.maxs]){
-     const worldZ=Math.sign(bound[2])*Math.expm1(Math.abs(bound[2]))+z;
-     bound[2]=Math.sign(worldZ)*Math.log1p(Math.abs(worldZ));
+    const meta=JSON.parse(new TextDecoder().decode(bytes));meta.scales.codebook.fill(-4);
+    for(const bound of [meta.means.mins,meta.means.maxs])for(const [axis,shift] of [[1,y],[2,z]]){
+     const world=Math.sign(bound[axis])*Math.expm1(Math.abs(bound[axis]))+shift;
+     bound[axis]=Math.sign(world)*Math.log1p(Math.abs(world));
     }
     await fs.writeFile(file,JSON.stringify(meta));
    }else await fs.writeFile(file,bytes);
   }
  }
  const bound={min:children[0].bound.min,max:children.at(-1).bound.max};
- await fs.writeFile(path.join(output,'opposed','lod-meta.json'),JSON.stringify({...original,filenames,tree:{bound,children},counts:original.counts.map(n=>128*n),count:128*original.count}));
+ const counts=opposedLevels.map(n=>2*n);
+ await fs.writeFile(path.join(output,'opposed','lod-meta.json'),JSON.stringify({...original,filenames,tree:{bound,children},counts,count:counts.reduce((a,b)=>a+b,0)}));
 }
 await fs.writeFile(path.join(output,'index.html'),'<!doctype html><link rel="icon" href="data:,"><style>html,body,#stage{width:100%;height:100%;margin:0;overflow:hidden}</style><div id="stage"></div><script type="module" src="./harness.js"></script>');
 await fs.writeFile(path.join(output,'harness.ts'),String.raw`
@@ -85,7 +93,12 @@ const opposed=newScene('opposed','Two sides','opposed/lod-meta.json');opposed.vi
 const project=state.project=ProjectSchema.parse({...blankProject(),startScene:'test',scenes:[scene,opposed]});state.projectBefore=JSON.stringify(project);
 await runtime.load(project,{assetBaseUrl:'./',sceneUrls:{}},location.href);
 runtime.subscribePerformance(s=>state.changes.push(structuredClone(s)));
-state.snapshot=()=>({ready:runtime.ready,scale:runtime.adaptiveDetailScale,backend:runtime.backend.stats.backend,settings:runtime.backend.settings,budget:runtime.mesh?.stream?.settings.splatBudget,selected:runtime.backend.stats.selected,shown:runtime.backend.stats.shown,loading:runtime.backend.stats.loading,phase:runtime.mesh?.stats.phase,base:runtime.basePerformanceSettings,effective:runtime.performanceSettings,quality:runtime.quality,session:runtime.renderer.xr.getSession()===state.sessions[0],manager:runtime.renderer.xr.constructor.name,eyes:runtime.renderer.xr.getCamera().cameras.length,xrIdentity:state.xrRefs?{renderer:runtime.renderer===state.xrRefs.renderer,camera:runtime.camera===state.xrRefs.camera,rig:runtime.rig===state.xrRefs.rig,manager:runtime.renderer.xr===state.xrRefs.manager}:undefined,menuOpen:runtime.menuOpen,contentOpen:!!runtime.currentPage,sort:{applied:runtime.backend.node.view?.order?.collection===runtime.backend.node.collection,collection:runtime.backend.node.collection.count,order:runtime.backend.node.view?.order?.collection.count,visible:runtime.backend.node.view?.order?.visible,autoSorting:runtime.backend.node.view?.autoSorting,pending:runtime.backend.node.view?.pending?.size,instances:runtime.backend.node.geometry.instanceCount,preparedAt:runtime.backend.node.preparedAt,renderCalls:runtime.renderer.info.render.calls,drawCalls:runtime.renderer.info.render.drawCalls},controller:{average:runtime.adaptiveDetail.average,settledSince:runtime.adaptiveDetail.settledSince,lastTime:runtime.adaptiveDetail.lastTime,context:runtime.adaptiveDetail.context}});
+const sampleDetail=runtime.adaptiveDetail.sample.bind(runtime.adaptiveDetail);
+runtime.adaptiveDetail.sample=input=>{
+ state.observedTargetFps=input.targetFps;
+ return sampleDetail(input);
+};
+state.snapshot=()=>({observedTargetFps:state.observedTargetFps,ready:runtime.ready,scale:runtime.adaptiveDetailScale,backend:runtime.backend.stats.backend,settings:runtime.backend.settings,budget:runtime.mesh?.stream?.settings.splatBudget,selected:runtime.backend.stats.selected,shown:runtime.backend.stats.shown,loading:runtime.backend.stats.loading,phase:runtime.mesh?.stats.phase,base:runtime.basePerformanceSettings,effective:runtime.performanceSettings,quality:runtime.quality,session:runtime.renderer.xr.getSession()===state.sessions[0],manager:runtime.renderer.xr.constructor.name,eyes:runtime.renderer.xr.getCamera().cameras.length,xrIdentity:state.xrRefs?{renderer:runtime.renderer===state.xrRefs.renderer,camera:runtime.camera===state.xrRefs.camera,rig:runtime.rig===state.xrRefs.rig,manager:runtime.renderer.xr===state.xrRefs.manager}:undefined,menuOpen:runtime.menuOpen,contentOpen:!!runtime.currentPage,sort:{applied:runtime.backend.node.view?.order?.collection===runtime.backend.node.collection,collection:runtime.backend.node.collection.count,order:runtime.backend.node.view?.order?.collection.count,visible:runtime.backend.node.view?.order?.visible,autoSorting:runtime.backend.node.view?.autoSorting,pending:runtime.backend.node.view?.pending?.size,instances:runtime.backend.node.geometry.instanceCount,preparedAt:runtime.backend.node.preparedAt,renderCalls:runtime.renderer.info.render.calls,drawCalls:runtime.renderer.info.render.drawCalls},controller:{average:runtime.adaptiveDetail.average,settledSince:runtime.adaptiveDetail.settledSince,lastTime:runtime.adaptiveDetail.lastTime,context:runtime.adaptiveDetail.context}});
 state.halt=()=>{runtime.renderer.setAnimationLoop(null);state.time=performance.now();runtime.last=state.time;};
 state.tick=async(duration,fps)=>{
  const step=1000/fps,frames=Math.ceil(duration/step),before=runtime.adaptiveDetailScale;
@@ -118,6 +131,36 @@ state.feedbackMisses=async(duration,period)=>{
  const start=state.time;let nextMiss=start+period;
  while(state.time-start<duration){let step=1000/90;if(state.time>=nextMiss){step*=2;nextMiss+=period;}state.time+=step;runtime.updateAdaptivePerformance(state.time,step,runtime.renderer.xr.isPresenting,runtime.xrInputSuspended,0);}
  return state.settle();
+};
+state.opposedSelection=()=>{
+ const stream=runtime.mesh?.stream;
+ const objects=stream?.inspect().objects.map(({file,level,count})=>({file:new URL(stream.tree.files[file]).pathname,level,count}))??[];
+ return {objects,presented:runtime.mesh?runtime.backend.hasPresented(runtime.mesh):false,visible:runtime.backend.stats.visible,guardedFloor:runtime.backend.stats.guardedCoverageSplats};
+};
+state.opposedPixels=async()=>{
+ const {gl}=runtime.renderer.backend,layer=runtime.renderer.xr.getSession().renderState.baseLayer;
+ const {framebufferWidth:width,framebufferHeight:height}=layer;
+ const read=()=>{
+  const previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),pixels=new Uint8Array(width*height*4);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,layer.framebuffer);
+  try{gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);}
+  finally{gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);}
+  return pixels;
+ };
+ const shown=read();
+ runtime.backend.node.visible=false;
+ let hidden;
+ try{await state.tick(1000/90,90);hidden=read();}
+ finally{runtime.backend.node.visible=true;await state.tick(1000/90,90);}
+ return runtime.renderer.xr.getCamera().cameras.map(({viewport})=>{
+  let count=0,sumY=0;
+  for(let y=viewport.y;y<viewport.y+viewport.w;y++)for(let x=viewport.x;x<viewport.x+viewport.z;x++){
+   const at=(y*width+x)*4;
+   if(Math.abs(shown[at]-hidden[at])+Math.abs(shown[at+1]-hidden[at+1])+Math.abs(shown[at+2]-hidden[at+2])<24)continue;
+   count++;sumY+=y+.5;
+  }
+  return {count,relativeY:sumY/count-viewport.y-viewport.w/2};
+ });
 };
 state.startXR=async()=>{runtime.renderer.backend.makeXRCompatible=async()=>{};runtime.renderer.setAnimationLoop((time,frame)=>runtime.frame(time,frame));await runtime.enterXR();state.xrRefs={renderer:runtime.renderer,camera:runtime.camera,rig:runtime.rig,manager:runtime.renderer.xr};const before=state.time;state.time=Math.max(state.time,performance.now());if(state.time<before||state.time<(runtime.mesh?.stream?.selectedAt||0))throw Error('The isolated cadence clock must remain monotonic across XR entry');runtime.last=state.time;};
 state.reset=patch=>{runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());runtime.last=state.time;};
@@ -208,8 +251,8 @@ try{
   assert.deepEqual(await page.evaluate(()=>[JSON.stringify(test.authored)===test.authoredBefore,JSON.stringify(test.project)===test.projectBefore]),[true,true],'feedback never edits saved preset or scene data');
   if(backend==='webgpu-gl'){
    state=await page.evaluate(async()=>{test.reset({radix:{selectedSplatBudget:5000000,residentSplatBudget:8000000}});await test.startXR();return test.snapshot();});assert.equal(state.scale,.15);assert.equal(state.budget,750000);assert.equal(state.base.radix.selectedSplatBudget,5000000);assert.equal(state.session,true);await record('Entering actual XR from High detail immediately seeds750k before its first frame',state);
-   state=await page.evaluate(()=>{test.reset({});return test.feedback(8000,60);});assert.equal(state.manager,'XRManager');assert.equal(state.eyes,2);assert.equal(state.session,true);assert.ok(state.scale<1,'60 FPS meets desktop30 goal but not the real90Hz session goal');assert.match(state.controller.context,/xr:90$/);await record('Actual Three stereo session uses headset90Hz goal',state);
-   state=await page.evaluate(()=>{test.reset({});test.sessions[0].frameRate=undefined;return test.feedback(8000,50);});assert.ok(state.scale<1);assert.match(state.controller.context,/xr:72$/);assert.equal(state.session,true);await record('Headset without reported refresh uses72Hz goal in the same session',state);
+   state=await page.evaluate(()=>{test.reset({});return test.feedback(8000,60);});assert.equal(state.manager,'XRManager');assert.equal(state.eyes,2);assert.equal(state.session,true);assert.ok(state.scale<1,'60 FPS meets desktop30 goal but not the real90Hz session goal');assert.equal(state.observedTargetFps,90);await record('Actual Three stereo session uses headset90Hz goal',state);
+   state=await page.evaluate(()=>{test.reset({});test.sessions[0].frameRate=undefined;return test.feedback(8000,50);});assert.ok(state.scale<1);assert.equal(state.observedTargetFps,72);assert.equal(state.session,true);await record('Headset without reported refresh uses72Hz goal in the same session',state);
    state=await page.evaluate(()=>{test.reset({radix:{selectedSplatBudget:5000000,residentSplatBudget:8000000}});return test.snapshot();});assert.equal(state.scale,.15);assert.equal(state.budget,750000);assert.equal(state.base.radix.selectedSplatBudget,5000000);assert.equal(state.settings.residentSplatBudget,8000000);await record('High detail during XR starts at temporary750k selection instead of a full5M request',state);
    state=await page.evaluate(()=>test.feedback(2000,20));assert.ok(state.scale<=.075);assert.ok(state.budget<=375000);await record('Sustained immersive overload reduces the seeded ceiling within two seconds',state);
    assert.deepEqual(await page.evaluate(()=>test.runtime.mesh.stream.settings.coverage),{mode:'guarded-view'},'immersive feedback retains its stereo coverage policy');
@@ -274,23 +317,37 @@ try{
    async function pumpUntil(check,label){
     const deadline=Date.now()+15000;
     do{
-     await page.evaluate(()=>test.tick(100,60));
+     // A neutral 85 FPS lies within the 90 Hz controller's hold band. The
+     // stream and worker can settle without earning another recovery step.
+     await page.evaluate(()=>test.tick(1000/85,85));
      if(await page.evaluate(check))return;
     }while(Date.now()<deadline);
-    throw Error('Stereo selection timed out: '+label);
+    const last=await page.evaluate(()=>({snapshot:test.snapshot(),selection:test.opposedSelection(),status:test.runtime.status}));
+    throw Error('Stereo selection timed out: '+label+' '+JSON.stringify(last));
    }
    await pumpUntil(()=>test.runtime.ready&&test.runtime.active?.id==='opposed','new scene');
-   await page.evaluate(()=>test.feedback(20000,20));
+   const guardedFloor=opposedLevels[2],wholeSceneFloor=2*guardedFloor;
+   state=await page.evaluate(()=>test.feedback(20000,20));
+   assert.equal(state.budget,guardedFloor,'sustained overload reaches the retained side’s coarse floor');
+   assert.equal(state.selected,guardedFloor);
+   await record('Opposed geometry under overload reaches the guarded side’s coarse floor',state);
+   state=await page.evaluate(()=>test.feedback(11000,90));
+   const tightBudget=state.budget;
+   assert.ok(tightBudget>guardedFloor&&tightBudget<wholeSceneFloor,'one healthy recovery step leaves a tight budget for visible fine detail');
    for(const [side,yaw] of [['front',0],['back',Math.PI]]){
     await page.evaluate(yaw=>test.headYaw=yaw,yaw);
     await pumpUntil(()=>{
-     const r=test.runtime,stream=r.mesh.stream,side=test.headYaw?'back':'front';
-     const fine=stream.inspect().objects.some(o=>o.level<2&&stream.tree.files[o.file].includes('/'+side+'/'));
-     return fine&&r.backend.hasPresented(r.mesh)&&r.backend.stats.visible>0&&r.backend.stats.loading===0;
+     const {objects,presented,visible}=test.opposedSelection(),side=test.headYaw?'back':'front';
+     const sidePath='/'+side+'/';
+     return objects.some(o=>o.level<2&&o.file.includes(sidePath))&&objects.every(o=>o.file.includes(sidePath))&&presented&&visible>0&&test.runtime.backend.stats.loading===0;
     },side);
-    state=await page.evaluate(()=>test.snapshot());
-    assert.equal(state.budget,8192);assert.ok(state.selected<=state.budget);assert.ok(state.shown<=state.budget);
+    state=await page.evaluate(()=>({...test.snapshot(),selection:test.opposedSelection()}));
+    assert.equal(state.budget,tightBudget);assert.ok(state.selected<=state.budget);assert.ok(state.shown<=state.budget);
+    assert.equal(state.selection.guardedFloor,guardedFloor);
     assert.equal(state.session,true);assert.equal(state.eyes,2);assert.equal(state.sort.applied,true);
+    state.projectedPixels=await page.evaluate(()=>test.opposedPixels());
+    assert.equal(state.projectedPixels.length,2);
+    assert.ok(state.projectedPixels.every(eye=>eye.count>20&&eye.relativeY*(side==='front'?-1:1)>3),JSON.stringify({side,pixels:state.projectedPixels}));
     await record('A tight immersive budget draws finer detail facing '+side+' in the same session',state);
    }
    await page.evaluate(async()=>{test.sessions[0].visibilityState='visible';await test.sessions[0].end();test.runtime.renderer.setAnimationLoop(null);});

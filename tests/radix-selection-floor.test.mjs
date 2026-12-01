@@ -11,12 +11,12 @@ const outputRoot=path.resolve('test-output');await fs.mkdir(outputRoot,{recursiv
 const output=await fs.mkdtemp(path.join(outputRoot,'radix-selection-floor-unit-'));
 // Expose the private asset class only in this isolated Node bundle. Metadata,
 // settings and attachment methods are production code; there is no GPU/browser.
-await build({entryPoints:['src/rendering/radix/index.ts'],outfile:path.join(output,'backend.mjs'),bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'observe-asset',setup(builder){builder.onLoad({filter:/[\\/]rendering[\\/]radix[\\/]index\.ts$/},async({path:source})=>({contents:(await fs.readFile(source,'utf8'))+'\nexport {RadixAsset,DEFAULTS};\nexport {parseLod,selectLevels,defaultLodSettings} from "./sog/lod";\n',loader:'ts',resolveDir:path.dirname(source)}));}}]});
+await build({entryPoints:['src/rendering/radix/index.ts'],outfile:path.join(output,'backend.mjs'),bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'observe-asset',setup(builder){builder.onLoad({filter:/[\\/]rendering[\\/]radix[\\/]index\.ts$/},async({path:source})=>({contents:(await fs.readFile(source,'utf8'))+'\nexport {RadixAsset,DEFAULTS,SogLodStream};\nexport {parseLod,selectLevels,defaultLodSettings} from "./sog/lod";\nexport {StereoCoverage} from "./sog/stereo-coverage";\n',loader:'ts',resolveDir:path.dirname(source)}));}}]});
 // The adapter makes a tiny default texture at module evaluation. Node has no
 // ImageBitmap constructor; no browser image decode is performed by this test.
 const imageBitmap=Object.getOwnPropertyDescriptor(globalThis,'ImageBitmap');Object.defineProperty(globalThis,'ImageBitmap',{configurable:true,value:class ImageBitmap{}});
 let loaded;try{loaded=await import(pathToFileURL(path.join(output,'backend.mjs')).href);}finally{if(imageBitmap)Object.defineProperty(globalThis,'ImageBitmap',imageBitmap);else delete globalThis.ImageBitmap;}
-const {RadixBackend,RadixAsset,DEFAULTS,parseLod,selectLevels,defaultLodSettings}=loaded;
+const {RadixBackend,RadixAsset,DEFAULTS,SogLodStream,StereoCoverage,parseLod,selectLevels,defaultLodSettings}=loaded;
 const originalLoad=RadixAsset.prototype.load;RadixAsset.prototype.load=()=>{};
 test.after(async()=>{RadixAsset.prototype.load=originalLoad;assert.equal(path.dirname(output),outputRoot);await fs.rm(output,{recursive:true,force:true});});
 
@@ -36,7 +36,7 @@ function fixture(){
  scene.add(node);
  const create=(lodTree,patch={})=>{
   const asset=backend.createAsset('https://fixture.invalid/asset/lod-meta.json');
-  if(lodTree)asset.stream={tree:lodTree,setDegree(){},invalidate(){},dispose(){}};
+  if(lodTree)asset.stream={tree:lodTree,stats:{},setDegree(){},invalidate(){},dispose(){}};
   // Exercise real asset settings/floor computation, with network/stream upload
   // disabled so neither test construction nor traversal can allocate GPU work.
   asset.applySettings({...DEFAULTS,...patch});asset.update=()=>{};scene.add(asset);return asset;
@@ -80,6 +80,60 @@ test('both asymmetric eye frusta must lie ahead of the shared head to omit rear 
   right.updateProjectionMatrix();
   assert.deepEqual(levels(),[0,-1],'the ordinary policy resumes when both frusta fit');
  }finally{close();}
+});
+
+test('stereo omissions preserve base-file priorities and rank a newly visible region',()=>{
+ const metadata=tree([[50,10],[50,10]]);
+ metadata.bounds.set([-.2,-.2,-2,.2,.2,-1, -.2,-.2,3,.2,.2,4]);
+ const settings={...defaultLodSettings(false),splatBudget:1,viewPriority:true,coverage:{mode:'guarded-view'}};
+ const left=new THREE.PerspectiveCamera(60,1,.1,100),right=left.clone();
+ left.position.x=-.032;right.position.x=.032;
+ const matrixWorld=new THREE.Matrix4(),eye=new THREE.Vector3(),stereo=new StereoCoverage();
+ const stream=new SogLodStream({renderer:{},tree:metadata,camera:left,matrixWorld,settings,degree:0});
+ const bases=[...stream.base];
+ const select=yaw=>{
+  left.rotation.y=right.rotation.y=yaw;
+  left.updateMatrixWorld();right.updateMatrixWorld();
+  stereo.update([left,right],matrixWorld);
+  const forward=left.getWorldDirection(new THREE.Vector3());
+  return selectLevels(metadata,eye,forward,settings,stream.desired,stream.distance,1,.1,undefined,stereo,stream.stats);
+ };
+ try{
+  assert.equal(select(0),10);
+  assert.deepEqual([...stream.desired],[1,-1]);
+  assert.equal(stream.stats.guardedCoverageSplats,10);
+  assert.equal(stream.distance[1],6,'omitted region keeps the ordinary distance without a focus rank');
+  assert.deepEqual([...stream.priorities().keys()],bases);
+  assert.deepEqual([...stream.priorities().values()],[[3,1,-1],[3,1,-1]]);
+  assert.equal(select(Math.PI),10);
+  assert.deepEqual([...stream.desired],[-1,1]);
+  assert.ok(stream.distance[1]<3,'the newly visible region receives the foreground focus rank');
+  assert.deepEqual([...stream.priorities().values()],[[3,1,-1],[3,1,-1]]);
+ }finally{stream.dispose();}
+});
+
+test('guarded coverage keeps the head-plane fallback and the unbounded margin safeguard',()=>{
+ const metadata=tree([[50,10],[50,10]]);
+ metadata.bounds.set([-.2,-.2,3,.2,.2,4, -.2,-.2,5,.2,.2,6]);
+ const settings={...defaultLodSettings(false),splatBudget:20,budgetMode:'target',viewPriority:true,coverage:{mode:'guarded-view'}};
+ const left=new THREE.PerspectiveCamera(60,1,.1,100),right=left.clone();
+ left.position.x=-.032;right.position.x=.032;
+ left.updateMatrixWorld();right.updateMatrixWorld();
+ const matrix=new THREE.Matrix4(),stereo=new StereoCoverage(),chosen=new Int8Array(2),distances=new Float32Array(2),stats={};
+ const select=margin=>selectLevels(metadata,new THREE.Vector3(),new THREE.Vector3(0,0,-1),settings,chosen,distances,1,margin,undefined,stereo,stats);
+ stereo.update([left,right],matrix);
+ assert.equal(select(.1),0,'two valid eye frusta can omit the complete asset');
+ assert.deepEqual([...chosen],[-1,-1]);
+ assert.equal(stats.guardedCoverageSplats,0);
+ assert.equal(select(Infinity),20);
+ assert.deepEqual([...chosen],[1,1]);
+ assert.equal(stats.guardedCoverageSplats,undefined);
+ const unboundedDistances=distances.slice();
+ stereo.update([left],matrix);
+ assert.equal(select(.1),20,'head-plane uncertainty keeps the complete asset drawable');
+ assert.deepEqual([...chosen],[1,1]);
+ assert.deepEqual(distances,unboundedDistances);
+ assert.equal(stats.guardedCoverageSplats,undefined);
 });
 
 test('Whole-scene coarse count matches full-coverage selection and excludes fixed environment',()=>{
@@ -126,6 +180,25 @@ test('settings immediately refresh floors without a renderer update or changing 
   const budget=f.backend.settings.selectedSplatBudget;f.backend.applySettings({selectedSplatBudget:1});assert.equal(f.backend.stats.coarseCoverageSplats,150);assert.equal(f.backend.settings.selectedSplatBudget,1,'diagnostics never force a renderer budget');
   f.backend.applySettings({selectedSplatBudget:budget,lodRangeMax:7});assert.equal(f.backend.stats.coarseCoverageSplats,30);
  }finally{if(descriptor)Object.defineProperty(globalThis,'devicePixelRatio',descriptor);else delete globalThis.devicePixelRatio;f.close();}
+});
+
+test('budget-only changes preserve an observed stereo floor, and unobserved empty assets stay pending',()=>{
+ const f=fixture(),asset=f.create(tree([[40,10],[40,10]]),{coverage:{mode:'guarded-view'}});
+ try{
+  asset.stats.guardedCoverageSplats=asset.stream.stats.guardedCoverageSplats=10;
+  f.update();assert.equal(f.backend.stats.guardedCoverageSplats,10);
+  asset.applySettings({...asset.ownSettings,selectedSplatBudget:5});
+  f.update();assert.equal(f.backend.stats.guardedCoverageSplats,10);
+  asset.applySettings({...asset.ownSettings,lodRangeMax:0});
+  assert.equal(asset.stream.stats.guardedCoverageSplats,undefined);
+  f.update();assert.equal(f.backend.stats.guardedCoverageSplats,80);
+  asset.stats.guardedCoverageSplats=0;
+  f.update();f.backend.markRendered();
+  assert.equal(f.backend.hasPresented(asset),false,'metadata or base residency is still pending');
+  asset.settled='ready';asset.stats.phase='ready';f.update();
+  assert.equal(f.backend.hasPresented(asset),false,'wait for the completed scene and overlay frame');
+  f.backend.markRendered();assert.equal(f.backend.hasPresented(asset),true);
+ }finally{f.close();}
 });
 
 test('desktop automatic reductions pass the authored ceiling to every asset and clear it on mode changes',()=>{

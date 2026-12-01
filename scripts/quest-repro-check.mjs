@@ -1,10 +1,11 @@
 // USB debugging only. Starts the real visitor flow; no casting or screen recording.
-// node scripts/quest-repro-check.mjs PORT ORIGIN SECONDS [--image] [--desk-flight] [--full-eyes]
+// node scripts/quest-repro-check.mjs PORT ORIGIN SECONDS [--image] [--desk-flight] [--full-eyes] [--entry-stages] [--entry-gpu]
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright';
 import {installQuestPoseProbe} from './quest-pose-probe.mjs';
-import {findPreMotionReturns} from './quest-pre-motion.mjs';
+import {installRadixXREntryProbe} from './radix-xr-entry-probe.mjs';
+import {findPreMotionReturns,findRecentMotionReturns} from './quest-pre-motion.mjs';
 
 const [port, origin, rawSeconds] = process.argv.slice(2);
 const seconds = Number(rawSeconds);
@@ -13,20 +14,23 @@ if (!/^\d+$/.test(port) || !origin || !Number.isInteger(seconds) || seconds < 1 
 const burst = process.argv.includes('--burst'), image = !burst && process.argv.includes('--image'), flight = process.argv.includes('--desk-flight');
 const deskTurn=flight&&process.argv.includes('--desk-turn');
 const fullEyes=process.argv.includes('--full-eyes');
+const entryGpu=process.argv.includes('--entry-gpu'),entryStages=entryGpu||process.argv.includes('--entry-stages');
 const recover=process.argv.find(arg=>arg.startsWith('--recover='))?.slice(10);
 if(recover&&!/^quest-repro-\d+$/.test(recover))throw Error('Expected a printed quest-repro directory name');
 const dir = path.resolve('test-output',recover??('quest-repro-'+Date.now()));
 async function saveBurst(capture){
  await fs.writeFile(path.join(dir,'burst.json'),JSON.stringify(capture));
  await fs.writeFile(path.join(dir,'pre-motion.json'),JSON.stringify(findPreMotionReturns(capture)));
+ await fs.writeFile(path.join(dir,'recent-returns.json'),JSON.stringify(findRecentMotionReturns(capture)));
 }
 async function recoverFromUsb(page){
  const tail=await page.evaluate(async id=>{
   if(window.__questCaptureId!==id||!window.__questBurst)throw Error('No matching pending capture on this page');
-  const tail={timeOrigin:performance.timeOrigin,at:Date.now(),pose:window.__questPoseProbe.snapshot(),burst:await window.__questBurst.finish()};
+  const tail={timeOrigin:performance.timeOrigin,at:Date.now(),pose:window.__questPoseProbe.snapshot(),burst:await window.__questBurst.finish(),entryStages:await window.__questEntryProbe?.finish()};
   window.__questBurst.uninstall();window.__questPoseProbe.uninstall();return tail;
  },recover);
  await saveBurst(tail.burst);delete tail.burst;
+ if(tail.entryStages){await fs.writeFile(path.join(dir,'entry-stages.json'),JSON.stringify(tail.entryStages,null,2));delete tail.entryStages;}
  await fs.writeFile(path.join(dir,'recovered-tail.json'),JSON.stringify(tail));
 }
 if(recover)await fs.access(dir);else await fs.mkdir(dir,{recursive:true});
@@ -94,6 +98,7 @@ try {
   window.questUndoDeskTurn=()=>{r.frame=frame;};
  });
  await page.evaluate('window.__questPoseProbe=('+installQuestPoseProbe.toString()+')(window.tourRuntime,600,'+fullEyes+');void 0');
+ if(entryStages)await page.evaluate('window.__questEntryProbe=('+installRadixXREntryProbe.toString()+')(window.tourRuntime,{gpuTimestamps:'+entryGpu+'});void 0');
  if (image) {
   const {installQuestImageWitness} = await import('./quest-image-witness.mjs');
   const sampling = process.argv.includes('--all-images') ? {everyFrames:1,capacity:240} : {everyFrames:12,capacity:120};
@@ -131,10 +136,13 @@ try {
     r.setTouch(.25,-1);
    } else if(flight){r.setTouch(0,0);}
    const texture=xr._xrRenderTarget && r.renderer.backend.get(xr._xrRenderTarget.texture).texture;
+   const stats=r.getRenderStats(),sortFailure=r.backend.node.view?.sortFailure;
    return {at:Date.now(), backend:r.backend.stats.backend,visibility:xr.getSession()?.visibilityState,mode:r.mode,scene:r.active?.name,
-    position:r.rig.position.toArray(),rotation:r.rig.quaternion.toArray(),shown:r.backend.stats.shown,
+    position:r.rig.position.toArray(),rotation:r.rig.quaternion.toArray(),selected:stats.selected,shown:stats.shown,
+    selectedBudget:r.backend.settings.selectedSplatBudget,coarseCoverageSplats:stats.coarseCoverageSplats,guardedCoverageSplats:stats.guardedCoverageSplats,
+    sortMode:r.backend.node.sortMode,sortFailure:sortFailure?{attempts:sortFailure.attempts,message:String(sortFailure.error),retryAt:sortFailure.retryAt}:null,
     refresh:xr.getSession()?.frameRate,adaptiveScale:r.adaptiveDetail.scale,reducedRefresh:r.adaptiveRefresh?.reduced,
-    loading:r.backend.stats.loading,frameMs:r.frameMs,textureUsage:texture?.usage,eyeWidths:xr.getCamera().cameras.map(c=>c.viewport.z),
+    loading:stats.loading,frameMs:r.frameMs,textureUsage:texture?.usage,eyeWidths:xr.getCamera().cameras.map(c=>c.viewport.z),
     images:window.__questImageProbe?.snapshot().rows.filter(i=>i.frame>lastImage && i.status!=='pending'),
     burst:window.__questBurst?.progress(),frames:window.__questPoseProbe.snapshot().frames.filter(f=>f.timeMs>last)};
   },{last,lastImage,elapsed,flight});
@@ -148,9 +156,15 @@ try {
  if(burst)await saveBurst(await page.evaluate(()=>window.__questBurst.finish()));
  }
 } finally {
- try{if(!recover)await page?.evaluate(flight=>{
+ try{if(!recover){
+  if(entryStages)try{
+   const stages=await page?.evaluate(()=>window.__questEntryProbe?.finish());
+   if(stages)await fs.writeFile(path.join(dir,'entry-stages.json'),JSON.stringify(stages,null,2));
+  }catch(error){console.warn('Entry stage capture unavailable:',error.message);}
+  await page?.evaluate(flight=>{
   if(flight)window.tourRuntime?.setTouch(0,0);
   window.__questBurst?.uninstall();window.__questImageProbe?.uninstall();window.__questPoseProbe?.uninstall();
   window.questUndoDeskTurn?.();delete window.questUndoDeskTurn;
- },flight).catch(error=>console.warn('Probe cleanup unavailable:',error.message));}finally{await browser.close();}
+  },flight).catch(error=>console.warn('Probe cleanup unavailable:',error.message));
+ }}finally{await browser.close();}
 }

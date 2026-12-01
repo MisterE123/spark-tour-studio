@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
@@ -13,9 +13,14 @@ const output=await mkdtemp(path.join(root,'radix-presentation-picking-unit-'));
 test.after(()=>rm(output,{recursive:true,force:true}));
 const outfile=path.join(output,'backend.mjs');
 await build({stdin:{resolveDir:process.cwd(),contents:`
- export {RadixBackend} from './src/rendering/radix/index.ts';
+ export {RadixBackend,RadixAsset} from './src/rendering/radix/index.ts';
  export {SurfaceProxy} from './src/rendering/radix/surface-proxy.ts';
-`},outfile,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent'});
+ export {TourRuntime} from './src/runtime.ts';
+`},outfile,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'picking-fixture',setup(builder){
+ builder.onLoad({filter:/[\\/]rendering[\\/]radix[\\/]index\.ts$/},async({path:source})=>({contents:(await readFile(source,'utf8'))+'\nexport {RadixAsset};\n',loader:'ts',resolveDir:path.dirname(source)}));
+ builder.onResolve({filter:/\?url&no-inline$/},args=>({path:args.path,namespace:'browser-url'}));
+ builder.onLoad({filter:/.*/,namespace:'browser-url'},()=>({contents:'export default "unused-browser-url";'}));
+}}]});
 // The adapter's module initialization creates a default texture. No browser
 // image decode, hardware renderer or worker is needed for these checks.
 const bitmap=Object.getOwnPropertyDescriptor(globalThis,'ImageBitmap');
@@ -23,7 +28,7 @@ Object.defineProperty(globalThis,'ImageBitmap',{configurable:true,value:class Im
 let loaded;
 try{loaded=await import(pathToFileURL(outfile).href);}
 finally{if(bitmap)Object.defineProperty(globalThis,'ImageBitmap',bitmap);else delete globalThis.ImageBitmap;}
-const {RadixBackend,SurfaceProxy}=loaded;
+const {RadixBackend,RadixAsset,SurfaceProxy,TourRuntime}=loaded;
 
 test('first view accepts a completed empty CPU sort for the current collection',()=>{
  const renderer={backend:{gl:{getParameter:()=>4096,getExtension:()=>null}},info:{render:{drawCalls:0}},xr:{isPresenting:false},setPixelRatio(){},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
@@ -129,6 +134,63 @@ function packedSplat(center,scales,rotation){
  Splats.encodeExt(data.bundles.extSplats,0,splat);
  return data;
 }
+
+for(const immersive of [false,true])test(`Viewpoints-only visitor defers surface reads in ${immersive?'WebGPU XR':'desktop WebGL'}`,async()=>{
+ const graphics=immersive?{isWebGPUBackend:true,parameters:{},device:{limits:{},features:new Set()}}:{gl:{getParameter:()=>4096,getExtension:()=>null}};
+ const camera=new THREE.PerspectiveCamera(),stereo=new THREE.ArrayCamera([camera,camera.clone()]);
+ const renderer={backend:graphics,hasFeature:()=>false,info:{render:{drawCalls:0}},xr:{isPresenting:immersive,getCamera:()=>stereo},setPixelRatio(){},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};
+ const density=Object.getOwnPropertyDescriptor(globalThis,'devicePixelRatio');
+ Object.defineProperty(globalThis,'devicePixelRatio',{configurable:true,value:1});
+ let backend;
+ try{backend=new RadixBackend(renderer);}
+ finally{if(density)Object.defineProperty(globalThis,'devicePixelRatio',density);else delete globalThis.devicePixelRatio;}
+
+ const scene=new THREE.Scene(),reads=[];
+ scene.add(backend.node);
+ const runtime=()=>Object.assign(Object.create(TourRuntime.prototype),{mode:'jumps',editing:false,active:{modes:['jumps']},audio:{setSuspended(){}}});
+ const step=async()=>{backend.update(camera);await new Promise(resolve=>setImmediate(resolve));};
+ const assetFor=runtime=>{
+  const load=RadixAsset.prototype.load;
+  let asset;
+  RadixAsset.prototype.load=()=>{};
+  try{asset=backend.createAsset('fixture.sog',{prepareSurfacePicking:()=>runtime.shouldPrepareSurfacePicking()});}
+  finally{RadixAsset.prototype.load=load;}
+  scene.add(asset);
+  return asset;
+ };
+ const queue=(asset,key,x)=>asset.proxy.enqueue({key,arrays:{count:1,read:async()=>{
+  reads.push(key);return packedSplat({x,y:0,z:-5},{x:.5,y:.5,z:.5},{x:0,y:0,z:0,w:1});
+ }},retain:()=>()=>{}});
+ const hit=(asset,x)=>new THREE.Raycaster(new THREE.Vector3(x,0,0),new THREE.Vector3(0,0,-1)).intersectObject(asset,false)[0];
+
+ try{
+  const visitor=runtime(),asset=assetFor(visitor);
+  queue(asset,'first',0);queue(asset,'second',4);
+  await step();await step();
+  assert.deepEqual(reads,[]);
+  assert.equal(hit(asset,0),undefined);
+
+  visitor.active.modes=['jumps',immersive?'fly':'explore'];
+  await step();
+  assert.deepEqual(reads,['first'],'movement mode prewarms before its first possible aim');
+  visitor.mode=immersive?'fly':'explore';
+  assert.ok(hit(asset,0));
+  visitor.mode='jumps';visitor.active.modes=['jumps'];
+  await step();
+  assert.deepEqual(reads,['first'],'pausing leaves the later source unread');
+  assert.ok(hit(asset,0),'already prepared samples survive the pause');
+  visitor.active.modes=['jumps','fly','explore'];
+  await step();
+  assert.deepEqual(reads,['first','second'],'sampling resumes without rereading prepared sources');
+  assert.ok(hit(asset,4));
+
+  const studio=runtime();studio.setEditing(false);
+  const preview=assetFor(studio);queue(preview,'studio',0);
+  await step();
+  assert.deepEqual(reads,['first','second','studio'],'Studio preview warms the picker for a return to placement tools');
+  assert.ok(hit(preview,0));
+ }finally{backend.dispose();}
+});
 
 test('picker includes rotated anisotropic edges and new streamed samples in local bounds',async()=>{
  const proxy=new SurfaceProxy(),parent=new THREE.Group(),asset=new THREE.Group();

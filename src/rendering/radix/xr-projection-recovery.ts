@@ -1,4 +1,6 @@
+import type {RenderTarget} from 'three';
 import type {WebGPURenderer} from 'three/webgpu';
+import {setAsymmetricWebGPUXRViewports} from './xr-frame-output';
 
 interface ProjectionLayer extends XRLayer {
  readonly textureWidth:number;
@@ -7,7 +9,7 @@ interface ProjectionLayer extends XRLayer {
 
 interface XRProjectionManager {
  _glProjLayer:ProjectionLayer|null;
- _xrRenderTarget:{width:number;height:number;viewport:{set:(x:number,y:number,width:number,height:number)=>unknown}}|null;
+ _xrRenderTarget:RenderTarget|null;
  _getWebGPUViewData:(views:readonly XRView[])=>{viewports:readonly XRViewport[]};
  _onAnimationFrame:(time:number,frame?:XRFrame)=>void;
  getSession:()=>XRSession|null;
@@ -29,21 +31,20 @@ export function installWebGPUXRProjectionRecovery(renderer:WebGPURenderer){
    ownsScale=scale<1;
   }
   const data=viewData(views);
-  // Three records layered stereo draws into render bundles. The executing
-  // pass (and its intermediate color target) takes the render target's
-  // viewport, even though each eye camera has the compositor's viewport.
+  // Three's render bundles use the same target viewport for both eyes.
+  // Share that viewport when possible, otherwise pass the rectangles to the
+  // frame output adapter so it can set them on the executing eye passes.
   const target=xr._xrRenderTarget,first=data.viewports[0];
   if(target&&first){
    const {x,y,width,height}=first;
    const shared=data.viewports.every(view=>view.x===x&&view.y===y&&view.width===width&&view.height===height);
-   const usable=shared&&width>0&&height>0&&x>=0&&y>=0&&x+width<=target.width&&y+height<=target.height;
-   supported=usable&&views.length===2&&views.every(view=>typeof view.requestViewportScale==='function');
-   if(usable){
+   const usable=data.viewports.every(rect=>rect.width>0&&rect.height>0&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=target.width&&rect.y+rect.height<=target.height);
+   supported=usable&&shared&&views.length===2&&views.every(view=>typeof view.requestViewportScale==='function');
+   if(usable&&shared){
     target.viewport.set(x,y,width,height);
    }else{
-    // This backend supports one viewport across the layers. Never carry a
-    // reduced rectangle from the preceding frame into an incompatible layout.
     target.viewport.set(0,0,target.width,target.height);
+    if(usable&&data.viewports.length===2)setAsymmetricWebGPUXRViewports(target,data.viewports);
    }
   }else supported=false;
   acquired=views.length>0;
@@ -52,6 +53,7 @@ export function installWebGPUXRProjectionRecovery(renderer:WebGPURenderer){
  xr._onAnimationFrame=(time,xrFrame)=>{
   const current=xr.getSession();
   if(current!==session){session=current;failures=0;attempts=0;retryAfter=0;healthySince=undefined;ending=false;scale=1;ownsScale=false;supported=false;}
+  if(xr._xrRenderTarget)setAsymmetricWebGPUXRViewports(xr._xrRenderTarget);
   acquired=false;
   try{
    frame(time,xrFrame);

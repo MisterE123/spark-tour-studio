@@ -427,15 +427,59 @@ function stereoEyes(fov, aspect) {
   });
 }
 
+test('guarded stereo omits proven rear ranges even at the last distance band or with spare budget', () => {
+  const boxes = {front:[[-1,-1,-51],[1,1,-50]], rear:[[-1,-1,50],[1,1,51]]};
+  const tree = xrTree(boxes, [40, 10]), eyes = stereoEyes(90, 1);
+  const stereo = new StereoCoverage(), world = new THREE.Matrix4();
+  const settings = {...defaultLodSettings(false), coverage:{mode:'guarded-view'}, viewPriority:true};
+  const levels = new Int8Array(tree.leaves), stats = {};
+  function choose(budget, mode) {
+    stereo.update(eyes, world);
+    return selectLevels(tree, eyes[0].position, eyes[0].getWorldDirection(new THREE.Vector3()),
+      {...settings, splatBudget:budget, budgetMode:mode}, levels, new Float32Array(tree.leaves), 1, .35, undefined, stereo, stats);
+  }
+  for (const mode of ['limit','target']) {
+    for (const budget of [5, 10, 19, 20, 30, 1000]) {
+      const selected = choose(budget, mode);
+      assert.equal(stats.guardedCoverageSplats, 10);
+      assert.equal(levels[xrLeaf(tree, 'rear')], -1);
+      assert.ok(selected >= 10 && selected <= Math.max(10, budget));
+      if (mode === 'limit') assert.equal(selected, 10, 'distance caps front detail');
+    }
+  }
+  for (const eye of eyes) { eye.position.z = -100; eye.updateMatrixWorld(); }
+  assert.equal(choose(1000, 'target'), 0, 'the entire asset is behind both guarded eyes');
+  assert.equal(stats.guardedCoverageSplats, 0);
+  for (const eye of eyes) { eye.rotation.y = Math.PI; eye.updateMatrixWorld(); }
+  assert.equal(choose(5, 'target'), 20, 'a reversal restores even over-budget front coverage');
+  assert.equal(stats.guardedCoverageSplats, 20);
+});
+
+test('automatic stereo entry carries the original allowance for visible refinement into feedback', () => {
+  const tree = xrTree({front:[[-1,-1,-2],[1,1,-1]], rear:[[-1,-1,10],[1,1,11]]}, [50,30,20]);
+  const stereo = new StereoCoverage();
+  stereo.update(stereoEyes(90, 1), new THREE.Matrix4());
+  assert.ok(stereo.outside(tree.bounds,xrLeaf(tree,'rear')*6,.35));
+  const settings = {...defaultLodSettings(false), budgetMode:'target', splatBudget:55, coverage:{mode:'guarded-view'}};
+  const levels = new Int8Array(tree.leaves), stats = {};
+  const choose = options => selectLevels(tree,{x:0,y:0,z:0},{x:0,y:0,z:-1}, {...settings,...options}, levels,
+    new Float32Array(tree.leaves), 1, .35, undefined, stereo, stats);
+  assert.equal(choose({discountXrEntryRear:true}),30,'20 visible coarse plus the original 15 spare can fund the intermediate level');
+  assert.equal(stats.guardedCoverageSplats,20);
+  assert.equal(choose({splatBudget:35}),30,'the first feedback budget keeps the initial selection');
+  assert.equal(choose({}),50,'steady-state tuning may fund all the front detail');
+  assert.equal(choose({discountXrEntryRear:true,splatBudget:10}),20,'the stereo guard wins even with an undersized preset');
+});
+
 function foregroundFixture(boxes, counts) {
   const tree=xrTree(boxes,counts),stereo=new StereoCoverage();
   stereo.update(stereoEyes(90,1),new THREE.Matrix4());
   // Keep guarded coverage identical while withholding the foreground vote.
   const coverageOnly={active:true,outside:(bounds,offset,margin)=>margin===0||stereo.outside(bounds,offset,margin)};
   const select=(budget,eyes=stereo,settings={})=>{
-    const out=new Int8Array(tree.leaves),distances=new Float32Array(tree.leaves);
-    const count=selectLevels(tree,{x:0,y:0,z:0},{x:0,y:0,z:-1},{...defaultLodSettings(true),splatBudget:budget,viewPriority:true,coverage:{mode:'guarded-view'},...settings},out,distances,1,.35,undefined,eyes);
-    return {count,levels:Object.fromEntries(Object.keys(boxes).map(id=>[id,out[xrLeaf(tree,id)]])),distances};
+    const stats={},out=new Int8Array(tree.leaves),distances=new Float32Array(tree.leaves);
+    const count=selectLevels(tree,{x:0,y:0,z:0},{x:0,y:0,z:-1},{...defaultLodSettings(true),splatBudget:budget,viewPriority:true,coverage:{mode:'guarded-view'},...settings},out,distances,1,.35,undefined,eyes,stats);
+    return {count,floor:stats.guardedCoverageSplats,levels:Object.fromEntries(Object.keys(boxes).map(id=>[id,out[xrLeaf(tree,id)]])),distances};
   };
   return {select,coverageOnly};
 }
@@ -450,6 +494,10 @@ test('under immersive pressure a close floor spanning the view gains detail whil
   const old=select(budget,coverageOnly),immersive=select(budget);
   assert.equal(old.levels.floor,4,'the center-only rank left this floor at coarse coverage');
   assert.equal(immersive.levels.floor,2);
+  assert.equal(immersive.floor,19,'only the five guarded regions need coarse representation');
+  const stressed=select(immersive.floor);
+  assert.equal(stressed.count,immersive.floor);
+  for(const id of Object.keys(boxes))assert.equal(stressed.levels[id]>=0,immersive.levels[id]>=0);
   assert.equal(immersive.levels.center,old.levels.center);
   assert.equal(immersive.levels.side,-1);
   assert.equal(immersive.levels.rear,-1);

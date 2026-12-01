@@ -6,7 +6,8 @@ import {selectionTextureData} from '../../../shared/collision-selection.mjs';
 import {radixSourceIssue} from '../../../shared/radix-source.mjs';
 import {radixRenderSettings} from '../../../shared/radix-performance.mjs';
 import {SplatAssetGroup,type SplatAssetMetadata,type SplatAssetOptions,type SplatAssetStats,type SplatBackend,type SplatBackendStats,type RadixBackendOptions,type RadixRenderSettings} from '../backend';
-import {createRenderer,getGpuCaps,SplatRenderer,SplatCollection,WorkerPool,type AnySplatObject} from './vendor/radix.module.js';
+import {createRenderer,getGpuCaps,SplatCollection,WorkerPool,type AnySplatObject} from './vendor/radix.module.js';
+import {SplatRenderer} from './cpu-order-renderer.js';
 import {openSogInput} from './sog/sog';
 import {parseLod,defaultLodSettings,levelChains,type LodSettings} from './sog/lod';
 import {SogLodStream} from './sog/lodStream';
@@ -102,12 +103,20 @@ class RadixAsset extends SplatAssetGroup {
   }catch(error){if(!this.dead&&!this.abort.signal.aborted){this.stats.phase='error';this.settled='error';this.stats.error=asError(error).message;this.reject(error);}}
  }
  applySettings(settings:RadixRenderSettings){
+  const coverageChanged=this.lod.coverage.mode!==settings.coverage.mode||this.lod.rangeMin!==settings.lodRangeMin||this.lod.rangeMax!==settings.lodRangeMax;
   this.ownSettings={...settings};this.updateDistances();
+  this.lod.discountXrEntryRear=settings.discountXrEntryRear;
   Object.assign(this.lod,{splatBudget:settings.selectedSplatBudget,coverage:settings.coverage,viewPriority:settings.viewPriority,residentBudget:settings.residentSplatBudget,multiplier:settings.lodMultiplier,behindPenalty:settings.lodBehindPenalty,underfillLimit:settings.lodUnderfill,rangeMin:settings.lodRangeMin,rangeMax:settings.lodRangeMax,budgetMode:settings.lodBudgetMode,updateAngle:settings.lodUpdateAngle});
   if(this.stream){
    const tree=this.stream.tree;
    // Match selectLevels, including sparse-level fallback. This cached chain
    // calculation runs on metadata/settings changes, never per-frame per leaf.
+   // A change to the requested budget leaves the guarded coarse cost intact.
+   // Retain that value while a worker order or the next selection is pending.
+   if(coverageChanged){
+    this.stats.guardedCoverageSplats=undefined;
+    this.stream.stats.guardedCoverageSplats=undefined;
+   }
    this.stats.coarseCoverageSplats=levelChains(tree,this.lod.rangeMin,this.lod.rangeMax).coarsest;
   }
   this.setMaxSh(this.degree);this.stream?.invalidate();
@@ -118,6 +127,7 @@ class RadixAsset extends SplatAssetGroup {
   this.lod.baseDistance=this.ownSettings.lodBaseDistance/scale;this.lod.updateDistance=this.ownSettings.lodUpdateDistance/scale;
  }
  get collection(){return this.current;}
+ get readyOutsideView(){return this.settled==='ready'&&this.stats.guardedCoverageSplats===0&&this.stats.selected===0;}
  notePublished(){this.published=true;}
  reportError(error:unknown){this.fail(error,true);}
  update(now:number,eyes?:readonly THREE.Camera[],deferUpload=false){
@@ -127,10 +137,10 @@ class RadixAsset extends SplatAssetGroup {
    // Streaming uses asset-local units. Keep both tracked eyes inside the
    // near guard even for tours with a custom scene or headset scale.
    if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes,deferUpload))this.current=this.stream.collection;
-   const s=this.stream.stats;Object.assign(this.stats,{selected:s.selected,shown:s.shown,residentSplats:s.residentSplats,residentFiles:s.residentFiles,loading:s.loading,failed:s.failed});
+   const s=this.stream.stats;Object.assign(this.stats,{guardedCoverageSplats:s.guardedCoverageSplats,selected:s.selected,shown:s.shown,residentSplats:s.residentSplats,residentFiles:s.residentFiles,loading:s.loading,failed:s.failed});
    if(this.settled==='pending'&&this.stream.baseReady)this.finish();
   }
-  this.proxy?.update(this.stream?.baseResidentCount);
+  if(this.proxy&&this.options.prepareSurfacePicking?.()!==false)this.proxy.update(this.stream?.baseResidentCount);
   if(this.settled==='ready')this.stats.phase=this.stats.loading?'streaming':'ready';
  }
  uploadAfterRender(){return this.stream?.uploadAfterRender()??false;}
@@ -145,7 +155,7 @@ class RadixAsset extends SplatAssetGroup {
   if(this.dead)return;this.dead=true;this.abort.abort();this.unlink?.();
   if(this.settled==='pending')this.reject(canceled());
   this.stream?.dispose();if(this.single&&!this.published)this.single.object.release?.();this.single?.resident.drop();this.selectionOwner.drop();this.proxy?.dispose();
-  this.current=SplatCollection.EMPTY;this.stats.phase='disposed';this.stats.coarseCoverageSplats=undefined;this.removeFromParent();this.owner.forget(this);
+  this.current=SplatCollection.EMPTY;this.stats.phase='disposed';this.stats.coarseCoverageSplats=undefined;this.stats.guardedCoverageSplats=undefined;this.removeFromParent();this.owner.forget(this);
  }
 }
 
@@ -170,6 +180,7 @@ export class RadixBackend implements SplatBackend {
  private countedAt=-Infinity;
  private readonly uploadFence=new SogUploadFence();
  private readonly uploadAssets:RadixAsset[]=[];
+ private readonly outsideAssets:RadixAsset[]=[];
  private uploadQueue?:GPUQueue;
  private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
@@ -207,9 +218,16 @@ export class RadixBackend implements SplatBackend {
  private attached(asset:RadixAsset){let root:THREE.Object3D=asset;for(;;){if(!root.visible)return false;if(!root.parent)break;root=root.parent;}let scene:THREE.Object3D=this.node;while(scene.parent)scene=scene.parent;return asset.parent!==null&&root===scene;}
  private includeCoarseCoverage(asset:RadixAsset){
   const candidate=asset.stats.coarseCoverageSplats;
-  if(candidate!==undefined)this.stats.coarseCoverageSplats=Math.min(this.stats.coarseCoverageSplats??Infinity,candidate);
+  if(candidate===undefined)return;
+  this.stats.coarseCoverageSplats=Math.min(this.stats.coarseCoverageSplats??Infinity,candidate);
+  const guarded=asset.stats.guardedCoverageSplats??candidate;
+  // Each asset gets the requested budget. An entirely omitted asset uses
+  // none and must not mask the floor of another asset that is drawing.
+  if(guarded>0)this.stats.guardedCoverageSplats=Math.min(this.stats.guardedCoverageSplats||Infinity,guarded);
+  else this.stats.guardedCoverageSplats??=0;
  }
  private refreshCoarseCoverage(){
+  this.stats.guardedCoverageSplats=undefined;
   this.stats.coarseCoverageSplats=undefined;
   for(const asset of this.assets)if(this.attached(asset))this.includeCoarseCoverage(asset);
  }
@@ -246,6 +264,7 @@ export class RadixBackend implements SplatBackend {
   if(this.dead)return;
   this.emptyCollection=undefined;
   this.uploadAssets.length=0;
+  this.outsideAssets.length=0;
   const queue=this.renderer.xr.isPresenting&&this.stats.backend==='webgpu'?(this.renderer.backend as {device?:GPUDevice}).device?.queue:undefined;
   this.uploadQueue=typeof queue?.onSubmittedWorkDone==='function'?queue:undefined;
   camera=this.renderer.xr.isPresenting?this.renderer.xr.getCamera():camera;
@@ -257,11 +276,12 @@ export class RadixBackend implements SplatBackend {
   this.head.aspect=Math.abs((eye?.projectionMatrix.elements[5]||1)/(eye?.projectionMatrix.elements[0]||1));
   const applied=this.node.sortMode==='gpu'||this.node.collection.count===0||this.node.view?.order?.collection===this.node.collection;
   const objects:AnySplatObject[]=[],members=new Set<RadixAsset>();
-  Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,coarseCoverageSplats:undefined});
+  Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,guardedCoverageSplats:undefined,coarseCoverageSplats:undefined});
   for(const asset of this.assets){
    if(!this.attached(asset))continue;
    if(applied)try{asset.update(time,views,!!this.uploadQueue);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
    objects.push(...asset.collection.objects.map(entry=>entry.object));if(asset.collection.count)members.add(asset);
+   if(asset.readyOutsideView)this.outsideAssets.push(asset);
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
    this.includeCoarseCoverage(asset);
   }
@@ -283,6 +303,10 @@ export class RadixBackend implements SplatBackend {
   this.uploadAssets.length=0;
   const collection=this.node.collection,drewCurrent=this.completedDraw>this.markedDraw&&this.drawnCollection===collection;
   if(drewCurrent||this.emptyCollection===collection)for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);
+  // A deliberately empty stereo view is a valid first frame once the coarse
+  // files are ready. A nonempty replacement still needs an applied draw.
+  if(!collection.count||drewCurrent||this.emptyCollection===collection)for(const asset of this.outsideAssets)if(asset.readyOutsideView)this.presented.add(asset);
+  this.outsideAssets.length=0;
   this.emptyCollection=undefined;
   this.markedDraw=this.completedDraw;
   if(this.node.sortMode==='cpu')this.stats.visible=this.node.view?.order?.visible??0;

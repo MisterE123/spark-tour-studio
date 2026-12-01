@@ -29,7 +29,8 @@
     "Bounded pending image preparation, retries and explicit error/readiness notifications",
     "Safe image and GPU resource cleanup",
     "Texture-only pre-disposal cleanup of simultaneous WebGL 2D and 2D-array decoder bindings through the pinned Three texture cache, preserving active unit and XR framebuffer/draw-buffer/viewport state",
-    "Application wrapper supplies physical stereo eye midpoint rather than Three's offset union/culling camera to both SOG LoD selection and Radix projection/shared sorting; tracked eyes and camera rig are unchanged"
+    "Application wrapper supplies physical stereo eye midpoint rather than Three's offset union/culling camera to both SOG LoD selection and Radix projection/shared sorting; tracked eyes and camera rig are unchanged",
+    "Application wrapper retires CPU orders on an empty collection and retries failed sorts with bounded backoff"
   ],
   "coreModuleSha256": "bcf493a6e431b9b25e1d746847b0553fa56ff07bffedd3bc97e3b77527194ab4"
 }

@@ -102,6 +102,10 @@ jobs:
         env:
           SPARK_TEST_BROWSER_CHANNEL: chromium
         run: node scripts/radix-stream-recovery-check.mjs
+      - name: Check worker-sort retries and scene unload pixels on WebGL and WebGPU
+        env:
+          SPARK_TEST_BROWSER_CHANNEL: chromium
+        run: node scripts/radix-cpu-sort-check.mjs
       - name: Check finest SOGS selection and both collision meshers
         run: node scripts/radix-collision-check.mjs
       - name: Check persistent XR manager, stereo navigation and resolution settings

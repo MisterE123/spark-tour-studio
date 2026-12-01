@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {checkXRViewport} from './check-xr-viewport.mjs';
+import {checkFirstXRViewport,checkXRViewport} from './check-xr-viewport.mjs';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
@@ -291,6 +291,7 @@ try{
   console.log('PASS WebGPU stereo object inspection, wrist controls, frozen main scene, and in-session review. '+output);
  }else if(asyncOrder){
   report.hardwareBoundary='synthetic session and XRGPUBinding; actual WebGPU projection textures, Radix and background sort worker';
+  report.firstViewport=await checkFirstXRViewport(browser,url);
   page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url+'index.html?native&multiview=0');await page.waitForFunction(()=>window.test?.ready&&test.runtime.ready);
   await page.evaluate(async()=>{

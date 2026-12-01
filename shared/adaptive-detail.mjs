@@ -35,8 +35,7 @@ export class AdaptiveDetailController {
   // low-end rendering; rejecting every interval over one second prevented
   // those devices from ever reducing their detail.
   if(![time,frameMs,targetFps,elapsed,minimumScale].every(Number.isFinite)||targetFps<1||frameMs<=0||frameMs>5000||elapsed<0||elapsed>5000||minimumScale<0){this.interrupt();return this.scale;}
-  // Whole-scene coarse coverage is a stable recovery baseline in VR, even
-  // when the selector reallocates some of its rear coverage to visible detail.
+  // The selector supplies the minimum geometry for the current coverage policy.
   const floor=immersive?Math.min(1,minimumScale):0;
   if(this.scale<floor){this.scale=floor;this.clearObservation();}
   if(!eligible){this.interrupt();return this.scale;}

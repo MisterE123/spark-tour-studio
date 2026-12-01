@@ -69,6 +69,7 @@ type Priority = [tier: number, level: number, distance: number];
 const byPriority = (a: Priority, b: Priority) => b[0] - a[0] || b[1] - a[1] || a[2] - b[2];
 
 export interface LodStats {
+  guardedCoverageSplats?: number;
   selections: number;
   selected: number;
   shown: number;
@@ -256,7 +257,7 @@ export class SogLodStream {
       this.lastFovScale = fov;
       this.lastHeadMargin = headMargin;
       this.stats.selected = selectLevels(this.tree, this.eye, this.forward, s, this.desired, this.distance, fov, headMargin,
-        continuous ? this.previousDesired : undefined, this.stereoCoverage);
+        continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats);
       this.stereoCoverage.remember();
       this.stats.selections += 1;
       this.changed = true;

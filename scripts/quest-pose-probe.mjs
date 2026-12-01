@@ -37,7 +37,7 @@ export function installQuestPoseProbe(runtime = globalThis.tourRuntime, capacity
             // the residual in tracking-space meters rather than tour units.
             const units = Math.hypot(...rig.matrixWorld.elements.slice(0, 3));
             const viewport=camera.cameras[index].viewport;
-            return {eye: view.eye, viewport:viewport?[viewport.z,viewport.w]:undefined,drawnPose:snapshot(b,qb),angleErrorDeg: qa.normalize().angleTo(qb.normalize()) * 180 / Math.PI,
+            return {eye: view.eye, viewport:viewport?[viewport.z,viewport.w]:undefined,viewportOrigin:viewport?[viewport.x,viewport.y]:undefined,drawnPose:snapshot(b,qb),angleErrorDeg: qa.normalize().angleTo(qb.normalize()) * 180 / Math.PI,
               positionErrorM: units > 0 ? a.distanceTo(b) / units : null};
           });
           current.poseStatus = 'sampled';

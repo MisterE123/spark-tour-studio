@@ -60,6 +60,13 @@ export function radixAdaptiveXrEntryScale(settings){
  return settings?.adaptiveDetail?Math.min(1,750000/radixPerformanceSettings(settings).selectedSplatBudget):1;
 }
 
+/** Keep the opening budget's allowance for fine detail. Do not immediately
+ * spend the cost of coarse ranges outside both eyes on extra upgrades.
+ * The normal frame-rate controller takes over after this first selection. */
+export function guardedXrEntryBudget(budget,whole,guarded){
+ return Math.max(1,Math.min(budget,guarded+Math.max(0,budget-whole)));
+}
+
 const common=z.object({
  pixelRatio:number(.5,2,1.5),maxSh:integer(0,3,3),
  minAlpha:number(0,.1,.5/255),maxStdDev:number(2,3,Math.sqrt(8)),

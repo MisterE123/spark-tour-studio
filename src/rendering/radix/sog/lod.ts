@@ -17,7 +17,7 @@
 // are the most detail allowed).
 import {sogResourceUrl} from './sog.js';
 import {inspectSogLod} from '../../../../shared/sog-metadata.mjs';
-import type {RadixCoveragePolicy} from '../../../../shared/radix-performance.mjs';
+import {guardedXrEntryBudget, type RadixCoveragePolicy} from '../../../../shared/radix-performance.mjs';
 import {XR_GUARD_ANGLE, type StereoCoverage} from './stereo-coverage.js';
 
 interface RawNode {
@@ -69,6 +69,7 @@ export interface LodSettings {
   // distances alone)
   splatBudget: number;
   coverage: RadixCoveragePolicy;
+  discountXrEntryRear?: boolean;
   // Prioritize upgrades toward the view when eligible detail exceeds the budget.
   viewPriority?: boolean;
   budgetMode: BudgetMode;
@@ -354,12 +355,13 @@ function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, 
 // one adds, summed from the coarsest end, finds the largest s within the
 // budget. The first unaffordable sub-bin ends the primary fit. Camera
 // priority can finish nearby partially refined regions using spare slots.
-export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like, s: LodSettings, out: Int8Array, d: Float32Array, fov = 1, headMargin = 0, previous?: Int8Array, stereo?: StereoCoverage): number {
+export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like, s: LodSettings, out: Int8Array, d: Float32Array, fov = 1, headMargin = 0, previous?: Int8Array, stereo?: StereoCoverage, stats?: { guardedCoverageSplats?: number }): number {
   const { leaves, bounds } = tree;
   const chains = levelChains(tree, s.rangeMin, s.rangeMax);
   const { span, rangeMin } = chains;
   const canTrimCoverage = s.coverage.mode === 'guarded-view' && Number.isFinite(headMargin);
   const stereoPriority = canTrimCoverage && stereo?.active ? stereo : undefined;
+  const stereoFocus = s.viewPriority ? stereoPriority : undefined;
   const penalty = Math.max(0, s.behindPenalty - 1);
   const monoPriority = s.coverage.mode !== 'guarded-view' && s.viewPriority && penalty > 0 && stereo?.mono ? stereo : undefined;
   const logBase = Math.log(Math.max(1e-6, s.baseDistance));
@@ -377,6 +379,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
   if ((s.viewPriority || canTrimCoverage) && finestAllowedBand.length < leaves) {
     finestAllowedBand = new Uint8Array(leaves);
   }
+  if (stereoFocus && omittedLeaves.length < leaves) omittedLeaves = new Uint8Array(leaves);
   for (let leaf = 0; leaf < leaves; leaf += 1) {
     const b = leaf * 6;
     const dx = Math.max(bounds[b], Math.min(eye.x, bounds[b + 3])) - eye.x;
@@ -397,6 +400,13 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     // position - (rangeMin + b - 1) * step
     logDistances[leaf] = (Math.log(Math.max(distance, 1e-6)) - logBase - LOG_MIN) * BIN_SCALE;
     if (s.viewPriority) {
+      if (stereoFocus) {
+        // Both eyes can prove omission even before the distance-based fit.
+        // The pager orders base files independently of any omitted leaf's rank.
+        const outside = stereoFocus.outside(bounds, b, headMargin);
+        omittedLeaves[leaf] = Number(outside);
+        if (outside) continue;
+      }
       const near = nearest * fov < 2 * s.baseDistance;
       const monoVisible = monoPriority && near && monoPriority.visibleInMono(bounds, b);
       if (monoPriority) monoForeground[leaf] = Number(monoVisible);
@@ -449,13 +459,17 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     }
   }
   let trimCoverage = false;
-  if (canTrimCoverage && requested > Math.max(budget, coarsest)) {
+  // Valid stereo bounds are useful even before the tuner reaches its budget.
+  // Count the real floor now, so a whole-scene floor cannot prevent the tuner
+  // from ever reaching the lower budget at which it would otherwise trim.
+  if (stereoPriority || (canTrimCoverage && requested > Math.max(budget, coarsest))) {
     if (omittedLeaves.length < leaves) omittedLeaves = new Uint8Array(leaves);
     let omittedCount = 0, omittedCoarse = 0, omittedFine = 0, omittedRequested = 0;
     for (let leaf = 0; leaf < leaves; leaf += 1) {
-      const outside = stereo?.active ? stereo.outside(bounds, leaf * 6, headMargin)
-        : behindHead(bounds, leaf * 6, eye, forward, headMargin);
-      omittedLeaves[leaf] = Number(outside);
+      const outside = stereoFocus ? omittedLeaves[leaf] !== 0
+        : stereoPriority ? stereoPriority.outside(bounds, leaf * 6, headMargin)
+          : behindHead(bounds, leaf * 6, eye, forward, headMargin);
+      if (!stereoFocus) omittedLeaves[leaf] = Number(outside);
       if (!outside) continue;
       omittedCount += 1;
       const first = leaf * span;
@@ -463,15 +477,19 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
       omittedFine += chains.count[first];
       omittedRequested += chains.count[first + (limit ? finestAllowedBand[leaf] : 0)];
     }
-    // Looking away from the whole asset must still leave a drawable collection.
-    // Coarse files stay resident in the pager even when their ranges are omitted.
-    trimCoverage = omittedCount > 0 && omittedCount < leaves;
+    // Both real eye frusta can prove an entire asset outside. The head-plane
+    // estimate alone cannot. In either case the pager keeps coarse files warm.
+    trimCoverage = omittedCount > 0 && (!!stereoPriority || omittedCount < leaves);
     if (trimCoverage) {
       coarsest -= omittedCoarse;
       finest -= omittedFine;
       requested -= omittedRequested;
     }
   }
+  // The selector already preserves both eyes and a margin for head motion.
+  // Report the coarse cost of those retained regions to the immersive tuner.
+  if (stats) stats.guardedCoverageSplats = stereoPriority ? coarsest : undefined;
+  if (stereoPriority && s.discountXrEntryRear) budget = guardedXrEntryBudget(budget, chains.coarsest, coarsest);
   let cutBin = UNIT_BIN;
   let cutSub = 0;
   let cappedByDistance = false;

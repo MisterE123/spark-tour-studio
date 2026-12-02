@@ -833,7 +833,12 @@ export class TourRuntime {
   }
   if(dockHit)return dockHit.object;
   const cameraPosition=this.camera.getWorldPosition(new THREE.Vector3()),bubbles=this.bubbles.children.filter(object=>this.updateBubbleVisibility(object,cameraPosition).appearance.interactive),objects=[...bubbles,...(this.viewMarkers.visible?this.viewMarkers.children:[]),...(this.descriptionLabel?.visible?[this.descriptionLabel]:[])];
-  return this.ray.intersectObjects(objects,false).find(h=>h.object.visible)?.object;
+  // A bubble that is shown and interactive can be selected from wherever it
+  // is seen, as with a mouse. The controller ray's 30-unit reach suits menus
+  // and surfaces to stand on; a scene viewed at a larger scale, or from above,
+  // has its bubbles well beyond it.
+  const reach=this.ray.far;this.ray.far=Infinity;
+  try{return this.ray.intersectObjects(objects,false).find(h=>h.object.visible)?.object;}finally{this.ray.far=reach;}
  }
  private highlight(object?:THREE.Object3D){highlightWristDock(this.wristDock,object);for(const child of this.hud.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?(this.currentPage?'#e4e4e4':'#bfdaed'):'#ffffff');if(this.hovered!==object){this.hovered=object;this.renderer.domElement.style.cursor=object?'pointer':this.mode==='explore'?'crosshair':'grab';}for(const root of [...this.bubbles.children,...this.viewMarkers.children])for(const c of root.children)if(c.userData.caption)c.visible=root===object||(this.editing&&root===this.selected);}
  private activate(object:THREE.Object3D){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();const data=object.userData;if(data.action){data.action();return;}if(data.viewpoint){this.jump(data.viewpoint);return;}const h=data.hotspot as Hotspot|undefined;if(!h)return;this.routes.cancel();if(this.editing){this.selectHotspot(h.id);this.onSelect(h.id);}else if(h.kind==='scene')void this.selectScene(h.target,h.viewpoint);else if(h.kind==='viewpoint')this.jump(h.target);else{const page=this.project?.pages.find(p=>p.id===h.target);if(page)this.openContent({...page,title:h.label});}}

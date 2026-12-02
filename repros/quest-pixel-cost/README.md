@@ -268,6 +268,50 @@ splats, and a cut decided from them would lower detail there for no reason.
 Waiting for a steady count also stops such cuts, which the old tuner could
 make.
 
+## Unfinished experiments and next steps, December 2, 2026
+
+Where the renderer work stopped when it was merged to main, most valuable
+first. Quest 3 figures at the 750k headset budget: North 26-29 FPS, Hungars
+Aerial 25-27 FPS. The 36 FPS floor was not reached.
+
+1. **Sharpen the subject of a wide view (the church in the Aerial overview).**
+   `central-allowed-level.patch` works in principle and is unstable; see the
+   section above. Next: keep a surface in the upgraded set from one plan to
+   the next while it still has central support, admit new ones only as the
+   budget share frees, then re-measure. Expect about 12% more splats drawn.
+   The church needs about 56k more splats for level 2 and 207k for level 1.
+2. **Re-import scenes without headset overview tiers.** North's coarsest
+   level is 750k, the whole headset budget, and about 675k of what is shown
+   sits there. A content change, not code. Measure North after re-import;
+   expect more detail in view and a frame rate nearer Aerial's.
+3. **Order the budget fit by loss of captured detail.** Simulated only: rank
+   each leaf's next level by its decimation relative to its own level 0, per
+   distance. It moved the whole church to level 2 at the same budget and drew
+   40% more in view. It favours densely captured surfaces, which is usually
+   the author's subject. Needs the budget counted on what is drawn.
+4. **Count the budget on drawn splats.** A frame costs about 23 us per 1000
+   splats drawn; splats outside the view cost little. The budget counts both,
+   so every change that moves splats into view also lowers the frame rate.
+5. **Per-frame JavaScript, about 12 ms of a 35 ms frame.** No single large
+   item. Per-object projection passes (about 1.2 ms to gain, needs a compute
+   program per object), 69 menu and marker meshes (about 1.9 ms), then
+   sub-millisecond items.
+6. **Fade level changes** instead of switching them. Not started.
+7. **Desktop.** The half-resolution distant image and level settling are
+   headset-only. The tuner still lets the first scene stream to its full
+   budget before the first cut (about 20 s near 10 FPS on the slow stand-in).
+   On a display capped below the target rate it tries one cut per scene and
+   restores it. The pixel-density distance scale is stereo-only; applying it
+   to desktop changes the selections the check fixtures expect.
+8. **Small residue.** With the headset resting on a table, 1-2 distant leaves
+   still trade straight back per 3 s standing in North, with or without the
+   last changes. The headset's stationary refinement (`xr-detail.ts`) only
+   exchanges, once a second, whenever frames are slower than the display,
+   which is always at these frame rates.
+
+Not to retry: the kept (cached) distant image. It removed stereo depth and
+hitched.
+
 Test pages on the owner's PC (`test-output/claude-bench/site/tour/`):
 `index-best.html` is the build the owner approved on 2 December (far image
 with exact ranges and the facing split; branch `claude/headset-checkpoint-2`

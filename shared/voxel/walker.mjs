@@ -7,7 +7,8 @@
 // velocity in place of per-frame input deltas; a step's motion is divided so
 // that a fast walker cannot pass through a thin wall; a wall takes away the
 // velocity that runs into it; the ground probe ignores a ray that starts
-// inside geometry; sizes are options and can change while walking. The MIT notice that covers upstream's code is in
+// inside geometry and one that looks past the edge of the ground to a lower
+// level; sizes are options and can change while walking. The MIT notice that covers upstream's code is in
 // licenses/SuperSplat-Viewer-LICENSE.txt.
 
 // A visitor walking on voxel collision: an upright capsule that a spring holds
@@ -112,6 +113,8 @@ export class VoxelWalker {
         this._jumpPending = false;
         /** @private */
         this._accumulator = 0;
+        /** @private Scratch for the ground probe's five ray heights. */
+        this._probeHeights = [0, 0, 0, 0, 0];
         /** @private Height of the made-up floor while collision is held, else null. */
         this._heldFloorY = /** @type {number | null} */ (null);
         /** @private */
@@ -431,12 +434,21 @@ export class VoxelWalker {
      * Height of the ground under the capsule, averaged over five downward rays (the centre and
      * four on the capsule's rim) so that the spring gets a smoother target than single voxels.
      *
-     * The rays start at the centre of the capsule's lower end, not at its bottom as upstream's
-     * do, and a ray that starts inside geometry is ignored, where upstream counts it as ground at
-     * the capsule's bottom. A rim ray starts inside geometry when the capsule is against a wall;
-     * counting it lifts the walker by a fifth of the hover height each time it touches a wall and
-     * holds it up over a drop beside one. Starting higher keeps a ray usable when the capsule's
-     * bottom has sunk to the floor's surface.
+     * Two things differ from upstream, which averages every ray that hits anything.
+     *
+     * The rays start at the centre of the capsule's lower end, not at its bottom, and a ray that
+     * meets geometry above the capsule's bottom is ignored: that is an obstacle for the capsule
+     * to collide with, not ground to stand on. Upstream's rays start at the bottom, and one that
+     * starts inside geometry counts as ground there. A rim ray does when the capsule is against
+     * a wall, which lifts the walker by a fifth of the hover height each time it touches a wall
+     * and holds it up over a drop beside one. Starting higher, with a little slack on "above",
+     * keeps a ray usable when the capsule's bottom has sunk to the floor's surface.
+     *
+     * A ray that finds ground more than the hover height below the highest ground found is left
+     * out: it looks past the edge of what the walker stands on, at a lower level. Averaged in, it
+     * sinks the walker by a fifth of the drop along the edge of every kerb and platform, and on
+     * a ramp with an open side that is enough to run the capsule into the ramp ahead. Ground
+     * within a step of the highest is still averaged, which is what smooths stairs and slopes.
      *
      * @returns {number | null} Ground height, or null with none in reach.
      * @private
@@ -453,8 +465,11 @@ export class VoxelWalker {
         const oy = pos.y + lift;
         const range = lift + o.probeRange;
 
-        let total = 0;
-        let hits = 0;
+        // ground up to the capsule's bottom, and a tenth of the hover more so that a step of
+        // exactly the hover height counts whichever way the spring is swaying
+        const obstacle = pos.y + o.hover * 1.1;
+        const heights = this._probeHeights;
+        let highest = -Infinity;
         for (let i = 0; i < 5; i++) {
             let ox = pos.x;
             let oz = pos.z;
@@ -464,12 +479,22 @@ export class VoxelWalker {
             else if (i === 4) oz -= r;
 
             const hit = collision.queryRay(ox, oy, oz, 0, -1, 0, range);
-            if (hit && hit.y < oy) {
-                total += hit.y;
+            heights[i] = hit && hit.y <= obstacle ? hit.y : -Infinity;
+            if (heights[i] > highest) highest = heights[i];
+        }
+        if (highest === -Infinity) return null;
+
+        let total = 0;
+        let hits = 0;
+        // the allowance keeps a step of exactly the hover height in the average
+        const lowest = highest - o.hover - 1e-6;
+        for (let i = 0; i < 5; i++) {
+            if (heights[i] >= lowest) {
+                total += heights[i];
                 hits++;
             }
         }
-        return hits > 0 ? total / hits : null;
+        return total / hits;
     }
 
     /**

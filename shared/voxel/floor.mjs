@@ -33,6 +33,9 @@ const ON_BOUNDARY = 1e-6;
 /** Scratch block mask for readBlock. */
 const blockMask = new Uint32Array(2);
 
+/** Scratch push-out for queryCapsule. */
+const scratchPush = { x: 0, y: 0, z: 0 };
+
 /**
  * @param {Capsule} [capsule] - Capsule as given.
  * @returns {{height: number, radius: number, hover: number}} Capsule with defaults, limited as the walker limits it.
@@ -249,10 +252,14 @@ export function standable(collision, x, y, z, capsule, options = {}) {
  * pointer.
  *
  * The ray stops at the first surface. If that is ground a visitor can stand on, that is the
- * target. If it is a wall, the target is the floor at the wall's foot, when the ray hit the wall
- * no higher than the visitor is tall; pointing at the base of a wall is how people aim at the
- * floor beside it. Anything else (a ceiling, a ledge too narrow to stand on, open air) is
+ * target; ground too close to a wall for the capsule gives the nearest place clear of the wall.
+ * If the surface is a wall, the target is the floor at the wall's foot, when the ray hit the
+ * wall no higher than the visitor is tall; pointing at the base of a wall is how people aim at
+ * the floor beside it. Anything else (a ceiling, a ledge too narrow to stand on, open air) is
  * reported with `valid` false, so that the caller can still draw where the ray ends.
+ *
+ * Whether the visitor could walk to the target is not checked: a teleport may cross a gap or
+ * reach another level. Ask `findPath` where that matters.
  *
  * @param {VoxelCollision} collision - The scene's collision.
  * @param {Point} origin - Start of the ray.
@@ -285,19 +292,41 @@ export function teleportTarget(collision, origin, direction, maxDistance, capsul
     }
     const surface = collision.querySurfaceNormal(hit.x, hit.y, hit.z, dx, dy, dz);
     const normal = { x: surface.nx, y: surface.ny, z: surface.nz };
+    const res = collision.voxelResolution;
 
-    // Ground: level, or a slope of up to 45 degrees, which is as steep as the walker climbs.
-    // The normal is one of nine directions, so its Y is 1, about 0.7, 0 or negative.
-    if (normal.y > 0.5) {
-        const place = standable(collision, hit.x, hit.y, hit.z, shape);
-        if (place) return { ...place, valid: true, normal };
-        return { x: hit.x, y: hit.y, z: hit.z, valid: false, normal };
+    // Ground: level, or a slope of up to 45 degrees, about as steep as the walker climbs.
+    // The normal is one of nine directions, so its Y is 1, about 0.7, 0 or negative. It is
+    // judged from a patch of voxels around the hit, and on a ledge narrower than the patch the
+    // sides outvote the top; a ray that came down onto the top of a voxel hit ground all the same.
+    const row = (hit.y - collision.gridMinY) / res;
+    const ix = Math.floor((hit.x + dx * res * 1e-3 - collision.gridMinX) / res);
+    const iz = Math.floor((hit.z + dz * res * 1e-3 - collision.gridMinZ) / res);
+    const onTop = dy < 0 && Math.abs(row - Math.round(row)) < 1e-6 && collision.isVoxelSolid(ix, Math.round(row) - 1, iz) && !collision.isVoxelSolid(ix, Math.round(row), iz);
+    if (normal.y > 0.5 || onTop) {
+        const up = normal.y > 0.5 ? normal : { x: 0, y: 1, z: 0 };
+        let place = standable(collision, hit.x, hit.y, hit.z, shape);
+        if (!place) {
+            // Too close to a wall to stand: move the target clear of it, as far as the capsule
+            // is pushed, so that the floor along a wall is not a dead band a radius wide.
+            const floor = floorBelow(collision, hit.x, hit.y + shape.hover, hit.z, 2 * shape.hover);
+            const half = Math.max(0, (shape.height - shape.hover) * 0.5 - shape.radius);
+            if (floor !== null && collision.queryCapsule(hit.x, floor + (shape.hover + shape.height) * 0.5, hit.z, half, shape.radius, scratchPush)) {
+                const away = Math.hypot(scratchPush.x, scratchPush.z);
+                if (away > 0 && away <= shape.radius) {
+                    // a millimetre more than the push, which leaves the capsule exactly touching
+                    const scale = (away + 1e-3) / away;
+                    place = standable(collision, hit.x + scratchPush.x * scale, floor, hit.z + scratchPush.z * scale, shape);
+                }
+            }
+        }
+        if (place) return { ...place, valid: true, normal: up };
+        return { x: hit.x, y: hit.y, z: hit.z, valid: false, normal: up };
     }
 
     // A wall: try the floor at its foot, a capsule's radius and a voxel out from the face.
     const out = Math.hypot(normal.x, normal.z);
     if (normal.y >= 0 && out > 0) {
-        const reach = (shape.radius + collision.voxelResolution) / out;
+        const reach = (shape.radius + res) / out;
         const fx = hit.x + normal.x * reach;
         const fz = hit.z + normal.z * reach;
         const place = standable(collision, fx, hit.y, fz, shape, { maxDrop: shape.height, maxRise: 0 });
@@ -404,14 +433,31 @@ class Lattice {
         return this.collision.gridMinZ + (cj * this.k + this.offset + 0.5) * this.res;
     }
 
-    /** @param {number} x - World X. @returns {number} Index of the cell that contains it. */
-    ci(x) {
-        return Math.floor((x - this.collision.gridMinX) / (this.res * this.k));
+    /**
+     * World X in cell units, measured so that cell `i` runs from i to i + 1 with its point in
+     * the middle. (The point is the centre of a voxel column, which for an even `k` is not the
+     * middle of the cell's `k` columns, so the cells are taken around the points instead.)
+     *
+     * @param {number} x - World X.
+     * @returns {number} Position along the lattice's first axis.
+     */
+    u(x) {
+        return ((x - this.collision.gridMinX) / this.res - this.offset - 0.5) / this.k + 0.5;
     }
 
-    /** @param {number} z - World Z. @returns {number} Index of the cell that contains it. */
+    /** @param {number} z - World Z. @returns {number} Position along the lattice's second axis. */
+    v(z) {
+        return ((z - this.collision.gridMinZ) / this.res - this.offset - 0.5) / this.k + 0.5;
+    }
+
+    /** @param {number} x - World X. @returns {number} Index of the cell whose point is nearest. */
+    ci(x) {
+        return Math.floor(this.u(x));
+    }
+
+    /** @param {number} z - World Z. @returns {number} Index of the cell whose point is nearest. */
     cj(z) {
-        return Math.floor((z - this.collision.gridMinZ) / (this.res * this.k));
+        return Math.floor(this.v(z));
     }
 
     /**
@@ -542,14 +588,11 @@ class Lattice {
      * @returns {boolean} True if the line can be walked.
      */
     walkable(a, b) {
-        const size = this.res * this.k;
-        const minX = this.collision.gridMinX;
-        const minZ = this.collision.gridMinZ;
         // positions in cell units
-        const u0 = (a.x - minX) / size;
-        const v0 = (a.z - minZ) / size;
-        const du = (b.x - minX) / size - u0;
-        const dv = (b.z - minZ) / size - v0;
+        const u0 = this.u(a.x);
+        const v0 = this.v(a.z);
+        const du = this.u(b.x) - u0;
+        const dv = this.v(b.z) - v0;
         const stepI = du > 0 ? 1 : -1;
         const stepJ = dv > 0 ? 1 : -1;
         // how far along the line (0 to 1) the next cell boundary on each axis is

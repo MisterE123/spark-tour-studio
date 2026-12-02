@@ -63,6 +63,21 @@ test('a ramp is walked up, and one too steep is not',()=>{
  walk(steep,4,{moveX:2});assert.ok(steep.position.x<3.2&&steep.position.y<FLOOR+.5,`a 63 degree slope is a wall: ${steep.position.x}, ${steep.position.y}`);
 });
 
+test('the edge of a platform is level ground, and a ramp with an open side can be climbed along its edge',()=>{
+ // a platform 0.5 m above the floor; the walker goes along its edge with one rim point over the drop
+ const platform=hall().box(0,FLOOR,0,8,FLOOR+.5,2).build(),walker=new VoxelWalker(platform);
+ walker.teleport(1,FLOOR+.5,1.95);walk(walker,.5);
+ let lowest=Infinity;walk(walker,3,{moveX:2},w=>{lowest=Math.min(lowest,w.position.y);});
+ // upstream averages in the ray that sees the floor below, which would put the walker 10 cm lower here
+ near(lowest,FLOOR+.5,.005,'no sinking towards the lower level');assert.ok(walker.position.x>6);
+ // stepping off sideways is still a drop
+ walk(walker,1.5,{moveX:-1,moveZ:1.5});near(walker.position.y,FLOOR,.005,'down on the floor');assert.ok(walker.position.z>2.2);
+ // a ramp 1 m wide rising 1.5 m over 3 m, climbed along its open side
+ const ramp=hall(8,4).where((x,y,z)=>z<1&&x>2&&y<FLOOR+Math.min(1.5,(x-2)/2)).build(),climber=new VoxelWalker(ramp);
+ climber.teleport(1,FLOOR,.97);walk(climber,4,{moveX:1.5});
+ assert.ok(climber.position.x>5.5,'reached the top: x = '+climber.position.x);near(climber.position.y,FLOOR+1.5,.005,'on the upper level');
+});
+
 test('a wall stops the walker a radius away, without lifting it, and it slides along',()=>{
  const collision=hall().box(4,FLOOR,0,4.05,3,4).build(),walker=standing(collision,2,1);
  let highest=0;walk(walker,3,{moveX:2},w=>{highest=Math.max(highest,w.position.y);});

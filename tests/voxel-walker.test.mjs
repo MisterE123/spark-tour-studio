@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {VoxelWalker} from '../shared/voxel/walker.mjs';
 import {parseVoxelCollision} from '../shared/voxel/collision.mjs';
-import {voxelScene,walk} from './voxel-fixture.mjs';
+import {standable} from '../shared/voxel/floor.mjs';
+import {voxelScene,walk,random} from './voxel-fixture.mjs';
 
 const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${label}: ${actual} should be within ${tolerance} of ${expected}`);
 const FLOOR=.2;
@@ -204,6 +205,28 @@ test('the capsule can be resized while walking',()=>{
  walk(walker,1,{moveX:2});assert.equal(walker.held,false,'until it has walked out');
  // nonsense sizes fall back to something usable
  const odd=new VoxelWalker(collision,{height:-1,radius:5,hover:NaN});assert.deepEqual([odd.options.height,odd.options.radius,odd.options.hover],[1.6,.8,0]);
+});
+
+test('random walking, running and jumping in cluttered rooms never leaves the room or ends inside anything',()=>{
+ const rnd=random(8),out={x:0,y:0,z:0};
+ for(let room=0;room<6;room++){
+  const scene=hall(10,4,10).box(0,FLOOR,0,10,4,.1).box(0,FLOOR,9.9,10,4,10).box(0,FLOOR,0,.1,4,10).box(9.9,FLOOR,0,10,4,10);
+  for(let i=0;i<16;i++){const x=.5+rnd()*8,z=.5+rnd()*8;scene.box(x,FLOOR,z,x+.1+rnd()*1.5,FLOOR+[.05,.1,.15,.2,.3,.5,1,2.5][Math.floor(rnd()*8)],z+.1+rnd()*1.5);}
+  if(room%3===0)scene.box(0,2,0,10,2.1,10); // a ceiling low enough to jump into
+  const collision=scene.build(),walker=new VoxelWalker(collision),frame=[1/60,1/72,1/90,1/30,1/120][room%5];
+  let start=null;while(!start)start=standable(collision,.3+rnd()*9.4,FLOOR,.3+rnd()*9.4);
+  walker.teleport(start.x,start.y,start.z);
+  let moveX=0,moveZ=0,jump=false;
+  for(let i=0;i<1200;i++){
+   if(i%45===0){const heading=rnd()*Math.PI*2,speed=[0,1.5,2,4,8,30][Math.floor(rnd()*6)];moveX=Math.cos(heading)*speed;moveZ=Math.sin(heading)*speed;jump=rnd()<.3;}
+   walker.update(frame,{moveX,moveZ,jump});
+   const p=walker.position,o=walker.options,where=`room ${room}, frame ${i}: ${p.x}, ${p.y}, ${p.z}`;
+   assert.ok(Number.isFinite(p.x+p.y+p.z),where);assert.equal(walker.held,false,where);
+   assert.ok(p.x>.25&&p.x<9.75&&p.z>.25&&p.z<9.75,'inside the walls at '+where);assert.ok(p.y>FLOOR-.02&&p.y<4,'above the floor at '+where);
+   // between two steps the capsule may still overlap what the second step pushes it out of, by a little
+   if(collision.queryCapsule(p.x,p.y+(o.hover+o.height)/2,p.z,(o.height-o.hover)/2-o.radius,o.radius,out))assert.ok(Math.hypot(out.x,out.y,out.z)<.05,'not inside anything at '+where);
+  }
+ }
 });
 
 test('on collision written by splat-transform the walker stays in the carved room',async()=>{

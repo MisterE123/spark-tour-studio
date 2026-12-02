@@ -394,11 +394,17 @@ export class VoxelFlyer {
         // pushes the sphere flush; a rim ray of the next sweep then starts on the surface the
         // sphere is sliding along, half the time inside it, reads as an obstacle dead ahead, and
         // the slide loses a third of its speed.
-        if (collision.querySphere(position.x, position.y, position.z, this.radius + COLLISION_SKIN, pushOut)) {
-            position.x += pushOut.x;
-            position.y += pushOut.y;
-            position.z += pushOut.z;
+        if (!collision.querySphere(position.x, position.y, position.z, this.radius + COLLISION_SKIN, pushOut)) {
+            // the larger sphere touches nothing, so the real one is clear: the usual case
+            this._lastClear.x = position.x;
+            this._lastClear.y = position.y;
+            this._lastClear.z = position.z;
+            this._hasLastClear = true;
+            return;
         }
+        position.x += pushOut.x;
+        position.y += pushOut.y;
+        position.z += pushOut.z;
         if (!this._isClear(collision, position) && this._hasLastClear) {
             position.x = this._lastClear.x;
             position.y = this._lastClear.y;

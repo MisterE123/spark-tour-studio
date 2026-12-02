@@ -51,7 +51,9 @@ const push = { x: 0, y: 0, z: 0 };
  * @property {number} [radius] Capsule radius. Default 0.2.
  * @property {number} [hover] Gap the spring keeps between the floor and the capsule's bottom.
  * Anything lower than this is walked over without touching it, so this is the height of step the
- * walker always climbs. Default height / 8 (0.2).
+ * walker always climbs; a ledge a quarter higher can be scrambled up at a run, and nothing much
+ * above that. With the default radius, slopes up to about 40 degrees are climbed. Default
+ * height / 8 (0.2).
  * @property {number} [eyeHeight] Height of the eye above the feet. Default height - hover / 2 (1.5).
  * @property {number} [gravity] Downward acceleration in m/s². Default 9.8.
  * @property {number} [jumpSpeed] Upward speed of a jump in m/s. Default 4. Zero disables jumping.

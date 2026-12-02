@@ -180,6 +180,20 @@ export function appendWorldRows(frame,selected,position,geometric,count,sink){
  return kept;
 }
 
+/**
+ * One invisible Gaussian at the top of the collision area, as a row for
+ * SelectedGaussians.push. splat-transform sizes the grid from the Gaussians
+ * alone, and everything outside the grid is solid at runtime. Over open
+ * ground with nothing tall on it the grid would end a few centimetres above
+ * the ground and leave no room to stand, let alone fly. With this row the
+ * grid reaches the top of the authored area. It is far too faint to make a
+ * voxel solid (opacity 1e-13, one millimetre across).
+ */
+export function headroomRow(bounds){
+ const size=Math.log(.001);
+ return [(bounds.min[0]+bounds.max[0])/2,bounds.max[1],(bounds.min[2]+bounds.max[2])/2,1,0,0,0,size,size,size,-30];
+}
+
 // The walkable-space search starts at a capsule centre. A viewpoint is an eye
 // position, a capsule's height above the ground when the author placed it
 // while walking. A quarter of the height below the eye is clear of the ground

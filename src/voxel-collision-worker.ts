@@ -21,7 +21,7 @@ import webpWasm from '@playcanvas/splat-transform/lib/webp.wasm?url';
 import {CollisionAuthoringSchema,compileSelection} from '../shared/collision-selection.mjs';
 import {splatFormat} from '../shared/splat-format.mjs';
 import {VOXEL_BIN_NAME,VOXEL_JSON_NAME,validateVoxelMetadata} from '../shared/voxel-collision-files.mjs';
-import {GAUSSIAN_COLUMNS,SceneBoundsSampler,SelectedGaussians,VOXEL_FILL_RADIUS,appendWorldRows,finestLodLeaves,groundSeed,insideLeafBound,logProgress,resolveVoxelSize,selectLeafRows,selectionVolumes,selectionWorldBounds,voxelStudioBlock,worldFrame} from '../shared/voxel-generation.mjs';
+import {GAUSSIAN_COLUMNS,SceneBoundsSampler,SelectedGaussians,VOXEL_FILL_RADIUS,appendWorldRows,finestLodLeaves,groundSeed,headroomRow,insideLeafBound,logProgress,resolveVoxelSize,selectLeafRows,selectionVolumes,selectionWorldBounds,voxelStudioBlock,worldFrame} from '../shared/voxel-generation.mjs';
 import type {CollisionAuthoring,CollisionVolume,Transform,Vec3} from './model';
 
 export interface VoxelCapsule {height:number;radius:number}
@@ -167,10 +167,12 @@ const NOTICES:[RegExp,string][]=[
 export async function generateVoxelCollision(request:VoxelCollisionRequest,fail:(message:string)=>void):Promise<{stats:VoxelCollisionStats;files:VoxelCollisionFiles}>{
  const started=performance.now(),authoring=CollisionAuthoringSchema.parse(request.authoring) as CollisionAuthoring,volumes=selectionVolumes(authoring) as CollisionVolume[],options=authoring.options;
  // Resolved before reading: an area too large for any grid fails in a moment, not after the whole scene has been read.
- const {voxelSize,automatic}=resolveVoxelSize(options,selectionWorldBounds(volumes,request.transform));
+ const area=selectionWorldBounds(volumes,request.transform),{voxelSize,automatic}=resolveVoxelSize(options,area);
  const {rows,total,read}=await selectGaussians(request,volumes),selected=rows.count;
  if(!selected)throw Error('No Gaussians lie inside the collision area.');
  progress('Preparing '+selected.toLocaleString('en-US')+' Gaussians…');
+ // An open scene has no ceiling to give the grid its height; see headroomRow. A room is enclosed by its own Gaussians.
+ if(options.sceneType==='open')rows.push(...(headroomRow(area) as Parameters<SelectedGaussians['push']>));
  const columns=rows.columns() as Record<string,Float32Array>;
  const seed=(request.seed||groundSeed(columns.x,columns.y,columns.z,selected,volumes,request.transform,request.capsule)) as Vec3|null;
  if(!seed)throw Error('No starting point for walkable space could be found. Add a viewpoint inside the collision area.');

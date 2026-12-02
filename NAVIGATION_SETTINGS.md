@@ -31,7 +31,7 @@ The legacy `bubbles.distanceFade` strength field remains supported without chang
 |---|---:|---|
 | `navigation.baseSpeed` | 2 | Global Walk/Free fly speed in tour meters per second; editor presets are Slow 1, Normal 2, Brisk 4, Fast 8, or a custom 0.1–100 value. |
 | `navigation.walkHeight` | 1.7 | Default desktop/mobile walking eye height, 1–2.4 meters. VR uses tracked headset height. |
-| `navigation.walkStepHeight` | 0.5334 | Default maximum unobstructed step height, 0–1 meters; 0 disables stepping. |
+| `navigation.walkStepHeight` | 0.3 | Default automatic step height, 0.1 to 0.5 meters. |
 | `scenes[].walkHeight` | Inherited | Optional scene walking eye-height override. |
 | `scenes[].walkStepHeight` | Inherited | Optional scene step-height override, 0.1-0.5 meters. |
 | `scenes[].speedMultiplier` | 1 | Authored scene speed factor, 0.05–20. |

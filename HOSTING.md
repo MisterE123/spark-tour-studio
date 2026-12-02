@@ -6,7 +6,7 @@ Export a tour from Studio, then upload the complete website folder to a static H
 
 The bundled local server compresses HTML, JavaScript, CSS, JSON, SVG and text responses of at least 1 KiB when the browser accepts gzip. Compression streams through bounded buffers; it does not create a second compressed copy of a scan in memory. The editor's local preview and the launcher's HTTPS network share use the same server behavior.
 
-SOG archives, WebP textures, retained RAD/RADC files, voxel collision binaries,
+SOG archives, WebP textures, retained RAD/RADC files, voxel collision binaries, binary
 models, images, audio, video and byte-range responses remain uncompressed. JSON
 SOGS manifests can be compressed. This improves delivery of application text,
 not the already encoded splat textures themselves.

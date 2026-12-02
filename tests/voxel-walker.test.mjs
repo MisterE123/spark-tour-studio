@@ -123,7 +123,7 @@ test('no speed takes the walker through a wall one voxel thick, or a fall throug
  const corner=standing(hall(8,3,4).box(4,FLOOR,0,4.05,3,4).box(0,FLOOR,3,8,3,3.05).build(),2,2);walk(corner,2,{moveX:200,moveZ:200});
  assert.ok(corner.position.x<=3.802&&corner.position.z<=2.802,`held by the corner: ${corner.position.x}, ${corner.position.z}`);
  // a 30 m drop onto a floor a single voxel thick, with nothing under it
- const shaft=voxelScene({size:[4,32,2]}).box(0,1,0,4,1.05,2).box(.5,31,.5,1.5,31.05,1.5).build(),faller=new VoxelWalker(shaft,{floorSearch:40});
+ const shaft=voxelScene({size:[4,34,2]}).box(0,1,0,4,1.05,2).box(.5,31,.5,1.5,31.05,1.5).build(),faller=new VoxelWalker(shaft,{floorSearch:40});
  faller.teleport(1,31.05,1);walk(faller,.5);near(faller.position.y,31.05,.002,'on the top platform');
  let fastest=0;walk(faller,1,{moveX:1.5});walk(faller,5,{},w=>{fastest=Math.min(fastest,w.velocity.y);});
  assert.ok(fastest<-20,'the fall is fast: '+fastest);near(faller.position.y,1.05,.002,'and stops on the thin floor');assert.equal(faller.grounded,true);
@@ -179,8 +179,16 @@ test('collision is held over a void and outside the collision area, so the walke
  walker.teleport(2,12.2,2);walk(walker,.5);assert.equal(walker.held,false);near(walker.position.y,12.2,.002,'on the platform');
  walk(walker,2,{moveX:2});assert.equal(walker.held,true,'past the edge there is nothing to land on');near(walker.position.y,12.2,.01,'so it walks on level');assert.ok(walker.position.x>5);
  walk(walker,1.7,{moveX:-2});assert.equal(walker.held,false,'back over the platform');near(walker.position.y,12.2,.002,'standing on it again');
- // a floor that ends at the edge of the grid
- const edge=standing(hall(4).build(),3,2);walk(edge,2,{moveX:2});assert.ok(edge.position.x>4.5);assert.equal(edge.held,true);near(edge.position.y,FLOOR,.01,'level beyond the grid');
+ // a floor that ends at the edge of the grid: the grid's face is a wall
+ const edge=standing(hall(4).build(),3,2);walk(edge,2,{moveX:2});near(edge.position.x,4-.2,.002,'a radius from the face');assert.equal(edge.held,false);near(edge.position.y,FLOOR,.002,'on the floor');
+ walk(edge,1,{moveX:2,moveZ:1});near(edge.position.x,3.8,.002,'still at the face');assert.ok(edge.position.z>2.5,'sliding along it');
+ // put outside the grid, the walker is held, and walks in
+ const outside=new VoxelWalker(hall(4).build());outside.teleport(6,FLOOR,2);assert.equal(outside.held,true);
+ walk(outside,2,{moveX:-2});assert.equal(outside.held,false,'engaged once inside');near(outside.position.y,FLOOR,.002,'on the floor');
+ walk(outside,3,{moveX:2});near(outside.position.x,3.8,.002,'and does not leave again');
+ // the top face is a ceiling: a jump under a grid that ends just above the head goes nowhere
+ const low=standing(voxelScene({size:[4,2,4]}).box(0,0,0,4,FLOOR,4).build(),2,2);let top=0;assert.equal(low.held,false);
+ walk(low,1,{jump:true},w=>{top=Math.max(top,w.position.y);});near(top,FLOOR+.2,.002,'the jump ends where the capsule meets the top face');
  // a drop within reach is a fall, not a hold
  const drop=voxelScene({size:[6,14,4]}).box(0,12,0,3,12.2,4).box(0,3,0,6,3.2,4).build(),faller=new VoxelWalker(drop);
  faller.teleport(2,12.2,2);walk(faller,1,{moveX:2});walk(faller,3);assert.equal(faller.held,false);near(faller.position.y,3.2,.002,'fell 9 m to the floor below');

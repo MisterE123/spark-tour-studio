@@ -5,15 +5,20 @@
 //   https://github.com/playcanvas/supersplat-viewer/blob/1f3e986b3278fb66b089d174df0319e42405ed14/src/collision/find-spawn.ts
 //   https://github.com/playcanvas/supersplat-viewer/blob/1f3e986b3278fb66b089d174df0319e42405ed14/src/cameras/fly-controller.ts (the hold)
 // Local changes: no engine types (plain numbers in and out); a move is divided
-// into short parts so that fast motion cannot pass through thin geometry; the
-// sphere is kept inside the voxel grid; a push-out leaves the sweep's skin of
-// clearance; the hold that upstream's fly controller keeps around its mover
-// lives here. The MIT notice that covers
+// into short parts so that fast motion cannot pass through thin geometry; a
+// push-out leaves the sweep's skin of clearance; the hold that upstream's fly
+// controller keeps around its mover lives here. The MIT notice that covers
 // upstream's code is in licenses/SuperSplat-Viewer-LICENSE.txt.
 
 // Free fly on voxel collision: a sphere that moves by the displacement asked
 // for, stops at surfaces and slides along them. No gravity, no floor.
 // Coordinates are the voxel file's frame: metres, Y up.
+//
+// The sphere stays inside the voxel grid, which is the authored collision
+// area: the collision's sphere query treats space outside the grid as solid,
+// so the grid's faces stop the sphere like any wall, the open top included.
+// The sweep's rays do not see a face, so the sphere reaches it by up to one
+// part of a move and the push-out sets it back, which is a slide along it.
 
 /** @typedef {import('./collision.mjs').VoxelCollision} VoxelCollision */
 /** @typedef {{x: number, y: number, z: number}} Point */
@@ -68,6 +73,7 @@ const sweepHit = { nx: 0, ny: 1, nz: 0, travel: 0 };
 /**
  * Find the position nearest to a point where a sphere fits clear of geometry: the point itself,
  * or one within three radii of it. For placing a fly camera that starts clipping a surface.
+ * Clear includes inside the grid, since outside it is solid to a sphere.
  *
  * Searches offsets of whole voxels from the point, nearest first. The step is the voxel size on
  * purpose: the positions where a sphere's centre fits are free space shrunk by its radius, which
@@ -130,10 +136,6 @@ export function findClearSphere(collision, x, y, z, radius) {
 /**
  * @typedef {object} FlyerOptions
  * @property {number} [radius] Radius of the sphere around the camera, in metres. Default 0.2.
- * @property {boolean} [confine] Keep the sphere inside the voxel grid. The grid is the authored
- * collision area: its sides are walled by the generator, but it is open above, and space outside
- * it is empty to the queries. Default true. A sphere that starts outside the grid moves freely
- * until it enters.
  */
 
 /**
@@ -141,20 +143,20 @@ export function findClearSphere(collision, x, y, z, radius) {
  *
  * `held` mirrors the walker's: collision cannot free a sphere that starts inside geometry, so
  * until the sphere is somewhere it fits it moves freely, and collision takes over once it does.
+ * Outside the grid counts as inside geometry: a sphere that starts there flies freely until it
+ * has entered the grid, and then stays in.
  */
 export class VoxelFlyer {
     /**
      * @param {VoxelCollision | null} collision - The scene's collision, or null if it has not
      * loaded yet (assign `collision` when it has).
-     * @param {FlyerOptions} [options] - Size and confinement.
+     * @param {FlyerOptions} [options] - Size.
      */
     constructor(collision, options = {}) {
         /** @private */
         this._collision = collision;
         /** Radius of the sphere in metres. Assign `collision` again after changing it. */
         this.radius = Number.isFinite(options.radius) && /** @type {number} */ (options.radius) > 0 ? /** @type {number} */ (options.radius) : 0.2;
-        /** Whether the sphere is kept inside the voxel grid. */
-        this.confine = options.confine !== false;
         /** @private */
         this._position = { x: 0, y: 0, z: 0 };
         /** @private Where the sphere last fitted, to return to if a push-out fails. */
@@ -187,7 +189,7 @@ export class VoxelFlyer {
         return this._position;
     }
 
-    /** @returns {boolean} Whether collision is being ignored because the sphere is inside geometry. */
+    /** @returns {boolean} Whether collision is being ignored because the sphere is inside geometry or outside the grid. */
     get held() {
         return this._held;
     }
@@ -249,7 +251,6 @@ export class VoxelFlyer {
                 continue;
             }
 
-            const confined = this.confine && this._insideGrid(collision);
             const beforeX = position.x;
             const beforeY = position.y;
             const beforeZ = position.z;
@@ -260,7 +261,6 @@ export class VoxelFlyer {
                 if (remaining.x * remaining.x + remaining.y * remaining.y + remaining.z * remaining.z <= MIN_MOVE_SQ) break;
                 if (!this._moveAndSlide(collision)) break;
             }
-            if (confined) this._clampToGrid(collision);
             // A part that went nowhere (the sphere is wedged) would be repeated exactly by every
             // part after it, since each asks for the same move from the same place.
             if (position.x === beforeX && position.y === beforeY && position.z === beforeZ) break;
@@ -454,58 +454,4 @@ export class VoxelFlyer {
         this._held = !this._isClear(collision, this._position);
         if (!this._held) this._setLastClear(collision);
     }
-
-    /**
-     * @param {VoxelCollision} collision - The collision.
-     * @returns {boolean} Whether the sphere's centre is inside the voxel grid.
-     * @private
-     */
-    _insideGrid(collision) {
-        const p = this._position;
-        const res = collision.voxelResolution;
-        return (
-            p.x >= collision.gridMinX &&
-            p.y >= collision.gridMinY &&
-            p.z >= collision.gridMinZ &&
-            p.x <= collision.gridMinX + collision.numVoxelsX * res &&
-            p.y <= collision.gridMinY + collision.numVoxelsY * res &&
-            p.z <= collision.gridMinZ + collision.numVoxelsZ * res
-        );
-    }
-
-    /**
-     * Keep the whole sphere inside the grid, as if the grid's faces were walls. Moving each
-     * coordinate back on its own is a slide along the face.
-     *
-     * @param {VoxelCollision} collision - The collision.
-     * @private
-     */
-    _clampToGrid(collision) {
-        const p = this._position;
-        const res = collision.voxelResolution;
-        const r = this.radius;
-        const before = { x: p.x, y: p.y, z: p.z };
-        p.x = clampInside(p.x, collision.gridMinX, collision.gridMinX + collision.numVoxelsX * res, r);
-        p.y = clampInside(p.y, collision.gridMinY, collision.gridMinY + collision.numVoxelsY * res, r);
-        p.z = clampInside(p.z, collision.gridMinZ, collision.gridMinZ + collision.numVoxelsZ * res, r);
-        if (p.x === before.x && p.y === before.y && p.z === before.z) return;
-        // the face may have pushed the sphere into geometry beside it
-        this._resolve(collision);
-        p.x = clampInside(p.x, collision.gridMinX, collision.gridMinX + collision.numVoxelsX * res, r);
-        p.y = clampInside(p.y, collision.gridMinY, collision.gridMinY + collision.numVoxelsY * res, r);
-        p.z = clampInside(p.z, collision.gridMinZ, collision.gridMinZ + collision.numVoxelsZ * res, r);
-    }
-}
-
-/**
- * @param {number} value - A coordinate of the sphere's centre.
- * @param {number} min - The grid's minimum on that axis.
- * @param {number} max - The grid's maximum on that axis.
- * @param {number} radius - Sphere radius.
- * @returns {number} The coordinate moved so that the sphere is inside, or to the middle of a grid
- * thinner than the sphere.
- */
-function clampInside(value, min, max, radius) {
-    if (max - min <= 2 * radius) return (min + max) * 0.5;
-    return Math.min(max - radius, Math.max(min + radius, value));
 }

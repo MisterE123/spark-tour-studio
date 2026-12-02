@@ -22,7 +22,8 @@
             "TypeScript types became JSDoc",
             "FlippedVoxelCollision, flipXY, loadVoxelCollision and DEFAULT_VOXEL_RESOLUTION left out",
             "parseVoxelCollision and its validation added",
-            "isVoxelSolid and readBlock treat blocks beyond the tree's reach as empty"
+            "isVoxelSolid and readBlock treat blocks beyond the tree's reach as empty",
+            "space outside the grid is solid to the sphere and capsule queries (blocksShape), and a ray inside solid does not exit through a grid face"
           ]
         },
         "walker.mjs": {
@@ -50,7 +51,7 @@
           "localChanges": [
             "no engine types",
             "a move is divided into parts of half a radius",
-            "the sphere is kept inside the voxel grid",
+            "the sphere is kept inside the voxel grid, by the collision's rule that outside it is solid",
             "the push-out keeps the sweep's 1 mm skin",
             "the fly controller's hold while inside geometry lives in the mover"
           ]

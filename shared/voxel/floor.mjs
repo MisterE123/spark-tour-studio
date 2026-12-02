@@ -96,7 +96,8 @@ export function floorBelow(collision, x, y, z, maxDrop) {
 }
 
 /**
- * Whether the walking capsule fits with its feet at a point, touching no geometry. The same
+ * Whether the walking capsule fits with its feet at a point, touching no geometry and lying
+ * wholly inside the grid. The same
  * answer as the walker's own test (`queryCapsule` finding nothing), reached by reading the voxels
  * a block at a time and stopping at the first one in the way, which is what makes the path search
  * affordable.
@@ -144,9 +145,23 @@ function shapeFits(collision, x, y, z, { height, radius, hover }, flat) {
     const segBottom = flat ? bottom : centre - half;
     const radiusSq = radius * radius;
 
-    // the voxels the capsule's bounds touch; outside the grid is empty
+    // Outside the grid is solid to a shape (VoxelCollision.blocksShape), so the shape has to lie
+    // inside the grid, give or take the depth queryCapsule does not report.
+    const low = flat ? bottom : segBottom - radius;
+    if (
+        x - radius < minX - PENETRATION_EPSILON ||
+        z - radius < minZ - PENETRATION_EPSILON ||
+        low < minY - PENETRATION_EPSILON ||
+        x + radius > minX + collision.numVoxelsX * res + PENETRATION_EPSILON ||
+        z + radius > minZ + collision.numVoxelsZ * res + PENETRATION_EPSILON ||
+        segTop + radius > minY + collision.numVoxelsY * res + PENETRATION_EPSILON
+    ) {
+        return false;
+    }
+
+    // the voxels the capsule's bounds touch; the clamps only trim a bound that lies on a face
     const x0 = Math.max(0, Math.floor((x - radius - minX) / res));
-    const y0 = Math.max(0, Math.floor(((flat ? bottom : segBottom - radius) - minY) / res));
+    const y0 = Math.max(0, Math.floor((low - minY) / res));
     const z0 = Math.max(0, Math.floor((z - radius - minZ) / res));
     const x1 = Math.min(collision.numVoxelsX - 1, Math.floor((x + radius - minX) / res));
     const y1 = Math.min(collision.numVoxelsY - 1, Math.floor((segTop + radius - minY) / res));
@@ -259,7 +274,8 @@ function floorsNear(collision, x, y, z, maxDrop, maxRise) {
 
 /**
  * Whether a visitor can stand at a point, and where exactly: the point moved straight down or up
- * onto the floor.
+ * onto the floor. The whole capsule has to be inside the grid, so nobody stands on a surface
+ * with less than the visitor's height of grid above it, or nearer a grid face than the radius.
  *
  * @param {VoxelCollision} collision - The scene's collision.
  * @param {number} x - Point X.

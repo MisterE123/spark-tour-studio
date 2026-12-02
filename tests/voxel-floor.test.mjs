@@ -35,19 +35,43 @@ test('floorBelow finds the first surface under a point, within the drop allowed'
 });
 
 test('capsuleFits agrees with the collision query the walker uses',()=>{
- const rnd=random(5),c=voxelScene({size:[3,3,3]}).where(()=>rnd()<.03).build(),out={x:0,y:0,z:0};let fits=0,blocked=0;
+ // sparse enough that a capsule often fits, and sampled across the grid's faces: outside is solid to both
+ const rnd=random(5),c=voxelScene({size:[3,3,3]}).where(()=>rnd()<.004).build(),out={x:0,y:0,z:0};let fits=0,blocked=0,outside=0;
  for(let i=0;i<6000;i++){
   const x=rnd()*3.4-.2,y=rnd()*3.4-.5,z=rnd()*3.4-.2,height=.4+rnd()*1.4,radius=Math.min(.05+rnd()*.25,height/2),hover=Math.min(rnd()*.3,height-2*radius);
   const expected=!c.queryCapsule(x,y+(hover+height)/2,z,Math.max(0,(height-hover)/2-radius),radius,out);
-  assert.equal(capsuleFits(c,x,y,z,{height,radius,hover}),expected,`capsule ${i}`);expected?fits++:blocked++;
+  assert.equal(capsuleFits(c,x,y,z,{height,radius,hover}),expected,`capsule ${i}`);
+  const within=x-radius>=0&&x+radius<=3&&z-radius>=0&&z+radius<=3&&y+hover>=0&&y+height<=3;
+  if(expected){fits++;assert.ok(within,`capsule ${i} fits although it leaves the grid`);}else within?blocked++:outside++;
  }
- assert.ok(fits>400&&blocked>400,'both answers are well covered');
+ assert.ok(fits>300&&blocked>300&&outside>300,`every answer is well covered: ${fits} fit, ${blocked} are blocked by voxels, ${outside} leave the grid`);
  // the default capsule is the walker's
  const room=hall().build(),walker=new VoxelWalker(room);assert.equal(capsuleFits(room,1,FLOOR,1),capsuleFits(room,1,FLOOR,1,walker.options));
 });
 
+test('a visitor stands only where the whole capsule is inside the grid',()=>{
+ // a bare floor in a grid 2 m high, and a platform whose top is 1 m under the grid's top face
+ const c=hall(6,2,4).box(4,FLOOR,0,6,1,4).build();
+ assert.ok(standable(c,2,FLOOR,2),'1.8 m of grid above the floor holds the 1.6 m capsule');assert.ok(capsuleFits(c,2,FLOOR,2));
+ assert.equal(standable(c,5,1,2),null,'the platform has 1 m of grid above it');assert.equal(capsuleFits(c,5,1,2),false);
+ assert.ok(standable(c,5,1,2,{height:.9}),'which a shorter visitor fits');assert.equal(standable(c,5,1,2,{height:1.05}),null);
+ assert.ok(standable(c,2,FLOOR,2,{height:1.8}),'a capsule that reaches the top face exactly is inside');
+ // at the grid's side, with floor right up to the face
+ assert.ok(standable(c,.2,FLOOR,2),'a radius from the face');assert.equal(standable(c,.15,FLOOR,2),null,'nearer than a radius');assert.equal(capsuleFits(c,.15,FLOOR,2),false);
+ assert.equal(standable(c,2,FLOOR,3.9),null);assert.equal(standable(c,-1,FLOOR,2),null,'outside altogether');
+ // nobody stands on the grid's own top: a slab that fills it to the top face
+ const full=hall(4,2,4).box(0,FLOOR,0,2,2,4).build();
+ assert.equal(standable(full,1,2,2,undefined,{maxDrop:1,maxRise:1}),null);assert.equal(standable(full,1,5,2,undefined,{maxDrop:Infinity}),null,'nor is put there from above');
+ // a teleport ray that lands on the low platform's top is refused, and one onto the floor near the grid's side is moved clear of the face or refused
+ assert.equal(teleportTarget(c,{x:2,y:1.6,z:2},{x:1,y:-.2,z:0},10).valid,false,'onto the platform');
+ const side=teleportTarget(c,{x:2,y:1.6,z:2},{x:-1.9,y:-1.4,z:0},10);assert.ok(!side.valid||side.x>=.2-1e-9,'never nearer the face than the capsule radius');
+ // a path keeps the capsule inside too
+ const path=findPath(c,{x:3,y:FLOOR,z:.3},{x:.3,y:FLOOR,z:3.7});assert.ok(path);for(const p of path)assert.ok(p.x>=.2-1e-9&&p.z>=.2-1e-9&&p.z<=3.8+1e-9,show(path));
+ assert.equal(findPath(c,{x:3,y:FLOOR,z:2},{x:5,y:1,z:2},{stepHeight:1}),null,'no route ends where the capsule would leave the grid');
+});
+
 test('a visitor can stand on open floor, on a table and at a platform edge, and not where there is no room or no ground',()=>{
- const c=hall().box(4,FLOOR,0,4.1,3,8).box(1,FLOOR,1,2,.9,2).box(1,FLOOR,5,1.1,1.2,7).box(6,2,0,10,2.2,3).box(6,1.4,5,10,1.5,8).build();
+ const c=hall(10,4,8).box(4,FLOOR,0,4.1,3,8).box(1,FLOOR,1,2,.9,2).box(1,FLOOR,5,1.1,1.2,7).box(6,2,0,10,2.2,3).box(6,1.4,5,10,1.5,8).build();
  assert.deepEqual(standable(c,3,FLOOR,4),{x:3,y:FLOOR,z:4});
  near(standable(c,3,FLOOR+.15,4).y,FLOOR,1e-12,'a point just above the floor is put on it');near(standable(c,3,FLOOR-.15,4).y,FLOOR,1e-12,'and one just under it');
  assert.equal(standable(c,3,FLOOR+.5,4),null,'half a metre up is not on the floor');near(standable(c,3,FLOOR+.5,4,undefined,{maxDrop:1}).y,FLOOR,1e-12,'unless the drop allowed reaches it');

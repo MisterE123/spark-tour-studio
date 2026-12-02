@@ -18,7 +18,7 @@ test('a ray stops at the first surface, and reports nothing where there is none'
  const d=Math.SQRT1_2,slant=c.queryRay(.5,1.5,3,d,-d,0,10);near(slant.x,1.8,1e-9,'slanted ray x');near(slant.y,.2,1e-9,'slanted ray y');
  assert.equal(c.queryRay(.4,2,.4,0,-1,0,1.7),null,'out of reach');
  assert.equal(c.queryRay(.4,1,.4,0,1,0,10),null,'nothing above');
- assert.equal(c.queryRay(.4,1,3,0,0,1,10),null,'the grid has no wall of its own: outside it is empty');
+ assert.equal(c.queryRay(.4,1,3,0,0,1,10),null,'a ray sees voxels only: it ends without a hit where it leaves the grid');
  // from outside the grid, in through its side and down to the floor
  near(c.queryRay(-3,5,.4,d,-d,0,20).y,.2,1e-9,'entering from outside');
  assert.equal(c.queryRay(-3,5,.4,-d,-d,0,20),null,'pointing away from the grid');
@@ -28,8 +28,8 @@ test('a ray that starts inside geometry hits at once, or where it leaves when as
  const c=room();
  const inside=c.queryRay(2.05,1,1,-1,0,0,10);assert.deepEqual([inside.x,inside.y,inside.z],[2.05,1,1]);
  const leaving=c.queryRay(2.05,1,1,-1,0,0,10,true);near(leaving.x,2,1e-9,'exit');assert.equal(leaving.exit,true);
- // the floor runs to the edge of the grid, where the solid ends because the grid does
- const edge=c.queryRay(1,.1,1,0,-1,0,10,true);near(edge.y,0,1e-9,'exit through the bottom of the grid');assert.equal(edge.exit,true);
+ // the floor runs to the bottom of the grid, and beyond the grid is no free space to come out into
+ assert.equal(c.queryRay(1,.1,1,0,-1,0,10,true),null,'no exit through the bottom of the grid');
  assert.equal(c.queryRay(2.05,1,1,-1,0,0,.01,true),null,'the exit is out of reach');
 });
 
@@ -82,4 +82,27 @@ test('a capsule is pushed out along its whole length',()=>{
  assert.equal(low.queryCapsule(1,1.8-half-r+.05,1,half,r,out),true);near(out.y,-.05,1e-9,'down from the ceiling');
  // a capsule of no length is a sphere
  const sphere={x:0,y:0,z:0};assert.equal(c.queryCapsule(.4,.35,.4,0,r,out),c.querySphere(.4,.35,.4,r,sphere));assert.deepEqual(out,sphere);
+});
+
+test('outside the grid is solid to a sphere and a capsule: its faces are walls, a floor and a ceiling',()=>{
+ // a bare floor in a 4 x 3 x 4 m grid, with nothing in the voxels at its sides or above
+ const c=voxelScene({size:[4,3,4]}).box(0,0,0,4,.2,4).build(),out={x:0,y:0,z:0};
+ assert.equal(c.blocksShape(-1,5,5),true);assert.equal(c.blocksShape(5,60,5),true);assert.equal(c.blocksShape(5,5,80),true);
+ assert.equal(c.blocksShape(5,5,5),false,'free space inside');assert.equal(c.blocksShape(5,2,5),true,'a solid voxel');
+ assert.equal(c.isVoxelSolid(-1,5,5),false,'the file itself has nothing outside');
+ // a sphere wholly inside touches nothing, up to exactly touching a face
+ assert.equal(c.querySphere(2,1.5,2,.3,out),false);assert.equal(c.querySphere(.3,1.5,2,.3,out),false,'touching the side');assert.equal(c.querySphere(2,2.7,2,.3,out),false,'touching the top');
+ // one that crosses a face is pushed back in, straight along the face's normal
+ assert.equal(c.querySphere(.2,1.5,2,.3,out),true);near(out.x,.1,1e-9,'in from the low X face');near(out.y,0,1e-9,'y');near(out.z,0,1e-9,'z');
+ assert.equal(c.querySphere(2,2.9,2,.3,out),true);near(out.y,-.2,1e-9,'down from the top face');near(out.x,0,1e-9,'x');
+ assert.equal(c.querySphere(3.9,1.5,3.85,.3,out),true);near(out.x,-.2,1e-9,'out of a corner, x');near(out.z,-.15,1e-9,'and z');
+ // the same for a capsule: its segment runs from y = 1.9 to 2.5, so its top is at 2.8
+ assert.equal(c.queryCapsule(2,2.2,2,.3,.3,out),false);
+ assert.equal(c.queryCapsule(2,2.5,2,.3,.3,out),true);near(out.y,-.1,1e-9,'the top face is a ceiling');
+ assert.equal(c.queryCapsule(3.8,1.5,2,.3,.3,out),true);near(out.x,-.1,1e-9,'the side is a wall');near(out.y,0,1e-9,'level');
+ // wholly outside, every query overlaps, however far away
+ assert.equal(c.querySphere(-5,1,2,.3,out),true);assert.equal(c.querySphere(2,40,2,.3,out),true);assert.equal(c.queryCapsule(2,-9,2,.3,.3,out),true);
+ // rays are not stopped by a face, from inside or from outside
+ assert.equal(c.queryRay(2,1,2,0,1,0,50),null,'up and out');assert.equal(c.queryRay(2,1,2,1,0,0,50),null,'out through the side');
+ near(c.queryRay(2,10,2,0,-1,0,50).y,.2,1e-9,'from above the grid down to the floor');assert.equal(c.queryRay(-3,1,2,-1,0,0,50),null,'outside, heading away');
 });

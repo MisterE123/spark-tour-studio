@@ -56,16 +56,23 @@ test('a hole smaller than the sphere is not a way through, though a ray fits it'
 });
 
 test('the sphere stays inside the voxel grid, which is the authored collision area',()=>{
- // open sky above the floor and no walls: nothing in the voxels stops a flight out
+ // open sky above the floor and no walls: no voxel stops a flight out, the grid's faces do
  const collision=voxelScene({size:[4,3,4]}).box(0,0,0,4,.2,4).build(),flyer=at(collision,2,1,2);
- for(let i=0;i<120;i++)flyer.move(0,5/60,0);near(flyer.position.y,3-.2,1e-9,'the top of the grid is a ceiling');
- for(let i=0;i<120;i++)flyer.move(5/60,0,3/60);near(flyer.position.x,4-.2,1e-9,'its side is a wall');near(flyer.position.z,4-.2,1e-9,'and the sphere slides along it into the corner');
+ for(let i=0;i<120;i++)flyer.move(0,5/60,0);near(flyer.position.y,3-.2,.002,'the top of the grid is a ceiling');assert.ok(flyer.position.y<=3-.2);
+ for(let i=0;i<60;i++)flyer.move(5/60,0,1/60);near(flyer.position.x,4-.2,.002,'its side is a wall');near(flyer.position.z,3,1e-6,'and the sphere slides along it at full speed');
+ for(let i=0;i<120;i++)flyer.move(5/60,0,3/60);near(flyer.position.z,4-.2,.002,'into the corner');assert.ok(clear(collision,flyer));
  flyer.move(-50,-50,-50);near(flyer.position.x,.2,.002,'x after a long move');near(flyer.position.y,.4,.002,'y: the floor, not the grid');near(flyer.position.z,.2,.002,'z');
- // a camera that starts outside is not dragged in; once it flies in, it stays
- const outside=at(collision,-3,1,2);outside.move(-1,0,0);near(outside.position.x,-4,1e-12,'free outside the grid');
- for(let i=0;i<100;i++)outside.move(.1,0,0);near(outside.position.x,3.8,1e-9,'entered, crossed and stopped at the far side');
- // without confinement the grid has no walls of its own
- const free=at(collision,2,1,2,{confine:false});free.move(0,10,0);near(free.position.y,11,1e-9,'out through the top');
+ // no speed gets out, in one move or in many
+ for(const speed of [5,60,2000])for(const heading of [[0,1,0],[1,1,1],[-1,.2,0],[0,-1,-1]]){
+  const fast=at(collision,2,1.5,2);
+  for(let i=0;i<30;i++){fast.move(heading[0]*speed/60,heading[1]*speed/60,heading[2]*speed/60);const p=fast.position;if(p.x<.2-1e-9||p.x>3.8+1e-9||p.y<.4-1e-9||p.y>2.8+1e-9||p.z<.2-1e-9||p.z>3.8+1e-9)assert.fail(`at ${speed} m/s heading ${heading}: ${p.x}, ${p.y}, ${p.z}`);}
+  assert.ok(clear(collision,fast));
+ }
+ // a camera that starts outside is held, so it is not dragged in; once it has flown in, it stays
+ const outside=at(collision,-3,1,2);assert.equal(outside.held,true);outside.move(-1,0,0);near(outside.position.x,-4,1e-12,'free outside the grid');
+ for(let i=0;i<100;i++)outside.move(.1,0,0);assert.equal(outside.held,false);near(outside.position.x,3.8,.002,'entered, crossed and stopped at the far side');
+ // a place to put the camera is looked for inside the grid
+ const nudged=findClearSphere(collision,2,2.95,2,.2);near(nudged.y,2.8,1e-9,'below the top face');assert.equal(findClearSphere(collision,2,5,2,.2),null,'far outside there is nowhere near');
 });
 
 test('collision is held while the sphere is inside geometry, and takes over once it is out',()=>{

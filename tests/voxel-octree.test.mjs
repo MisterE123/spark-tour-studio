@@ -78,11 +78,12 @@ test('empty and fully solid grids are valid files',()=>{
  assert.equal(empty.buffer.byteLength,0);assert.equal(empty.metadata.treeDepth,1);
  const nothing=parseVoxelCollision(empty.metadata,empty.buffer),out={x:9,y:9,z:9};
  assert.equal(nothing.isVoxelSolid(1,1,1),false);assert.equal(nothing.queryRay(.2,1,.2,0,-1,0,5),null);
- assert.equal(nothing.querySphere(.2,.2,.2,.3,out),false);assert.equal(nothing.queryCapsule(.2,.2,.2,.1,.3,out),false);assert.deepEqual(out,{x:9,y:9,z:9});
+ assert.equal(nothing.querySphere(.2,.2,.2,.1,out),false);assert.equal(nothing.queryCapsule(.2,.2,.2,.05,.1,out),false);assert.deepEqual(out,{x:9,y:9,z:9});
+ assert.equal(nothing.querySphere(.2,.2,.2,.3,out),true,'an empty grid still has its faces');
  const full=buildVoxelOctree({size:[16,16,16],solid:()=>true});
  assert.deepEqual([...new Uint32Array(full.buffer)],[SOLID_LEAF_MARKER],'one solid node');
  const everything=parseVoxelCollision(full.metadata,full.buffer);
- assert.equal(everything.isVoxelSolid(15,0,7),true);assert.equal(everything.isVoxelSolid(16,0,7),false,'outside the grid is empty');
+ assert.equal(everything.isVoxelSolid(15,0,7),true);assert.equal(everything.isVoxelSolid(16,0,7),false,'outside the grid there is no data');assert.equal(everything.blocksShape(16,0,7),true,'and no room for a shape');
 });
 
 for(const name of ['tiny','carved'])test(`an octree written by splat-transform itself reads as the scene it was made from (${name})`,async()=>{

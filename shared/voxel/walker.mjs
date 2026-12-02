@@ -82,7 +82,8 @@ const push = { x: 0, y: 0, z: 0 };
  * A capsule that walks on voxel collision.
  *
  * `held` is the state to know about. Collision cannot free a capsule that starts inside
- * geometry, and has nothing for one over a void to land on, so in both cases the walker ignores
+ * geometry (or outside the voxel grid, which is solid to a capsule: the grid's faces keep a
+ * walker in), and has nothing for one over a void to land on, so in both cases the walker ignores
  * collision and stands on a level floor at the height it was put, free to walk in any direction.
  * Collision takes over at the first step where the capsule fits and has a floor below. The same
  * holds while no collision is attached at all.

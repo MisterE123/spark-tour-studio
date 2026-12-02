@@ -7,7 +7,9 @@
 // the fetch loader and the mesh-collision constant are left out (our data is
 // already in the scene's frame and the Studio loads files itself);
 // parseVoxelCollision and its validation are new; isVoxelSolid and readBlock
-// refuse blocks beyond the tree's reach (see _beyondTree). The queries are
+// refuse blocks beyond the tree's reach (see _beyondTree); a sphere or capsule
+// is stopped by the grid's faces as well as by solid voxels (see blocksShape),
+// and a ray inside solid does not leave through a face. The queries are
 // otherwise upstream's, statement for statement.
 /*!
  * SuperSplat Viewer, https://github.com/playcanvas/supersplat-viewer
@@ -38,7 +40,12 @@
 // Collision queries on a sparse voxel octree in SuperSplat's format 1.1
 // (`scene.voxel.json` + `scene.voxel.bin`, written by PlayCanvas
 // splat-transform). Coordinates are the voxel file's frame: metres, Y up.
-// Space outside the grid is empty, as upstream has it.
+//
+// The grid is the authored collision area, and nothing is known about what
+// lies beyond it. A visitor must not leave it, so to a sphere or a capsule the
+// space outside the grid is solid: the grid's six faces are walls, floor and
+// ceiling. A ray reports only real surfaces and finds nothing beyond the grid.
+// (Upstream treats outside as empty everywhere.)
 
 /**
  * Push-out vector returned by querySphere / queryCapsule.
@@ -410,7 +417,8 @@ class VoxelCollision {
     /**
      * First hit along a ray. A ray that starts inside solid geometry hits at its origin, unless
      * `exitSolid` is set: then it hits where it leaves that geometry, marked `exit`, or nothing
-     * if it never does.
+     * if it never does. Only voxels are hit: a ray ends without a hit where it leaves the grid,
+     * and one that starts outside sees nothing until it enters.
      *
      * @param {number} ox - Origin X.
      * @param {number} oy - Origin Y.
@@ -564,15 +572,8 @@ class VoxelCollision {
                 iy >= this._numVoxelsY ||
                 iz >= this._numVoxelsZ;
 
-            // past the grid is free, so a ray inside solid that reaches its edge leaves there
-            if (outside && inside && currentT <= maxDist) {
-                return {
-                    x: ox + dx * currentT,
-                    y: oy + dy * currentT,
-                    z: oz + dz * currentT,
-                    exit: true
-                };
-            }
+            // past the grid there is nothing to stand in, so a ray inside solid that reaches the
+            // grid's edge has not left geometry (upstream reports an exit there)
             if (outside || currentT > maxDist) {
                 return null;
             }
@@ -582,7 +583,9 @@ class VoxelCollision {
     }
 
     /**
-     * Push a sphere out of the geometry it overlaps.
+     * Push a sphere out of the geometry it overlaps. Space outside the grid counts as geometry:
+     * a sphere inside the grid is kept inside by its faces, and one outside overlaps wherever
+     * it is, with a push that does not necessarily lead in.
      *
      * @param {number} cx - Sphere centre X.
      * @param {number} cy - Sphere centre Y.
@@ -592,9 +595,6 @@ class VoxelCollision {
      * @returns {boolean} True if the sphere overlaps geometry; false leaves `out` untouched.
      */
     querySphere(cx, cy, cz, radius, out) {
-        if (this.nodes.length === 0) {
-            return false;
-        }
         return resolveIterative(
             cx,
             cy,
@@ -608,7 +608,8 @@ class VoxelCollision {
 
     /**
      * Push an upright capsule out of the geometry it overlaps. The capsule is the segment from
-     * (cx, cy - halfHeight, cz) to (cx, cy + halfHeight, cz) swept by `radius`.
+     * (cx, cy - halfHeight, cz) to (cx, cy + halfHeight, cz) swept by `radius`. Space outside
+     * the grid counts as geometry, as for querySphere.
      *
      * @param {number} cx - Capsule centre X.
      * @param {number} cy - Capsule centre Y.
@@ -619,9 +620,6 @@ class VoxelCollision {
      * @returns {boolean} True if the capsule overlaps geometry; false leaves `out` untouched.
      */
     queryCapsule(cx, cy, cz, halfHeight, radius, out) {
-        if (this.nodes.length === 0) {
-            return false;
-        }
         return resolveIterative(
             cx,
             cy,
@@ -665,7 +663,7 @@ class VoxelCollision {
         for (let iz = izMin; iz <= izMax; iz++) {
             for (let iy = iyMin; iy <= iyMax; iy++) {
                 for (let ix = ixMin; ix <= ixMax; ix++) {
-                    if (!this.isVoxelSolid(ix, iy, iz)) {
+                    if (!this.blocksShape(ix, iy, iz)) {
                         continue;
                     }
 
@@ -797,7 +795,7 @@ class VoxelCollision {
         for (let iz = izMin; iz <= izMax; iz++) {
             for (let iy = iyMin; iy <= iyMax; iy++) {
                 for (let ix = ixMin; ix <= ixMax; ix++) {
-                    if (!this.isVoxelSolid(ix, iy, iz)) {
+                    if (!this.blocksShape(ix, iy, iz)) {
                         continue;
                     }
 
@@ -927,7 +925,29 @@ class VoxelCollision {
     }
 
     /**
-     * Test whether a voxel at the given grid indices is solid.
+     * Whether a voxel stops a sphere or a capsule: it is solid, or it is outside the grid. Not in
+     * upstream, where outside is empty. The grid is the collision area; see the top of this file.
+     *
+     * @param {number} ix - Global voxel X index.
+     * @param {number} iy - Global voxel Y index.
+     * @param {number} iz - Global voxel Z index.
+     * @returns {boolean} True if a shape cannot be there.
+     */
+    blocksShape(ix, iy, iz) {
+        return (
+            ix < 0 ||
+            iy < 0 ||
+            iz < 0 ||
+            ix >= this._numVoxelsX ||
+            iy >= this._numVoxelsY ||
+            iz >= this._numVoxelsZ ||
+            this.isVoxelSolid(ix, iy, iz)
+        );
+    }
+
+    /**
+     * Test whether a voxel at the given grid indices is solid in the file. A voxel outside the
+     * grid is not: this reads the data, and `blocksShape` adds the rule for outside.
      *
      * @param {number} ix - Global voxel X index.
      * @param {number} iy - Global voxel Y index.

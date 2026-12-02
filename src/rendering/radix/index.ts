@@ -207,7 +207,8 @@ export class RadixBackend implements SplatBackend {
  private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
  /** In a headset, splats behind the surface the head is facing are drawn at `scale` of the eye resolution; the split stays between `reach` multiples of the scene's full-detail distance. Unset draws every splat at full resolution. */
- farField?:{reach:readonly [number,number];scale:number}={reach:[.5,3],scale:.5};
+ /** `keep` also draws the range both eyes see alike once and reuses it while the head stays put, at `keep` times the eye resolution; still an experiment. */
+ farField?:{reach:readonly [number,number];scale:number;keep?:number}={reach:[.5,3],scale:.5};
  private far?:XRFarField;
  private farDrawn=false;
  private readonly eyePosition=new THREE.Vector3();
@@ -225,8 +226,8 @@ export class RadixBackend implements SplatBackend {
    if(this.farDrawn&&this.far){
     // This frame is already projected and sorted for the whole view. Each of
     // its two draws takes its own part of that order.
-    const far=this.far.isFarCamera(camera),range=this.far.drawRange(far);
-    if(far)(view as THREE.ArrayCamera).cameras=this.far.farEyes;
+    const pass=this.far.passOf(camera),range=this.far.drawRange(pass);
+    if(pass==='far')(view as THREE.ArrayCamera).cameras=this.far.farEyes;
     (this.node as unknown as {preparedAt:number}).preparedAt=this.renderer.info.render.calls-1;
     prepare(renderer,scene,view);
     this.node.geometry.setIndirect(range.attribute,range.offset);
@@ -277,6 +278,16 @@ export class RadixBackend implements SplatBackend {
   const eyeScale=this.eyePosition.setFromMatrixColumn(((stereo as THREE.ArrayCamera).cameras?.[0]??stereo).matrixWorld,0).length()||1;
   far.distance=this.settings.lodBaseDistance*sceneScale/eyeScale;far.reach=this.farField.reach;
   if(!far.follow(stereo))return;
+  if(far.kept.parent!==parent)parent.add(far.kept);
+  // The distant range both eyes see alike is drawn once and reused while the
+  // head and the scene hold still.
+  if(this.farField.keep)far.keptScale=this.farField.keep;
+  if(this.farField.keep&&far.planKept(stereo as THREE.ArrayCamera,this.node.collection)==='draw'){
+   this.node.prepare(this.physicalCamera(far.keptEyes));
+   this.farDrawn=true;
+   far.drawKept(this.node);
+   this.farDrawn=false;
+  }else if(!this.farField.keep)far.dropKept();
   this.node.prepare(this.physicalCamera(stereo));
   if(!far.partition(this.node,(stereo as THREE.ArrayCamera).cameras[0])){far.release();return;}
   this.farDrawn=true;

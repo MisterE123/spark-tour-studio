@@ -67,7 +67,7 @@ const slowFrameMs=Number(process.env.SPARK_STATIONARY_FRAME_MS)||0;
 const errors=[],report={slowFrameMs,adaptiveDetail:adaptiveDisabled?'explicitly disabled':'unset'};
 let browser;
 try{
- browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'chromium',headless:true,args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader']});
+ browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'chromium',headless:true,args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader',...(process.platform==='win32'?['--use-angle=d3d11-warp']:[])]});
  const page=await browser.newPage({viewport:{width:1000,height:750}});
  page.setDefaultTimeout(30000);
  page.on('pageerror',error=>errors.push(error.message));

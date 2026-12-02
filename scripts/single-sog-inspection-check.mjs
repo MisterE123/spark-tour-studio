@@ -218,9 +218,13 @@ try{
  }
  if(memory.length>1&&!fallback){
   const first=memory[0].gpuBuffers;
-  const sorterCounts=snapshot=>Object.fromEntries(Object.entries(snapshot.groups).filter(([label])=>/^radix_(?:sort|compact|splatDrawArgs)/.test(label)));
+  // The visible-count readback buffer is created on first use, which can fall in any
+  // cycle. It is checked separately: one at most, however many cycles have run.
+  const readback=/_readback$/;
+  const sorterCounts=snapshot=>Object.fromEntries(Object.entries(snapshot.groups).filter(([label])=>/^radix_(?:sort|compact|splatDrawArgs)/.test(label)&&!readback.test(label)));
   for(const {gpuBuffers} of memory.slice(1)){
    assert.deepEqual(sorterCounts(gpuBuffers),sorterCounts(first));
+   for(const [label,group] of Object.entries(gpuBuffers.groups))if(readback.test(label))assert.ok(group.count<=1,label+' is not recreated per inspection');
    assert.ok(gpuBuffers.sortCreated>first.sortCreated,'the inspector exercised a fresh GPU sorter');
    assert.equal(gpuBuffers.sortCreated-first.sortCreated,gpuBuffers.sortDestroyed-first.sortDestroyed,'inspector GPU buffers are explicitly destroyed');
   }

@@ -62,8 +62,8 @@ export interface SplatBackend {
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
  update(camera:THREE.Camera,time?:number,detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D},
    visibility?:{asset:SplatAssetGroup;cutoff:number}):void;
- /** Draw the scene and overlay. A coalesced stationary desktop frame returns false. */
- renderFrame(draw:()=>void):boolean;
+ /** Draw the scene and overlay. A coalesced stationary desktop frame returns false. `camera` is the one `draw` renders the splat scene with. */
+ renderFrame(draw:()=>void,camera?:THREE.Camera):boolean;
  applySettings(settings:Partial<RadixRenderSettings>):void;
  hasPresented(asset:SplatAssetGroup):boolean;
  markRendered():void;

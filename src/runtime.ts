@@ -1325,7 +1325,7 @@ export class TourRuntime {
   const drawn=this.backend.renderFrame(()=>this.withOverlay(this.scene,this.overlay,()=>{
    this.renderer.autoClear=true;
    this.renderer.render(this.scene,this.camera);
-  }));
+  }),this.camera);
   if(drawn!==false)this.backend.markRendered();
   const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();}}
   if(drawn!==false){

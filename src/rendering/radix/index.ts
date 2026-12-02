@@ -21,6 +21,7 @@ import {DesktopDetail,type StationaryDetail} from './desktop-detail';
 import {XrDetail} from './xr-detail';
 import {GpuVisibility,type GpuVisibilitySnapshot} from './sog/gpu-visibility';
 import {SOURCE_BLOCK_MAX_STD_DEV} from './sog/source-block-bounds';
+import {XRFarField} from './xr-far-field';
 
 const DEFAULTS:RadixRenderSettings=radixRenderSettings({});
 const asError=(error:unknown)=>error instanceof Error?error:new Error(String(error));
@@ -205,6 +206,10 @@ export class RadixBackend implements SplatBackend {
  private uploadQueue?:GPUQueue;
  private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
+ /** In a headset, splats more than `distance` metres deep are drawn at `scale` of the eye resolution. Unset draws every splat at full resolution. */
+ farField?:{distance:number;scale:number}={distance:4,scale:.5};
+ private far?:XRFarField;
+ private farDrawn=false;
  private readonly eyePosition=new THREE.Vector3();
  private readonly midpoint=new THREE.Vector3();
  private readonly headForward=new THREE.Vector3();
@@ -215,7 +220,16 @@ export class RadixBackend implements SplatBackend {
   this.node=new SplatRenderer({renderer,sortWorker:this.sortPool,autoSort:{distance:.05,angle:THREE.MathUtils.degToRad(5)}});
   this.node.name='radix-tour-splats';this.node.view=this.node.viewFor('tour-head');this.node.renderOrder=-1;
   const prepare=this.node.onBeforeRender.bind(this.node);
-  this.node.onBeforeRender=(renderer,scene,camera)=>{prepare(renderer,scene,this.physicalCamera(camera));this.beforeDrawCalls=this.renderer.info.render.drawCalls;};
+  this.node.onBeforeRender=(renderer,scene,camera)=>{
+   const view=this.physicalCamera(camera);
+   if(this.farDrawn&&this.far){
+    // This frame is already projected and sorted for the whole view. Each of
+    // its two draws keeps one side of the split plane.
+    (view as THREE.ArrayCamera).cameras=this.far.isFarCamera(camera)?this.far.farEyes:this.far.nearEyes;
+    (this.node as unknown as {preparedAt:number}).preparedAt=this.renderer.info.render.calls-1;
+   }
+   prepare(renderer,scene,view);this.beforeDrawCalls=this.renderer.info.render.drawCalls;
+  };
   this.node.onAfterRender=()=>{
    const {collection,geometry,sortMode,view}=this.node,order=view?.order;
    // Three calls onAfterRender even while an asynchronous pipeline is still
@@ -234,13 +248,29 @@ export class RadixBackend implements SplatBackend {
   return pass;
  }
  invalidateOrder(){if(this.node.sortMode==='cpu')this.node.requestSort();}
- renderFrame(draw:()=>void){
+ renderFrame(draw:()=>void,camera?:THREE.Camera){
   // While the desktop pose is exact, do not pile the same full-frame draw
   // onto a busy GPU. Runtime/stream updates still run. A moving frame skips
   // this gate and immediately submits its newly projected moving selection.
   if(this.desktopIdle&&!this.renderer.xr.isPresenting&&this.desktopDetail.waitingForGpu)return false;
-  renderRadixXRFrame(this.renderer,draw);
+  this.drawFarField(camera);
+  try{renderRadixXRFrame(this.renderer,draw);}finally{this.farDrawn=false;}
   return true;
+ }
+ private drawFarField(camera?:THREE.Camera){
+  const xr=this.renderer.xr,parent=this.node.parent;
+  if(!camera||!this.farField||!parent||!xr.isPresenting||this.stats.backend!=='webgpu'||this.node.sortMode!=='gpu'||this.settings.method!=='ewa'||this.node.collection.count===0){this.far?.release();return;}
+  const far=this.far??=new XRFarField(this.renderer);
+  far.distance=this.farField.distance;far.scale=this.farField.scale;
+  if(far.quad.parent!==parent)parent.add(far.quad);
+  // The main render applies this frame's rig motion to the tracked eyes. The
+  // far image needs the same eyes first.
+  if(xr.cameraAutoUpdate)xr.updateCamera(camera as THREE.PerspectiveCamera);
+  const stereo=xr.getCamera();
+  if(!far.follow(stereo))return;
+  this.node.prepare(this.physicalCamera(stereo));
+  this.farDrawn=true;
+  far.render(this.node);
  }
  forget(asset:RadixAsset){this.assets.delete(asset);this.presented.delete(asset);if(this.lastUploadAsset===asset)this.lastUploadAsset=undefined;this.refreshCoarseCoverage();}
  private attached(asset:RadixAsset){let root:THREE.Object3D=asset;for(;;){if(!root.visible)return false;if(!root.parent)break;root=root.parent;}let scene:THREE.Object3D=this.node;while(scene.parent)scene=scene.parent;return asset.parent!==null&&root===scene;}
@@ -402,7 +432,7 @@ export class RadixBackend implements SplatBackend {
  }
  dispose(){
   if(this.dead)return;this.dead=true;
-  this.visibility?.dispose();
+  this.visibility?.dispose();this.far?.dispose();
   for(const asset of [...this.assets])asset.dispose();
   this.node.dispose();this.node.removeFromParent();this.members.clear();this.presented.clear();this.composed=[];
   if(!this.sharedPool){this.renderer.setAnimationLoop(null);this.sortPool.dispose();this.renderer.dispose();this.renderer.domElement.remove();}

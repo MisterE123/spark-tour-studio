@@ -80,3 +80,43 @@ detail on, 541,000 splats shown in both. Fresh XR frames over two 8 s windows ea
 The test copy is `test-output/claude-bench/site/tour` (hard links to the packaged export,
 new viewer in `index.html`, the packaged viewer in `index-old.html`, and its own
 `config/tour.json` with `maxStdDev` 2.2). Do not edit hard-linked files in place.
+
+The first VR handoff of the direct path drew the overlay as a second pass onto the XR
+layer, which Quest Browser showed as a tiled, multi-frame picture. The overlay now shares
+the scene's pass. Hungars Aerial on the same build: 26.7 fresh FPS before, 38.5 after,
+with 187,000 and 193,000 splats shown.
+
+What the remaining 34 ms is, toggled inside one North session at 544,000 splats: drawing
+about 20 ms, GPU sort 3-4 ms, the live visibility selector 2-3.5 ms (while showing 35,000
+fewer splats and no visible gain in a centre crop), spherical harmonics 1 ms, overlay 0.5 ms.
+
+## Coarse levels at reduced resolution, December 1, 2026
+
+In VR the tuner aims for the headset refresh rate, cannot reach it, and settles on the
+coarsest full coverage: every North leaf at level 4. That field is what costs the time.
+At the marker pose, with `direct:fov1:std2.2`:
+
+| Set | Splats | Frame |
+| --- | ---: | ---: |
+| Six nearest leaves at level 0 | 357,114 | 11.0 ms (refresh-limited) |
+| All 472 captured leaves at level 4 | 370,704 | 23.6-24.6 ms (62 ms on the old path) |
+| The level-4 set at half eye resolution (`fb=0.5`) | 370,704 | 14.3 ms |
+
+`far-layer.js` draws a second frozen set into a reduced stereo target and lays it under
+the main set inside the main pass (`?far=<scene>` with the `farfull` or `farN` tokens).
+Near level 0 plus the level-4 field, 727,818 splats:
+
+| Far field | Frame |
+| --- | ---: |
+| Native resolution, same pass (`farfull`) | 30.7-32.7 ms |
+| Half resolution (`far0.5`) | 22.2-22.6 ms |
+| 0.35 resolution (`far0.35`) | 20.5 ms |
+
+A headset screenshot of `far0.5` against `farfull` shows the far field slightly softer and
+otherwise aligned. The staged level-4 set includes the six near leaves, so those are drawn
+twice in this test; a real split must exclude them. This is a bench result only: Studio
+still draws one collection at one resolution.
+
+Headset pictures are checked with `adb shell screencap -p`, which captures both eye
+buffers. `?loose` lets the bench run when the room is dark and the headset reports no
+positional tracking.

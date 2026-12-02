@@ -106,6 +106,8 @@ let activate, trialIndex = 0, sortsBefore = 0;
 // the XR projection texture as stock Radix does. stdN overrides maxStdDev, maN
 // minAlpha (in 1/255 steps), prN maxPixelRadius, blurN blurAmount and fovN the
 // XR layer's fixedFoveation (0..1). ?fb=N sets the XR framebuffer scale.
+// With ?far=<scene>, a second frozen set is drawn beneath the main one: farfull in the
+// main pass at native resolution, farN (such as far0.5) through a reduced target.
 const outputDefaults = { colorSpace: renderer.outputColorSpace, toneMapping: renderer.toneMapping };
 const variants = (query.get("variants")?.split(",").filter(Boolean) ?? []).map((label) => {
   const parts = label.split(":");
@@ -116,9 +118,38 @@ const variants = (query.get("variants")?.split(",").filter(Boolean) ?? []).map((
   return { label, direct: parts.includes("direct"),
     maxStdDev: value("std", anchor.params.maxStdDev), minAlpha: value("ma", anchor.params.minAlpha, 1 / 255),
     maxPixelRadius: value("pr", anchor.params.maxPixelRadius), blurAmount: value("blur", anchor.params.blurAmount),
-    foveation: value("fov", null) };
+    foveation: value("fov", null),
+    far: parts.includes("farfull") ? "full" : value("far", null) ?? "off" };
 });
-let variant;
+let variant, farLayer;
+async function prepareFar() {
+  const farName = query.get("far");
+  if (!farName) return;
+  if (!/^[a-z0-9-]+$/.test(farName)) throw Error("Unknown far scene");
+  const farAnchor = await fetch("./" + farName + "/anchor.json").then((r) => r.json());
+  const farAsset = backend.createAsset(new URL("./" + farName + "/lod-meta.json", location.href).href);
+  farAsset.matrixAutoUpdate = false;
+  farAsset.matrix.fromArray(farAnchor.asset);
+  scene.add(farAsset);
+  scene.updateMatrixWorld(true);
+  while (!farAsset.stream) {
+    if (farAsset.stats.phase === "error") throw Error(farAsset.stats.error);
+    await sleep(25);
+  }
+  const far = farAsset.stream, want = farAnchor.ranges.reduce((sum, r) => sum + r.count, 0), start = performance.now();
+  far.settings.freeze = true;
+  far.desired.fill(0);
+  far.changed = true;
+  while (far.stats.shown !== want || far.jobs.size || !far.baseReady) {
+    if (performance.now() - start > 270000 || far.stats.failed) throw Error("Incomplete far input: " + JSON.stringify(far.stats));
+    if (far.update(performance.now())) farAsset.current = far.collection;
+    await sleep(16);
+  }
+  far.paused = true;
+  const { createFarLayer } = await import("./far-layer.js");
+  farLayer = createFarLayer({ renderer, scene, near: node, collection: far.collection });
+  state.far = { scene: farName, splats: far.collection.count };
+}
 function applyVariant(v) {
   variant = v;
   renderer.outputColorSpace = v.direct ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
@@ -128,6 +159,12 @@ function applyVariant(v) {
   node.objectParams.maxPixelRadius = v.maxPixelRadius;
   node.objectParams.blurAmount = v.blurAmount;
   if (v.foveation !== null) renderer.xr.setFoveation(v.foveation);
+  if (farLayer) {
+    Object.assign(farLayer.node.params, node.params);
+    Object.assign(farLayer.node.objectParams, node.objectParams);
+    farLayer.setMode(v.far);
+    if (v.far !== "off" && renderer.xr.isPresenting) farLayer.sort(renderer.xr.getCamera()).catch(fail);
+  }
 }
 const outputState = () => ({
   frameBufferTarget: renderer.needsFrameBufferTarget,
@@ -140,6 +177,7 @@ const outputState = () => ({
   blurAmount: node.objectParams.blurAmount,
   foveation: renderer.xr.getFoveation(),
   layerFoveation: renderer.xr._glProjLayer?.fixedFoveation ?? null,
+  far: farLayer ? { mode: farLayer.mode, size: farLayer.size, splats: farLayer.node.collection.count } : null,
 });
 const stageMs = Number(query.get("stage") ?? 8) * 1000;
 // ?loose accepts a headset without positional tracking (a dark room) and ignores drift.
@@ -232,6 +270,7 @@ async function prepare() {
     activeCount = node.collection.count;
     state.input.actual = activeCount;
   }
+  await prepareFar();
   initialized = true;
   info(anchor.scene + " is ready. Leave the headset stationary for timing. " +
     activeCount.toLocaleString() + " splats in the starting collection.");
@@ -266,6 +305,7 @@ async function sortAtAnchor() {
     const eyes = renderer.xr.getCamera();
     const pose = backend.physicalCamera(eyes);
     order = await node.view.sort(pose);
+    if (farLayer) await farLayer.sort(eyes);
     if (state.phase === "failed" || !renderer.xr.isPresenting) return;
     if (!node.view.apply(order) || order.visible <= 0 || order.collection !== node.collection)
       throw Error("No visible sorted input");
@@ -411,6 +451,7 @@ renderer.setAnimationLoop((time, frame) => {
   state.frame++;
   const draws = backend.completedDraw,
     begin = performance.now();
+  farLayer?.render(renderer.xr.getCamera());
   backend.renderFrame(() => renderer.render(scene, camera));
   if (!scheduled) {
     scheduled = true;

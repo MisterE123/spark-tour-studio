@@ -1,17 +1,21 @@
 """Stage a frozen level-0 subset for the Quest pixel-cost bench.
 
-Usage: stage-subset.py <export root> <output data dir> <anchor.json> [--limit N]
+Usage: stage-subset.py <export root> <output data dir> <anchor.json> [--limit N] [--level L]
 
-Keeps the captured leaves nearest the recorded head until N level-0 splats are
-selected (all captured leaves when --limit is omitted). The export is only read.
+Keeps the captured leaves nearest the recorded head until N splats are selected (all
+captured leaves when --limit is omitted). --level stages a coarser LoD level of those
+leaves instead of level 0; the staged manifest presents it as its only level. The
+export is only read.
 """
 import json, shutil, sys
 from pathlib import Path
 
 args = sys.argv[1:]
-limit = None
+limit, level = None, "0"
 if "--limit" in args:
     i = args.index("--limit"); limit = int(args[i + 1]); del args[i:i + 2]
+if "--level" in args:
+    i = args.index("--level"); level = str(int(args[i + 1])); del args[i:i + 2]
 root, dest, anchor_path = map(Path, args[:3])
 a = json.loads(anchor_path.read_text(encoding="utf-8-sig"))
 src = (root / a["src"]).resolve()
@@ -40,6 +44,9 @@ def rank(row):
     return (d, (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]))
 
 rows = a["ranges"]
+if level != "0":
+    rows = [{"leaf": r["leaf"], **{k: leaves[r["leaf"]]["lods"][level][k] for k in ("offset", "count")},
+             "file": manifest["filenames"][leaves[r["leaf"]]["lods"][level]["file"]]} for r in rows if level in leaves[r["leaf"]]["lods"]]
 if limit is not None:
     kept, total = [], 0
     for row in sorted(rows, key=rank):
@@ -51,7 +58,7 @@ if limit is not None:
 names, selected = [], []
 for row in rows:
     leaf = leaves[row["leaf"]]
-    ref = dict(leaf["lods"]["0"])
+    ref = dict(leaf["lods"][level])
     original = manifest["filenames"][ref["file"]]
     assert original == row["file"] and ref["count"] == row["count"] and ref["offset"] == row["offset"]
     if original not in names:

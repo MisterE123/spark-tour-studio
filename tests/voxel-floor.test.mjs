@@ -116,6 +116,37 @@ test('steps within the step height are part of a path; a ledge above it is not, 
  assert.ok(follow(built,direct,{hover:.45}).arrived);
 });
 
+test('stairs steeper than the walker climbs are not part of a path, though each step is low enough',()=>{
+ // five 0.2 m steps: with treads of 0.3 m a 34 degree flight, with treads of 0.1 m a 63 degree one
+ const flight=tread=>{const scene=hall(8,4,4);for(let i=0;i<5;i++)scene.box(3+i*tread,FLOOR,0,8,FLOOR+.2*(i+1),4);return scene.build();},from={x:1,y:FLOOR,z:2},to={x:7,y:FLOOR+1,z:2};
+ const walkable=flight(.3),path=findPath(walkable,from,to);assert.ok(path,'the 34 degree flight');near(path.at(-1).y,FLOOR+1,1e-12,'to the top');assert.ok(follow(walkable,path).arrived);
+ const steep=flight(.1);assert.equal(findPath(steep,from,to),null,'the 63 degree flight');
+ // and the walker agrees: it does not get up the steep one at walking pace
+ const walker=new VoxelWalker(steep);walker.teleport(1,FLOOR,2);for(let i=0;i<300;i++)walker.update(1/60,{moveX:1.5});assert.ok(walker.position.y<FLOOR+.5,'the walker is still near the bottom: '+walker.position.y);
+ // a place beside a kerb taller than a step is not one to stand on, as beside a wall
+ const kerb=hall(8,3,4).box(4,FLOOR,0,8,FLOOR+.3,4).build();assert.equal(standable(kerb,3.9,FLOOR,2),null,'within a radius of a 0.3 m kerb');assert.ok(standable(kerb,3.75,FLOOR,2));
+ assert.equal(standable(kerb,3.82,FLOOR,2),null);assert.ok(capsuleFits(kerb,3.82,FLOOR,2),'though the capsule, with its round end, fits there');
+});
+
+test('every path found in cluttered rooms can be walked',()=>{
+ const rnd=random(4);let paths=0,none=0;
+ for(let room=0;room<8;room++){
+  const scene=hall(10,3,10).box(0,FLOOR,0,10,3,.1).box(0,FLOOR,9.9,10,3,10).box(0,FLOOR,0,.1,3,10).box(9.9,FLOOR,0,10,3,10);
+  // boxes of every height from a ripple in the floor to a pillar, overlapping into stairs, ledges and alcoves
+  for(let i=0;i<14;i++){const x=.5+rnd()*8,z=.5+rnd()*8;scene.box(x,FLOOR,z,x+.1+rnd()*1.5,FLOOR+[.05,.1,.15,.2,.3,.5,1,2.5][Math.floor(rnd()*8)],z+.1+rnd()*1.5);}
+  const c=scene.build(),place=()=>{for(let i=0;i<200;i++){const p=standable(c,.3+rnd()*9.4,FLOOR,.3+rnd()*9.4,undefined,{maxDrop:.05,maxRise:2.6});if(p)return p;}return null;};
+  for(let i=0;i<5;i++){
+   const from=place(),to=place(),path=findPath(c,from,to);
+   if(!path){none++;continue;}
+   paths++;const walked=follow(c,path);
+   assert.ok(walked.arrived,`room ${room}: the walker stopped at ${show([walked.walker.position])} on ${show(path)}`);
+   // the walker's height is the mean of the ground under it, which a low box beside it raises
+   near(walked.walker.position.y,to.y,.2,'at the height of the destination');
+  }
+ }
+ assert.ok(paths>25,'most pairs of places are connected: '+paths);assert.ok(none>0,'and some are not, on top of a pillar');
+});
+
 test('there is no path across a gap wider than the capsule can stand over, and a bridge is used when there is one',()=>{
  const from={x:2,y:1,z:2},to={x:6,y:1,z:2},gap=width=>voxelScene({size:[8,3,4]}).box(0,0,0,8,1,4).carve(4,FLOOR,0,4+width,1,4);
  assert.equal(findPath(gap(.5).build(),from,to),null,'a 0.5 m trench');assert.equal(findPath(gap(.3).build(),from,to),null,'a 0.3 m trench');

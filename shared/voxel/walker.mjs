@@ -131,8 +131,10 @@ export class VoxelWalker {
      * @param {WalkerOptions} [options] - Sizes and feel.
      */
     configure(options = {}) {
-        const positive = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback);
-        const atLeastZero = (value, fallback) => (Number.isFinite(value) && value >= 0 ? value : fallback);
+        /** @type {(value: number | undefined, fallback: number) => number} */
+        const positive = (value, fallback) => (typeof value === 'number' && value > 0 && value < Infinity ? value : fallback);
+        /** @type {(value: number | undefined, fallback: number) => number} */
+        const atLeastZero = (value, fallback) => (typeof value === 'number' && value >= 0 && value < Infinity ? value : fallback);
         const height = positive(options.height, 1.6);
         // a capsule is at least a sphere, and there must be some capsule above the hover gap
         const radius = Math.min(positive(options.radius, 0.2), height * 0.5);
@@ -144,7 +146,7 @@ export class VoxelWalker {
             eyeHeight: positive(options.eyeHeight, height - hover / 2),
             gravity: atLeastZero(options.gravity, 9.8),
             jumpSpeed: atLeastZero(options.jumpSpeed, 4),
-            maxSpeed: options.maxSpeed >= 0 ? options.maxSpeed : Infinity,
+            maxSpeed: typeof options.maxSpeed === 'number' && options.maxSpeed >= 0 ? options.maxSpeed : Infinity,
             groundResponse: atLeastZero(options.groundResponse, 0.1),
             airResponse: atLeastZero(options.airResponse, 0.5),
             springStiffness: positive(options.springStiffness, 800),

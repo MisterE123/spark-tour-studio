@@ -58,6 +58,7 @@
  *
  * @typedef {object} VoxelMetadata
  * @property {string} version File format version, '1.1'.
+ * @property {{generator: string}} [asset] The tool that wrote the file (informative).
  * @property {{min: number[], max: number[]}} gridBounds Grid bounds, aligned to 4x4x4 blocks.
  * @property {{min: number[], max: number[]}} [sceneBounds] Bounds of the source Gaussians (unused here).
  * @property {number} voxelResolution Size of one voxel in metres.
@@ -1150,7 +1151,7 @@ function validateTree(nodes, leafCount, treeDepth) {
  * @throws {Error} With a message naming what is wrong, if the files cannot be used.
  */
 function parseVoxelCollision(metadata, data) {
-    const fail = reason => new Error(`Voxel collision cannot be read: ${reason}`);
+    const fail = (/** @type {string} */ reason) => new Error(`Voxel collision cannot be read: ${reason}`);
     if (!metadata || typeof metadata !== 'object') throw fail('the metadata is not an object.');
 
     const version = /^(\d+)\.(\d+)$/.exec(typeof metadata.version === 'string' ? metadata.version : '');

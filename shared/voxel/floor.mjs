@@ -7,10 +7,11 @@
 // The floor of a voxel column is the top of a solid voxel with an empty one
 // above it. A visitor can stand on it when most of the footprint has ground
 // under it and the walking capsule fits above it. The footprint is the five
-// points the walker's own ground probe uses, the middle and four on the rim. The path search walks a
-// lattice of such places, each worked out from the voxels when the search first
-// reaches it and remembered for the rest of that search. Nothing is built ahead
-// of time, so a scene costs nothing until someone asks for a path.
+// points the walker's own ground probe uses, the middle and four on the rim.
+// The path search walks a lattice of such places, each worked out from the
+// voxels when the search first reaches it and remembered for the rest of that
+// search. Nothing is built ahead of time, so a scene costs nothing until
+// someone asks for a path.
 
 import { PENETRATION_EPSILON } from './collision.mjs';
 
@@ -41,11 +42,20 @@ const scratchPush = { x: 0, y: 0, z: 0 };
  * @returns {{height: number, radius: number, hover: number}} Capsule with defaults, limited as the walker limits it.
  */
 function capsuleOf(capsule = {}) {
-    const positive = (value, fallback) => (Number.isFinite(value) && value > 0 ? value : fallback);
-    const height = positive(capsule.height, 1.6);
-    const radius = Math.min(positive(capsule.radius, 0.2), height * 0.5);
-    const hover = Math.min(Number.isFinite(capsule.hover) && /** @type {number} */ (capsule.hover) >= 0 ? /** @type {number} */ (capsule.hover) : height / 8, height - 2 * radius);
+    const height = numberOr(capsule.height, 1.6, false);
+    const radius = Math.min(numberOr(capsule.radius, 0.2, false), height * 0.5);
+    const hover = Math.min(numberOr(capsule.hover, height / 8, true), height - 2 * radius);
     return { height, radius, hover };
+}
+
+/**
+ * @param {number | undefined} value - An option as given.
+ * @param {number} fallback - Its default.
+ * @param {boolean} zero - Whether zero is a valid value.
+ * @returns {number} The option if it is a usable number, else the default.
+ */
+function numberOr(value, fallback, zero) {
+    return typeof value === 'number' && (value > 0 || (zero && value === 0)) && value < Infinity ? value : fallback;
 }
 
 /**
@@ -99,7 +109,28 @@ export function floorBelow(collision, x, y, z, maxDrop) {
  * @returns {boolean} True if the capsule is clear.
  */
 export function capsuleFits(collision, x, y, z, capsule) {
-    const { height, radius, hover } = capsuleOf(capsule);
+    return shapeFits(collision, x, y, z, capsuleOf(capsule), false);
+}
+
+/**
+ * The test behind capsuleFits, for the capsule or for the shape a place to stand has to clear.
+ *
+ * The capsule's lower end is round, so the capsule fits over a kerb taller than its hover height
+ * that reaches under the curve. The walker can be there, but it cannot walk onto the kerb: ground
+ * above the capsule's bottom is an obstacle to it. A place next to such a kerb therefore leads
+ * nowhere the kerb is in the way of, and stairs steeper than the walker climbs are a run of such
+ * places. With `flat` the lower end is cut off level at the hover height, a cylinder's end, which
+ * makes anything under the capsule taller than a step count as in the way.
+ *
+ * @param {VoxelCollision} collision - The collision.
+ * @param {number} x - Feet X.
+ * @param {number} y - Feet Y.
+ * @param {number} z - Feet Z.
+ * @param {{height: number, radius: number, hover: number}} shape - Capsule, defaults filled in.
+ * @param {boolean} flat - Whether the lower end is flat.
+ * @returns {boolean} True if the shape is clear.
+ */
+function shapeFits(collision, x, y, z, { height, radius, hover }, flat) {
     const res = collision.voxelResolution;
     const minX = collision.gridMinX;
     const minY = collision.gridMinY;
@@ -107,13 +138,15 @@ export function capsuleFits(collision, x, y, z, capsule) {
     // the capsule's inner segment, as the walker places it: from `hover` to `height` above the feet
     const centre = y + (hover + height) * 0.5;
     const half = Math.max(0, (height - hover) * 0.5 - radius);
-    const segBottom = centre - half;
     const segTop = centre + half;
+    // with a flat end the segment runs down to the bottom itself, and what is below is ignored
+    const bottom = y + hover;
+    const segBottom = flat ? bottom : centre - half;
     const radiusSq = radius * radius;
 
     // the voxels the capsule's bounds touch; outside the grid is empty
     const x0 = Math.max(0, Math.floor((x - radius - minX) / res));
-    const y0 = Math.max(0, Math.floor((segBottom - radius - minY) / res));
+    const y0 = Math.max(0, Math.floor(((flat ? bottom : segBottom - radius) - minY) / res));
     const z0 = Math.max(0, Math.floor((z - radius - minZ) / res));
     const x1 = Math.min(collision.numVoxelsX - 1, Math.floor((x + radius - minX) / res));
     const y1 = Math.min(collision.numVoxelsY - 1, Math.floor((segTop + radius - minY) / res));
@@ -139,6 +172,8 @@ export function capsuleFits(collision, x, y, z, capsule) {
                     const vMaxX = vMinX + res;
                     const vMaxY = vMinY + res;
                     const vMaxZ = vMinZ + res;
+                    // under a flat end; the allowance is for a step of exactly the hover height
+                    if (flat && vMaxY <= bottom + res * ON_BOUNDARY) continue;
                     let segY;
                     if (segTop < vMinY) segY = segTop;
                     else if (segBottom > vMaxY) segY = segBottom;
@@ -162,7 +197,8 @@ export function capsuleFits(collision, x, y, z, capsule) {
  * Standing needs ground, within a step of that height, under at least four of the footprint's
  * five points. Four, so that the edge of a platform is still a place to stand (one rim point
  * hangs over); not three, so that the top of a wall narrower than the capsule, where the walker
- * would balance on a line, and the corner of a platform are not. Then the capsule has to fit.
+ * would balance on a line, and the corner of a platform are not. Then the capsule has to fit,
+ * with nothing taller than a step under it (see shapeFits).
  *
  * @param {VoxelCollision} collision - The collision.
  * @param {number} x - Point X.
@@ -187,7 +223,7 @@ function standsOn(collision, x, z, k, capsule) {
             }
         }
     }
-    return supported >= 4 && capsuleFits(collision, x, topOf(collision, k), z, capsule);
+    return supported >= 4 && shapeFits(collision, x, topOf(collision, k), z, capsule, true);
 }
 
 /**
@@ -215,7 +251,7 @@ function floorsNear(collision, x, y, z, maxDrop, maxRise) {
     const firstBelow = Math.min(collision.numVoxelsY - 1, Math.floor(at + ON_BOUNDARY) - 1);
     const lowest = Math.max(0, Math.ceil(at - maxDrop / res - ON_BOUNDARY) - 1);
     const highest = Math.min(collision.numVoxelsY - 1, Math.floor(at + maxRise / res + ON_BOUNDARY) - 1);
-    const isFloor = k => collision.isVoxelSolid(ix, k, iz) && !collision.isVoxelSolid(ix, k + 1, iz);
+    const isFloor = (/** @type {number} */ k) => collision.isVoxelSolid(ix, k, iz) && !collision.isVoxelSolid(ix, k + 1, iz);
     for (let k = firstBelow; k >= lowest; k--) if (isFloor(k)) floors.push(k);
     for (let k = Math.max(0, firstBelow + 1); k <= highest; k++) if (isFloor(k)) floors.push(k);
     return floors;
@@ -512,7 +548,7 @@ class Lattice {
                     const r = this.capsule.radius;
                     const x = this.x(ci);
                     const z = this.z(cj);
-                    const under = (dx, dz) => {
+                    const under = (/** @type {number} */ dx, /** @type {number} */ dz) => {
                         const rx = Math.floor((x + dx - collision.gridMinX) / this.res);
                         const rz = Math.floor((z + dz - collision.gridMinZ) / this.res);
                         return collision.isVoxelSolid(rx, top, rz) ? -1 : surfaceBelow(collision, rx, rz, top, bottom);
@@ -534,7 +570,7 @@ class Lattice {
         let fits = this.fits.get(fitKey);
         if (fits === undefined) {
             this.evaluations++;
-            fits = capsuleFits(this.collision, this.x(ci), topOf(this.collision, floor), this.z(cj), this.capsule);
+            fits = shapeFits(this.collision, this.x(ci), topOf(this.collision, floor), this.z(cj), this.capsule, true);
             this.fits.set(fitKey, fits);
         }
         return fits ? floor : -1;
@@ -727,11 +763,11 @@ class Heap {
 export function findPath(collision, from, to, options = {}) {
     const capsule = capsuleOf(options.capsule);
     const res = collision.voxelResolution;
-    const stepHeight = Number.isFinite(options.stepHeight) && /** @type {number} */ (options.stepHeight) >= 0 ? /** @type {number} */ (options.stepHeight) : capsule.hover;
+    const stepHeight = numberOr(options.stepHeight, capsule.hover, true);
     const stepVoxels = Math.floor(stepHeight / res + ON_BOUNDARY);
-    const k = Math.max(1, Math.round((options.cell > 0 ? options.cell : capsule.radius * 0.5) / res));
-    const maxNodes = options.maxNodes >= 0 ? options.maxNodes : 20000;
-    const snap = options.snap >= 0 ? options.snap : capsule.radius * 2.5;
+    const k = Math.max(1, Math.round(numberOr(options.cell, capsule.radius * 0.5, false) / res));
+    const maxNodes = options.maxNodes === Infinity ? Infinity : numberOr(options.maxNodes, 20000, true);
+    const snap = numberOr(options.snap, capsule.radius * 2.5, true);
     const lattice = new Lattice(collision, capsule, k, stepVoxels);
     const size = res * k;
 
@@ -745,7 +781,7 @@ export function findPath(collision, from, to, options = {}) {
     const goalKey = lattice.key(goal.ci, goal.cj, goal.fy);
     // Octile distance: the length of the shortest run of straight and diagonal moves, which
     // never overestimates, so the first path to reach the goal is a shortest one.
-    const estimate = (ci, cj) => {
+    const estimate = (/** @type {number} */ ci, /** @type {number} */ cj) => {
         const di = Math.abs(ci - goal.ci);
         const dj = Math.abs(cj - goal.cj);
         return size * (Math.max(di, dj) + (Math.SQRT2 - 1) * Math.min(di, dj));

@@ -562,7 +562,9 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     // Fit camera-weighted upgrades only within each leaf's original
     // distance limit. If everything eligible fits, keep all of it.
     if (s.viewPriority) priorities = viewLogDistances;
-    heldLevels = s.viewPriority && penalty > 0 ? previous : undefined;
+    // Measured priorities are renewed several times a second. A region keeps
+    // the same modest advantage for the level it already shows.
+    heldLevels = (s.viewPriority && penalty > 0) || live ? previous : undefined;
     cappedByDistance = !!s.viewPriority && limit;
     const stop = limit && !s.viewPriority ? UNIT_BIN : BINS;
     let total = coarsest;

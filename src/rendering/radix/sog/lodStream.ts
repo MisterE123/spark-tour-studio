@@ -23,7 +23,7 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import { ArrayData, GpuArrays, SplatCollection, type AnySplatObject } from "../vendor/radix.module.js";
 import { closePrepared, prepareSogGpu, uploadSogGpu, type PreparedSog } from "./gpuDecode.js";
-import { availableLevel, fovScale, selectLevels, type LodSettings, type SogLodTree } from "./lod.js";
+import { availableLevel, fovScale, levelChains, selectLevels, type LodSettings, type SogLodTree } from "./lod.js";
 import {StereoCoverage, XR_GUARD_ANGLE} from './stereo-coverage.js';
 import {planStationaryExchange, type StationaryExchange} from './stationary-exchange.js';
 import {StationaryFocus} from './stationary-focus.js';
@@ -38,6 +38,18 @@ import type { StationaryDetail } from '../desktop-detail';
 
 const MAX_LOADS = 4;
 const MIN_SELECT_MS = 100;
+// In stereo the surface evidence behind a selection is renewed several times
+// a second, and between renewals a moving head falls back to plain distance
+// ranking. Regions near a level boundary then alternate between levels, which
+// shows as flashing. A displayed region therefore changes level only after
+// the selection has asked for that direction of change without interruption:
+// briefly for finer detail, and for seconds before detail is taken away. A
+// region that has only left the view costs little to keep, because splats
+// outside the view are projected and sorted but not drawn, and a glance back
+// then finds it as it was.
+const REFINE_HOLD_MS = 150;
+const OUTGROWN_PLAN_MS = 1500;
+const COARSEN_HOLD_MS = 2000;
 const MAX_POOLED = 64;
 const MAX_STATIONARY_CHUNK_SPLATS = 196_608;
 // Additional budget is earned one successful scheduling interval at a time.
@@ -114,6 +126,12 @@ export interface LodStats {
   waiting: number[];
 }
 
+function outgrow(plan:LiveDetailPlan, chains:LiveDetailPlan['chains']):LiveDetailPlan {
+  const outgrown:LiveDetailPlan={...plan,chains,ranges:new Map(),occlusionUsed:false,outsideSplats:0,occludedSplats:0,moving:undefined};
+  outgrown.outgrown=outgrown;
+  return outgrown;
+}
+
 export class SogLodStream {
   readonly tree: SogLodTree;
   readonly settings: LodSettings;
@@ -127,6 +145,14 @@ export class SogLodStream {
   private readonly files: LodFile[];
   private readonly environment?: LodFile;
   private readonly desired: Int8Array;
+  /** The selection's latest answer. `desired` follows it once a change has settled. */
+  private readonly wanted: Int8Array;
+  private readonly pendingDirection: Int8Array;
+  private readonly pendingSince: Float64Array;
+  private pendingLevels = 0;
+  private livePlanAt = 0;
+  private readonly held: Int8Array;
+  private readonly settled: Int8Array;
   private readonly previousDesired: Int8Array;
   private readonly shown: Int8Array;
   private readonly baseShown: Int8Array;
@@ -217,6 +243,11 @@ export class SogLodStream {
       each.required = Math.max(each.required, tree.offset[at] + tree.count[at]);
     }
     this.desired = new Int8Array(tree.leaves).fill(-1);
+    this.wanted = new Int8Array(tree.leaves).fill(-1);
+    this.pendingDirection = new Int8Array(tree.leaves);
+    this.pendingSince = new Float64Array(tree.leaves);
+    this.held = new Int8Array(tree.leaves).fill(-1);
+    this.settled = new Int8Array(tree.leaves).fill(-1);
     this.previousDesired = new Int8Array(tree.leaves);
     this.shown = new Int8Array(tree.leaves).fill(-1);
     this.baseShown = new Int8Array(tree.leaves).fill(-1);
@@ -294,9 +325,12 @@ export class SogLodStream {
     if (!s.freeze && (liveChanged || crossedGuard || (changedView && now - this.selectedAt >= MIN_SELECT_MS))) {
       // Only carry fine-detail preferences across continuous motion. A new
       // viewpoint, wide turn, lens or preset should choose its own detail.
-      const continuous = s.viewPriority && !this.dirty && !projectionChanged
+      const continuous = (s.viewPriority || cameras?.length === 2 && !!this.livePlan) && !this.dirty && !projectionChanged
         && angle < XR_GUARD_ANGLE && distance < s.baseDistance * .25;
       if (continuous) this.previousDesired.set(this.desired);
+      // A new scene, preset, lens or viewpoint shows its own selection at once.
+      const settle = cameras?.length === 2 && !this.dirty && !projectionChanged
+        && angle < XR_GUARD_ANGLE && distance < s.baseDistance * .25;
       this.selectedAt = now;
       this.dirty = false;
       this.lastEye.copy(this.eye);
@@ -305,6 +339,7 @@ export class SogLodStream {
       this.lastHeadMargin = headMargin;
       this.stats.selected = selectLevels(this.tree, this.eye, this.forward, s, this.desired, this.distance, fov, headMargin,
         continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats, this.livePlan);
+      this.settleLevels(now, settle ? this.previousShown() : undefined);
       this.stereoCoverage.remember();
       this.stats.selections += 1;
       if (this.exchange) {
@@ -333,6 +368,7 @@ export class SogLodStream {
       this.stationaryCoverage.update(cameras, this.matrixWorld);
       this.addStationaryDetail(stationary);
     }
+    if (this.pendingLevels && !this.changed && !s.freeze && this.settleLevels(now, this.desired)) this.changed = true;
     if (!this.changed && !this.schedulePending) return false;
     this.schedulePending = false;
     if (this.changed) this.demand = this.priorities();
@@ -363,6 +399,40 @@ export class SogLodStream {
     return landed !== undefined;
   }
 
+  // The levels on display before this selection overwrote `desired`.
+  private previousShown() {
+    this.settled.set(this.held);
+    return this.settled;
+  }
+
+  /**
+   * Bring `desired` toward the selection's answer. With `current` levels given,
+   * a displayed region keeps its level until a change has been wanted long
+   * enough; without them every answer is shown at once. Returns whether any
+   * level changed from `current`.
+   */
+  private settleLevels(now:number, current:Int8Array|undefined) {
+    const fresh = current !== this.desired;
+    if (fresh) this.wanted.set(this.desired);
+    let pending = 0, changed = false;
+    for (let leaf = 0; leaf < this.tree.leaves; leaf += 1) {
+      const want = this.wanted[leaf], shown = current ? current[leaf] : want;
+      let level = want;
+      if (!current || want === shown || want < 0 || shown < 0) this.pendingDirection[leaf] = 0;
+      else {
+        const direction = want < shown ? -1 : 1;
+        if (this.pendingDirection[leaf] !== direction) { this.pendingDirection[leaf] = direction; this.pendingSince[leaf] = now; }
+        if (now - this.pendingSince[leaf] >= (direction < 0 ? REFINE_HOLD_MS : COARSEN_HOLD_MS)) this.pendingDirection[leaf] = 0;
+        else { level = shown; pending += 1; }
+      }
+      if (level !== shown) changed = true;
+      this.held[leaf] = level;
+      this.desired[leaf] = level;
+    }
+    this.pendingLevels = pending;
+    return changed;
+  }
+
   private updateLivePlan(now:number,cameras:readonly THREE.Camera[]|undefined,
       live:{feedback?:GpuVisibilitySnapshot;scope:object;worldMargin:number}|undefined) {
     const old=this.livePlan;
@@ -382,8 +452,15 @@ export class SogLodStream {
     const min=Math.min(this.tree.levels-1,Math.max(0,this.settings.rangeMin));
     const span=Math.max(1,Math.min(this.tree.levels-1,this.settings.rangeMax)-min+1);
     const usable=(p:LiveDetailPlan|undefined)=>{
-      if(!p || p.chains.rangeMin!==min || p.chains.span!==span ||
-          !p.stamp.matches(cameras,this.matrixWorld,.23,9))return undefined;
+      if(!p || p.chains.rangeMin!==min || p.chains.span!==span)return undefined;
+      if(!p.stamp.matches(cameras,this.matrixWorld,.23,9)){
+        // A headset view outruns a plan several times a second. Until the
+        // next plan lands, keep this one's measured priorities, which change
+        // slowly, and draw every block, since its trimmed ranges were only
+        // proven for the view it was made from.
+        if(cameras.length!==2 || now-this.livePlanAt>=OUTGROWN_PLAN_MS || !p.stamp.matches(cameras,this.matrixWorld,1.5,45))return undefined;
+        return p.outgrown??=outgrow(p,levelChains(this.tree,min,min+span-1));
+      }
       // Head sway can invalidate opacity evidence well before it exhausts the
       // geometric guard. Immediately restore just the hidden blocks, retaining
       // coverage and surface priorities from the same prepared view.
@@ -395,6 +472,7 @@ export class SogLodStream {
       const ready=usable(this.readyPlan);
       if (ready) {
         this.livePlan=ready;
+        this.livePlanAt=now;
         this.stats.livePlans=(this.stats.livePlans??0)+1;
       }
       this.readyPlan=undefined;

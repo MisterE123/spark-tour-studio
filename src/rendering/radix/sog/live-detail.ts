@@ -31,6 +31,8 @@ export interface LiveDetailPlan {
   occludedSplats:number;
   frontLeaves:number;
   moving?:LiveDetailPlan;
+  /** The same priorities with every block drawn, for a view that has left this plan's stamp. */
+  outgrown?:LiveDetailPlan;
 }
 
 const tmpPosition = new Vector3(), tmpRotation = new Quaternion(), rotationMatrix=new Matrix4();

@@ -82,7 +82,7 @@ try{
   await page.touchscreen.tap(size.width/2,Math.floor(size.height*.45));
   await page.waitForFunction(()=>window.sceneClicks===1);
   await page.getByRole('button',{name:'Tour controls',exact:true}).click();
-  await menu.getByRole('button',{name:'Drone',exact:true}).click();
+  await menu.getByRole('button',{name:'Free fly',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime.mode==='fly'&&!window.tourRuntime.blocked);
   const pad=page.getByLabel('Touch movement pad',{exact:true});await pad.waitFor();
   assert.equal(await pad.textContent(),'');
@@ -157,11 +157,11 @@ try{
    await page.getByRole('button',{name:'Enter tour',exact:true}).click();
    const modes=page.getByRole('group',{name:'Movement mode'}),scenes=page.getByRole('combobox',{name:'Scenes'});
    const at=(id,mode)=>page.waitForFunction(([id,mode])=>window.tourRuntime?.active?.id===id&&window.tourRuntime?.ready&&window.tourRuntime?.mode===mode,[id,mode]);
-   await at('a','explore');await expect(modes.getByRole('button')).toHaveText(['Walk','Drone']);
-   await scenes.selectOption('b');await at('b','jumps');await expect(modes.getByRole('button')).toHaveText(['Viewpoints','Walk','Drone']);
-   await modes.getByRole('button',{name:'Drone',exact:true}).click();await at('b','fly');
+   await at('a','explore');await expect(modes.getByRole('button')).toHaveText(['Walk','Free fly']);
+   await scenes.selectOption('b');await at('b','jumps');await expect(modes.getByRole('button')).toHaveText(['Viewpoints','Walk','Free fly']);
+   await modes.getByRole('button',{name:'Free fly',exact:true}).click();await at('b','fly');
    await scenes.selectOption('a');await at('a','fly');
-   checks.push('Visitor mode preference, Walk fallback, and explicit Drone across scenes');
+   checks.push('Visitor mode preference, Walk fallback, and explicit Free fly across scenes');
   }finally{await context.close();}
  }
  for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],['unsupported',true]]){

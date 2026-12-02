@@ -706,7 +706,7 @@ export class TourRuntime {
    this.updateCrouch(false,true);this.placeFeet(new THREE.Vector3(feet.x,feet.y,feet.z));this.currentViewpoint='';this.onViewpoint('');
   }else if(mode==='fly'){
    this.syncXRScale('');const eye=this.trackedHeadPosition();this.crouched=false;this.capsule?.setShape(new RAPIER.Capsule(.6,.25));this.velocityY=0;this.lastSafeHead=undefined;
-   const destination=this.world?nearbyFlyPosition(this.world,eye,this.capsule,p=>this.editing||this.allowedPosition(p,0,this.flyRadius),this.flyRadius):eye;if(!destination&&this.world){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Drone.',true,'navigation');return;}if(destination)this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
+   const destination=this.world?nearbyFlyPosition(this.world,eye,this.capsule,p=>this.editing||this.allowedPosition(p,0,this.flyRadius),this.flyRadius):eye;if(!destination&&this.world){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Free fly.',true,'navigation');return;}if(destination)this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
   }else{this.updateCrouch(false,true);this.velocityY=0;this.lastSafeHead=undefined;}
   if(!reset)this.preferredMode=mode;
   this.mode=mode;this.syncCollisionActivity();this.onMode(mode);this.report('');

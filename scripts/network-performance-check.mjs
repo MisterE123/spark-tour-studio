@@ -92,7 +92,7 @@ try{
    await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:'Enter tour',exact:true}).click();await streamed(page);
    // Enter Walk directly from authored-view mode in another scene, on a
    // cold cache. Delayed Wi-Fi must wait for verified data rather than rejecting
-   // a valid walking start or falling back to Drone.
+   // a valid walking start or falling back to Free fly.
    await tourControls();await page.getByLabel('Scene',{exact:true}).selectOption('walk');await expect.poll(()=>collisionRequests,{timeout:60000}).toBeGreaterThan(0);
    await page.waitForFunction(()=>{const r=window.tourRuntime;return r.preparingMode&&!!r.loading;},null,{timeout:60000});
    await page.waitForTimeout(250);assert.ok(await page.evaluate(()=>{const r=window.tourRuntime;return r.preparingMode&&!r.navigationFailure&&!!r.loading;}),'cold walking entry waits for its delayed collision page');releaseCollision();

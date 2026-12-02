@@ -34,13 +34,13 @@ test('bubble settings describe when collision geometry can hide bubbles',()=>{
  const render=scene=>renderToStaticMarkup(React.createElement(SceneBubbleSettingsEditor,{project,scene,onChange(){}}));
  const tour=renderToStaticMarkup(React.createElement(ProjectBubbleSettings,{project,change(){}}));
  assert.match(tour,/Hide bubbles behind collision geometry/);
- assert.match(tour,/Available in Walk or Drone/);
+ assert.match(tour,/Available in Walk or Free fly/);
  assert.match(render({modes:['jumps'],collider:'wall.glb'}),/This scene uses Viewpoints only/);
  assert.match(render({modes:['jumps','fly'],collider:''}),/This scene has no collision geometry/);
- assert.match(render({modes:['explore','fly'],collider:'wall.glb'}),/Available in Walk or Drone/);
+ assert.match(render({modes:['explore','fly'],collider:'wall.glb'}),/Available in Walk or Free fly/);
 });
 
-test('bubble visibility uses the current collision world only in Walk or Drone',async()=>{
+test('bubble visibility uses the current collision world only in Walk or Free fly',async()=>{
  const engine=await initializePhysics(Rapier),world=new engine.World({x:0,y:0,z:0});
  world.createCollider(engine.ColliderDesc.cuboid(2,2,.1).setTranslation(0,0,-5));
  world.step();

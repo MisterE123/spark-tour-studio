@@ -40,7 +40,7 @@ import {ViewpointEditor} from './viewpoint-editor';
 import {deleteScene,deleteViewpoint,duplicateScene,duplicateViewpoint,duplicateBubble,reorder,addContentBubble,ensureBubbleContent,setBubbleType,copyBubbleContent,removeBubble,renameBubble,applyQueuedImport,setSceneSource} from '../shared/authoring.mjs';
 import {Button,Field,Vector,TransformForm,Stage,ControlsHelp,TouchPad,ContentModal,useMobileControls,MobileControlSetting} from './ui';
 const homeHosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};
-const modeName:Record<Mode,string>={jumps:'Viewpoints',fly:'Drone',explore:'Walk'};
+const modeName:Record<Mode,string>={jumps:'Viewpoints',fly:'Free fly',explore:'Walk'};
 const singleSogHelp='Best for compact scenes. One .sog contains all textures and is easy to move or share. Visitors load every splat before exploring. A lower detail budget cannot remove splats from a single-file scene. The file limit is 2 GB. Memory limits may be lower on phones and headsets.';
 function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
  const [browserScope,setBrowserScope]=useState<'scenes'|'views'|'bubbles'>('scenes'),[preferences,setPreferences]=useState(false),[help,setHelp]=useState<HelpTopic|null>(null);const [navMode,setNavMode]=useState<Mode>('jumps');

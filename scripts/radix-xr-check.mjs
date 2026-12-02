@@ -237,10 +237,10 @@ try{
  async function pump(predicate,label,timeout=30000){const start=Date.now();while(Date.now()-start<timeout){const ready=await page.evaluate(predicate);if(ready)return;report.rows.push(...await page.evaluate(()=>test.tick()));await page.waitForTimeout(10);}throw Error('Timed out: '+label);}
  await progress('Checking real two-hand input events, locomotion and stereo menu pixels');
  report.controllers=await page.evaluate(()=>test.attachControls());assert.deepEqual(report.controllers.map(c=>c.hand),['left','right']);assert.ok(report.controllers.every(c=>c.visible),'actual XRManager receives both tracked poses');
- await page.evaluate(()=>test.mode('fly'));await pump(()=>test.modeDone&&!test.runtime.preparingMode,'controller Drone');
+ await page.evaluate(()=>test.mode('fly'));await pump(()=>test.modeDone&&!test.runtime.preparingMode,'controller Free fly');
  report.controls={};
  report.controls.fly=await page.evaluate(()=>{test.controlsNeutral();const before=test.controlSnapshot();test.controls[0].gamepad.axes=[0,0,.6,-.65];test.tick(30);const after=test.controlSnapshot();test.controlsNeutral();return{before,after};});
- assert.ok(Math.hypot(...report.controls.fly.after.position.map((n,i)=>n-report.controls.fly.before.position[i]))>.1,'left stick must translate Drone through real XR frames: '+JSON.stringify(report.controls.fly));
+ assert.ok(Math.hypot(...report.controls.fly.after.position.map((n,i)=>n-report.controls.fly.before.position[i]))>.1,'left stick must translate Free fly through real XR frames: '+JSON.stringify(report.controls.fly));
  report.controls.tracking=await page.evaluate(()=>{
   const r=test.runtime,left=test.controls[0],pose=left.pose;
   left.gamepad.axes=[0,0,0,-.8];test.tick(2);
@@ -251,10 +251,10 @@ try{
   const fresh=r.rig.position.distanceTo(atLoss);test.controlsNeutral();const stop=r.rig.position.clone();test.tick(6);
   return {lost,recovered,fresh,afterRelease:r.rig.position.distanceTo(stop)};
  });
- assert.equal(report.controls.tracking.lost,0,'a stale deflection during pose loss must not move the Drone');
+ assert.equal(report.controls.tracking.lost,0,'a stale deflection during pose loss must not move the Free fly');
  assert.equal(report.controls.tracking.recovered,0,'recovered tracking requires neutral before a new movement');
  assert.ok(report.controls.tracking.fresh>.01);assert.equal(report.controls.tracking.afterRelease,0);
- report.controls.lift=await page.evaluate(()=>{const before=test.controlSnapshot();test.controls[1].gamepad.axes=[0,0,0,-.7];test.tick(24);const after=test.controlSnapshot();test.controlsNeutral();return{before,after};});assert.ok(report.controls.lift.after.position[1]-report.controls.lift.before.position[1]>.1,'right vertical stick must lift Drone');
+ report.controls.lift=await page.evaluate(()=>{const before=test.controlSnapshot();test.controls[1].gamepad.axes=[0,0,0,-.7];test.tick(24);const after=test.controlSnapshot();test.controlsNeutral();return{before,after};});assert.ok(report.controls.lift.after.position[1]-report.controls.lift.before.position[1]>.1,'right vertical stick must lift Free fly');
  report.controls.snap=await page.evaluate(()=>{const before=test.controlSnapshot();test.controls[1].gamepad.axes=[0,0,.9,0];test.tick(12);const after=test.controlSnapshot();test.controlsNeutral();return{before,after};});assert.ok(Math.abs(Math.abs(report.controls.snap.after.rotation-report.controls.snap.before.rotation)-Math.PI/6)<1e-6,'a held right stick makes exactly one30-degree snap');
  await page.evaluate(()=>{test.controlsNeutral();test.tick(3);test.closedPixels=test.readStereoPixels();test.controlEvent('left','squeezestart');test.tick(3);});await page.waitForTimeout(100);await page.evaluate(()=>test.tick(3));
  report.controls.menu=await page.evaluate(()=>({state:test.controlSnapshot(),pixels:test.menuPixels(),labels:test.runtime.hud.children.map(c=>c.userData.label).filter(Boolean)}));assert.ok(report.controls.menu.state.menuOpen&&report.controls.menu.state.hudVisible,'a native squeeze event must open the menu');

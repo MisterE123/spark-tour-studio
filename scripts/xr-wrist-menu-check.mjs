@@ -206,7 +206,7 @@ try {
 
   let menu = await state();
   assert.equal(menu.open, false);
-  includes(menu.dock, 'Tour menu', 'Viewpoints', 'Walk', 'Drone', 'Starting view', 'View 2', 'Next viewpoints');
+  includes(menu.dock, 'Tour menu', 'Viewpoints', 'Walk', 'Free fly', 'Starting view', 'View 2', 'Next viewpoints');
   assert.ok(!menu.dock.includes('View 3'));
   const dockPosition = menu.dockPosition;
   await page.waitForFunction(() => wrist.hasThumbnailPixels(wrist.runtime.wristDock.getObjectByName('Wrist control artwork')));
@@ -226,7 +226,7 @@ try {
   assert.equal(menu.mount, 'hand');
   assert.deepEqual(menu.dockPosition, dockPosition, 'Opening Scenes retains the left-wrist anchor');
   includes(menu.menu, 'Gallery', 'Courtyard', 'Scenes', 'Settings', 'Tour help', 'Home', 'Exit VR');
-  includes(menu.dock, 'Viewpoints', 'Walk', 'Drone', 'Starting view');
+  includes(menu.dock, 'Viewpoints', 'Walk', 'Free fly', 'Starting view');
   assert.ok(!menu.dock.includes('Close menu'), 'Closing belongs to the expanded menu');
   await page.waitForFunction(() => ['Gallery', 'Courtyard'].every(label => wrist.hasThumbnailPixels(wrist.button(label))));
   await click('Close menu');
@@ -260,13 +260,13 @@ try {
   await click('Starting view');
   assert.equal((await state()).mode, 'jumps', 'A saved view can be selected directly from Walk');
   assert.equal((await state()).view, 'start');
-  await click('Drone');
+  await click('Free fly');
   assert.equal((await state()).mode, 'fly');
   includes((await state()).dock, 'Starting view', 'View 2');
   await click('View 2');
-  assert.equal((await state()).mode, 'jumps', 'A saved view can be selected directly from Drone');
+  assert.equal((await state()).mode, 'jumps', 'A saved view can be selected directly from Free fly');
   assert.equal((await state()).view, 'view-2');
-  await click('Drone');
+  await click('Free fly');
   await click('Viewpoints');
   assert.equal((await state()).mode, 'jumps');
   assert.ok((await state()).dock.some(label => /^Starting view|^View \d+$/.test(label)));
@@ -323,7 +323,7 @@ try {
   menu = await state();
   assert.equal(menu.mount, 'fallback');
   includes(menu.menu, 'Gallery', 'Settings', 'Tour help');
-  includes(menu.dock, 'Viewpoints', 'Walk', 'Drone');
+  includes(menu.dock, 'Viewpoints', 'Walk', 'Free fly');
   await click('Tour help');
   await click('wrist opener');
   includes((await state()).menu, 'Gallery', 'Courtyard');
@@ -385,7 +385,7 @@ try {
   });
   menu = await state();
   assert.equal(menu.mode, 'fly');
-  includes(menu.dock, 'Drone');
+  includes(menu.dock, 'Free fly');
   assert.ok(!menu.dock.some(label => ['Walk', 'Viewpoints', 'Starting view'].includes(label)));
   assert.equal(await page.evaluate(() => !!wrist.runtime.wristDock.getObjectByName('Saved views')), false);
   assert.ok(!menu.menu.includes('Back to content'));

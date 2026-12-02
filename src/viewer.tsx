@@ -191,7 +191,7 @@ function Viewer(){
     <Field label="VR view transitions"><select value={xrFly?'fly':'fade'} onChange={e=>{const next=e.target.value==='fly';if(rt)setVisitorViewSetting(rt,'xrFly',next);else setXrFly(next);}}><option value="fade">Fade</option><option value="fly">Fly</option></select></Field>
     <label className="check"><input type="checkbox" checked={xrComfortShield} onChange={e=>{const next=e.target.checked;if(rt)setVisitorViewSetting(rt,'xrComfortShield',next);else{saveXrComfortShield(next);setXrComfortShield(next);}}}/>{xrComfortShieldLabel}</label>
     <p className="muted">Softly darkens the edges of your view during continuous movement in VR.</p>
-    <p className="muted">Hold a trigger to aim, release to teleport. Grip opens the tour menu. In Drone mode, one stick moves and the other lifts and turns.</p>
+    <p className="muted">Hold a trigger to aim, release to teleport. Grip opens the tour menu. In Free fly mode, one stick moves and the other lifts and turns.</p>
    </InspectorSection>}
    <InspectorSection title="Controls help" icon="help" className="settings-group"><button onClick={()=>started?openGuide():begin(true)} disabled={!rt||!project}><Icon name="help"/>Show me around</button><ControlsHelp/></InspectorSection>
    </section>

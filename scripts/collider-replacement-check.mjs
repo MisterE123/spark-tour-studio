@@ -57,7 +57,7 @@ try{
    const afterVisits=r.rig.position.toArray();r.setTouch(1,0);r.setTouchLift(1);for(let i=0;i<20;i++){r.pointerMove.set(.5,.5,.5);r.frame(r.last+20);}r.setTouch(0,0);r.setTouchLift(0);return {before,afterVisits,visited,after:r.rig.position.toArray(),mode:r.mode,blocked:r.blocked,preparing:r.preparingMode};
   });
   assert.equal(result.visited,false,label+' blocks a bubble visit');assert.deepEqual(result.afterVisits,result.before,label+' blocks viewpoint/bubble teleport');
-  assert.equal(result.mode,'fly',label+' tests Drone');assert.equal(result.blocked,false,label+' must not rely on a modal UI');assert.equal(result.preparing,false,label+' must not rely on mode preparation');assert.deepEqual(result.after,result.before,label+' blocks translation, lift and pan even with the status cleared');
+  assert.equal(result.mode,'fly',label+' tests Free fly');assert.equal(result.blocked,false,label+' must not rely on a modal UI');assert.equal(result.preparing,false,label+' must not rely on mode preparation');assert.deepEqual(result.after,result.before,label+' blocks translation, lift and pan even with the status cleared');
  };
  await update(ref);
  const replaced=await page.evaluate(()=>{

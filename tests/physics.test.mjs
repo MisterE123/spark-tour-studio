@@ -1,6 +1,6 @@
 import {WalkingMotor,configureWalkingController,clickedWalkingFeet} from '../shared/walking.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {physics as RAPIER} from '../shared/physics.mjs';import {loadPhysics} from '../shared/physics-loader.mjs';
-test('scaled Drone sweeps and placement keep the physical head volume outside walls',async()=>{
+test('scaled Free fly sweeps and placement keep the physical head volume outside walls',async()=>{
  await loadPhysics();const world=new RAPIER.World({x:0,y:0,z:0});try{
   world.createCollider(RAPIER.ColliderDesc.cuboid(.1,10,10));world.step();const eye={x:-1,y:2,z:0},radius=.415,delta=flyMovement(world,eye,{x:3,y:0,z:1},undefined,radius),end={x:eye.x+delta.x,y:eye.y+delta.y,z:eye.z+delta.z};
   assert.ok(end.x<-.515&&delta.z>.99,'scaled sphere stops and slides outside the wall');assert.equal(world.intersectionWithShape(end,{x:0,y:0,z:0,w:1},new RAPIER.Ball(.4)),null);

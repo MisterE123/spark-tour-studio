@@ -150,7 +150,7 @@ try{
   r.setMode('fly');await r.modeTransition;out.fly={mode:r.mode,state:r.collisionState,blocked:r.collisionMovementBlocked};
   return out;
  });
- assert.equal(stale.walk.state,'stale');assert.equal(stale.walk.collision,false,'stale collision is not used');assert.equal(stale.walk.mode,'jumps','Walk is unavailable');assert.match(stale.walk.message,/moved, turned or scaled since its collision was generated/);assert.match(stale.walk.said.join(' '),/Walk is unavailable/);
+ assert.equal(stale.walk.state,'stale');assert.equal(stale.walk.collision,false,'stale collision is not used');assert.equal(stale.walk.mode,'jumps','Walk is unavailable');assert.match(stale.walk.message,/moved, turned or scaled since its collision was generated/);assert.match(stale.walk.said.join(' '),/Walk is unavailable in this scene/);assert.doesNotMatch(stale.walk.said.join(' '),/Generate collision/,'the reason is for the author: a visitor is not told to generate collision');
  assert.equal(stale.fly.mode,'fly','Free fly is available, unconfined');assert.equal(stale.fly.blocked,false);
  const unconfined=await fly({from:[0,1.7,0],face:[0,-1],keys:['KeyW'],seconds:4});
  assert.ok(unconfined[2]<-6.5,`nothing stops the flight where the stale pillar and the grid's edge would be: z = ${unconfined[2]}`);

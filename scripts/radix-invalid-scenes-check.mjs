@@ -38,7 +38,8 @@ await fs.writeFile(path.join(folder,'unsupported.ply'),'This retained source is 
 for(const scene of normalized.scenes.filter(scene=>scene.collider)){await fs.writeFile(path.join(folder,scene.collider),floorGlb());await writeSog(path.dirname(path.join(folder,scene.background.source)));await fs.writeFile(path.join(folder,scene.audio.source),wav);}
 const result={root,editor:explicit||'development',checks:[],requests:[],failedResponses:[],pageErrors:[],console:[],performanceNotices:[],processEvents:[]};
 const checked=text=>{result.checks.push(text);console.log(text);};
-const allowedNotice=text=>text.startsWith('%cElectron Security Warning (Insecure Content-Security-Policy)')||text.startsWith("THREE.TSL: Return statement used in an inline 'Fn()'. Define a layout struct to allow return values.");
+// The fixture's scenes name colliders from before voxel collision, which the runtime ignores with one warning each time such a scene opens.
+const allowedNotice=text=>text.startsWith('%cElectron Security Warning (Insecure Content-Security-Policy)')||text.startsWith("THREE.TSL: Return statement used in an inline 'Fn()'. Define a layout struct to allow return values.")||text.endsWith('collision was made by an earlier version and is not used. Generate collision again.');
 const performanceNotice=text=>/^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/i.test(text);
 // Track actual deleted handles without hiding WebGL errors or changing any
 // rendering state. The earlier Radix regression was a stale texture binding.

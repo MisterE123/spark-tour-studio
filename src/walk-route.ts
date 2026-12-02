@@ -22,6 +22,8 @@ export class WalkRoute {
  /** Whether the desktop view still turns along the route. Deliberate looking around ends it for this walk. */
  followView=true;
  private lookDistance=0;
+ /** The point of the route last reached, or its start: where the leg being walked began. */
+ private from?:THREE.Vector3;
  private refusal?:{mesh:THREE.Mesh;until:number};
  constructor(private overlay:THREE.Scene){}
  get active(){return this.points.length>0;}
@@ -32,6 +34,7 @@ export class WalkRoute {
   if(path.length<2)return;
   // the first point is where the visitor already is
   this.points=path.slice(1).map(point=>new THREE.Vector3(point.x,point.y,point.z));
+  this.from=new THREE.Vector3(path[0].x,path[0].y,path[0].z);
   this.draw(path);
  }
 
@@ -45,7 +48,15 @@ export class WalkRoute {
 
  /** Horizontal direction and distance from the feet to the next point of the route, or null when it has ended. */
  direction(feet:Point){
-  while(this.points.length&&Math.hypot(this.points[0].x-feet.x,this.points[0].z-feet.z)<REACHED)this.points.shift();
+  while(this.points.length){
+   const next=this.points[0],from=this.from;
+   let reached=Math.hypot(next.x-feet.x,next.z-feet.z)<REACHED;
+   // A corner of the route counts as turned once the walker is past it along the leg, even
+   // if collision carried it wide of the point itself. The destination has to be reached.
+   if(!reached&&from&&this.points.length>1){const ax=next.x-from.x,az=next.z-from.z,length=ax*ax+az*az;reached=length>0&&((feet.x-from.x)*ax+(feet.z-from.z)*az)/length>=1;}
+   if(!reached)break;
+   this.from=this.points.shift();
+  }
   if(!this.points.length){if(this.line)this.cancel();return null;}
   return new THREE.Vector3(this.points[0].x-feet.x,0,this.points[0].z-feet.z);
  }
@@ -73,7 +84,7 @@ export class WalkRoute {
  }
 
  cancel(){
-  this.points=[];this.lookDistance=0;this.followView=true;
+  this.points=[];this.from=undefined;this.lookDistance=0;this.followView=true;
   if(this.line){this.line.removeFromParent();this.line.geometry.dispose();(this.line.material as THREE.Material).dispose();this.line=undefined;}
  }
 

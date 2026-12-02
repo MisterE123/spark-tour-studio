@@ -785,7 +785,8 @@ export class TourRuntime {
   this.pointerMove.set(0,0,0);this.stopFlight();this.haltWalker();this.routes.cancel();this.cancelTeleport();this.jumpRequested=false;this.navigator?.takeControl();
   const previousView=this.currentViewpoint;
   if(mode==='explore'){
-   if(!this.voxels){this.report(this.collisionMessage?'Walk is unavailable. '+this.collisionMessage:'Walk needs collision, and this scene has none.',true,'navigation');return;}
+   // Why there is nothing to walk on (stale, or from before voxels) is the author's to act on; a visitor is told only that Walk is off.
+   if(!this.voxels){this.report(!this.collisionMessage?'Walk needs collision, and this scene has none.':this.editing?'Walk is unavailable. '+this.collisionMessage:'Walk is unavailable in this scene.',true,'navigation');return;}
    this.syncXRScale('');
    // Stand near the head, or at the walking start when arriving in the scene; the walking
    // start also serves when there is nowhere to stand near the head.

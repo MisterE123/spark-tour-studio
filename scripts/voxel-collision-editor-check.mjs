@@ -95,13 +95,31 @@ try{
  const saved=JSON.parse(await fs.readFile(path.join(folder,'config/tour.json'),'utf8')).scenes[0];
  assert.equal(saved.collider,ref);assert.deepEqual(saved.collisionAuthoring.options,{detail:.2,sceneType:'open',opacityCutoff:.1});assert.equal('format' in saved.collisionAuthoring,false);
  assert.equal(saved.collisionAuthoring.bounds.type,'box','the estimated box is kept beside the shapes');
- // Stage 3 of specs/collision: once the viewer loads voxel collision, also assert here that it is active after reopening.
+ // The editor activates the collision when the job completes, so the runtime has it in use: in the
+ // world frame of this flipped, turned, scaled and moved scene, where the floor is at CENTRE's
+ // height and the walking start has room to stand.
+ const live=()=>page.evaluate(([cx,cy,cz])=>{
+  const r=window.tourRuntime,down=(x,z)=>r.voxels?.queryRay(x,cy+2.5,z,0,-1,0,6)?.y??null,place=r.standingPlace({x:cx-1,y:cy+1.7,z:cz},.5);
+  return {state:r.collisionState,message:r.collisionMessage,voxel:r.voxels?.voxelResolution,floor:down(cx-1,cz),wallTop:down(cx+.6,cz),place:place&&place.toArray(),walker:!!r.walker.collision};
+ },CENTRE);
+ const inUse=(runtime,when)=>{
+  assert.equal(runtime.state,'ready',when+': '+runtime.message);assert.equal(runtime.voxel,.2);assert.equal(runtime.walker,true,when+': the walker has it');
+  assert.ok(Math.abs(runtime.floor-CENTRE[1])<=.2+1e-6,`${when}: the floor is where the scene's floor is in the world: ${runtime.floor}`);
+  assert.ok(Math.abs(runtime.wallTop-(CENTRE[1]+1.6))<=.2+1e-6,`${when}: and the wall where the wall is: ${runtime.wallTop}`);
+  assert.ok(runtime.place&&Math.abs(runtime.place[1]-runtime.floor)<1e-6&&Math.hypot(runtime.place[0]-(CENTRE[0]-1),runtime.place[2]-CENTRE[2])<=.5,`${when}: a visitor can stand at the walking start: ${runtime.place}`);
+ };
+ await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready',undefined,{timeout:30000});
+ const activated=await live();inUse(activated,'after generating');
  await page.screenshot({path:path.join(root,'generated.png')});
- await page.reload();await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready,undefined,{timeout:120000});await menu('Tools','Generate collider');
+ await page.reload();await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready,undefined,{timeout:120000});
+ // Reopened, the scene loads the saved pair again.
+ await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready',undefined,{timeout:30000});
+ const reopened=await live();inUse(reopened,'after reopening');
+ await menu('Tools','Generate collider');
  assert.equal(await page.getByLabel('Collision detail',{exact:true}).inputValue(),'0.2');assert.equal(await page.evaluate(()=>window.tourRuntime.active.collider),ref);
  assert.deepEqual(errors,[]);
- await fs.writeFile(path.join(root,'result.json'),JSON.stringify({summary,ref,hardware,grid:metadata.gridBounds,bytes:{json:json.byteLength,bin:bin.byteLength}},null,2));
- console.log('PASS: retired options migrate, bounds estimate, cancel, voxel generation, saved file pair and reopened authoring. '+summary+' '+root);
+ await fs.writeFile(path.join(root,'result.json'),JSON.stringify({summary,ref,hardware,grid:metadata.gridBounds,bytes:{json:json.byteLength,bin:bin.byteLength},runtime:{activated,reopened}},null,2));
+ console.log('PASS: retired options migrate, bounds estimate, cancel, voxel generation, saved file pair, the collision in use by the runtime after generating and after reopening, and reopened authoring. '+summary+' '+root);
 }catch(error){
  const page=await app.firstWindow().catch(()=>null);
  if(page){await page.screenshot({path:path.join(root,'failure.png')}).catch(()=>{});await fs.writeFile(path.join(root,'failure.txt'),await page.locator('body').innerText()).catch(()=>{});await fs.writeFile(path.join(root,'failure.json'),JSON.stringify({error:String(error),runtime:await page.evaluate(()=>{const r=window.tourRuntime;return {ready:r?.ready,status:r?.status,collider:r?.active?.collider};}).catch(()=>null)},null,2)).catch(()=>{});}

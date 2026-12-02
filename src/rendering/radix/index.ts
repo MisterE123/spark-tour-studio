@@ -206,8 +206,8 @@ export class RadixBackend implements SplatBackend {
  private uploadQueue?:GPUQueue;
  private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
- /** In a headset, splats deeper than `reach` times the scene's full-detail distance are drawn at `scale` of the eye resolution. Unset draws every splat at full resolution. */
- farField?:{reach:number;scale:number}={reach:1,scale:.5};
+ /** In a headset, splats behind the surface the head is facing are drawn at `scale` of the eye resolution; the split stays between `reach` multiples of the scene's full-detail distance. Unset draws every splat at full resolution. */
+ farField?:{reach:readonly [number,number];scale:number}={reach:[.5,3],scale:.5};
  private far?:XRFarField;
  private farDrawn=false;
  private readonly eyePosition=new THREE.Vector3();
@@ -275,10 +275,10 @@ export class RadixBackend implements SplatBackend {
   // carry the rig's scale.
   let sceneScale=1;for(const asset of this.assets){sceneScale=asset.matrixWorld.getMaxScaleOnAxis();break;}
   const eyeScale=this.eyePosition.setFromMatrixColumn(((stereo as THREE.ArrayCamera).cameras?.[0]??stereo).matrixWorld,0).length()||1;
-  far.distance=this.farField.reach*this.settings.lodBaseDistance*sceneScale/eyeScale;
+  far.distance=this.settings.lodBaseDistance*sceneScale/eyeScale;far.reach=this.farField.reach;
   if(!far.follow(stereo))return;
   this.node.prepare(this.physicalCamera(stereo));
-  if(!far.partition(this.node)){far.release();return;}
+  if(!far.partition(this.node,(stereo as THREE.ArrayCamera).cameras[0])){far.release();return;}
   this.farDrawn=true;
   far.render(this.node);
  }

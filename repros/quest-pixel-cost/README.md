@@ -120,3 +120,49 @@ still draws one collection at one resolution.
 Headset pictures are checked with `adb shell screencap -p`, which captures both eye
 buffers. `?loose` lets the bench run when the room is dark and the headset reports no
 positional tracking.
+
+## Headset detail experiment (branch `claude/two-resolution`)
+
+Goal set by the owner: the look of level 0 in the headset at a usable frame
+rate, from general techniques rather than per-scene settings. Benchmarks:
+North Graveyard at its marker pose, and the church facade from the "Front"
+view of Hungars Aerial (individual bricks should show). Floor: about 36 FPS.
+
+What is in place, in the order it was built:
+
+1. Automatic headset detail keeps whole-scene coarse coverage, ranks by
+   distance without head-direction priority, and runs the measured-visibility
+   allocation. The tuner does not cut below the 750k entry budget.
+2. Level changes settle (`settleLevels` in `lodStream.ts`): 150 ms of
+   uninterrupted request to refine, 2 s to coarsen; a shown level keeps the
+   retain advantage; an outgrown plan keeps its priorities with every block
+   drawn. Levels traded straight back in 3 s on a Quest 3 in North: walking
+   597 -> 0, head turn 398 -> 0.
+3. Far image (`xr-far-field.ts`): one projection and sort per frame. A
+   one-thread compute pass divides the sorted order at the split depth and
+   writes indirect instance ranges, so each splat's vertices run once. The
+   far part is drawn at half resolution and composited under the main pass.
+4. The split follows the surface on the head's forward axis (opacity binned
+   by depth on the GPU), eased over a fraction of a second, between 0.5 and 3
+   times the scene's LoD base distance.
+
+Cost model, Quest 3, North, 750k budget, about 540k splats on screen, 36 ms:
+vertex stage about 12 ms (23 us per 1000 visible splats, two views), fill
+about 5 ms after the far image, projection and sort 2 ms, JavaScript 10 ms
+(Radix issues one compute pass per collection object, 0.1 ms each; 30
+objects), the rest fixed. Moving splats from full to half resolution no
+longer changes the frame time: the vertex stage and JavaScript dominate.
+
+Next, not yet built: a cached far layer. Beyond the distance where the two
+eyes' images differ by about a pixel (IPD / (2 x tolerance x pixel angle),
+roughly 10 m), render the far range once for both eyes into a wider image
+and reuse it across frames with rotation re-projection, refreshing when the
+head has travelled. Those splats then leave the per-frame vertex and fill
+cost, which is what lets the budget rise in aerial views.
+
+Test pages on the owner's PC (`test-output/claude-bench/site/tour/`):
+`index-best.html` is the build the owner called the best so far (commit
+7340f92, branch `claude/headset-checkpoint-1`); `index-lab.html` is the
+current experiment; `index-baseline.html` shows the flashing before step 2.
+Headset measurements: `~/tools/vr.sh <page> <scene>` in the PC's Linux VM
+(flashing, detail by level, FPS), `~/tools/split.js` (split depth).

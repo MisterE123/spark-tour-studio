@@ -16,21 +16,46 @@ import {TSL, WgpuBuffer, WgpuCompute, type SplatRenderer} from './vendor/radix.m
 // compute pass finds where the order crosses the split distance and writes
 // the two draws' instance ranges.
 const QUADS = 1024;
+// Radix stores each eye's view depth as the float's bits, offset and
+// shortened to 20 bits, so the codes order as the depths do and equal steps
+// in code are equal ratios in depth: 32768 codes to a doubling.
 const DEPTH = new Float32Array(1), DEPTH_BITS = new Uint32Array(DEPTH.buffer);
 const DEPTH_LOW = 113 << 23, DEPTH_HIGH = (145 << 23) - 1, DEPTH_MASK = 0xfffff;
+function depthCode(depth: number) {
+  DEPTH[0] = depth;
+  return Math.min(DEPTH_MASK, (Math.min(Math.max(DEPTH_BITS[0], DEPTH_LOW), DEPTH_HIGH) - DEPTH_LOW + 128) >>> 8);
+}
+// Four bins to a doubling of depth.
+const DEPTH_BITS_PER_BIN = 13, BINS = (DEPTH_MASK + 1) >> DEPTH_BITS_PER_BIN;
+const QUARTER_FURTHER = Math.round(32768 * Math.log2(1.25));
+// Centres within this many clip-space units of the forward axis count as on
+// it: about five degrees in a headset eye.
+const FACED_RADIUS = .1, CENTRE_SCALE = 65535 / 4;
+// Alpha is stored in 255ths; this is a few opaque splats' worth.
+const FACED_OPACITY = 255 * 6;
 
 export class XRFarField {
   /** Belongs in the scene that holds the splat renderer. Visible only for a frame whose far image was drawn. */
   readonly quad: THREE.Mesh;
-  /** Depth from each eye, in the eye's own units, beyond which splats use the smaller image. */
+  /**
+   * The scene's full-detail distance in the eye's own units. The split
+   * follows what the head is facing: it sits just behind the nearest surface
+   * on the forward axis, between `reach[0]` and `reach[1]` times this distance.
+   */
   distance = 4;
+  reach: readonly [number, number] = [.5, 3];
   /** Far image size relative to one eye of the headset layer. */
   scale = .5;
   /** Eyes for Radix while the far image is drawn: the tracked eyes, reporting the headset eye size. */
   readonly farEyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
-  /** Indirect draw arguments: the far image's instances, then the main pass's. */
+  /** Indirect draw arguments: the far image's instances, then the main pass's. Then the split depth code in use and the surface bin found. */
   private readonly ranges: WgpuBuffer<'uint32'>;
-  private readonly splitCode = TSL.uniform(0, 'uint');
+  /** Opacity met along the forward axis, by depth. */
+  private readonly faced: WgpuBuffer<'uint32'>;
+  private readonly nearCode = TSL.uniform(0, 'uint');
+  private readonly farCode = TSL.uniform(0, 'uint');
+  private readonly axis = TSL.uniform(new THREE.Vector2());
+  private look?: WgpuCompute;
   private split?: WgpuCompute;
   private splitFor?: {sorter: object; words: object};
   private readonly scene = new THREE.Scene();
@@ -42,7 +67,8 @@ export class XRFarField {
   constructor(private readonly renderer: WebGPURenderer) {
     for (const item of [this.camera, ...this.targetEyes, ...this.farEyes]) { item.matrixAutoUpdate = false; item.matrixWorldAutoUpdate = false; }
     for (const eye of this.farEyes) eye.viewport = new THREE.Vector4();
-    this.ranges = new WgpuBuffer({renderer, format: 'uint32', count: 10, indirect: true, label: 'xr_farFieldDrawArgs'});
+    this.ranges = new WgpuBuffer({renderer, format: 'uint32', count: 12, indirect: true, label: 'xr_farFieldDrawArgs'});
+    this.faced = new WgpuBuffer({renderer, format: 'uint32', count: BINS, atomic: true, label: 'xr_farFieldFaced'});
     this.scene.matrixWorldAutoUpdate = false;
     // The image is already display-encoded and premultiplied. A fragment node
     // is written unchanged, as Radix's own material is.
@@ -99,27 +125,62 @@ export class XRFarField {
    * false when this Radix build does not expose what the division reads; the
    * frame then needs one ordinary full-resolution draw.
    */
-  partition(node: SplatRenderer) {
+  partition(node: SplatRenderer, leftEye: THREE.Camera) {
     // Runtime-private to the vendored Radix revision.
-    const radix = node as unknown as {sorter?: {values: any; count: any}; drawState?: {projected?: {load(name: string, index: unknown): any}}; projected?: {eyes: number}};
-    const sorter = radix.sorter, words = radix.drawState?.projected;
-    if (!sorter?.values || !sorter.count || !words?.load || radix.projected?.eyes !== 2) return false;
+    const radix = node as unknown as {sorter?: {values: any; count: any}; drawState?: {projected?: {load(name: string, index: unknown): any}}; projected?: {eyes: number; arrays: {count: number}}};
+    const sorter = radix.sorter, words = radix.drawState?.projected, total = radix.projected?.arrays.count ?? 0;
+    if (!sorter?.values || !sorter.count || !words?.load || radix.projected?.eyes !== 2 || total < 1) return false;
     if (this.splitFor?.sorter !== sorter || this.splitFor.words !== words) {
       this.split?.dispose();
+      this.look?.dispose();
+      this.look = this.face(sorter, words);
       this.split = this.divide(sorter, words);
       this.splitFor = {sorter, words};
     }
-    // Radix stores each eye's view depth as the float's bits, offset and
-    // shortened to 20 bits, so the codes order as the depths do.
-    DEPTH[0] = this.distance;
-    this.splitCode.value = Math.min(DEPTH_MASK, (Math.min(Math.max(DEPTH_BITS[0], DEPTH_LOW), DEPTH_HIGH) - DEPTH_LOW + 128) >>> 8);
+    this.nearCode.value = depthCode(this.distance * this.reach[0]);
+    this.farCode.value = depthCode(this.distance * this.reach[1]);
+    // Where the eye's forward axis meets its image, as Radix stores centres:
+    // 16 bits across four units of clip space.
+    const e = leftEye.projectionMatrix.elements;
+    this.axis.value.set((2 - e[8]) * CENTRE_SCALE, (2 - e[9]) * CENTRE_SCALE);
+    this.look!.dispatch(this.renderer, total);
     this.split!.dispatch(this.renderer, [1]);
     return true;
   }
 
+  // Add each splat that lies on the forward axis to its depth bin.
+  private face(sorter: {values: any; count: any}, words: {load(name: string, index: unknown): any}) {
+    const {uint, float, If, vec2, length, atomicAdd} = TSL, faced = this.faced, axis = this.axis;
+    return new WgpuCompute({label: 'xr_farFieldFaced', workgroupSize: [64], body: ({index}: {index: any}) => {
+      If(index.lessThan(sorter.count), () => {
+        const word = words.load('w0', sorter.values.element(index)).toVar();
+        const alpha = word.w.bitAnd(uint(255)).toVar(), depth = word.y.bitAnd(uint(DEPTH_MASK)).toVar();
+        const centre = vec2(float(word.x.bitAnd(uint(65535))), float(word.x.shiftRight(uint(16))));
+        If(alpha.greaterThan(uint(0)).and(depth.lessThan(uint(DEPTH_MASK))).and(length(centre.sub(axis)).lessThan(float(FACED_RADIUS * CENTRE_SCALE))), () => {
+          atomicAdd(faced.element(depth.shiftRight(uint(DEPTH_BITS_PER_BIN))), alpha);
+        });
+      });
+    }});
+  }
+
   private divide(sorter: {values: any; count: any}, words: {load(name: string, index: unknown): any}) {
-    const {uint, Loop, If, select, min} = TSL, ranges = this.ranges, code = this.splitCode;
+    const {uint, int, Loop, If, select, min, max, atomicLoad, atomicStore} = TSL, ranges = this.ranges, faced = this.faced;
     return new WgpuCompute({label: 'xr_farFieldDrawArgs', workgroupSize: [1], body: () => {
+      // The nearest depth at which the forward axis has met a surface's worth
+      // of opacity, taken a quarter further so that surface is wholly inside.
+      const met = uint(0).toVar(), surface = uint(BINS).toVar();
+      Loop({start: uint(0), end: uint(BINS), type: 'uint', condition: '<'}, ({i}: {i: any}) => {
+        met.addAssign(atomicLoad(faced.element(i)));
+        atomicStore(faced.element(i), uint(0));
+        If(surface.equal(uint(BINS)).and(met.greaterThanEqual(uint(FACED_OPACITY))), () => { surface.assign(i); });
+      });
+      const wanted = min(this.farCode, max(this.nearCode, surface.add(uint(1)).shiftLeft(uint(DEPTH_BITS_PER_BIN)).add(uint(QUARTER_FURTHER)))).toVar();
+      // Depth codes are logarithmic, so an eighth of the difference each frame
+      // eases the split over a fraction of a second without stepping.
+      const before = ranges.element(uint(10)).toVar();
+      const code = select(before.equal(uint(0)), wanted, uint(int(before).add(int(wanted).sub(int(before)).div(int(8))))).toVar();
+      ranges.element(uint(10)).assign(select(code.equal(before), wanted, code));
+      ranges.element(uint(11)).assign(surface);
       const count = sorter.count.toVar(), from = uint(0).toVar(), to = count.toVar();
       // Depth falls along the order. Find the first splat no deeper than the split.
       Loop(24, () => {
@@ -169,7 +230,9 @@ export class XRFarField {
     this.material.dispose();
     this.quad.geometry.dispose();
     this.split?.dispose();
+    this.look?.dispose();
     this.ranges.dispose();
+    this.faced.dispose();
   }
 
   private resize(width: number, height: number) {

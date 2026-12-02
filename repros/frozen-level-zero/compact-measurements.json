@@ -1,0 +1,1887 @@
+{
+  "device": "Quest 3, native immersive WebGPU, 90 Hz, 1680 x 1760 per eye, fixed recorded/registered poses",
+  "timingUnit": "application callback intervals, milliseconds",
+  "timing": {
+    "north": {
+      "off": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 10663728,
+          "medianBlocksMs": [
+            390.73,
+            392.84
+          ],
+          "pooledMedianMs": 392.5,
+          "samples": 23,
+          "p90Ms": 393.62,
+          "maxMs": 395.51,
+          "blankBeforeMs": 11.13,
+          "blankAfterMs": 11.29,
+          "keysMs": 837.7,
+          "sortMs": 437.3
+        }
+      ],
+      "99": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 2705413,
+          "medianBlocksMs": [
+            132.48,
+            132.08
+          ],
+          "pooledMedianMs": 132.22,
+          "samples": 48,
+          "p90Ms": 134.41,
+          "maxMs": 139.1,
+          "blankBeforeMs": 11.15,
+          "blankAfterMs": 11.24,
+          "keysMs": 230.2,
+          "sortMs": 50.8
+        }
+      ],
+      "50": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 992953,
+          "medianBlocksMs": [
+            63.22,
+            66.92
+          ],
+          "pooledMedianMs": 63.43,
+          "samples": 48,
+          "p90Ms": 85.5,
+          "maxMs": 99.68,
+          "blankBeforeMs": 11.13,
+          "blankAfterMs": 11.29,
+          "keysMs": 33.5,
+          "sortMs": 17.3
+        }
+      ],
+      "90": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 1918560,
+          "medianBlocksMs": [
+            100.21,
+            100.24
+          ],
+          "pooledMedianMs": 100.23,
+          "samples": 48,
+          "p90Ms": 100.39,
+          "maxMs": 100.81,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.23,
+          "keysMs": 48.3,
+          "sortMs": 41.7
+        }
+      ],
+      "99.9": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 3409877,
+          "medianBlocksMs": [
+            159.93,
+            159.15
+          ],
+          "pooledMedianMs": 159.18,
+          "samples": 48,
+          "p90Ms": 169.74,
+          "maxMs": 172.28,
+          "blankBeforeMs": 11.13,
+          "blankAfterMs": 11.24,
+          "keysMs": 53.5,
+          "sortMs": 70.3
+        }
+      ],
+      "70": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 1345123,
+          "medianBlocksMs": [
+            81.37,
+            82.54
+          ],
+          "pooledMedianMs": 81.79,
+          "samples": 48,
+          "p90Ms": 99.64,
+          "maxMs": 100.2,
+          "blankBeforeMs": 11.19,
+          "blankAfterMs": 11.16,
+          "keysMs": 31.6,
+          "sortMs": 29.5
+        }
+      ],
+      "95": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 2195965,
+          "medianBlocksMs": [
+            100.33,
+            104.66
+          ],
+          "pooledMedianMs": 100.41,
+          "samples": 48,
+          "p90Ms": 121.09,
+          "maxMs": 121.79,
+          "blankBeforeMs": 11.11,
+          "blankAfterMs": 11.2,
+          "keysMs": 53.7,
+          "sortMs": 48.4
+        }
+      ],
+      "99.5": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 2910340,
+          "medianBlocksMs": [
+            140.54,
+            140.3
+          ],
+          "pooledMedianMs": 140.25,
+          "samples": 48,
+          "p90Ms": 143.11,
+          "maxMs": 145.3,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.2,
+          "keysMs": 40.4,
+          "sortMs": 56.2
+        }
+      ],
+      "80": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 1578472,
+          "medianBlocksMs": [
+            92.45,
+            94.68
+          ],
+          "pooledMedianMs": 93.4,
+          "samples": 48,
+          "p90Ms": 100.09,
+          "maxMs": 100.3,
+          "blankBeforeMs": 11.2,
+          "blankAfterMs": 11.24,
+          "keysMs": 31.8,
+          "sortMs": 28.3
+        }
+      ],
+      "97.5": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 2430239,
+          "medianBlocksMs": [
+            123.56,
+            121.43
+          ],
+          "pooledMedianMs": 121.68,
+          "samples": 48,
+          "p90Ms": 131.11,
+          "maxMs": 132.49,
+          "blankBeforeMs": 11.14,
+          "blankAfterMs": 11.17,
+          "keysMs": 52,
+          "sortMs": 46
+        }
+      ],
+      "85": [
+        {
+          "session": "quest-004/01-north-sweep.json",
+          "submitted": 1727583,
+          "medianBlocksMs": [
+            99.69,
+            98.0
+          ],
+          "pooledMedianMs": 98.58,
+          "samples": 48,
+          "p90Ms": 100.21,
+          "maxMs": 100.53,
+          "blankBeforeMs": 11.11,
+          "blankAfterMs": 11.3,
+          "keysMs": 39.2,
+          "sortMs": 36.2
+        }
+      ]
+    },
+    "aerial": {
+      "off": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 9410283,
+          "medianBlocksMs": [
+            514.88,
+            514.6
+          ],
+          "pooledMedianMs": 514.6,
+          "samples": 17,
+          "p90Ms": 517.76,
+          "maxMs": 541.64,
+          "blankBeforeMs": 11.16,
+          "blankAfterMs": 11.5,
+          "keysMs": 911.3,
+          "sortMs": 317.5
+        }
+      ],
+      "99": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 4786057,
+          "medianBlocksMs": [
+            266.48,
+            266.42
+          ],
+          "pooledMedianMs": 266.45,
+          "samples": 32,
+          "p90Ms": 274.77,
+          "maxMs": 279.28,
+          "blankBeforeMs": 11.12,
+          "blankAfterMs": 11.28,
+          "keysMs": 453.6,
+          "sortMs": 97.9
+        }
+      ],
+      "50": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 2771135,
+          "medianBlocksMs": [
+            144.24,
+            144.86
+          ],
+          "pooledMedianMs": 144.37,
+          "samples": 48,
+          "p90Ms": 149.1,
+          "maxMs": 150.86,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.19,
+          "keysMs": 52.2,
+          "sortMs": 73
+        },
+        {
+          "session": "quest-008/02-aerial-sweep.json",
+          "submitted": 2771135,
+          "medianBlocksMs": [
+            144.37,
+            144.5
+          ],
+          "pooledMedianMs": 144.4,
+          "samples": 48,
+          "p90Ms": 145.09,
+          "maxMs": 145.51,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.23,
+          "keysMs": 47.1,
+          "sortMs": 54,
+          "buildAndAssignMs": 124.8,
+          "uploadFenceMs": 24.6,
+          "maxAnchorRotationDeg": 0.061318274573499705,
+          "maxAnchorTranslationM": 0.0011259259402507896
+        }
+      ],
+      "90": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 4037735,
+          "medianBlocksMs": [
+            217.21,
+            217.8
+          ],
+          "pooledMedianMs": 217.27,
+          "samples": 41,
+          "p90Ms": 218.61,
+          "maxMs": 219.55,
+          "blankBeforeMs": 11.18,
+          "blankAfterMs": 11.24,
+          "keysMs": 61.7,
+          "sortMs": 85.8
+        }
+      ],
+      "99.9": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 5207710,
+          "medianBlocksMs": [
+            295.4,
+            295.05
+          ],
+          "pooledMedianMs": 295.18,
+          "samples": 30,
+          "p90Ms": 308.92,
+          "maxMs": 309.39,
+          "blankBeforeMs": 11.15,
+          "blankAfterMs": 11.15,
+          "keysMs": 74.1,
+          "sortMs": 106.5
+        }
+      ],
+      "70": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 3340448,
+          "medianBlocksMs": [
+            176.0,
+            176.42
+          ],
+          "pooledMedianMs": 176.08,
+          "samples": 48,
+          "p90Ms": 178.45,
+          "maxMs": 182.66,
+          "blankBeforeMs": 11.25,
+          "blankAfterMs": 11.2,
+          "keysMs": 64.7,
+          "sortMs": 94.2
+        },
+        {
+          "session": "quest-008/02-aerial-sweep.json",
+          "submitted": 3340448,
+          "medianBlocksMs": [
+            174.46,
+            176.13
+          ],
+          "pooledMedianMs": 175.88,
+          "samples": 47,
+          "p90Ms": 177.96,
+          "maxMs": 178.86,
+          "blankBeforeMs": 11.21,
+          "blankAfterMs": 11.32,
+          "keysMs": 560.4,
+          "sortMs": 174.2,
+          "buildAndAssignMs": 170.2,
+          "maxAnchorRotationDeg": 0.019568558822534988,
+          "maxAnchorTranslationM": 0.0004801713783237384
+        },
+        {
+          "session": "quest-008/02-aerial-sweep.json",
+          "submitted": 3340448,
+          "medianBlocksMs": [
+            175.71,
+            176.07
+          ],
+          "pooledMedianMs": 175.77,
+          "samples": 48,
+          "p90Ms": 176.81,
+          "maxMs": 176.98,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.23,
+          "keysMs": 44.2,
+          "sortMs": 71.5,
+          "buildAndAssignMs": 118.4,
+          "uploadFenceMs": 8.6,
+          "maxAnchorRotationDeg": 0.09388358562384784,
+          "maxAnchorTranslationM": 0.001530183477683225
+        }
+      ],
+      "95": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 4324928,
+          "medianBlocksMs": [
+            234.52,
+            234.59
+          ],
+          "pooledMedianMs": 234.55,
+          "samples": 38,
+          "p90Ms": 236.99,
+          "maxMs": 237.95,
+          "blankBeforeMs": 11.19,
+          "blankAfterMs": 11.36,
+          "keysMs": 58.1,
+          "sortMs": 94.8
+        }
+      ],
+      "99.5": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 4931340,
+          "medianBlocksMs": [
+            276.41,
+            275.78
+          ],
+          "pooledMedianMs": 276.11,
+          "samples": 32,
+          "p90Ms": 285.38,
+          "maxMs": 287.87,
+          "blankBeforeMs": 11.18,
+          "blankAfterMs": 11.23,
+          "keysMs": 80.9,
+          "sortMs": 100.3
+        }
+      ],
+      "80": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 3648070,
+          "medianBlocksMs": [
+            193.29,
+            194.42
+          ],
+          "pooledMedianMs": 193.74,
+          "samples": 46,
+          "p90Ms": 199.37,
+          "maxMs": 200.67,
+          "blankBeforeMs": 11.16,
+          "blankAfterMs": 11.47,
+          "keysMs": 47.3,
+          "sortMs": 69.8
+        }
+      ],
+      "97.5": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 4549699,
+          "medianBlocksMs": [
+            250.05,
+            250.04
+          ],
+          "pooledMedianMs": 250.02,
+          "samples": 36,
+          "p90Ms": 251.74,
+          "maxMs": 252.55,
+          "blankBeforeMs": 11.21,
+          "blankAfterMs": 11.27,
+          "keysMs": 67,
+          "sortMs": 95.1
+        }
+      ],
+      "85": [
+        {
+          "session": "quest-004/02-aerial-sweep.json",
+          "submitted": 3826272,
+          "medianBlocksMs": [
+            204.98,
+            203.99
+          ],
+          "pooledMedianMs": 204.24,
+          "samples": 43,
+          "p90Ms": 212.11,
+          "maxMs": 214.59,
+          "blankBeforeMs": 11.07,
+          "blankAfterMs": 11.36,
+          "keysMs": 49,
+          "sortMs": 74.7
+        }
+      ],
+      "60": [
+        {
+          "session": "quest-008/02-aerial-sweep.json",
+          "submitted": 3058133,
+          "medianBlocksMs": [
+            159.27,
+            160.7
+          ],
+          "pooledMedianMs": 159.89,
+          "samples": 48,
+          "p90Ms": 165.33,
+          "maxMs": 166.56,
+          "blankBeforeMs": 11.2,
+          "blankAfterMs": 11.23,
+          "keysMs": 51.7,
+          "sortMs": 60.3,
+          "buildAndAssignMs": 130.9,
+          "uploadFenceMs": 43.6,
+          "maxAnchorRotationDeg": 0.04333218785227565,
+          "maxAnchorTranslationM": 0.0009828275622327846
+        }
+      ]
+    },
+    "roman": {
+      "70": [
+        {
+          "session": "quest-005/01-roman-sweep.json",
+          "submitted": 7226843,
+          "medianBlocksMs": [
+            254.56,
+            262.87
+          ],
+          "pooledMedianMs": 261.95,
+          "samples": 37,
+          "p90Ms": 264.54,
+          "maxMs": 267.29,
+          "blankBeforeMs": 11.28,
+          "blankAfterMs": 11.68,
+          "keysMs": 710.6,
+          "sortMs": 257.8
+        },
+        {
+          "session": "quest-008/03-roman-sweep.json",
+          "submitted": 7226843,
+          "medianBlocksMs": [
+            266.67,
+            265.78
+          ],
+          "pooledMedianMs": 266.01,
+          "samples": 37,
+          "p90Ms": 267.26,
+          "maxMs": 269.16,
+          "blankBeforeMs": 11.17,
+          "blankAfterMs": 11.57,
+          "keysMs": 410.3,
+          "sortMs": 219.6,
+          "buildAndAssignMs": 318.4,
+          "maxAnchorRotationDeg": 0.01651483503237551,
+          "maxAnchorTranslationM": 0.00044267346825653406
+        },
+        {
+          "session": "quest-008/03-roman-sweep.json",
+          "submitted": 7226843,
+          "medianBlocksMs": [
+            264.93,
+            265.05
+          ],
+          "pooledMedianMs": 265.04,
+          "samples": 38,
+          "p90Ms": 267.13,
+          "maxMs": 272.26,
+          "blankBeforeMs": 11.12,
+          "blankAfterMs": 11.49,
+          "keysMs": 66.8,
+          "sortMs": 139.6,
+          "buildAndAssignMs": 251.7,
+          "uploadFenceMs": 5.7,
+          "maxAnchorRotationDeg": 0.06275324152649472,
+          "maxAnchorTranslationM": 0.0015486813037842695
+        }
+      ],
+      "97.5": [
+        {
+          "session": "quest-005/01-roman-sweep.json",
+          "submitted": 9439706,
+          "medianBlocksMs": [
+            361.48,
+            359.61
+          ],
+          "pooledMedianMs": 359.66,
+          "samples": 28,
+          "p90Ms": 367.71,
+          "maxMs": 369.74,
+          "blankBeforeMs": 11.18,
+          "blankAfterMs": 11.45,
+          "keysMs": 130.6,
+          "sortMs": 234.4
+        }
+      ],
+      "60": [
+        {
+          "session": "quest-008/03-roman-sweep.json",
+          "submitted": 6614933,
+          "medianBlocksMs": [
+            242.34,
+            242.05
+          ],
+          "pooledMedianMs": 242.08,
+          "samples": 40,
+          "p90Ms": 248.09,
+          "maxMs": 251.81,
+          "blankBeforeMs": 11.22,
+          "blankAfterMs": 11.28,
+          "keysMs": 77.5,
+          "sortMs": 131.1,
+          "buildAndAssignMs": 272.2,
+          "uploadFenceMs": 14.1,
+          "maxAnchorRotationDeg": 0.03088407674271348,
+          "maxAnchorTranslationM": 0.001044368809278712
+        }
+      ],
+      "50": [
+        {
+          "session": "quest-008/03-roman-sweep.json",
+          "submitted": 5966149,
+          "medianBlocksMs": [
+            217.54,
+            217.34
+          ],
+          "pooledMedianMs": 217.35,
+          "samples": 46,
+          "p90Ms": 218.73,
+          "maxMs": 220.78,
+          "blankBeforeMs": 11.23,
+          "blankAfterMs": 11.87,
+          "keysMs": 74.4,
+          "sortMs": 125,
+          "buildAndAssignMs": 235.1,
+          "uploadFenceMs": 10.8,
+          "maxAnchorRotationDeg": 0.04080489037257857,
+          "maxAnchorTranslationM": 0.0013258830297126012
+        }
+      ]
+    }
+  },
+  "incompleteControls": [
+    {
+      "scene": "roman",
+      "session": "quest-005/01-roman-sweep.json",
+      "reason": [
+        "Runtime.evaluate timed out"
+      ],
+      "finishedStages": [
+        "blank",
+        "frozen",
+        "blank",
+        "frozen",
+        "project only"
+      ],
+      "frozenMediansMs": [
+        898.72,
+        876.53
+      ],
+      "samples": [
+        4,
+        6
+      ]
+    }
+  ],
+  "desktopStereoImages": {
+    "aerial": {
+      "off": {
+        "submitted": 9410283,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "identity": {
+        "submitted": 9410283,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "90": {
+        "submitted": 4037735,
+        "eyes": [
+          {
+            "max": 68,
+            "meanChannelDifference": 0.28762806637806637,
+            "over8": 17565,
+            "over8Fraction": 0.005940543831168831
+          },
+          {
+            "max": 60,
+            "meanChannelDifference": 0.3245029536435786,
+            "over8": 20349,
+            "over8Fraction": 0.006882102272727272
+          }
+        ]
+      },
+      "95": {
+        "submitted": 4324928,
+        "eyes": [
+          {
+            "max": 35,
+            "meanChannelDifference": 0.10850344967532467,
+            "over8": 2550,
+            "over8Fraction": 0.0008624188311688311
+          },
+          {
+            "max": 31,
+            "meanChannelDifference": 0.11338180916305916,
+            "over8": 2462,
+            "over8Fraction": 0.0008326569264069264
+          }
+        ]
+      },
+      "97.5": {
+        "submitted": 4549699,
+        "eyes": [
+          {
+            "max": 18,
+            "meanChannelDifference": 0.040148358585858586,
+            "over8": 234,
+            "over8Fraction": 7.913961038961039e-05
+          },
+          {
+            "max": 19,
+            "meanChannelDifference": 0.04104651424963925,
+            "over8": 201,
+            "over8Fraction": 6.79788961038961e-05
+          }
+        ]
+      },
+      "99": {
+        "submitted": 4786057,
+        "eyes": [
+          {
+            "max": 10,
+            "meanChannelDifference": 0.010913938492063492,
+            "over8": 13,
+            "over8Fraction": 4.396645021645022e-06
+          },
+          {
+            "max": 11,
+            "meanChannelDifference": 0.011069286616161616,
+            "over8": 8,
+            "over8Fraction": 2.7056277056277056e-06
+          }
+        ]
+      },
+      "99.5": {
+        "submitted": 4931340,
+        "eyes": [
+          {
+            "max": 10,
+            "meanChannelDifference": 0.004084934163059163,
+            "over8": 5,
+            "over8Fraction": 1.691017316017316e-06
+          },
+          {
+            "max": 11,
+            "meanChannelDifference": 0.004310290404040404,
+            "over8": 2,
+            "over8Fraction": 6.764069264069264e-07
+          }
+        ]
+      },
+      "99.9": {
+        "submitted": 5207710,
+        "eyes": [
+          {
+            "max": 9,
+            "meanChannelDifference": 0.0005009920634920635,
+            "over8": 1,
+            "over8Fraction": 3.382034632034632e-07
+          },
+          {
+            "max": 8,
+            "meanChannelDifference": 0.0005876848845598845,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "50": {
+        "submitted": 2771135,
+        "eyes": [
+          {
+            "max": 132,
+            "meanChannelDifference": 3.0943709415584415,
+            "over8": 437803,
+            "over8Fraction": 0.1480664908008658
+          },
+          {
+            "max": 133,
+            "meanChannelDifference": 3.5081561147186147,
+            "over8": 493605,
+            "over8Fraction": 0.16693892045454545
+          }
+        ]
+      },
+      "70": {
+        "submitted": 3340448,
+        "eyes": [
+          {
+            "max": 98,
+            "meanChannelDifference": 1.311762829184704,
+            "over8": 165151,
+            "over8Fraction": 0.05585464015151515
+          },
+          {
+            "max": 99,
+            "meanChannelDifference": 1.5877176902958152,
+            "over8": 210125,
+            "over8Fraction": 0.07106500270562771
+          }
+        ]
+      },
+      "80": {
+        "submitted": 3648070,
+        "eyes": [
+          {
+            "max": 93,
+            "meanChannelDifference": 0.7391143578643579,
+            "over8": 76961,
+            "over8Fraction": 0.026028476731601732
+          },
+          {
+            "max": 88,
+            "meanChannelDifference": 0.8758146194083694,
+            "over8": 95980,
+            "over8Fraction": 0.0324607683982684
+          }
+        ]
+      },
+      "85": {
+        "submitted": 3826272,
+        "eyes": [
+          {
+            "max": 71,
+            "meanChannelDifference": 0.49704601821789324,
+            "over8": 42137,
+            "over8Fraction": 0.014250879329004328
+          },
+          {
+            "max": 71,
+            "meanChannelDifference": 0.5780233134920635,
+            "over8": 51060,
+            "over8Fraction": 0.017268668831168833
+          }
+        ]
+      },
+      "60": {
+        "submitted": 3058133,
+        "eyes": [
+          {
+            "max": 120,
+            "meanChannelDifference": 2.0681252254689753,
+            "over8": 283168,
+            "over8Fraction": 0.09576839826839827
+          },
+          {
+            "max": 120,
+            "meanChannelDifference": 2.4504215142496393,
+            "over8": 344575,
+            "over8Fraction": 0.11653645833333333
+          }
+        ]
+      }
+    },
+    "north": {
+      "off": {
+        "submitted": 10663728,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "identity": {
+        "submitted": 10663728,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "90": {
+        "submitted": 1918560,
+        "eyes": [
+          {
+            "max": 68,
+            "meanChannelDifference": 0.36621832160894663,
+            "over8": 26833,
+            "over8Fraction": 0.009075013528138528
+          },
+          {
+            "max": 66,
+            "meanChannelDifference": 0.3332331123737374,
+            "over8": 21425,
+            "over8Fraction": 0.007246009199134199
+          }
+        ]
+      },
+      "95": {
+        "submitted": 2195965,
+        "eyes": [
+          {
+            "max": 44,
+            "meanChannelDifference": 0.12800775613275614,
+            "over8": 6030,
+            "over8Fraction": 0.002039366883116883
+          },
+          {
+            "max": 38,
+            "meanChannelDifference": 0.11993630501443002,
+            "over8": 4779,
+            "over8Fraction": 0.0016162743506493507
+          }
+        ]
+      },
+      "97.5": {
+        "submitted": 2430239,
+        "eyes": [
+          {
+            "max": 31,
+            "meanChannelDifference": 0.04551993145743146,
+            "over8": 812,
+            "over8Fraction": 0.0002746212121212121
+          },
+          {
+            "max": 31,
+            "meanChannelDifference": 0.0443128832972583,
+            "over8": 654,
+            "over8Fraction": 0.00022118506493506494
+          }
+        ]
+      },
+      "99": {
+        "submitted": 2705413,
+        "eyes": [
+          {
+            "max": 15,
+            "meanChannelDifference": 0.013716517857142858,
+            "over8": 53,
+            "over8Fraction": 1.792478354978355e-05
+          },
+          {
+            "max": 12,
+            "meanChannelDifference": 0.013485073953823954,
+            "over8": 21,
+            "over8Fraction": 7.102272727272727e-06
+          }
+        ]
+      },
+      "99.5": {
+        "submitted": 2910340,
+        "eyes": [
+          {
+            "max": 10,
+            "meanChannelDifference": 0.0054159902597402595,
+            "over8": 1,
+            "over8Fraction": 3.382034632034632e-07
+          },
+          {
+            "max": 11,
+            "meanChannelDifference": 0.00550617784992785,
+            "over8": 2,
+            "over8Fraction": 6.764069264069264e-07
+          }
+        ]
+      },
+      "99.9": {
+        "submitted": 3409877,
+        "eyes": [
+          {
+            "max": 6,
+            "meanChannelDifference": 0.0007084235209235209,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 8,
+            "meanChannelDifference": 0.0007738095238095238,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "50": {
+        "submitted": 992953,
+        "eyes": [
+          {
+            "max": 154,
+            "meanChannelDifference": 6.403653273809524,
+            "over8": 863113,
+            "over8Fraction": 0.2919078057359307
+          },
+          {
+            "max": 159,
+            "meanChannelDifference": 6.3739851641414145,
+            "over8": 886862,
+            "over8Fraction": 0.2999397997835498
+          }
+        ]
+      },
+      "70": {
+        "submitted": 1345123,
+        "eyes": [
+          {
+            "max": 112,
+            "meanChannelDifference": 2.2425749684343432,
+            "over8": 289443,
+            "over8Fraction": 0.097890625
+          },
+          {
+            "max": 112,
+            "meanChannelDifference": 2.1801443001443,
+            "over8": 281678,
+            "over8Fraction": 0.09526447510822511
+          }
+        ]
+      },
+      "80": {
+        "submitted": 1578472,
+        "eyes": [
+          {
+            "max": 98,
+            "meanChannelDifference": 1.1090671221139972,
+            "over8": 116769,
+            "over8Fraction": 0.039491680194805194
+          },
+          {
+            "max": 87,
+            "meanChannelDifference": 1.0283379554473304,
+            "over8": 102001,
+            "over8Fraction": 0.03449709145021645
+          }
+        ]
+      },
+      "85": {
+        "submitted": 1727583,
+        "eyes": [
+          {
+            "max": 92,
+            "meanChannelDifference": 0.6891385957792208,
+            "over8": 61887,
+            "over8Fraction": 0.020930397727272728
+          },
+          {
+            "max": 85,
+            "meanChannelDifference": 0.6367724116161616,
+            "over8": 52334,
+            "over8Fraction": 0.017699540043290045
+          }
+        ]
+      },
+      "60": {
+        "submitted": 1157535,
+        "eyes": [
+          {
+            "max": 148,
+            "meanChannelDifference": 3.9157500225468977,
+            "over8": 539838,
+            "over8Fraction": 0.18257508116883117
+          },
+          {
+            "max": 147,
+            "meanChannelDifference": 3.8771988861832614,
+            "over8": 545710,
+            "over8Fraction": 0.1845610119047619
+          }
+        ]
+      }
+    },
+    "roman": {
+      "off": {
+        "submitted": 23180275,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "identity": {
+        "submitted": 23180275,
+        "eyes": [
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          },
+          {
+            "max": 0,
+            "meanChannelDifference": 0,
+            "over8": 0,
+            "over8Fraction": 0
+          }
+        ]
+      },
+      "60": {
+        "submitted": 6614933,
+        "eyes": [
+          {
+            "max": 97,
+            "meanChannelDifference": 2.6047535624098126,
+            "over8": 365886,
+            "over8Fraction": 0.12374391233766234
+          },
+          {
+            "max": 119,
+            "meanChannelDifference": 2.353095689033189,
+            "over8": 314547,
+            "over8Fraction": 0.10638088474025974
+          }
+        ]
+      },
+      "50": {
+        "submitted": 5966149,
+        "eyes": [
+          {
+            "max": 112,
+            "meanChannelDifference": 3.9075270562770563,
+            "over8": 553868,
+            "over8Fraction": 0.18732007575757575
+          },
+          {
+            "max": 134,
+            "meanChannelDifference": 3.571317077020202,
+            "over8": 486396,
+            "over8Fraction": 0.16450081168831168
+          }
+        ]
+      },
+      "97.5": {
+        "submitted": 9439706,
+        "eyes": [
+          {
+            "max": 25,
+            "meanChannelDifference": 0.05345869408369408,
+            "over8": 308,
+            "over8Fraction": 0.00010416666666666667
+          },
+          {
+            "max": 27,
+            "meanChannelDifference": 0.0545181727994228,
+            "over8": 366,
+            "over8Fraction": 0.00012378246753246754
+          }
+        ]
+      },
+      "70": {
+        "submitted": 7226843,
+        "eyes": [
+          {
+            "max": 82,
+            "meanChannelDifference": 1.4817783865440115,
+            "over8": 194216,
+            "over8Fraction": 0.0656845238095238
+          },
+          {
+            "max": 94,
+            "meanChannelDifference": 1.4665162788600288,
+            "over8": 183485,
+            "over8Fraction": 0.062055262445887445
+          }
+        ]
+      }
+    }
+  },
+  "questStereoImageChecks": {
+    "roman": [
+      {
+        "file": "quest-010/roman-native-97.5-reference-images.json",
+        "reference": "97.5",
+        "restored": true,
+        "comparisons": [
+          {
+            "value": "97.5",
+            "referenceCutoff": "97.5",
+            "submitted": 9439706,
+            "visible": 9439706,
+            "eyes": [
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 0,
+                "changed": 0,
+                "changedFraction": 0,
+                "over2": 0,
+                "over2Fraction": 0,
+                "over8": 0,
+                "over8Fraction": 0,
+                "max": 0,
+                "alphaChanged": 0
+              },
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 0,
+                "changed": 0,
+                "changedFraction": 0,
+                "over2": 0,
+                "over2Fraction": 0,
+                "over8": 0,
+                "over8Fraction": 0,
+                "max": 0,
+                "alphaChanged": 0
+              }
+            ]
+          },
+          {
+            "value": "70",
+            "referenceCutoff": "97.5",
+            "submitted": 7226843,
+            "visible": 7226843,
+            "eyes": [
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 1.5011855158730159,
+                "changed": 1593524,
+                "changedFraction": 0.5389353354978355,
+                "over2": 746525,
+                "over2Fraction": 0.2524773403679654,
+                "over8": 227500,
+                "over8Fraction": 0.07694128787878787,
+                "max": 77,
+                "alphaChanged": 0
+              },
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 1.4875238997113998,
+                "changed": 1602838,
+                "changedFraction": 0.5420853625541125,
+                "over2": 725041,
+                "over2Fraction": 0.24521137716450217,
+                "over8": 213986,
+                "over8Fraction": 0.07237080627705628,
+                "max": 100,
+                "alphaChanged": 0
+              }
+            ]
+          },
+          {
+            "value": "60",
+            "referenceCutoff": "97.5",
+            "submitted": 6614933,
+            "visible": 6614933,
+            "eyes": [
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 2.6660337752525254,
+                "changed": 1988989,
+                "changedFraction": 0.6726829680735931,
+                "over2": 1089092,
+                "over2Fraction": 0.3683346861471862,
+                "over8": 407728,
+                "over8Fraction": 0.13789502164502165,
+                "max": 96,
+                "alphaChanged": 0
+              },
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 2.40272591991342,
+                "changed": 1919584,
+                "changedFraction": 0.6492099567099567,
+                "over2": 1008247,
+                "over2Fraction": 0.3409926271645022,
+                "over8": 350867,
+                "over8Fraction": 0.11866443452380952,
+                "max": 120,
+                "alphaChanged": 0
+              }
+            ]
+          },
+          {
+            "value": "50",
+            "referenceCutoff": "97.5",
+            "submitted": 5966149,
+            "visible": 5966149,
+            "eyes": [
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 3.9957704274891777,
+                "changed": 2265961,
+                "changedFraction": 0.7663558576839827,
+                "over2": 1420852,
+                "over2Fraction": 0.4805370670995671,
+                "over8": 597757,
+                "over8Fraction": 0.20216348755411256,
+                "max": 113,
+                "alphaChanged": 0
+              },
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 3.6432946654040403,
+                "changed": 2184620,
+                "changedFraction": 0.7388460497835497,
+                "over2": 1337261,
+                "over2Fraction": 0.4522663014069264,
+                "over8": 525973,
+                "over8Fraction": 0.17788589015151515,
+                "max": 137,
+                "alphaChanged": 0
+              }
+            ]
+          },
+          {
+            "value": "97.5",
+            "referenceCutoff": "97.5",
+            "submitted": 9439706,
+            "visible": 9439706,
+            "eyes": [
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 0,
+                "changed": 0,
+                "changedFraction": 0,
+                "over2": 0,
+                "over2Fraction": 0,
+                "over8": 0,
+                "over8Fraction": 0,
+                "max": 0,
+                "alphaChanged": 0
+              },
+              {
+                "pixelCount": 2956800,
+                "meanChannelDifference": 0,
+                "changed": 0,
+                "changedFraction": 0,
+                "over2": 0,
+                "over2Fraction": 0,
+                "over8": 0,
+                "over8Fraction": 0,
+                "max": 0,
+                "alphaChanged": 0
+              }
+            ]
+          }
+        ],
+        "error": null
+      }
+    ]
+  },
+  "guardedRomanReference": [
+    {
+      "eye": 0,
+      "differentPixels": 0,
+      "over8": 0,
+      "max": 0,
+      "centralOver8": 0
+    },
+    {
+      "eye": 1,
+      "differentPixels": 0,
+      "over8": 0,
+      "max": 0,
+      "centralOver8": 0
+    }
+  ],
+  "motion": {
+    "originalFrame": 9046,
+    "finalFrame": 9094,
+    "frozen": [
+      {
+        "pose": 9046,
+        "timeMs": 0,
+        "value": "off",
+        "submitted": 10741574,
+        "visible": 10741574,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9066,
+        "timeMs": 923.60009765625,
+        "value": "off",
+        "submitted": 10741574,
+        "visible": 10741574,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9082,
+        "timeMs": 1843.800048828125,
+        "value": "off",
+        "submitted": 10741574,
+        "visible": 10741574,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "off",
+        "submitted": 10741574,
+        "visible": 10741574,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9046,
+        "timeMs": 0,
+        "value": "70",
+        "submitted": 863550,
+        "visible": 863550,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.2002985209235209,
+            "changed": 1606662,
+            "changedFraction": 0.5433786525974026,
+            "over2": 643283,
+            "over2Fraction": 0.2175605384199134,
+            "over8": 106683,
+            "over8Fraction": 0.03608056006493506,
+            "max": 92,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.1505383071789321,
+            "changed": 1616546,
+            "changedFraction": 0.5467214556277056,
+            "over2": 619122,
+            "over2Fraction": 0.20938920454545454,
+            "over8": 97924,
+            "over8Fraction": 0.03311823593073593,
+            "max": 85,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9066,
+        "timeMs": 923.60009765625,
+        "value": "70",
+        "submitted": 863550,
+        "visible": 863550,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.4675461084054835,
+            "changed": 1622206,
+            "changedFraction": 0.5486356872294372,
+            "over2": 668945,
+            "over2Fraction": 0.2262395156926407,
+            "over8": 131074,
+            "over8Fraction": 0.044329680735930736,
+            "max": 145,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.4244810831529582,
+            "changed": 1636477,
+            "changedFraction": 0.5534621888528138,
+            "over2": 645836,
+            "over2Fraction": 0.21842397186147186,
+            "over8": 127196,
+            "over8Fraction": 0.043018127705627705,
+            "max": 152,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9082,
+        "timeMs": 1843.800048828125,
+        "value": "70",
+        "submitted": 863550,
+        "visible": 863550,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 22.397234397546896,
+            "changed": 2113985,
+            "changedFraction": 0.7149570481601731,
+            "over2": 1473703,
+            "over2Fraction": 0.49841145833333333,
+            "over8": 1059204,
+            "over8Fraction": 0.35822646103896105,
+            "max": 233,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 22.747853535353535,
+            "changed": 2088382,
+            "changedFraction": 0.7062980248917748,
+            "over2": 1400730,
+            "over2Fraction": 0.473731737012987,
+            "over8": 984522,
+            "over8Fraction": 0.33296875,
+            "max": 233,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "70",
+        "submitted": 863550,
+        "visible": 863550,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 24.146488095238094,
+            "changed": 2161162,
+            "changedFraction": 0.730912472943723,
+            "over2": 1570467,
+            "over2Fraction": 0.5311373782467532,
+            "over8": 1193024,
+            "over8Fraction": 0.4034848484848485,
+            "max": 233,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 25.748314055735932,
+            "changed": 2149545,
+            "changedFraction": 0.7269835633116883,
+            "over2": 1491219,
+            "over2Fraction": 0.5043354301948052,
+            "over8": 1071174,
+            "over8Fraction": 0.3622747564935065,
+            "max": 233,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9046,
+        "timeMs": 0,
+        "value": "97.5",
+        "submitted": 1770735,
+        "visible": 1770735,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.009129689754689755,
+            "changed": 49435,
+            "changedFraction": 0.016719088203463205,
+            "over2": 3329,
+            "over2Fraction": 0.001125879329004329,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 7,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.01010247564935065,
+            "changed": 53531,
+            "changedFraction": 0.01810436958874459,
+            "over2": 3715,
+            "over2Fraction": 0.0012564258658008657,
+            "over8": 7,
+            "over8Fraction": 2.3674242424242424e-06,
+            "max": 10,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9066,
+        "timeMs": 923.60009765625,
+        "value": "97.5",
+        "submitted": 1770735,
+        "visible": 1770735,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.22613343253968254,
+            "changed": 73723,
+            "changedFraction": 0.024933373917748917,
+            "over2": 27393,
+            "over2Fraction": 0.009264407467532468,
+            "over8": 20950,
+            "over8Fraction": 0.007085362554112554,
+            "max": 144,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.2512450396825397,
+            "changed": 86023,
+            "changedFraction": 0.029093276515151516,
+            "over2": 37147,
+            "over2Fraction": 0.012563244047619047,
+            "over8": 26631,
+            "over8Fraction": 0.009006696428571428,
+            "max": 152,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9082,
+        "timeMs": 1843.800048828125,
+        "value": "97.5",
+        "submitted": 1770735,
+        "visible": 1770735,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 21.286691242784993,
+            "changed": 1011891,
+            "changedFraction": 0.3422250405844156,
+            "over2": 975415,
+            "over2Fraction": 0.32988873106060607,
+            "over8": 964051,
+            "over8Fraction": 0.3260453869047619,
+            "max": 233,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 21.750702448593074,
+            "changed": 942641,
+            "changedFraction": 0.31880445075757574,
+            "over2": 903029,
+            "over2Fraction": 0.30540753517316016,
+            "over8": 892955,
+            "over8Fraction": 0.3020004734848485,
+            "max": 233,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "97.5",
+        "submitted": 1770735,
+        "visible": 1770735,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 23.123606488997115,
+            "changed": 1152992,
+            "changedFraction": 0.38994588744588743,
+            "over2": 1119921,
+            "over2Fraction": 0.3787611607142857,
+            "over8": 1108307,
+            "over8Fraction": 0.3748332656926407,
+            "max": 233,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 24.734539028679652,
+            "changed": 1028528,
+            "changedFraction": 0.3478517316017316,
+            "over2": 985560,
+            "over2Fraction": 0.3333198051948052,
+            "over8": 975753,
+            "over8Fraction": 0.33000304383116885,
+            "max": 233,
+            "alphaChanged": 0
+          }
+        ]
+      }
+    ],
+    "refitted": [
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "off",
+        "submitted": 10741574,
+        "visible": 10741574,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0,
+            "changed": 0,
+            "changedFraction": 0,
+            "over2": 0,
+            "over2Fraction": 0,
+            "over8": 0,
+            "over8Fraction": 0,
+            "max": 0,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "70",
+        "submitted": 2019443,
+        "visible": 2019443,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.5624202967171716,
+            "changed": 1743785,
+            "changedFraction": 0.5897541260822511,
+            "over2": 808771,
+            "over2Fraction": 0.27352915313852816,
+            "over8": 167051,
+            "over8Fraction": 0.05649722673160173,
+            "max": 116,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 1.5218322736291485,
+            "changed": 1733786,
+            "changedFraction": 0.5863724296536796,
+            "over2": 789427,
+            "over2Fraction": 0.26698694534632034,
+            "over8": 160443,
+            "over8Fraction": 0.05426237824675325,
+            "max": 118,
+            "alphaChanged": 0
+          }
+        ]
+      },
+      {
+        "pose": 9094,
+        "timeMs": 2773.60009765625,
+        "value": "97.5",
+        "submitted": 3508788,
+        "visible": 3508788,
+        "eyes": [
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.03626736111111111,
+            "changed": 139270,
+            "changedFraction": 0.04710159632034632,
+            "over2": 20512,
+            "over2Fraction": 0.006937229437229437,
+            "over8": 835,
+            "over8Fraction": 0.0002823998917748918,
+            "max": 35,
+            "alphaChanged": 0
+          },
+          {
+            "pixelCount": 2956800,
+            "meanChannelDifference": 0.03481500270562771,
+            "changed": 134647,
+            "changedFraction": 0.04553808170995671,
+            "over2": 19380,
+            "over2Fraction": 0.0065543831168831165,
+            "over8": 765,
+            "over8Fraction": 0.00025872564935064933,
+            "max": 31,
+            "alphaChanged": 0
+          }
+        ]
+      }
+    ],
+    "firstPrepMs": {
+      "sort": 446,
+      "projectionReadback": 603.3000000119209,
+      "visibility": 11751.40000000596,
+      "total": 12800.700000017881
+    },
+    "finalPrepMs": {
+      "sort": 421.2000000178814,
+      "projectionReadback": 599.5,
+      "visibility": 16492.5,
+      "total": 17513.20000001788
+    }
+  }
+}

@@ -6,7 +6,8 @@
 //
 // The floor of a voxel column is the top of a solid voxel with an empty one
 // above it. A visitor can stand on it when most of the footprint has ground
-// under it and the walking capsule fits above it. The path search walks a
+// under it and the walking capsule fits above it. The footprint is the five
+// points the walker's own ground probe uses, the middle and four on the rim. The path search walks a
 // lattice of such places, each worked out from the voxels when the search first
 // reaches it and remembered for the rest of that search. Nothing is built ahead
 // of time, so a scene costs nothing until someone asks for a path.
@@ -153,13 +154,12 @@ export function capsuleFits(collision, x, y, z, capsule) {
 }
 
 /**
- * Whether a visitor can stand on the floor that voxel `k` of a column makes, at a point in that
- * column.
+ * Whether a visitor can stand at a point on a floor at the height of voxel `k`'s top.
  *
- * Standing needs ground under the middle (the caller found it) and under at least three of four
- * points on the capsule's rim, within a step of the floor's height. Three, so that the edge of a
- * platform is still a place to stand; not two, so that the top of a wall narrower than the
- * capsule, where the walker would balance on a line, is not. Then the capsule has to fit.
+ * Standing needs ground, within a step of that height, under at least four of the footprint's
+ * five points. Four, so that the edge of a platform is still a place to stand (one rim point
+ * hangs over); not three, so that the top of a wall narrower than the capsule, where the walker
+ * would balance on a line, and the corner of a platform are not. Then the capsule has to fit.
  *
  * @param {VoxelCollision} collision - The collision.
  * @param {number} x - Point X.
@@ -172,7 +172,7 @@ function standsOn(collision, x, z, k, capsule) {
     const res = collision.voxelResolution;
     const reach = Math.floor(capsule.hover / res + ON_BOUNDARY);
     let supported = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
         const px = x + (i === 0 ? capsule.radius : i === 1 ? -capsule.radius : 0);
         const pz = z + (i === 2 ? capsule.radius : i === 3 ? -capsule.radius : 0);
         const ix = Math.floor((px - collision.gridMinX) / res);
@@ -184,7 +184,7 @@ function standsOn(collision, x, z, k, capsule) {
             }
         }
     }
-    return supported >= 3 && capsuleFits(collision, x, topOf(collision, k), z, capsule);
+    return supported >= 4 && capsuleFits(collision, x, topOf(collision, k), z, capsule);
 }
 
 /**
@@ -313,6 +313,24 @@ export function teleportTarget(collision, origin, direction, maxDistance, capsul
 // Path search
 // ============================================================================
 
+/**
+ * @param {VoxelCollision} collision - The collision.
+ * @param {number} ix - Voxel column X.
+ * @param {number} iz - Voxel column Z.
+ * @param {number} top - Row to start under; the caller has checked that it is empty.
+ * @param {number} bottom - Lowest row to consider.
+ * @returns {number} Row of the first solid voxel below `top`, or -1 with none down to `bottom`.
+ */
+function surfaceBelow(collision, ix, iz, top, bottom) {
+    for (let k = top - 1; k >= bottom && k >= 0; k--) {
+        if (collision.isVoxelSolid(ix, k, iz)) return k;
+    }
+    return -1;
+}
+
+/** Added to a remembered floor that bridges a gap. Above any row index (at most 2^19). */
+const BRIDGED = 2 ** 20;
+
 /** Moves to the eight neighbours of a lattice cell: the four straight ones first. */
 const NEIGHBOURS = [
     [1, 0],
@@ -353,10 +371,15 @@ class Lattice {
         if (!Number.isSafeInteger(this.ni * this.nj * (this.ny + 1))) {
             throw new Error('The voxel grid is too large for a path search.');
         }
-        /** @type {Map<number, number>} Floor reached in a cell from a neighbouring floor, or -1. */
+        /**
+         * @type {Map<number, number>} Floor reached in a cell from a neighbouring floor, or -1;
+         * plus BRIDGED where the floor is the rim's, over a gap.
+         */
         this.floors = new Map();
         /** @type {Map<number, boolean>} Whether a cell's floor is standable. */
         this.stands = new Map();
+        /** @type {Map<number, boolean>} Whether the capsule fits over a cell that bridges a gap. */
+        this.fits = new Map();
         /** How many places have been worked out from the voxels, for the caller's budget. */
         this.evaluations = 0;
     }
@@ -413,6 +436,12 @@ class Lattice {
      * surface down from a step above that floor, if it is no more than a step below it and can be
      * stood on.
      *
+     * Where the cell's own column has no surface in that range (a crack, a hole in a scanned
+     * floor) the surface under the capsule's rim stands in, if two opposite rim points have one:
+     * the walker's spring is held up by whichever of its probe rays find ground, and there it
+     * has ground on both sides. Every place across a gap needs such a pair, which a gap up to
+     * the capsule's radius wide gives; a wider one is the end of the floor.
+     *
      * @param {number} ci - Cell index along X.
      * @param {number} cj - Cell index along Z.
      * @param {number} from - Floor voxel index the visitor steps from.
@@ -428,18 +457,41 @@ class Lattice {
             const ix = ci * this.k + this.offset;
             const iz = cj * this.k + this.offset;
             const top = from + this.stepVoxels + 1;
+            const bottom = from - this.stepVoxels;
             // solid a step above the floor being left is a wall, or a ledge too high to climb
             if (!collision.isVoxelSolid(ix, top, iz)) {
-                for (let k = top - 1; k >= from - this.stepVoxels && k >= 0; k--) {
-                    if (collision.isVoxelSolid(ix, k, iz)) {
-                        floor = k;
-                        break;
+                floor = surfaceBelow(collision, ix, iz, top, bottom);
+                if (floor < 0) {
+                    // nothing under the middle: the higher surface of an opposite pair on the rim
+                    const r = this.capsule.radius;
+                    const x = this.x(ci);
+                    const z = this.z(cj);
+                    const under = (dx, dz) => {
+                        const rx = Math.floor((x + dx - collision.gridMinX) / this.res);
+                        const rz = Math.floor((z + dz - collision.gridMinZ) / this.res);
+                        return collision.isVoxelSolid(rx, top, rz) ? -1 : surfaceBelow(collision, rx, rz, top, bottom);
+                    };
+                    for (let axis = 0; axis < 2 && floor < 0; axis++) {
+                        const a = axis === 0 ? under(r, 0) : under(0, r);
+                        const b = a < 0 ? -1 : axis === 0 ? under(-r, 0) : under(0, -r);
+                        if (b >= 0) floor = Math.max(a, b) + BRIDGED;
                     }
                 }
             }
             this.floors.set(key, floor);
         }
-        return floor >= 0 && this.stand(ci, cj, floor) ? floor : -1;
+        if (floor < 0) return -1;
+        if (floor < BRIDGED) return this.stand(ci, cj, floor) ? floor : -1;
+        // over a gap the footprint rule has been answered above; the capsule still has to fit
+        floor -= BRIDGED;
+        const fitKey = this.key(ci, cj, floor);
+        let fits = this.fits.get(fitKey);
+        if (fits === undefined) {
+            this.evaluations++;
+            fits = capsuleFits(this.collision, this.x(ci), topOf(this.collision, floor), this.z(cj), this.capsule);
+            this.fits.set(fitKey, fits);
+        }
+        return fits ? floor : -1;
     }
 
     /**
@@ -599,6 +651,8 @@ class Heap {
  * @property {Capsule} [capsule] The walking capsule. Default the walker's default.
  * @property {number} [stepHeight] Largest height difference between neighbouring places, up or
  * down, in metres. Default the capsule's hover, which is what the walker climbs without help.
+ * A drop deeper than this is a gap, and the path crosses one only where it is no wider than the
+ * capsule's radius.
  * @property {number} [cell] Spacing of the places the search considers, in metres; rounded to a
  * whole number of voxels. Default half the capsule's radius. A passage is found only if a row of
  * places fits through it, so a passage barely wider than the capsule needs a spacing of one voxel,

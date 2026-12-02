@@ -957,7 +957,7 @@ export class TourRuntime {
   const feet=this.walker.position,click=clickRoute(voxels,ray.origin,ray.direction,{x:feet.x,y:feet.y,z:feet.z},this.walkCapsule());
   if(click.path)this.routes.follow(click.path);
   // a spot with nowhere to stand, or no way to it, is marked so that the click is seen to have been heard
-  else if(click.point)this.routes.refuse(click.point);
+  else if(click.point)this.routes.refuse(click.point,this.last);
  }
  private canPointXR(controller:THREE.XRTargetRaySpace){return controller.visible&&(this.hudMount!=='hand'||controller.userData.handedness==='right');}
  private triggerStart(controller:THREE.XRTargetRaySpace){
@@ -1449,7 +1449,7 @@ export class TourRuntime {
   if(!xr||!this.xrComfortShield||suspended||this.blocked||this.loading||this.status||this.preparingMode||this.collisionMovementBlocked||this.menuOpen||this.currentPage||this.teleportController||opacity)this.comfortShield.reset();
   else this.comfortShield.update(comfortSpeed,comfortAngularSpeed,dt);
   if(this.readingShade.visible){this.readingShade.position.copy(this.fade.position);this.readingShade.quaternion.copy(cameraRotation);this.readingShade.scale.setScalar(this.xrUnit);}
-  this.collisionView.update(cameraPosition);this.routes.update();
+  this.collisionView.update(cameraPosition);this.routes.update(time);
   const canRefine=!this.editing&&this.mesh&&this.canObserveScene(suspended)
    &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
    ?this.mesh:undefined;

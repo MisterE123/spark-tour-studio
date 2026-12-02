@@ -57,8 +57,8 @@ export class WalkRoute {
   return length;
  }
 
- /** Mark a clicked spot that has no route to it. The mark fades by itself. */
- refuse(point:Point,time=performance.now()){
+ /** Mark a clicked spot that has no route to it. The mark fades by itself, on the clock of the frames given to `update`. */
+ refuse(point:Point,time:number){
   this.clearRefusal();
   const mesh=new THREE.Mesh(new THREE.RingGeometry(.11,.17,32),new THREE.MeshBasicMaterial({color:0xff665e,transparent:true,opacity:.9,side:THREE.DoubleSide,depthTest:false,depthWrite:false}));
   mesh.name='walking-refusal';mesh.rotation.x=-Math.PI/2;mesh.position.set(point.x,point.y+.04,point.z);mesh.renderOrder=10;
@@ -66,7 +66,7 @@ export class WalkRoute {
  }
 
  /** Once a frame: fades the mark of a refused click. */
- update(time=performance.now()){
+ update(time:number){
   const refusal=this.refusal;if(!refusal)return;
   const left=(refusal.until-time)/REFUSAL_MS;
   if(left<=0)this.clearRefusal();else (refusal.mesh.material as THREE.MeshBasicMaterial).opacity=.9*Math.min(1,left*2);

@@ -96,6 +96,9 @@ test('the teleport arc reaches about 10 m of level ground and scales with the vi
  // nothing in the way: the arc ends in the air after its whole flight
  const free=traceTeleportArc(()=>null,{x:0,y:0,z:0},{x:1,y:0,z:0});assert.equal(free.hit,null);assert.equal(free.count,TELEPORT_ARC_POINTS);
  const none=traceTeleportArc(()=>null,{x:0,y:0,z:0},{x:0,y:0,z:0});assert.equal(none.count,1,'no direction, no arc');
+ // a costly cast can be asked for fewer, longer chords of the same arc
+ let casts=0;const coarse=traceTeleportArc((from,along,length)=>{casts++;const t=from.y/-along.y;return along.y<0&&t>=0&&t<=length?{x:from.x+along.x*t,y:0,z:from.z+along.z*t}:null;},{x:0,y:1.1,z:0},{x:Math.cos(.35),y:Math.sin(.35),z:0},1,5);
+ assert.ok(coarse.hit&&casts<=25,'a fifth of the casts: '+casts);near(coarse.hit.x,reach(.35*180/Math.PI),.25,'landing within a chord\'s sag of the fine arc');
 });
 
 test('a walking teleport lands on floor that can be stood on, and nowhere else',()=>{

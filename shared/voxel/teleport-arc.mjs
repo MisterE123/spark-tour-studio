@@ -60,9 +60,12 @@ const NUDGE_REACH_RADII = 1.5;
  * @param {Point} direction - Where the controller points; any length.
  * @param {number} [unit] - Size of the visitor relative to the world. The whole arc scales with
  * it, so a visitor ten times the size reaches ten times as far with the same aim.
+ * @param {number} [stride] - Sample steps covered by one cast. 1 follows the arc closely, which
+ * voxel rays can afford. A caller whose cast is costly passes more: the arc is then tested as
+ * that many times fewer, longer chords, and drawn with as many fewer points.
  * @returns {ArcTrace} The arc.
  */
-export function traceTeleportArc(cast, origin, direction, unit = 1) {
+export function traceTeleportArc(cast, origin, direction, unit = 1, stride = 1) {
     const scale = Number.isFinite(unit) && unit > 0 ? unit : 1;
     const norm = Math.hypot(direction.x, direction.y, direction.z);
     const points = tracePoints;
@@ -79,9 +82,10 @@ export function traceTeleportArc(cast, origin, direction, unit = 1) {
     const vz = (direction.z / norm) * TELEPORT_ARC.speed * scale;
     const half = 0.5 * TELEPORT_ARC.gravity * scale;
 
+    const every = Math.max(1, Math.floor(stride) || 1);
     let count = 1;
     let length = 0;
-    for (let i = 1; i < TELEPORT_ARC_POINTS; i++) {
+    for (let i = every; i < TELEPORT_ARC_POINTS; i += every) {
         const t = i * TELEPORT_ARC.step;
         const x = origin.x + vx * t;
         const y = origin.y + vy * t - half * t * t;
@@ -104,7 +108,7 @@ export function traceTeleportArc(cast, origin, direction, unit = 1) {
         points[count * 3 + 1] = y;
         points[count * 3 + 2] = z;
         count++;
-        if (i < TELEPORT_ARC_POINTS - 1) {
+        if (i + every < TELEPORT_ARC_POINTS) {
             from.x = x;
             from.y = y;
             from.z = z;

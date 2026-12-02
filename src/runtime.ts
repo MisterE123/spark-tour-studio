@@ -1,8 +1,7 @@
-import {movementSpeed,vrWorldScale,walkingSettings} from '../shared/navigation-settings.mjs';
+import {movementSpeed,vrWorldScale,walkingSettings,walkStepHeight,DEFAULT_WALK_STEP_HEIGHT} from '../shared/navigation-settings.mjs';
 import {scaleTrackedRig,rigidXRViews} from '../shared/xr-scale.mjs';
 import {richTextPlainText} from '../shared/rich-text.mjs';
 import {moveViewGeometry,viewFromCamera} from '../shared/view-authoring.mjs';
-import {WalkMotion} from '../shared/walk-motion.mjs';
 import {keyboardMotion,isJumpKey,lookRotation} from '../shared/navigation-input.mjs';
 import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleType,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
 import {BackgroundLayer,displayColor} from './background';
@@ -16,29 +15,27 @@ import * as THREE from 'three';
 import {createRadixBackend} from './rendering/radix';
 import type {SplatBackend,SplatAssetGroup} from './rendering/backend';
 import {radixRenderSettings,radixPerformanceSettings,radixAdaptiveXrEntryScale,guardedXrEntryBudget,guardedXrFocusBudget} from '../shared/radix-performance.mjs';
-import type Rapier from '@dimforge/rapier3d-compat';
-import {physics as RAPIER} from '../shared/physics.mjs';
-import {loadPhysics} from './physics-loader';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { Project,TourScene,Hosting,Mode,Viewpoint,Hotspot,Page,Transform,Vec3,TourDestination,CollisionVolume,SceneLink } from './model';
 import {CollisionSelectionLayer} from './collision-selection';
-import {flyMovement,nearbyFlyPosition} from '../shared/flying.mjs';
-import { WalkingMotor,nearbyWalkingFeet,clickedWalkingFeet,teleportWalkingFeet,configureWalkingController,normalizeStepHeight,DEFAULT_STEP_HEIGHT } from '../shared/walking.mjs';
-import { WalkCamera } from '../shared/walk-camera.mjs';
-import {collisionVertices} from '../shared/collision-vertices.mjs';
-import { sceneUrl,colliderUrl } from '../shared/project.mjs';
+import { sceneUrl } from '../shared/project.mjs';
 import {radixSourceIssue} from '../shared/radix-source.mjs';
-import {isPagedCollision,validatePagedCollisionManifest} from '../shared/paged-collision.mjs';
-import {PagedCollider} from './paged-collider';
-import {readCollisionResponse} from '../shared/collision-stream.mjs';
+import {VoxelWalker} from '../shared/voxel/walker.mjs';
+import {VoxelFlyer,findClearSphere,sphereFits} from '../shared/voxel/flyer.mjs';
+import {capsuleFits} from '../shared/voxel/floor.mjs';
+import {nearestStandable,clickRoute} from '../shared/voxel/placement.mjs';
+import {traceTeleportArc,walkTeleportArc,flyTeleportArc,TELEPORT_ARC_POINTS} from '../shared/voxel/teleport-arc.mjs';
+import type {VoxelCollision} from '../shared/voxel/collision.mjs';
+import {isVoxelCollision} from '../shared/voxel-collision-files.mjs';
+import {voxelCollisionUrls,loadVoxelCollision,sceneTransformMatches,STALE_COLLISION_MESSAGE,OLD_COLLISION_MESSAGE} from '../shared/voxel-collision-load.mjs';
+import {VoxelCollisionView} from './voxel-collision-view';
 import {xrMotion,stick} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
 import {ViewNavigation,listedViewpoints,sceneThumbnail} from '../shared/viewpoints.mjs';
 import {ViewGeometry} from './view-geometry';
-import {WalkingRoutes} from './walking-routes';
+import {WalkRoute} from './walk-route';
 import {orderedModes} from './tour-navigation';
 import {createWristPanel} from './wrist-panel';
 import {WristNavigation} from './wrist-navigation';
@@ -58,6 +55,25 @@ export interface XRSessionIssue {
  detail:string;
 }
 type HudMount='hand'|'fallback'|'loading';
+/**
+ * How the active scene's voxel collision stands. `none`: the scene has none (or
+ * names collision from before voxels, which is ignored). `loading`: movement
+ * waits for it. `ready`: in use. `stale`: loaded, but the scene has been moved
+ * since it was generated, so it is not used. `failed`: it could not be loaded.
+ */
+export type CollisionState='none'|'loading'|'ready'|'stale'|'failed';
+type Point3={x:number;y:number;z:number};
+// The walking capsule is in world metres, whatever the scene's or the visitor's scale.
+const WALK_RADIUS=.2;
+// Kept between the eye and the capsule's top, so the view's near plane stays out of a ceiling the capsule touches.
+const WALK_HEADROOM=.1;
+// How far a crouch lowers the eye and the capsule, where the capsule has that much to give.
+const CROUCH_DROP=.6;
+// A wheel notch or a drag asks a walker for a displacement. It is taken as velocity, at this share per second.
+const WALK_NUDGE_RATE=8;
+// Splat picking visits every pick point for each ray, so an arc over splats is tested in chords of five steps.
+const SPLAT_ARC_STRIDE=5;
+const TELEPORT_VALID=0x9fffc8,TELEPORT_INVALID=0xff665e;
 const BUBBLE_RELEASE_DIRECTION=Math.cos(THREE.MathUtils.degToRad(3));
 const v=(a:Vec3)=>new THREE.Vector3(...a);
 function apply(o:THREE.Object3D,t:Transform){o.position.fromArray(t.position);o.rotation.set(...t.rotation,'YXZ');o.scale.setScalar(t.scale);o.updateMatrixWorld(true);}
@@ -85,11 +101,11 @@ function drawWithTransparentList(object:THREE.Object3D){
 }
 
 export class TourRuntime {
- readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walkMotion=new WalkMotion();readonly walking=new WalkingMotor();private walkCamera=new WalkCamera();onViewPickCancel=()=>{};
+ readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walker=new VoxelWalker(null);private readonly flyer=new VoxelFlyer(null);private readonly walkNudge=new THREE.Vector2();onViewPickCancel=()=>{};
  onCollisionVolume=(volume:CollisionVolume)=>{};onCollisionSelect=(id:string)=>{};onCollisionPlace=(point:Vec3,type:'ball'|'box',operation:'add'|'remove')=>{};onCollisionPickCancel=()=>{};
  readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
  readonly audio=new TourAudio();private flight?:{start:number;duration:number;from:THREE.Vector3;to:THREE.Vector3;fromYaw:THREE.Quaternion;toYaw:THREE.Quaternion;pitch:number;targetPitch:number};private descriptionLabel?:THREE.Mesh;
- readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkingRoutes(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
+ readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkRoute(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
  performanceTransition:Promise<void>=Promise.resolve();
  onPointerCapture=(captured:boolean)=>{};
  get pointerCaptured(){return document.pointerLockElement===this.renderer.domElement;}
@@ -115,7 +131,6 @@ export class TourRuntime {
  set currentViewpoint(id:string){if(id===this.selectedViewpoint)return;this.selectedViewpoint=id;this.applyScenePerformance();}
  showViewpoints=false;swapSticks=false;xrFly=false;onViewpoint=(id:string)=>{};
  private bubbleOcclusion=new WeakMap<THREE.Object3D,{at:number;eye:THREE.Vector3;point:THREE.Vector3;hidden:boolean;blockedCount:number}>();private occlusionCursor=0;
- private bubbleColliderRealignment?:Promise<void>;
  private preferredMode?:Mode;
  private movementMode:Mode='jumps';
  get mode(){return this.movementMode;}
@@ -162,12 +177,14 @@ export class TourRuntime {
   this.stationaryDetailEnabled=enabled;
   saveStationaryDetail(enabled);
  }
- private teleportController?:THREE.XRTargetRaySpace;private teleportPoint?:THREE.Vector3;private aimTime=0;private hovered?:THREE.Object3D;private routeStall=0;private lastSafeHead?:THREE.Vector3;private readonly shortcuts=new WristShortcuts();private readonly wristDock=this.shortcuts.group;
+ private teleportController?:THREE.XRTargetRaySpace;private teleportPoint?:THREE.Vector3;private teleportHead?:THREE.Vector3;private aimTime=0;private hovered?:THREE.Object3D;private routeStall=0;private lastSafeHead?:THREE.Vector3;private readonly shortcuts=new WristShortcuts();private readonly wristDock=this.shortcuts.group;
  private dockHand?:THREE.XRTargetRaySpace;
  private readonly dockOffset=new THREE.Vector3();private readonly dockHead=new THREE.Vector3();private readonly dockRotation=new THREE.Quaternion();
  private readonly shortcutActions={menu:()=>this.openWristMenu(),mode:(mode:Mode)=>{void this.selectWristMode(mode);},view:(id:string)=>this.selectWristView(id)};
  private xrIndicators=new THREE.Group();private teleportRing=new THREE.Mesh(new THREE.RingGeometry(.17,.25,48),new THREE.MeshBasicMaterial({color:0x9fffc8,side:THREE.DoubleSide,depthTest:false,depthWrite:false}));
- project:Project|null=null;hosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};base=location.href;active:TourScene|null=null;viewHeight=1.7;stepHeight=DEFAULT_STEP_HEIGHT;private visitorSpeed=1;onSpeed=(value:number)=>{};get speedMultiplier(){return this.visitorSpeed;}set speedMultiplier(value:number){if(!Number.isFinite(value)||value<.05||value>20)return;this.visitorSpeed=value;this.onSpeed(value);}private appliedXRScale=1;get speed(){return movementSpeed(this.project,this.active,this.speedMultiplier);}set speed(value:number){this.speedMultiplier=value/movementSpeed(this.project,this.active,1);}quality=1;performanceSettings:PerformanceSettings=PerformanceSettingsSchema.parse({});frameMs=16;snap=true;editing=false;blocked=false;
+ // The teleport arc: a polyline the length of the longest arc, of which the traced part is drawn.
+ private teleportLine=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(TELEPORT_ARC_POINTS*3),3)),new THREE.LineBasicMaterial({color:TELEPORT_VALID,transparent:true,opacity:.9,depthTest:false,depthWrite:false}));
+ project:Project|null=null;hosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};base=location.href;active:TourScene|null=null;viewHeight=1.7;stepHeight=DEFAULT_WALK_STEP_HEIGHT;private visitorSpeed=1;onSpeed=(value:number)=>{};get speedMultiplier(){return this.visitorSpeed;}set speedMultiplier(value:number){if(!Number.isFinite(value)||value<.05||value>20)return;this.visitorSpeed=value;this.onSpeed(value);}private appliedXRScale=1;get speed(){return movementSpeed(this.project,this.active,this.speedMultiplier);}set speed(value:number){this.speedMultiplier=value/movementSpeed(this.project,this.active,1);}quality=1;performanceSettings:PerformanceSettings=PerformanceSettingsSchema.parse({});frameMs=16;snap=true;editing=false;blocked=false;
  private readonly inspection:ObjectInspectionPass;
  private readonly inspectionOverlay=new THREE.Scene();
  private viewport:HTMLElement|null=null;
@@ -182,12 +199,14 @@ export class TourRuntime {
  renderIssue:SceneRenderIssue|null=null;
  getRenderIssueSnapshot=()=>this.renderIssue;
  onStatus=(text:string,error=false)=>{};onScene=(id:string)=>{};onMode=(mode:Mode)=>{};onPage=(page:Page)=>{};onPick=(point:Vec3)=>{};onSelect=(id:string)=>{};onMove=(id:string,point:Vec3)=>{};
- private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private collider?:THREE.Group;private world?:Rapier.World;private body?:Rapier.RigidBody;private character?:Rapier.KinematicCharacterController;private capsule?:Rapier.Collider;private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
- private colliderGeneration=0;private colliderSource='';private colliderVisible=false;private transformKey='';private colliderTransformKey='';colliderTransition:Promise<void>=Promise.resolve();private xrContent=new XRContent();
- private initialColliderLoad?:{generation:number;sceneId:string;promise:Promise<void>};private sceneResourcesReady=false;private colliderLoading=false;private colliderFailure='';private navigationFailure=false;private statusScope:'scene'|'navigation'='scene';
- private get collisionMovementBlocked(){return !this.editing&&this.mode!=='jumps'&&!!this.active?.collider&&(this.colliderLoading||!this.world);}
- private pagedCollider?:PagedCollider;private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private collisionPreparations=0;private modeTransition:Promise<void>=Promise.resolve();private fallbackNavigationDirty=false;private pagedNavigationAligned=true;private teleportRequest=0;private teleportLease?:{release():void};private teleportQuery?:{id:number;controller:THREE.XRTargetRaySpace;abort:AbortController};private teleportAim?:{origin:THREE.Vector3;direction:THREE.Vector3;point?:THREE.Vector3;head?:THREE.Vector3;landing?:THREE.Vector3;state:'pending'|'ready'|'invalid';retryAt:number};
- private get teleportAimPending(){return !!this.teleportQuery;}
+ private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private voxels?:VoxelCollision;private loadedCollision?:{collision:VoxelCollision;sourceTransform?:Transform};private readonly collisionView=new VoxelCollisionView(this.overlay);private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
+ private colliderSource='';private colliderVisible=false;private transformKey='';colliderTransition:Promise<void>=Promise.resolve();private xrContent=new XRContent();
+ private collisionLoad?:{key:string;promise:Promise<void>};private sceneResourcesReady=false;private navigationFailure=false;private statusScope:'scene'|'navigation'='scene';
+ /** How the active scene's collision stands, and what to tell the author when it is not in use. */
+ collisionState:CollisionState='none';collisionMessage='';onCollisionState=(state:CollisionState,message:string)=>{};
+ // Movement, pointer capture, teleport and bubble visits wait while declared collision loads, and stay off if it failed.
+ private get collisionMovementBlocked(){return !this.editing&&this.mode!=='jumps'&&(this.collisionState==='loading'||this.collisionState==='failed');}
+ private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private modeTransition:Promise<void>=Promise.resolve();
  private headSafetyTrackingCleanup?:()=>void;
  private authoringSurfacePicking=false;
  static async create(host:HTMLElement,signal?:AbortSignal){
@@ -201,9 +220,9 @@ export class TourRuntime {
   this.inspection=new ObjectInspectionPass(backend,()=>{if(this.renderer.xr.isPresenting)this.refreshHud();});
   this.renderer=backend.renderer;this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.xr.enabled=true;this.renderer.xr.cameraAutoUpdate=false;this.renderer.xr.setReferenceSpaceType('local-floor');this.renderer.setClearColor(displayColor('#0b151d'));this.renderer.setTransparentSort(overlayLast);this.renderer.domElement.tabIndex=0;host.appendChild(this.renderer.domElement);
   this.backgroundLayer=new BackgroundLayer(this.scene,message=>this.report(message,true),(url,options)=>this.backend.createAsset(url,options));
-  this.applyPerformance(this.performanceSettings);this.scene.add(backend.node,this.content,this.rig);this.content.add(this.viewGeometry.group);this.overlay.add(this.bubbles,this.viewMarkers,this.hud,this.xrIndicators,this.teleportRing);this.xrIndicators.add(this.wristDock);
+  this.applyPerformance(this.performanceSettings);this.scene.add(backend.node,this.content,this.rig);this.content.add(this.viewGeometry.group);this.overlay.add(this.bubbles,this.viewMarkers,this.hud,this.xrIndicators,this.teleportRing,this.teleportLine);this.xrIndicators.add(this.wristDock);
   this.hud.renderOrder=1;this.wristDock.visible=false;
-  this.teleportRing.rotation.x=-Math.PI/2;this.teleportRing.visible=false;this.routes.onNotice=text=>this.onStatus(text,false);this.rig.rotation.order='YXZ';this.rig.add(this.camera);this.rig.position.set(0,1.7,3);
+  this.teleportRing.rotation.x=-Math.PI/2;this.teleportRing.visible=false;this.teleportLine.visible=false;this.teleportLine.frustumCulled=false;this.teleportLine.renderOrder=199;this.configureWalker();this.rig.rotation.order='YXZ';this.rig.add(this.camera);this.rig.position.set(0,1.7,3);
   const grid=new THREE.GridHelper(30,30,0x2d706e,0x18333c);grid.name='empty-grid';this.scene.add(grid);
   this.fade=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0,depthTest:false,depthWrite:false,side:THREE.DoubleSide}));this.fade.renderOrder=10000;this.overlay.add(this.fade);
   // World decorations and both head-relative overlays draw before the HUD and rays.
@@ -217,13 +236,13 @@ export class TourRuntime {
   const on=(target:EventTarget,name:string,fn:EventListener)=>{target.addEventListener(name,fn);this.cleanup.push(()=>target.removeEventListener(name,fn));};
   on(document,'visibilitychange',()=>{if(document.hidden)this.interruptFrameObservation();});
   const keyboardUI='input,textarea,select,[contenteditable],[role=menu],[aria-haspopup=menu],[role=tablist],[role=separator]';
-  on(document,'focusin',((e:FocusEvent)=>{if((e.target as Element)?.closest(keyboardUI)){this.keys.clear();this.walkMotion.reset();this.jumpRequested=false;}}) as EventListener);
-  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.preparingMode=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.walkMotion.reset();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
-  on(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.code);}) as EventListener);on(window,'blur',()=>{this.keys.clear();this.walkMotion.reset();this.setTouch(0,0);this.touchLift=0;this.touchCrouch=false;this.jumpRequested=false;});
+  on(document,'focusin',((e:FocusEvent)=>{if((e.target as Element)?.closest(keyboardUI)){this.keys.clear();this.jumpRequested=false;}}) as EventListener);
+  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.preparingMode=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
+  on(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.code);}) as EventListener);on(window,'blur',()=>{this.keys.clear();this.setTouch(0,0);this.touchLift=0;this.touchCrouch=false;this.jumpRequested=false;});
   let start={x:0,y:0},down=false,moved=false,dragDistance=0,dragButton=0,dragPointer=-1;
   const endDrag=()=>{down=false;dragPointer=-1;};on(window,'blur',()=>{endDrag();this.pointerMove.set(0,0,0);});on(window,'pointercancel',endDrag);
   on(this.renderer.domElement,'contextmenu',e=>e.preventDefault());
-  const reticle=document.createElement('div');reticle.style.cssText='position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid white;border-radius:50%;background:#0005;pointer-events:none;transform:translate(-50%,-50%);z-index:25;display:none';this.host.append(reticle);this.renderer.domElement.dataset.pointerMode='free';on(document,'pointerlockchange',()=>{const captured=this.pointerCaptured;reticle.style.display=captured?'block':'none';this.renderer.domElement.dataset.pointerMode=captured?'captured':'free';this.keys.clear();this.pointerMove.set(0,0,0);this.walkMotion.reset();endDrag();this.onPointerCapture(captured);});this.cleanup.push(()=>reticle.remove());
+  const reticle=document.createElement('div');reticle.style.cssText='position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid white;border-radius:50%;background:#0005;pointer-events:none;transform:translate(-50%,-50%);z-index:25;display:none';this.host.append(reticle);this.renderer.domElement.dataset.pointerMode='free';on(document,'pointerlockchange',()=>{const captured=this.pointerCaptured;reticle.style.display=captured?'block':'none';this.renderer.domElement.dataset.pointerMode=captured?'captured':'free';this.keys.clear();this.pointerMove.set(0,0,0);endDrag();this.onPointerCapture(captured);});this.cleanup.push(()=>reticle.remove());
 
   // Pick a face before TransformControls handles the press, so its square node
   // can be dragged directly instead of requiring a separate arrow selection.
@@ -233,11 +252,11 @@ export class TourRuntime {
   on(window,'pointerup',((e:PointerEvent)=>{if(!down||e.pointerId!==dragPointer||e.button!==dragButton)return;if(dragButton===0&&!moved&&!this.gizmoDragged&&!this.gizmo.dragging&&e.target===this.renderer.domElement)this.click(e);endDrag();}) as EventListener);
   const wheel=(e:WheelEvent)=>{e.preventDefault();if(this.blocked||this.gizmo.dragging||this.renderer.xr.isPresenting)return;this.audio.unlock();this.navigator?.takeControl();if(this.mode==='jumps'&&!this.editing)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?this.host.clientHeight:1);this.pointerMove.add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-THREE.MathUtils.clamp(pixels,-300,300)*this.speed*.002));};this.renderer.domElement.addEventListener('wheel',wheel,{passive:false});this.cleanup.push(()=>this.renderer.domElement.removeEventListener('wheel',wheel));
   for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
-  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.walkMotion.reset();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.walkCamera.reset();this.walking.reset();if(this.mode==='explore'&&this.body)this.rig.position.y=this.body.translation().y-(this.crouched?.57:.87);else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
+  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.uncrouch();/* The rig's origin is the headset's floor: the walker's feet when walking. */if(this.mode==='explore'&&this.voxels)this.rig.position.y=this.walker.position.y;else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
   let enteredXR=false;
   // A partially initialized session can end before entering immersive mode.
   // Three restores rendering in that case, and the tour keeps its 2D pose.
-  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.walkCamera.reset();this.walking.reset();this.stopFlight();this.walkMotion.reset();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();if(this.body){if(this.mode==='explore'){const body=this.body.translation();this.rig.position.y=body.y-(this.crouched?.55:.85)+this.walkEyeHeight;}else this.body.setTranslation({x:pos.x,y:pos.y-.85,z:pos.z},true);}});
+  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.stopFlight();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();/* Back on the desktop the eye is over the feet again: stand where the head was, at walking height. */if(this.mode==='explore'&&this.voxels){const feetY=this.walker.position.y;this.placeFeet(this.standingPlace({x:pos.x,y:feetY+.5,z:pos.z},1.5,1)||new THREE.Vector3(pos.x,feetY,pos.z));}else this.syncWalker();});
   this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.dismissXRSessionIssue();this.resetAdaptivePerformance(true,true);});
   this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;enteredXR=false;this.dismissXRSessionIssue();this.resetAdaptivePerformance(false);if(!this.dead&&!this.requestedXRExit)this.onXRInterrupted();});
   this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
@@ -249,9 +268,9 @@ export class TourRuntime {
  setHomeVisible(visible:boolean){
   if(this.homeVisible===visible)return;
   this.homeVisible=visible;
-  this.interruptFrameObservation();this.syncCollisionActivity();
+  this.interruptFrameObservation();
   if(visible){
-   this.keys.clear();this.walkMotion.reset();this.pointerMove.set(0,0,0);this.jumpRequested=false;
+   this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;
    this.releasePointer();this.stopFlight();this.routes.cancel();this.cancelTeleport();
   }
  }
@@ -275,43 +294,48 @@ export class TourRuntime {
   return this.visitBubble(destination.id);
  }
  private async visitBubble(id:string){
-  const bubble=this.active?.hotspots.find(h=>h.id===id);if(!bubble||this.collisionMovementBlocked)return false;const generation=this.generation,colliderGeneration=this.colliderGeneration,paged=this.pagedCollider,mode=this.mode;
-  let lease:{release():void}|undefined,placementLease:{release():void}|undefined;if(paged)this.collisionPreparations++;this.focusCollision(paged);
-  try{
-  this.scene.updateMatrixWorld(true);const target=this.content.localToWorld(v(bubble.position)),eye=this.trackedHeadPosition();
-  if(paged)lease=await paged.prepare(target,6);if(this.dead||generation!==this.generation||colliderGeneration!==this.colliderGeneration||paged!==this.pagedCollider||mode!==this.mode||this.collisionMovementBlocked)return false;
+  const bubble=this.active?.hotspots.find(h=>h.id===id);if(!bubble||this.collisionMovementBlocked)return false;
+  this.scene.updateMatrixWorld(true);
+  const target=this.content.localToWorld(v(bubble.position)),eye=this.trackedHeadPosition(),xr=this.renderer.xr.isPresenting,voxels=this.voxels;
   const away=eye.clone().sub(target);away.y=0;if(away.lengthSq()<.001)away.set(0,0,1);away.normalize();
+  // Six spots 2.5 m around the bubble, the one facing the visitor first.
   const candidates=[0,Math.PI/4,-Math.PI/4,Math.PI/2,-Math.PI/2,Math.PI].map(angle=>target.clone().add(away.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle).multiplyScalar(2.5)).add(new THREE.Vector3(0,.9,0)));
+  const height=xr?Math.max(.5,eye.y-this.rig.position.y):this.viewHeight;
   let position:THREE.Vector3|undefined,feet:THREE.Vector3|undefined;
   for(const candidate of candidates){
-   this.focusCollision(paged);placementLease?.release();placementLease=undefined;if(paged)placementLease=await paged.prepare(candidate,1);
-   if(this.dead||generation!==this.generation||colliderGeneration!==this.colliderGeneration||paged!==this.pagedCollider||mode!==this.mode||this.collisionMovementBlocked)return false;
-   if((this.mode==='explore'||this.renderer.xr.isPresenting)&&this.world){const height=this.renderer.xr.isPresenting?Math.max(.5,eye.y-this.rig.position.y):this.viewHeight,found=nearbyWalkingFeet(this.world,candidate,height,this.capsule,1,p=>this.validWalkingPlacement(p));if(!found)continue;const nextFeet=new THREE.Vector3(found.x,found.y,found.z),next=nextFeet.clone().add(new THREE.Vector3(0,height,0));if(this.checkBubbleOcclusion(target,next))continue;position=next;feet=nextFeet;break;}
-   const found=this.world?nearbyFlyPosition(this.world,candidate,this.capsule,p=>this.allowedPosition(p,0,this.flyRadius),this.flyRadius):candidate;if(!found)continue;const next=new THREE.Vector3(found.x,found.y,found.z);if(this.checkBubbleOcclusion(target,next))continue;position=next;break;
+   if((this.mode==='explore'||xr)&&voxels){
+    // A walking visitor, and anyone in a headset, arrives standing: floor is looked for within a metre of the spot.
+    const found=this.standingPlace(candidate,1);if(!found)continue;
+    const next=found.clone().add(new THREE.Vector3(0,height,0));
+    if(this.checkBubbleOcclusion(target,next))continue;
+    position=next;feet=found;break;
+   }
+   const found=voxels?findClearSphere(voxels,candidate.x,candidate.y,candidate.z,this.flyRadius):candidate;
+   if(!found)continue;
+   const next=new THREE.Vector3(found.x,found.y,found.z);
+   if(this.checkBubbleOcclusion(target,next))continue;
+   position=next;break;
   }
   if(!position){this.onStatus('No clear position near this bubble.',false);return false;}
-  this.stopFlight();this.routes.cancel();this.cancelTeleport();this.pointerMove.set(0,0,0);this.navigator=undefined;this.thumbnailPending=undefined;this.updateCrouch(false,true);
-  if(feet)this.placeFeet(feet);else this.rig.position.add(position.clone().sub(eye));
+  this.stopFlight();this.routes.cancel();this.cancelTeleport();this.pointerMove.set(0,0,0);this.navigator=undefined;this.thumbnailPending=undefined;this.uncrouch();
+  if(feet)this.placeFeet(feet);else{this.rig.position.add(position.clone().sub(eye));this.syncWalker();}
   this.facePoint(target);
-  if(this.body&&this.mode!=='explore')this.body.setTranslation({x:position.x,y:position.y-.85,z:position.z},true);
   this.currentViewpoint='';this.onViewpoint('');this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.audio.setViewpoint(undefined,this.base);this.fadeUntil=performance.now()+220;
   const object=this.bubbles.children.find(o=>o.userData.id===id);if(object)this.bubbleOcclusion.delete(object);
   // Directory visits to a link bubble take the visitor to that marker. Its
   // destination activates only when the visitor subsequently selects it.
   if(bubble.kind==='page'){const page=this.project?.pages.find(p=>p.id===bubble.target);if(page)this.openContent({...page,title:bubble.label});}
   return true;
-  }catch(error){if((error as Error)?.name!=='AbortError'&&generation===this.generation&&paged===this.pagedCollider)this.report('Nearby navigation data: '+String(error),true,'navigation');return false;}
-  finally{placementLease?.release();lease?.release();if(paged)this.collisionPreparations--;this.focusCollision(paged);}
  }
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
  private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting)this.refreshHud();}
  private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
- private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.walkMotion.reset();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.colliderTransformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
+ private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(s.collider?1:0);
+  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
   const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
   const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(sceneThumbnail(s)||'')||fallbackCover;
   let completed=0,priorPhase='',priorCompleted=-1;
@@ -348,21 +372,27 @@ export class TourRuntime {
    if(panorama&&background===initialBackground){const result=await panorama;if(!result.ok)throw result.error;}
    else await this.setBackground(background);
    if(token!==this.generation||this.dead)return;
-   if(s.background?.type&&s.background.type!=='solid')completed++;if(this.editing||this.mode!=='jumps')await this.loadInitialCollider(s.id,token,progress);if(this.active?.collider)completed++;if(token!==this.generation||this.dead)return;progress('Opening scene…');
+   if(s.background?.type&&s.background.type!=='solid')completed++;if(this.editing||this.mode!=='jumps')await this.loadCollision(progress);if(isVoxelCollision(s.collider))completed++;if(token!==this.generation||this.dead)return;progress('Opening scene…');
    this.rebuildHotspots();if(!this.editing)this.audio.setScene(s.audio,this.base);this.jump(viewpoint||s.entry,false,true);this.report('');
    if(mode==='jumps'){this.mode=mode;this.onMode(mode);this.refreshHud();}
    else if(mode){
-    // Reinitialize physics even when the mode name is unchanged. Explicit scene-link
+    // Place the visitor even when the mode name is unchanged. Explicit scene-link
     // entry points ground locally; ordinary Walk arrivals use the walking start.
     this.setMode(mode,true,!viewpoint);
-    if(this.pagedCollider)await this.modeTransition;
+    await this.modeTransition;
     if(token!==this.generation||this.dead)return;
-    if(this.navigationFailure&&mode==='explore'){
-     const fallback=available.find(m=>m!=='explore');
-     if(fallback==='jumps'){this.mode=fallback;this.onMode(fallback);this.jump(viewpoint||s.entry,false,true);this.report('');this.refreshHud();}
-     else if(fallback)this.setMode(fallback,true);
+    // A mode that cannot be entered here (Walk without collision, Free fly from inside
+    // geometry, collision that did not load) gives way to the next one the scene offers.
+    for(const fallback of available){
+     if(!this.navigationFailure)break;
+     if(fallback===mode)continue;
+     if(fallback==='jumps'){this.mode=fallback;this.onMode(fallback);this.jump(viewpoint||s.entry,false,true);this.report('');this.refreshHud();break;}
+     this.setMode(fallback,true);await this.modeTransition;
+     if(token!==this.generation||this.dead)return;
     }
    }else throw new Error('No usable navigation mode for this scene.');
+   // An author hears of collision that failed even from Viewpoints, where nothing else would say so.
+   if(this.editing&&this.collisionState==='failed'&&!this.navigationFailure)this.report('Navigation area: '+this.collisionMessage,true,'navigation');
    this.sceneResourcesReady=true;this.updateScene(this.active!);this.refreshCollisionSelection();if(this.editing)this.setLoading(null);else{completed=total-1;progress('Preparing first view…');this.firstDisplay={mesh};}
   }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=e instanceof Error?e.message:String(e);this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;this.report(`${s.name}: ${message}`,true);}}
  }
@@ -442,123 +472,159 @@ export class TourRuntime {
  inspectContent(page:Page){
   if(page.objectSog===undefined||this.dead)return;
   if(!this.inspection.active){
-   this.releasePointer();this.stopFlight();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();
+   this.releasePointer();this.stopFlight();this.routes.cancel();this.cancelTeleport();
    this.keys.clear();this.pointerMove.set(0,0,0);this.setTouch(0,0);this.touchLift=0;this.jumpRequested=false;
    this.interruptFrameObservation();this.gizmoBeforeInspection=this.gizmo.enabled;this.gizmo.enabled=false;
    if(this.renderer.xr.isPresenting)this.inspectionOverlay.add(this.hud,this.xrIndicators);
   }
-  this.currentPage=page;this.inspection.open(page,this.base);this.syncCollisionActivity();
+  this.currentPage=page;this.inspection.open(page,this.base);
  }
  private stopObjectInspection(){
   if(!this.inspection.active)return;
   this.inspection.close();this.setObjectViewport(null);
   if(this.hud.parent===this.inspectionOverlay)this.overlay.add(this.hud,this.xrIndicators);
   this.gizmo.enabled=this.gizmoBeforeInspection;
-  this.suspendXRSticks();this.syncCollisionActivity();this.interruptFrameObservation();
+  this.suspendXRSticks();this.interruptFrameObservation();
  }
  private openContent(page:Page){
   if(page.objectSog!==undefined)this.inspectContent(page);else this.stopObjectInspection();
   this.currentPage=page;
   if(!this.renderer.xr.isPresenting){this.onPage(page);return;}
-  this.resetWristNavigation();this.menuOpen=true;this.held.clear();this.stopFlight();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();this.refreshHud(true);
+  this.resetWristNavigation();this.menuOpen=true;this.held.clear();this.stopFlight();this.routes.cancel();this.cancelTeleport();this.refreshHud(true);
  }
- private get velocityY(){return this.walking.velocityY;}
- private set velocityY(value:number){this.walking.velocityY=value;}
- private clearPhysics(){this.walking.reset();this.walkCamera.reset();this.routes.dispose();this.world?.free();this.world=undefined;this.body=undefined;this.character=undefined;this.capsule=undefined;this.lastSafeHead=undefined;this.bubbleColliderRealignment=undefined;this.clearBubbleOcclusion();}
- private clearCollider(){this.colliderLoading=false;this.colliderFailure='';++this.colliderGeneration;++this.modeRequest;this.preparingMode=false;this.colliderAbort?.abort();this.colliderAbort=undefined;this.pagedCollider?.dispose();this.pagedCollider=undefined;this.fallbackNavigationDirty=false;this.colliderSource='';this.clearPhysics();if(this.collider){release(this.collider);this.collider=undefined;}}
- private loadInitialCollider(sceneId:string,token:number,progress:(phase:string)=>void):Promise<void>{
-  const pending=this.initialColliderLoad;if(pending?.generation===token&&pending.sceneId===sceneId)return pending.promise;
-  const task={generation:token,sceneId,promise:this.loadColliderLoop(sceneId,token,progress)};this.initialColliderLoad=task;
-  return task.promise.finally(()=>{if(this.initialColliderLoad===task)this.initialColliderLoad=undefined;});
+ // ---- Collision: one voxel octree per scene, loaded whole (shared/voxel) ----
+ /** The walking capsule, in world metres. Its height follows the walking eye height; its hover is the step height. */
+ private walkCapsule(crouched=this.crouched){return {height:this.viewHeight+WALK_HEADROOM-(crouched?this.crouchDrop:0),radius:WALK_RADIUS,hover:this.stepHeight};}
+ /** How far a crouch lowers the eye: 0.6 m, or less for a short visitor whose capsule has less to give. */
+ private get crouchDrop(){return Math.max(0,Math.min(CROUCH_DROP,this.viewHeight+WALK_HEADROOM-2*WALK_RADIUS-this.stepHeight));}
+ private configureWalker(){this.walker.configure({...this.walkCapsule(),eyeHeight:this.walkEyeHeight,gravity:9.81,jumpSpeed:4.8});}
+ /** Stop the walker's own horizontal motion, for when the visitor's input is set aside. */
+ private haltWalker(){const velocity=this.walker.velocity;velocity.x=0;velocity.z=0;this.walkNudge.set(0,0);}
+ /**
+  * Put the walker under the view after something other than walking moved the view
+  * (a viewpoint, a flight, the editor's camera). The walker does not look for a floor:
+  * above one it falls to it, and where it does not fit it walks level until it does.
+  */
+ private syncWalker(){
+  if(this.renderer.xr.isPresenting){const head=this.trackedHeadPosition();this.walker.teleport(head.x,this.rig.position.y,head.z);}
+  else{const eye=this.camera.getWorldPosition(new THREE.Vector3());this.walker.teleport(eye.x,eye.y-this.walkEyeHeight,eye.z);}
+  this.walkNudge.set(0,0);
  }
- private async loadColliderLoop(sceneId:string,token:number,progress:(phase:string)=>void){
-  while(token===this.generation&&!this.dead&&this.active?.id===sceneId){
-   const scene=this.active,source=scene.collider;this.colliderLoading=!!source;this.colliderFailure='';
-   try{if(source)await this.loadCollider(scene,token,progress);}catch(error){if(token!==this.generation||this.dead)return;if(this.active?.collider===source){this.clearCollider();this.colliderSource=source;this.colliderFailure=String(error);this.report('Navigation area: '+this.colliderFailure,true,'navigation');return;}}
-   if(token!==this.generation||this.dead)return;this.colliderLoading=false;
-   if(this.active?.collider===source)return;this.clearCollider();
+ /**
+  * The place to stand nearest to a point: on the floor under it, or the nearest around it.
+  * In a headset the tracked head, which may be taller than the walking capsule, has to fit too.
+  */
+ private standingPlace(point:Point3,radius=3,maxDrop=5){
+  const voxels=this.voxels;if(!voxels)return null;
+  const headHeight=this.renderer.xr.isPresenting?this.trackedHeadPosition().y-this.rig.position.y:0,headRadius=this.xrHeadRadius;
+  const feet=nearestStandable(voxels,point,this.walkCapsule(false),{radius,maxDrop,accept:headHeight>0?place=>sphereFits(voxels,place.x,place.y+headHeight,place.z,headRadius):undefined});
+  return feet&&new THREE.Vector3(feet.x,feet.y,feet.z);
+ }
+ private setCollisionState(state:CollisionState,message=''){
+  if(state===this.collisionState&&message===this.collisionMessage)return;
+  this.collisionState=state;this.collisionMessage=message;this.onCollisionState(state,message);
+  // The collision panel shows the state; until it does, an author at least reads why walking stopped working.
+  if(state==='stale'&&this.editing)this.onStatus(message,false);
+ }
+ /** Put a collision into use, or take the one in use away. Everything that queries collision reads `voxels`. */
+ private useCollision(collision?:VoxelCollision){
+  if(collision===this.voxels)return;
+  this.voxels=collision;this.walker.collision=collision||null;this.flyer.collision=collision||null;
+  this.routes.cancel();this.cancelTeleport();this.clearBubbleOcclusion();this.lastSafeHead=undefined;
+  this.collisionView.setCollision(collision);
+ }
+ private collisionKey(scene:TourScene){return this.generation+'|'+scene.id+'|'+(scene.collider||'');}
+ /** Whether the active scene's collision has been asked for and has settled, whatever the outcome. */
+ private get collisionSettled(){const scene=this.active;return !!scene&&this.collisionLoad?.key===this.collisionKey(scene)&&this.collisionState!=='loading';}
+ private unloadCollision(){
+  this.colliderAbort?.abort();this.colliderAbort=undefined;this.collisionLoad=undefined;this.loadedCollision=undefined;this.colliderSource='';
+  this.useCollision(undefined);this.setCollisionState('none');
+ }
+ private clearCollider(){++this.modeRequest;this.preparingMode=false;this.unloadCollision();this.lastSafeHead=undefined;}
+ /**
+  * Load the active scene's collision, or join the load under way. The promise resolves
+  * when the load has settled, whatever the outcome: read `collisionState` afterwards.
+  * A scene whose collider is not a `.voxel.json` has no collision.
+  */
+ private loadCollision(progress:(phase:string)=>void=()=>{}):Promise<void>{
+  const scene=this.active;if(!scene)return Promise.resolve();
+  const key=this.collisionKey(scene);
+  if(this.collisionLoad?.key===key)return this.collisionLoad.promise;
+  this.unloadCollision();
+  const reference=scene.collider||'',load={key,promise:Promise.resolve()};
+  this.collisionLoad=load;this.colliderSource=reference;
+  if(!reference)return load.promise;
+  if(!isVoxelCollision(reference)){
+   // A mesh or paged tiles from before voxel collision. The scene has none until its author generates it again.
+   console.warn(`${scene.name}: ${OLD_COLLISION_MESSAGE}`);
+   this.setCollisionState('none',OLD_COLLISION_MESSAGE);
+   return load.promise;
   }
+  const abort=this.colliderAbort=new AbortController();
+  this.setCollisionState('loading');progress('Loading collision…');
+  load.promise=(async()=>{
+   try{
+    const loaded=await loadVoxelCollision(voxelCollisionUrls(scene,this.hosting,this.base),{signal:abort.signal,progress:fraction=>progress('Loading collision · '+Math.round(fraction*100)+'%')});
+    if(this.collisionLoad!==load||this.dead)return;
+    this.loadedCollision={collision:loaded.collision,sourceTransform:loaded.sourceTransform};
+    this.syncCollisionFrame();
+   }catch(error){
+    if(this.collisionLoad!==load||this.dead)return;
+    const message=error instanceof Error?error.message:String(error);
+    console.warn(`${scene.name}: collision could not be loaded. ${message}`);
+    this.setCollisionState('failed',message);
+   }
+  })();
+  return load.promise;
  }
- private async loadCollider(s:TourScene,token:number,progress:(phase:string)=>void=()=>{}){
-  const colliderToken=++this.colliderGeneration;this.colliderSource=s.collider;
-  // Engine initialization and collider I/O are independent. A stale scene drops
-  // its own result; it never aborts the engine shared by the next destination.
-  const initializingPhysics=loadPhysics();void initializingPhysics.catch(()=>{});
-  const url=colliderUrl(s,this.hosting,this.base);
-  if(isPagedCollision(s.collider)){
-   progress('Loading navigation coverage…');const abort=this.colliderAbort=new AbortController(),response=await fetch(url,{signal:abort.signal});if(!response.ok)throw Error(`Collision manifest request failed (${response.status}).`);const text=new TextDecoder().decode(await readCollisionResponse(response,32*1024*1024)),manifest=validatePagedCollisionManifest(JSON.parse(text));await initializingPhysics;if(token!==this.generation||colliderToken!==this.colliderGeneration||this.dead)return;
-   this.world=new RAPIER.World({x:0,y:-9.81,z:0});const root=new THREE.Group();apply(root,this.active!.colliderTransform);this.content.add(root);this.collider=root;root.visible=this.colliderVisible;
-   const paged=this.pagedCollider=new PagedCollider(manifest,url,this.world);root.add(paged.group);this.overlay.add(paged.overview.group);paged.overview.setVisible(this.colliderVisible);this.syncCollisionActivity();this.createCharacter();paged.onError=message=>{this.report('Nearby navigation data: '+message,true,'navigation');};paged.onChange=()=>{this.clearBubbleOcclusion();if(!this.pagedNavigationAligned)this.fallbackNavigationDirty=true;};
-   const entry=s.viewpoints.find(view=>view.id===(this.pendingDestination?.id===s.id&&this.pendingDestination.viewpoint||s.entry));progress('Opening nearby navigation tiles…');if(this.editing&&entry)try{await paged.ensure(this.content.localToWorld(v(entry.position)),4);}catch(error){if((error as Error)?.name!=='AbortError'||this.editing||this.mode!=='jumps')throw error;}
-   if(token!==this.generation||colliderToken!==this.colliderGeneration||this.dead)return;this.configurePagedNavigation();this.transformKey=JSON.stringify(s.transform);this.colliderTransformKey=JSON.stringify(s.colliderTransform);return;
-  }
-  progress('Loading collision mesh…');const gltf=await new GLTFLoader().loadAsync(url,event=>progress(event.lengthComputable?'Loading collision mesh · '+Math.round(event.loaded/event.total*100)+'%':'Loading collision mesh…'));if(token!==this.generation||colliderToken!==this.colliderGeneration||this.dead){release(gltf.scene);return;}
-  progress('Preparing collision physics…');try{await initializingPhysics;}catch(error){release(gltf.scene);throw error;}if(token!==this.generation||colliderToken!==this.colliderGeneration||this.dead){release(gltf.scene);return;}await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));if(token!==this.generation||colliderToken!==this.colliderGeneration||this.dead){release(gltf.scene);return;}
-  const root=gltf.scene;apply(root,this.active!.colliderTransform);this.content.add(root);this.collider=root;
-  root.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();o.material=new THREE.MeshBasicMaterial({color:0x77efd3,wireframe:true,transparent:true,opacity:.45});});root.visible=this.colliderVisible;this.rebuildPhysics();
- }
- private rebuildPhysics(){
-  if(this.pagedCollider){
-   const paged=this.pagedCollider;
-   this.clearBubbleOcclusion();
-   const realigned=paged.realign().then(()=>{if(this.pagedCollider===paged)this.configurePagedNavigation();})
-    .catch(error=>{if(this.pagedCollider===paged)this.onStatus(String(error),true);})
-    .finally(()=>{if(this.bubbleColliderRealignment===realigned)this.bubbleColliderRealignment=undefined;});
-   this.bubbleColliderRealignment=realigned;
-   if(!this.colliderLoading)this.colliderTransition=realigned;
-   return;
-  }
-  const position=this.body?.translation()||{x:this.rig.position.x,y:this.rig.position.y-.85,z:this.rig.position.z},root=this.collider;if(!root)return;this.clearPhysics();this.content.updateMatrixWorld(true);this.world=new RAPIER.World({x:0,y:-9.81,z:0});
-  const navigationParts:{positions:Float32Array;indices:Uint32Array}[]=[];root.traverse(o=>{if(!(o instanceof THREE.Mesh))return;const pos=o.geometry.getAttribute('position');if(!pos)return;const verts=collisionVertices(pos,o.matrixWorld);const indices=o.geometry.index?new Uint32Array(o.geometry.index.array):Uint32Array.from({length:pos.count},(_,i)=>i);this.world!.createCollider(RAPIER.ColliderDesc.trimesh(verts,indices));navigationParts.push({positions:verts,indices});});
-  this.body=this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(position.x,position.y,position.z));this.capsule=this.world.createCollider(RAPIER.ColliderDesc.capsule(this.crouched?.3:.6,.25),this.body);this.character=this.world.createCharacterController(.015);configureWalkingController(this.character);this.walking.reset();this.walkCamera.reset();this.world.step();this.routes.build(navigationParts,{stepHeight:this.stepHeight});
- }
- private createCharacter(){const world=this.world!;this.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(this.rig.position.x,this.rig.position.y-.85,this.rig.position.z));this.capsule=world.createCollider(RAPIER.ColliderDesc.capsule(.6,.25),this.body);this.character=world.createCharacterController(.015);configureWalkingController(this.character);this.walking.reset();this.walkCamera.reset();world.step();}
- private configurePagedNavigation(){
-  const paged=this.pagedCollider;if(!paged)return;paged.group.updateWorldMatrix(true,false);const matrix=paged.group.matrixWorld,scale=new THREE.Vector3(),rotation=new THREE.Quaternion();matrix.decompose(new THREE.Vector3(),rotation,scale);this.pagedNavigationAligned=scale.distanceTo(new THREE.Vector3(1,1,1))<1e-5&&new THREE.Vector3(0,1,0).applyQuaternion(rotation).distanceTo(new THREE.Vector3(0,1,0))<1e-5;
-  const navigation=paged.manifest.navigation;this.pagedNavigationAligned=this.pagedNavigationAligned&&!!navigation&&(navigation.stepHeight??.25)*Math.abs(scale.y)<=this.stepHeight+1e-5;if(navigation&&this.pagedNavigationAligned)this.routes.buildPaged(navigation,{loadTile:async(entry:any,signal:AbortSignal)=>{const response=await fetch(new URL(entry.url,paged.url),{signal});if(!response.ok)throw Error('Navigation tile request failed ('+response.status+').');const bytes=await readCollisionResponse(response,entry.bytes);if(bytes.length!==entry.bytes)throw Error('Navigation tile is incomplete.');return bytes;},toNavigation:(point:any)=>paged.toGeneration(point),fromNavigation:(point:any)=>paged.fromGeneration(point),stepHeight:this.stepHeight,localFallback:()=>paged.navigationParts(),refineRoute:(start,end,signal)=>paged.routeParts(start,end,signal)});
-  else this.routes.build(paged.navigationParts(),{stepHeight:this.stepHeight});this.fallbackNavigationDirty=false;
- }
- private allowedPosition(point:{x:number;y:number;z:number},halfHeight=0,radius=.19){return !this.pagedCollider||this.pagedCollider.allows(point,halfHeight,radius);}
- private syncCollisionActivity(){this.pagedCollider?.setPaused(this.homeVisible&&!this.renderer.xr.isPresenting||this.inspection.active||!this.editing&&this.mode==='jumps'&&!this.preparingMode&&!this.collisionPreparations);}
- private focusCollision(paged=this.pagedCollider){if(paged&&paged===this.pagedCollider&&!this.dead){this.syncCollisionActivity();paged.focus(this.trackedHeadPosition(),this.mode==='explore'?this.body?.translation():undefined);}}
- private allowedWalkingPosition(center:{x:number;y:number;z:number},crouched=false){return this.allowedPosition(center,crouched?.3:.6,.24)&&(this.renderer.xr.isPresenting||this.allowedPosition({x:center.x,y:center.y+this.viewHeight-(crouched?1.17:.87),z:center.z},0,.095));}
- private validWalkingPlacement(center:{x:number;y:number;z:number}){
-  return this.allowedWalkingPosition(center)&&this.clearXRFeetPosition({x:center.x,y:center.y-.87,z:center.z});
- }
- private clearXRFeetPosition(feet:{x:number;y:number;z:number},radius=this.xrHeadRadius){
-  if(!this.renderer.xr.isPresenting)return true;
-  const height=this.trackedHeadPosition().y-this.rig.position.y,head={x:feet.x,y:feet.y+height,z:feet.z};
-  return this.allowedPosition(head,0,radius)&&!this.world?.intersectionWithShape(head,{x:0,y:0,z:0,w:1},new RAPIER.Ball(radius),undefined,undefined,this.capsule);
- }
- private allowedWalkingHeadMotion(origin:THREE.Vector3,body:{x:number;y:number;z:number},from:{x:number;y:number;z:number},to:{x:number;y:number;z:number}){
-  const start=origin.clone().add(new THREE.Vector3(from.x-body.x,from.y-body.y,from.z-body.z)),end=origin.clone().add(new THREE.Vector3(to.x-body.x,to.y-body.y,to.z-body.z)),delta=end.clone().sub(start);
-  if(this.pagedCollider&&!this.pagedCollider.allowsMotion(start,end,this.xrHeadRadius))return false;
-  if(delta.lengthSq()<1e-12)return true;
-  const hit=this.world!.castShape(start,{x:0,y:0,z:0,w:1},delta,new RAPIER.Ball(this.xrHeadRadius),.005,1,false,undefined,undefined,this.capsule);
-  return !hit||hit.time_of_impact>=1;
+ /**
+  * Use the loaded collision if it is in the scene's present frame. The voxels are in the
+  * world frame the scene had when they were generated, so a scene that has been moved,
+  * turned or scaled since has stale collision: it is set aside until the transform is
+  * back or the collision is generated again.
+  */
+ private syncCollisionFrame(){
+  const loaded=this.loadedCollision,scene=this.active;if(!loaded||!scene)return;
+  const stale=!!loaded.sourceTransform&&!sceneTransformMatches(loaded.sourceTransform,scene.transform);
+  if(stale&&this.collisionState!=='stale')console.warn(`${scene.name}: ${STALE_COLLISION_MESSAGE}`);
+  this.useCollision(stale?undefined:loaded.collision);
+  this.setCollisionState(stale?'stale':'ready',stale?STALE_COLLISION_MESSAGE:'');
  }
  updateScene(scene:TourScene){
   if(this.active?.id!==scene.id)return;this.active=scene;this.applyScenePerformance();
-  const transform=JSON.stringify(scene.transform),colliderTransform=JSON.stringify(scene.colliderTransform),changed=transform!==this.transformKey||colliderTransform!==this.colliderTransformKey;
-  if(changed){if(transform!==this.transformKey){this.mesh?.invalidateTransform();}apply(this.content,scene.transform);if(this.navigator?.type==='orbit')this.navigator.orbitFrame.copy(this.orbitFrame());for(const group of [this.bubbles,this.viewMarkers]){group.position.copy(this.content.position);group.quaternion.copy(this.content.quaternion);group.scale.copy(this.content.scale);}if(this.collider)apply(this.collider,scene.colliderTransform);this.transformKey=transform;this.colliderTransformKey=colliderTransform;this.rebuildPhysics();this.mesh?.invalidateTransform();}
-  if(this.sceneResourcesReady&&(this.editing||this.mode!=='jumps')&&scene.collider!==this.colliderSource)this.replaceCollider(scene);
+  const transform=JSON.stringify(scene.transform);
+  if(transform!==this.transformKey){
+   this.mesh?.invalidateTransform();apply(this.content,scene.transform);
+   if(this.navigator?.type==='orbit')this.navigator.orbitFrame.copy(this.orbitFrame());
+   for(const group of [this.bubbles,this.viewMarkers]){group.position.copy(this.content.position);group.quaternion.copy(this.content.quaternion);group.scale.copy(this.content.scale);}
+   this.transformKey=transform;this.mesh?.invalidateTransform();
+   // `colliderTransform` is no longer applied: voxel collision is in the world frame.
+   this.syncCollisionFrame();
+  }
+  if(this.sceneResourcesReady&&(this.editing||this.mode!=='jumps')&&(scene.collider||'')!==this.colliderSource)this.replaceCollider();
  }
- private replaceCollider(scene:TourScene){
-  this.clearCollider();const token=this.generation;this.colliderSource=scene.collider;this.colliderLoading=!!scene.collider;
-  const loading=scene.collider?this.loadCollider(scene,token):Promise.resolve(),request=this.colliderGeneration,current=()=>token===this.generation&&request===this.colliderGeneration&&!this.dead;
+ /** The scene names other collision than the one loaded (the editor generated, imported or removed it): load that. */
+ private replaceCollider(){
+  const loading=this.loadCollision(),load=this.collisionLoad,current=()=>load===this.collisionLoad&&!this.dead;
   this.colliderTransition=(async()=>{
-   try{await loading;if(!current())return;if(this.statusScope==='navigation')this.report('');
-    if(this.mode==='explore'&&!this.status){if(this.world){this.setMode('explore',true,false);await this.modeTransition;}else{const mode=orderedModes(this.active?.modes).find(mode=>mode!=='explore');if(mode)this.setMode(mode,true);}}
-   }catch(error){if(!current())return;this.clearCollider();this.colliderFailure=error instanceof Error?error.message:String(error);this.report('Collision mesh: '+this.colliderFailure,true,'navigation');}
-   finally{if(current())this.colliderLoading=false;}
+   await loading;if(!current())return;
+   if(this.collisionState==='failed'){this.report('Collision: '+this.collisionMessage,true,'navigation');return;}
+   if(this.statusScope==='navigation')this.report('');
+   if(this.mode==='explore'&&!this.status){
+    // Stand on the new collision, or leave Walk if there is none to stand on any more.
+    if(this.voxels){this.setMode('explore',true,false);await this.modeTransition;}
+    else{const mode=orderedModes(this.active?.modes).find(mode=>mode!=='explore');if(mode)this.setMode(mode,true);}
+   }
   })();
  }
+ /** For the editor after generating: resolves once the scene's collision is loaded and in use, and rejects with the reason if it is not. */
  async activateCollider(scene:TourScene){
   this.updateScene(scene);await this.colliderTransition;
-  if(this.active?.id!==scene.id||!this.sceneResourcesReady||this.colliderLoading||this.colliderSource!==scene.collider||!this.world||!this.collider||isPagedCollision(scene.collider)&&!this.pagedCollider)throw Error('Collision saved, but could not be activated: '+(this.colliderFailure||'the scene is not ready. Retry loading the scene.'));
+  if(this.active?.id!==scene.id||!this.sceneResourcesReady||this.colliderSource!==(scene.collider||'')||this.collisionState!=='ready')throw Error('Collision saved, but could not be activated: '+(this.collisionMessage||'the scene is not ready. Retry loading the scene.'));
  }
  setBackground(value:TourScene['background']){if(this.renderIssue)return Promise.resolve();return this.backgroundLayer.load(value,this.base,this.hosting,this.performanceSettings.maxSh);}
- showCollider(show:boolean){this.colliderVisible=show;if(this.collider)this.collider.visible=show;this.pagedCollider?.overview.setVisible(show);if(show)this.pagedCollider?.updateOverview(this.camera,this.host.clientHeight);}
+ /** The editor's collision display: the voxel surface near the camera and the edges of the grid. */
+ showCollider(show:boolean){this.colliderVisible=show;this.collisionView.setVisible(show);}
  private facePoint(target:THREE.Vector3){
   const eye=this.camera.getWorldPosition(new THREE.Vector3()),rotation=new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye,target,new THREE.Vector3(0,1,0)),'YXZ');
   if(this.renderer.xr.isPresenting){const yaw=new THREE.Euler().setFromQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()),'YXZ').y,angle=rotation.y-yaw,offset=eye.clone().sub(this.rig.position);this.rig.position.add(offset.clone().sub(offset.applyAxisAngle(new THREE.Vector3(0,1,0),angle)));this.rig.rotation.y+=angle;}
@@ -647,7 +713,7 @@ export class TourRuntime {
    }
   }
   const refresh=(this.renderer.xr.getSession() as (XRSession&{frameRate?:number})|null)?.frameRate,targetFps=xr?(refresh||72):(this.performanceSettings.adaptiveTargetFps??60);
-  const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!this.colliderLoading&&(xr||!this.menuOpen&&!this.currentPage);
+  const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&this.collisionState!=='loading'&&(xr||!this.menuOpen&&!this.currentPage);
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
   const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
@@ -672,13 +738,28 @@ export class TourRuntime {
  }
  setQuality(q:number){const settings=radixPerformanceSettings(this.performanceBase),factor=THREE.MathUtils.clamp(q,.25,2);this.applyPerformance({...this.performanceBase,radix:{...settings,selectedSplatBudget:Math.max(50000,Math.min(settings.residentSplatBudget,Math.round(settings.selectedSplatBudget*factor/this.quality)))}});this.quality=factor;}
  setTouch(x:number,y:number){if(Math.abs(x)+Math.abs(y)>.01)this.navigator?.takeControl();this.touch.set(THREE.MathUtils.clamp(x,-1,1),THREE.MathUtils.clamp(y,-1,1));}
- private get walkEyeHeight(){return this.viewHeight-(this.crouched?.6:0);}
- setViewHeight(value:number){if(!Number.isFinite(value))return;const next=THREE.MathUtils.clamp(value,1,2.4),delta=next-this.viewHeight;this.viewHeight=next;if(!this.renderIssue&&this.mode==='explore'&&!this.renderer.xr.isPresenting){this.rig.position.y+=delta;this.walkCamera.reset(this.rig.position.y);}}
- setStepHeight(value?:number){const height=normalizeStepHeight(value);if(height===this.stepHeight)return;this.stepHeight=height;this.walking.reset();if(this.character)configureWalkingController(this.character);if(this.pagedCollider)this.configurePagedNavigation();else if(this.collider){this.content.updateMatrixWorld(true);const parts:{positions:Float32Array;indices:Uint32Array}[]=[];this.collider.traverse(o=>{if(o instanceof THREE.Mesh){const position=o.geometry.getAttribute('position');if(position)parts.push({positions:collisionVertices(position,o.matrixWorld),indices:o.geometry.index?new Uint32Array(o.geometry.index.array):Uint32Array.from({length:position.count},(_,i)=>i)});}});this.routes.build(parts,{stepHeight:height});}}
+ private get walkEyeHeight(){return this.viewHeight-(this.crouched?this.crouchDrop:0);}
+ setViewHeight(value:number){
+  if(!Number.isFinite(value))return;
+  const before=this.walkEyeHeight;this.viewHeight=THREE.MathUtils.clamp(value,1,2.4);this.configureWalker();
+  if(!this.renderIssue&&this.mode==='explore'&&!this.renderer.xr.isPresenting)this.rig.position.y+=this.walkEyeHeight-before;
+ }
+ setStepHeight(value?:number){
+  const height=walkStepHeight(value);if(height===this.stepHeight)return;
+  this.stepHeight=height;this.configureWalker();this.routes.cancel();
+ }
  setTouchLift(value:number){this.touchLift=value;}
  setTouchCrouch(value:boolean){this.touchCrouch=value;}
  requestJump(){if(this.mode==='explore'&&!this.blocked){this.jumpRequested=true;this.routes.cancel();}}
- private updateCrouch(wanted:boolean,force=false){if(wanted===this.crouched||!this.world||!this.body||!this.capsule)return;const old=this.body.translation(),delta=wanted?-.3:.3,center={x:old.x,y:old.y+delta,z:old.z};if(!wanted&&!force&&(!this.allowedWalkingPosition(center)||this.world.intersectionWithShape(center,{x:0,y:0,z:0,w:1},new RAPIER.Capsule(.58,.24),undefined,undefined,this.capsule)))return;this.capsule.setShape(new RAPIER.Capsule(wanted?.3:.6,.25));this.body.setTranslation(center,true);this.world.step();this.rig.position.y+=wanted?-.6:.6;this.crouched=wanted;this.walking.reset();this.walkCamera.reset(this.rig.position.y);}
+ private updateCrouch(wanted:boolean,force=false){
+  if(wanted===this.crouched)return;
+  // Standing up needs room for the whole capsule.
+  if(!wanted&&!force&&this.voxels){const feet=this.walker.position;if(!capsuleFits(this.voxels,feet.x,feet.y,feet.z,this.walkCapsule(false)))return;}
+  const drop=this.crouchDrop;this.crouched=wanted;this.configureWalker();
+  this.rig.position.y+=wanted?-drop:drop;
+ }
+ /** Stand up without moving the view: for leaving walking, where the view is placed afresh or no longer follows the feet. */
+ private uncrouch(){if(this.crouched){this.crouched=false;this.configureWalker();}}
 
  private shouldPrepareSurfacePicking(){
   // Drone and Walk can start immediately from a visitor's Viewpoints mode.
@@ -687,58 +768,87 @@ export class TourRuntime {
  setEditing(editing:boolean){
   // Studio can return from Visitor preview to placement without reloading.
   this.authoringSurfacePicking=true;
-  if(this.editing===editing){this.syncCollisionActivity();this.audio.setSuspended(editing);return;}if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}this.stopFlight();this.walkMotion.reset();if(!editing&&this.navigator){const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position)),rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03){this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');}}this.editing=editing;this.syncCollisionActivity();if(!editing&&this.active&&this.resourcesAvailable){this.audio.setScene(this.active.audio,this.base);this.audio.setViewpoint(this.active.viewpoints.find(view=>view.id===this.currentViewpoint)?.audio,this.base);}this.audio.setSuspended(editing);}
+  if(this.editing===editing){this.audio.setSuspended(editing);return;}if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}this.stopFlight();if(!editing&&this.navigator){const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position)),rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03){this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');}}this.editing=editing;if(!editing&&this.active&&this.resourcesAvailable){this.audio.setScene(this.active.audio,this.base);this.audio.setViewpoint(this.active.viewpoints.find(view=>view.id===this.currentViewpoint)?.audio,this.base);}this.audio.setSuspended(editing);}
  setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false){
   if(!this.active?.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation');return;}
   this.navigationFailure=false;
-  if(mode!=='jumps'&&this.active.collider&&!this.world&&!this.editing&&!prepared){this.modeTransition=this.prepareColliderMode(mode,reset,walkingStart);return;}
-  if(this.pagedCollider&&!this.editing&&mode!=='jumps'&&!prepared){this.modeTransition=this.prepareMovement(mode,reset,walkingStart);return;}
-  if(mode==='jumps'){++this.modeRequest;this.preparingMode=false;this.pagedCollider?.setPaused(!this.editing);}
+  // Collision loads on first need: a visitor who stays in Viewpoints never downloads it.
+  // A scene without collision settles at once, and the switch goes on in this call.
+  if(mode!=='jumps'&&!prepared&&!this.collisionSettled){
+   const loading=this.loadCollision();
+   if(!this.collisionSettled){this.modeTransition=this.prepareColliderMode(mode,reset,walkingStart,loading);return;}
+  }
+  if(mode==='jumps'){++this.modeRequest;this.preparingMode=false;}
   if(mode===this.mode&&!reset){this.preferredMode=mode;this.report('');this.refreshHud();return;}
-  if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.pointerMove.set(0,0,0);this.stopFlight();this.walking.reset();this.walkCamera.reset();this.walkMotion.reset();this.routes.cancel();this.cancelTeleport();this.jumpRequested=false;this.navigator?.takeControl();
+  if(mode!=='jumps'&&!this.editing&&this.collisionState==='failed'){this.report('Navigation area: '+(this.collisionMessage||'Collision data is unavailable.'),true,'navigation');return;}
+  if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
+  this.pointerMove.set(0,0,0);this.stopFlight();this.haltWalker();this.routes.cancel();this.cancelTeleport();this.jumpRequested=false;this.navigator?.takeControl();
   const previousView=this.currentViewpoint;
   if(mode==='explore'){
-   if(!this.world||!this.character||!this.body||!this.capsule){this.report('Walk requires a loaded collision mesh.',true,'navigation');return;}
-   this.syncXRScale('');const start=this.active.viewpoints.find(p=>p.id===this.active!.walkStart),fallback=start?this.content.localToWorld(v(start.position)):undefined;
-   const eye=this.trackedHeadPosition();let feet=nearbyWalkingFeet(this.world,walkingStart&&fallback?fallback:eye,this.viewHeight,this.capsule,3,p=>this.validWalkingPlacement(p));
-   if(!feet&&fallback)feet=nearbyWalkingFeet(this.world,fallback,this.viewHeight,this.capsule,3,p=>this.validWalkingPlacement(p));
+   if(!this.voxels){this.report(this.collisionMessage?'Walk is unavailable. '+this.collisionMessage:'Walk needs collision, and this scene has none.',true,'navigation');return;}
+   this.syncXRScale('');
+   // Stand near the head, or at the walking start when arriving in the scene; the walking
+   // start also serves when there is nowhere to stand near the head.
+   const start=this.active.viewpoints.find(p=>p.id===this.active!.walkStart),fallback=start?this.content.localToWorld(v(start.position)):undefined;
+   const eye=this.trackedHeadPosition();
+   let feet=this.standingPlace(walkingStart&&fallback?fallback:eye);
+   if(!feet&&fallback)feet=this.standingPlace(fallback);
    if(!feet){this.syncXRScale(previousView);this.report('No valid walking position nearby or at the walking start.',true,'navigation');return;}
-   this.updateCrouch(false,true);this.placeFeet(new THREE.Vector3(feet.x,feet.y,feet.z));this.currentViewpoint='';this.onViewpoint('');
+   this.uncrouch();this.placeFeet(feet);this.currentViewpoint='';this.onViewpoint('');
   }else if(mode==='fly'){
-   this.syncXRScale('');const eye=this.trackedHeadPosition();this.crouched=false;this.capsule?.setShape(new RAPIER.Capsule(.6,.25));this.velocityY=0;this.lastSafeHead=undefined;
-   const destination=this.world?nearbyFlyPosition(this.world,eye,this.capsule,p=>this.editing||this.allowedPosition(p,0,this.flyRadius),this.flyRadius):eye;if(!destination&&this.world){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Free fly.',true,'navigation');return;}if(destination)this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
-  }else{this.updateCrouch(false,true);this.velocityY=0;this.lastSafeHead=undefined;}
+   this.syncXRScale('');
+   const eye=this.trackedHeadPosition();this.uncrouch();this.lastSafeHead=undefined;
+   // A visitor's camera has to be clear of collision; one that clips a surface is moved off it.
+   // An author flies anywhere.
+   const voxels=this.editing?undefined:this.voxels,destination=voxels?findClearSphere(voxels,eye.x,eye.y,eye.z,this.flyRadius):eye;
+   if(!destination){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Free fly.',true,'navigation');return;}
+   this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));
+   this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
+  }else{this.uncrouch();this.lastSafeHead=undefined;}
   if(!reset)this.preferredMode=mode;
-  this.mode=mode;this.syncCollisionActivity();this.onMode(mode);this.report('');
+  this.mode=mode;this.onMode(mode);this.report('');
   if(mode==='jumps'){const remembered=this.lastViewpoints.get(this.active.id),target=this.active.viewpoints.find(p=>p.id===remembered)||this.active.viewpoints.find(p=>p.id===this.active!.entry)||this.active.viewpoints[0];if(target)this.jump(target.id);}
   this.refreshHud();
  }
- private async prepareColliderMode(mode:Mode,reset:boolean,walkingStart:boolean){
+ /** Enter a mode once the scene's collision has settled. */
+ private async prepareColliderMode(mode:Mode,reset:boolean,walkingStart:boolean,loading:Promise<void>){
   const generation=this.generation,request=++this.modeRequest;this.preparingMode=true;
-  try{await this.loadInitialCollider(this.active!.id,generation,()=>{});if(generation!==this.generation||request!==this.modeRequest||this.dead)return;if(!this.world){this.report('Navigation area: '+(this.colliderFailure||'Collision data is unavailable.'),true,'navigation');return;}if(this.pagedCollider)await this.prepareMovement(mode,reset,walkingStart);else this.setMode(mode,reset,walkingStart,true);}
-  finally{if(generation===this.generation&&request===this.modeRequest){this.preparingMode=false;this.syncCollisionActivity();}}
+  try{
+   await loading;
+   if(generation!==this.generation||request!==this.modeRequest||this.dead)return;
+   this.preparingMode=false;
+   // The scene may name other collision by now (an author replaced it): setMode waits for that one in turn.
+   this.setMode(mode,reset,walkingStart,this.collisionSettled);
+   if(this.preparingMode)await this.modeTransition;
+  }
+  finally{if(generation===this.generation&&request===this.modeRequest)this.preparingMode=false;}
  }
- private async prepareMovement(mode:Mode,reset:boolean,walkingStart:boolean){
-  const paged=this.pagedCollider!,token=++this.modeRequest,leases:{release():void}[]=[];this.preparingMode=true;this.focusCollision(paged);
-  try{const eye=this.trackedHeadPosition(),start=this.active?.viewpoints.find(view=>view.id===this.active?.walkStart),fallback=start?this.content.localToWorld(v(start.position)):undefined;leases.push(await paged.prepare(eye,4));if(mode==='explore'&&fallback&&(walkingStart||!nearbyWalkingFeet(this.world!,eye,this.viewHeight,this.capsule,3,p=>this.validWalkingPlacement(p))))leases.push(await paged.prepare(fallback,4));if(token!==this.modeRequest||paged!==this.pagedCollider||this.dead)return;this.setMode(mode,reset,walkingStart,true);}
-  catch(error){if(token===this.modeRequest&&!this.dead)this.report('Navigation area: '+String(error),true,'navigation');}
-  finally{for(const lease of leases)lease.release();if(token===this.modeRequest)this.preparingMode=false;this.focusCollision(paged);}
+ private stopFlight(){if(!this.flight)return;this.flight=undefined;this.navigator=undefined;this.thumbnailPending=undefined;this.syncWalker();}
+ /** Stand the visitor at a place: the feet there, the eye above them (or, in a headset, the head over them). */
+ private placeFeet(point:Point3){
+  this.stopFlight();this.navigator=undefined;this.lastSafeHead=undefined;
+  this.walker.teleport(point.x,point.y,point.z);this.walkNudge.set(0,0);
+  // where the walker stands after freeing itself of anything it clipped
+  const feet=this.walker.position,xr=this.renderer.xr.isPresenting,offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();
+  this.rig.position.set(feet.x-(xr?offset.x:0),feet.y+(xr?0:this.walkEyeHeight),feet.z-(xr?offset.z:0));
  }
- private stopFlight(){if(!this.flight)return;this.flight=undefined;this.navigator=undefined;this.thumbnailPending=undefined;const eye=this.camera.getWorldPosition(new THREE.Vector3());if(this.body)this.body.setTranslation({x:eye.x,y:eye.y-.85,z:eye.z},true);}
- private placeFeet(point:THREE.Vector3){this.walking.reset();this.walkCamera.reset();this.walkMotion.reset();this.stopFlight();this.navigator=undefined;this.lastSafeHead=undefined;const xr=this.renderer.xr.isPresenting;const offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();this.rig.position.set(point.x-(xr?offset.x:0),point.y+(xr?0:this.walkEyeHeight),point.z-(xr?offset.z:0));if(this.body){this.body.setTranslation({x:point.x,y:point.y+(this.crouched?.57:.87),z:point.z},true);this.world?.step();}this.velocityY=0;this.focusCollision();}
- jump(id:string,animate=true,coverageReady=false,silent=false){if(this.collisionMovementBlocked&&!coverageReady)return;if(this.pagedCollider&&!this.editing&&this.resourcesAvailable&&this.mode!=='jumps'&&!coverageReady){void this.jumpInMovement(id);return;}this.walking.reset();this.walkCamera.reset();this.walkMotion.reset();this.lastSafeHead=undefined;const saved=this.active?.viewpoints.find(x=>x.id===id);if(!saved)return;this.navigator=(this.mode==='jumps'&&this.active?.modes.includes('jumps')||this.editing)?new ViewNavigation(saved,this.orbitFrame()):undefined;if(this.renderer.xr.isPresenting)this.navigator?.takeControl();const pose=this.navigator?.pose()||saved;const p={...saved,...pose} as Viewpoint;this.thumbnailPending=this.editing?{id,after:performance.now()+1100}:undefined;this.updateCrouch(false,true);this.routes.cancel();this.cancelTeleport();this.syncXRScale(id);const pt=this.content.localToWorld(v(p.position));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation,'YXZ')));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');const xr=this.renderer.xr.isPresenting,offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();const to=pt.clone();if(xr){
+ jump(id:string,animate=true,coverageReady=false,silent=false){if(this.collisionMovementBlocked&&!coverageReady)return;if(this.voxels&&!this.editing&&this.resourcesAvailable&&this.mode!=='jumps'&&!coverageReady){this.jumpInMovement(id);return;}this.lastSafeHead=undefined;const saved=this.active?.viewpoints.find(x=>x.id===id);if(!saved)return;this.navigator=(this.mode==='jumps'&&this.active?.modes.includes('jumps')||this.editing)?new ViewNavigation(saved,this.orbitFrame()):undefined;if(this.renderer.xr.isPresenting)this.navigator?.takeControl();const pose=this.navigator?.pose()||saved;const p={...saved,...pose} as Viewpoint;this.thumbnailPending=this.editing?{id,after:performance.now()+1100}:undefined;this.uncrouch();this.routes.cancel();this.cancelTeleport();this.syncXRScale(id);const pt=this.content.localToWorld(v(p.position));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation,'YXZ')));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');const xr=this.renderer.xr.isPresenting,offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();const to=pt.clone();if(xr){
    if(this.xrLocalYaw===undefined)this.pendingXRHeading=e.y;
    this.xrArrivalOffset=this.xrLocalYaw??0;
    e.y-=this.xrArrivalOffset;
-   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;}animate=animate&&(!xr||this.xrFly);if(xr&&!animate)this.fadeUntil=performance.now()+220;const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight=animate?{start:performance.now(),duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x}:undefined;if(!animate){this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}if(this.body)this.body.setTranslation({x:pt.x,y:pt.y-.85,z:pt.z},true);}this.currentViewpoint=id;if(this.active)this.lastViewpoints.set(this.active.id,id);this.onViewpoint(id);this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=(p.description||p.extendedDescription?.enabled)?panel(p.extendedDescription?.enabled?'About this view · '+p.name:p.description!.length>180?p.description!.slice(0,160)+'… · Read more':p.description!,1.8,.4):undefined;if(this.descriptionLabel){this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();this.overlay.add(this.descriptionLabel);}if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);}
+   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;}animate=animate&&(!xr||this.xrFly);if(xr&&!animate)this.fadeUntil=performance.now()+220;const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight=animate?{start:performance.now(),duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x}:undefined;if(!animate){this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}this.syncWalker();}this.currentViewpoint=id;if(this.active)this.lastViewpoints.set(this.active.id,id);this.onViewpoint(id);this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=(p.description||p.extendedDescription?.enabled)?panel(p.extendedDescription?.enabled?'About this view · '+p.name:p.description!.length>180?p.description!.slice(0,160)+'… · Read more':p.description!,1.8,.4):undefined;if(this.descriptionLabel){this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();this.overlay.add(this.descriptionLabel);}if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);}
 
- private async jumpInMovement(id:string){
-  const saved=this.active?.viewpoints.find(view=>view.id===id),paged=this.pagedCollider;if(!saved||!paged)return;const token=++this.modeRequest,mode=this.mode;let lease:{release():void}|undefined;this.preparingMode=true;this.routes.cancel();this.stopFlight();this.focusCollision(paged);
-  try{const pose=new ViewNavigation(saved,this.orbitFrame()).pose(),eye=this.content.localToWorld(new THREE.Vector3(...pose.position));lease=await paged.prepare(eye,4);if(token!==this.modeRequest||paged!==this.pagedCollider||mode!==this.mode||this.dead)return;
-   const feet=mode==='explore'?nearbyWalkingFeet(this.world!,eye,this.viewHeight,this.capsule,3,p=>this.validWalkingPlacement(p)):undefined;
-   const destination=mode==='fly'?nearbyFlyPosition(this.world!,eye,this.capsule,p=>this.allowedPosition(p,0,this.flyRadius),this.flyRadius):undefined;if(!feet&&!destination)return;
-   this.jump(id,false,true);if(feet)this.placeFeet(new THREE.Vector3(feet.x,feet.y,feet.z));else if(destination){const current=this.trackedHeadPosition();this.rig.position.add(new THREE.Vector3(destination.x-current.x,destination.y-current.y,destination.z-current.z));}this.fadeUntil=performance.now()+220;
-  }catch(error){if(token===this.modeRequest&&!this.dead)this.report('View navigation: '+String(error),true,'navigation');}finally{this.focusCollision(paged);lease?.release();if(token===this.modeRequest)this.preparingMode=false;}
+ /** Go to a viewpoint while walking or flying with collision: to the nearest place there that the mode allows. */
+ private jumpInMovement(id:string){
+  const saved=this.active?.viewpoints.find(view=>view.id===id),voxels=this.voxels;if(!saved||!voxels)return;
+  const mode=this.mode;this.routes.cancel();this.stopFlight();
+  const pose=new ViewNavigation(saved,this.orbitFrame()).pose(),eye=this.content.localToWorld(new THREE.Vector3(...pose.position));
+  const feet=mode==='explore'?this.standingPlace(eye):null,destination=mode==='fly'?findClearSphere(voxels,eye.x,eye.y,eye.z,this.flyRadius):null;
+  if(!feet&&!destination)return;
+  this.jump(id,false,true);
+  if(feet)this.placeFeet(feet);
+  else if(destination){const current=this.trackedHeadPosition();this.rig.position.add(new THREE.Vector3(destination.x-current.x,destination.y-current.y,destination.z-current.z));this.syncWalker();}
+  this.fadeUntil=performance.now()+220;
  }
  private orbitFrame(){return this.content.getWorldQuaternion(new THREE.Quaternion()).invert();}
  private steerView(pose:{position:number[];rotation:number[]}){if(!this.flight){this.applyViewPose(pose);return;}const point=this.content.localToWorld(new THREE.Vector3(...pose.position)),q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ'))),e=new THREE.Euler().setFromQuaternion(q,'YXZ');if(this.renderer.xr.isPresenting){e.y-=this.xrArrivalOffset;const offset=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);point.x-=offset.x;point.z-=offset.z;point.y-=this.xrEyeHeight;}this.flight.to.copy(point);this.flight.toYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight.targetPitch=e.x;}
@@ -751,7 +861,7 @@ export class TourRuntime {
  setGeometryTool(mode:'translate'|'rotate'){this.geometryTool=mode;const primary=this.viewGeometry.primary();if(primary)this.attachGizmo(primary,mode);}
  private turnXR(angle:number){this.navigator?.takeControl();const head=this.trackedHeadPosition();const offset=head.clone().sub(this.rig.position);const delta=offset.clone().sub(offset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle));this.rig.position.add(delta);this.rig.rotation.y+=angle;this.rig.updateMatrixWorld(true);/* Turning around the tracked head leaves the world-space feet unchanged. */}
  capture():Viewpoint{this.scene.updateMatrixWorld(true);const p=this.content.worldToLocal(this.camera.getWorldPosition(new THREE.Vector3()));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(this.camera.getWorldQuaternion(new THREE.Quaternion()));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');return {thumbnail:this.thumbnail(),id:crypto.randomUUID(),name:'New viewpoint',position:p.toArray() as Vec3,rotation:[e.x,e.y,e.z]};}
- thumbnail(){if(!this.renderer.xr.isPresenting){const helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,states=[helper.visible,geo.visible,this.collider?.visible];helper.visible=false;geo.visible=false;if(this.collider)this.collider.visible=false;this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);helper.visible=states[0]!;geo.visible=states[1]!;if(this.collider)this.collider.visible=states[2]!;}const source=this.renderer.domElement,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const context=canvas.getContext('2d')!;const scale=Math.max(320/source.width,180/source.height);context.drawImage(source,(320-source.width*scale)/2,(180-source.height*scale)/2,source.width*scale,source.height*scale);return canvas.toDataURL('image/jpeg',.7);}
+ thumbnail(){if(!this.renderer.xr.isPresenting){const helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];helper.visible=false;geo.visible=false;collision.visible=false;this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;}const source=this.renderer.domElement,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const context=canvas.getContext('2d')!;const scale=Math.max(320/source.width,180/source.height);context.drawImage(source,(320-source.width*scale)/2,(180-source.height*scale)/2,source.width*scale,source.height*scale);return canvas.toDataURL('image/jpeg',.7);}
  private attachGizmo(object:THREE.Object3D,mode:'translate'|'rotate'|'scale',axis?:number){this.selected=object;this.gizmo.setSpace(axis!==undefined||mode==='rotate'?'local':'world');this.gizmo.showX=axis===undefined||axis===0;this.gizmo.showY=axis===undefined||axis===1;this.gizmo.showZ=axis===undefined||axis===2;this.gizmo.setMode(mode);this.gizmo.attach(object);}
  pickViewGeometry(id:string){this.cancelCollisionShapePick();this.pendingPick=false;this.viewPick=id;this.gizmo.enabled=false;}
  cancelViewGeometryPick(){this.viewPick='';this.gizmo.enabled=!this.collisionPick&&!this.pendingPick;this.onViewPickCancel();}
@@ -778,47 +888,44 @@ export class TourRuntime {
   for(const object of existing.values()){if(this.selected===object){this.gizmo.detach();this.selected=undefined;}if(this.hovered===object)this.hovered=undefined;releaseUI(object);}
  }
  rebuildHotspots(){this.syncHotspots();this.rebuildMarkers();}
- frameHotspot(id:string){const object=this.bubbles.children.find(child=>child.userData.id===id);if(!object)return;this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;this.routes.cancel();this.scene.updateMatrixWorld(true);this.overlay.updateMatrixWorld(true);const target=object.getWorldPosition(new THREE.Vector3()),offset=this.camera.getWorldPosition(new THREE.Vector3()).sub(target);if(offset.lengthSq()<.001)offset.copy(this.camera.getWorldDirection(new THREE.Vector3())).negate();const position=target.clone().add(offset.normalize().multiplyScalar(3)),matrix=new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)),rotation=new THREE.Euler().setFromRotationMatrix(matrix,'YXZ');this.rig.position.copy(position);this.rig.rotation.set(0,rotation.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(rotation.x,0,0,'YXZ');if(this.body)this.body.setTranslation({x:position.x,y:position.y-.85,z:position.z},true);this.currentViewpoint='';this.onViewpoint('');}
+ frameHotspot(id:string){const object=this.bubbles.children.find(child=>child.userData.id===id);if(!object)return;this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;this.routes.cancel();this.scene.updateMatrixWorld(true);this.overlay.updateMatrixWorld(true);const target=object.getWorldPosition(new THREE.Vector3()),offset=this.camera.getWorldPosition(new THREE.Vector3()).sub(target);if(offset.lengthSq()<.001)offset.copy(this.camera.getWorldDirection(new THREE.Vector3())).negate();const position=target.clone().add(offset.normalize().multiplyScalar(3)),matrix=new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)),rotation=new THREE.Euler().setFromRotationMatrix(matrix,'YXZ');this.rig.position.copy(position);this.rig.rotation.set(0,rotation.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(rotation.x,0,0,'YXZ');this.syncWalker();this.currentViewpoint='';this.onViewpoint('');}
  rebuildMarkers(){for(const o of [...this.viewMarkers.children])releaseUI(o);this.viewMarkers.visible=false;}
  private pointerRay(e:PointerEvent){const b=this.renderer.domElement.getBoundingClientRect();this.ray.near=0;this.ray.far=Infinity;this.ray.setFromCamera(document.pointerLockElement===this.renderer.domElement?new THREE.Vector2():new THREE.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),this.camera);}
  private controllerRay(controller:THREE.Object3D){this.ray.set(controller.getWorldPosition(new THREE.Vector3()),new THREE.Vector3(0,0,-1).applyQuaternion(controller.getWorldQuaternion(new THREE.Quaternion())));this.ray.near=0;this.ray.far=30;}
  private clearBubbleOcclusion(){this.bubbleOcclusion=new WeakMap();this.occlusionCursor=0;}
- private get bubbleOcclusionWorld(){
-  // Viewpoints may retain collision data after Walk or Drone. Bubble visibility
-  // should be the same whether the visitor entered Viewpoints directly or later.
-  if(this.mode==='jumps'||this.colliderLoading||this.bubbleColliderRealignment||!this.collider||!this.active?.collider||this.colliderSource!==this.active.collider)return;
-  return this.world;
- }
+ // Viewpoints may retain collision data after Walk or Free fly. Bubble visibility
+ // should be the same whether the visitor entered Viewpoints directly or later.
+ private get occlusionCollision(){return this.mode==='jumps'?undefined:this.voxels;}
  private updateBubbleVisibility(object:THREE.Object3D,cameraPosition:THREE.Vector3){
   const position=object.getWorldPosition(new THREE.Vector3()),distance=position.distanceTo(cameraPosition);
   const reveal=this.editing&&object===this.selected,settings=resolveBubbleSettings(this.project,this.active);
   const appearance=bubbleAppearance(settings,object.userData.hotspot?.size,distance,reveal);
-  const occlusion=settings.occlusion&&this.bubbleOcclusionWorld?this.bubbleOcclusion.get(object):undefined;
+  const occlusion=settings.occlusion&&this.occlusionCollision?this.bubbleOcclusion.get(object):undefined;
   if(!reveal&&occlusion?.hidden&&occlusion.point.distanceToSquared(position)<.0001&&occlusion.eye.distanceToSquared(cameraPosition)<.25){appearance.visibility=0;appearance.interactive=false;}
   badgeVisibility(object,appearance.visibility);return {appearance,distance};
  }
- private checkBubbleOcclusion(point:THREE.Vector3,eye:THREE.Vector3,world=this.world){
-  if(!world||!this.occlusionRayBlocked(point,eye,world))return false;
+ private checkBubbleOcclusion(point:THREE.Vector3,eye:THREE.Vector3,collision=this.voxels){
+  if(!collision||!this.occlusionRayBlocked(point,eye,collision))return false;
   // A marker is partially visible if any of its small surrounding probes clears
-  // rough ground or a mesh edge. Keep the extra work bounded and cached below.
+  // rough ground or an edge. Keep the extra work bounded and cached below.
   const radius=THREE.MathUtils.clamp(point.distanceTo(eye)*.02,.22,.55),side=point.clone().sub(eye).cross(new THREE.Vector3(0,1,0)).normalize().multiplyScalar(radius);
-  for(const offset of [new THREE.Vector3(0,radius,0),side,side.clone().negate()])if(!this.occlusionRayBlocked(point.clone().add(offset),eye,world))return false;
+  for(const offset of [new THREE.Vector3(0,radius,0),side,side.clone().negate()])if(!this.occlusionRayBlocked(point.clone().add(offset),eye,collision))return false;
   return true;
  }
- private occlusionRayBlocked(point:THREE.Vector3,eye:THREE.Vector3,world:Rapier.World){
+ private occlusionRayBlocked(point:THREE.Vector3,eye:THREE.Vector3,collision:VoxelCollision){
   const distance=point.distanceTo(eye),limit=bubbleOcclusionLimit(distance);if(limit<=.15)return false;
-  const direction=point.clone().sub(eye).normalize();
-  return !!world.castRay(new RAPIER.Ray(eye.clone().addScaledVector(direction,.1),direction),limit-.1,true,undefined,undefined,this.capsule);
+  const direction=point.clone().sub(eye).normalize(),from=eye.clone().addScaledVector(direction,.1);
+  return !!collision.queryRay(from.x,from.y,from.z,direction.x,direction.y,direction.z,limit-.1);
  }
  private updateBubbleOcclusion(eye:THREE.Vector3,time:number){
-  const settings=resolveBubbleSettings(this.project,this.active),world=this.bubbleOcclusionWorld;
-  if(!settings.occlusion||!this.bubbles.children.length||!world)return;
+  const settings=resolveBubbleSettings(this.project,this.active),collision=this.occlusionCollision;
+  if(!settings.occlusion||!this.bubbles.children.length||!collision)return;
   const objects=this.bubbles.children,forward=this.camera.getWorldDirection(new THREE.Vector3()),started=performance.now();let checks=0;
   for(let scanned=0;scanned<objects.length&&checks<2&&performance.now()-started<2;scanned++){
    const object=objects[this.occlusionCursor++%objects.length];if(this.editing&&object===this.selected)continue;
    const point=object.getWorldPosition(new THREE.Vector3()),offset=point.clone().sub(eye),distance=offset.length();if(offset.dot(forward)<=0||bubbleAppearance(settings,object.userData.hotspot?.size,distance).visibility===0)continue;
    const previous=this.bubbleOcclusion.get(object);if(previous&&time-previous.at<180&&previous.eye.distanceToSquared(eye)<.0004&&previous.point.distanceToSquared(point)<.000004)continue;
-   const blocked=this.checkBubbleOcclusion(point,eye,world),same=previous&&previous.eye.distanceToSquared(eye)<.25&&previous.point.distanceToSquared(point)<.0001,blockedCount=blocked?Math.min(2,(same?previous.blockedCount:0)+1):0;
+   const blocked=this.checkBubbleOcclusion(point,eye,collision),same=previous&&previous.eye.distanceToSquared(eye)<.25&&previous.point.distanceToSquared(point)<.0001,blockedCount=blocked?Math.min(2,(same?previous.blockedCount:0)+1):0;
    this.bubbleOcclusion.set(object,{at:time,eye:eye.clone(),point,hidden:blockedCount>=2,blockedCount});checks++;
   }
  }
@@ -842,14 +949,15 @@ export class TourRuntime {
  }
  private highlight(object?:THREE.Object3D){highlightWristDock(this.wristDock,object);for(const child of this.hud.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?(this.currentPage?'#e4e4e4':'#bfdaed'):'#ffffff');if(this.hovered!==object){this.hovered=object;this.renderer.domElement.style.cursor=object?'pointer':this.mode==='explore'?'crosshair':'grab';}for(const root of [...this.bubbles.children,...this.viewMarkers.children])for(const c of root.children)if(c.userData.caption)c.visible=root===object||(this.editing&&root===this.selected);}
  private activate(object:THREE.Object3D){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();const data=object.userData;if(data.action){data.action();return;}if(data.viewpoint){this.jump(data.viewpoint);return;}const h=data.hotspot as Hotspot|undefined;if(!h)return;this.routes.cancel();if(this.editing){this.selectHotspot(h.id);this.onSelect(h.id);}else if(h.kind==='scene')void this.selectScene(h.target,h.viewpoint);else if(h.kind==='viewpoint')this.jump(h.target);else{const page=this.project?.pages.find(p=>p.id===h.target);if(page)this.openContent({...page,title:h.label});}}
- private click(e:PointerEvent){this.pointerRay(e);if(this.editing&&this.viewPick){const view=this.active?.viewpoints.find(v=>v.id===this.viewPick),hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;if(view&&hit){const point=this.content.worldToLocal(hit.point).toArray();this.onViewGeometry(view.id,moveViewGeometry(view,point) as Partial<Viewpoint>);this.cancelViewGeometryPick();this.onStatus('View geometry placed.');}return;}if(this.editing&&this.collisionPick){const pick=this.collisionPick;this.collisionPick=undefined;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;this.onCollisionPlace(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront(),pick.type,pick.operation);return;}if(this.editing&&this.selectionRequest&&!this.pendingPick){const face=this.ray.intersectObjects(this.collisionSelection.wallHandles(),false)[0];if(face){this.attachGizmo(face.object,'translate',face.object.userData.collisionFace.axis);this.onCollisionSelect(face.object.userData.collisionVolume.id);return;}const hit=this.ray.intersectObjects(this.collisionSelection.shapes.children,true).find(hit=>hit.object instanceof THREE.Mesh);if(hit){this.onCollisionSelect(hit.object.parent!.name);return;}}if(this.editing&&this.viewGeometry.group.visible){const geometryHit=this.ray.intersectObjects(this.viewGeometry.handles(),false)[0];if(geometryHit){this.attachGizmo(geometryHit.object,'translate');return;}}if(this.pendingPick){this.pendingPick=false;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;this.onPick(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront());return;}const hit=this.hitUI();if(hit){this.activate(hit);return;}if(this.mode==='explore'&&!this.blocked&&!this.status){if(this.pagedCollider){this.walkTo(this.ray.ray.origin.clone(),this.ray.ray.clone());return;}const ground=this.world?.castRayAndGetNormal(new RAPIER.Ray(this.ray.ray.origin,this.ray.ray.direction),100,true,undefined,undefined,this.capsule);const splatHit=!ground&&this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;let point=ground?this.ray.ray.at(ground.timeOfImpact,new THREE.Vector3()):splatHit?.point;if(point&&(!ground||ground.normal.y<Math.SQRT1_2)){const probe=point.clone();if(ground)probe.addScaledVector(new THREE.Vector3(ground.normal.x,0,ground.normal.z).normalize(),.28);probe.y+=.2;const feet=this.body?this.body.translation().y-(this.crouched?.55:.85):point.y,drop=Math.max(.4,Math.min(6,probe.y-feet+this.stepHeight+.25));const floor=this.world?.castRayAndGetNormal(new RAPIER.Ray(probe,{x:0,y:-1,z:0}),drop,true,undefined,undefined,this.capsule);point=floor&&floor.normal.y>=Math.SQRT1_2?probe.add(new THREE.Vector3(0,-floor.timeOfImpact,0)):undefined;}if(point)this.walkTo(point);}}
- walkTo(point:THREE.Vector3,clickRay?:THREE.Ray){if(this.mode!=='explore'||!this.body)return;this.routeStall=0;
-  if(this.pagedCollider){const paged=this.pagedCollider;this.routes.cancel();const request=this.routes.selectionRevision,generation=this.generation;this.focusCollision(paged);void(async()=>{let lease:{release():void}|undefined;try{const current=()=>paged===this.pagedCollider&&generation===this.generation&&request===this.routes.selectionRevision&&this.mode==='explore'&&!!this.body&&!!this.world;
-   let target=point;
-   if(clickRay){const hit=await paged.raycast(clickRay,current);if(!hit||!current())return;target=hit.point;if(hit.normal.y<Math.SQRT1_2)target=target.clone().add(new THREE.Vector3(hit.normal.x,0,hit.normal.z).normalize().multiplyScalar(.28));}
-   lease=await paged.prepare(target,4);if(!current()||!this.world||!this.body)return;
-   const feet=clickedWalkingFeet(this.world,target,this.capsule,p=>this.validWalkingPlacement(p),Math.max(.25,paged.manifest.detail*paged.group.getWorldScale(new THREE.Vector3()).x+.05),.6);if(!feet)return;const start=this.body.translation();this.routes.find({x:start.x,y:start.y-(this.crouched?.55:.85),z:start.z},feet);}catch{}finally{this.focusCollision(paged);lease?.release();}})();return;}
-  const feet=this.world?clickedWalkingFeet(this.world,point,this.capsule,p=>this.validWalkingPlacement(p),.25,.6):null;this.routes.cancel();if(!feet)return;const p=this.body.translation();this.routes.find({x:p.x,y:p.y-(this.crouched?.55:.85),z:p.z},feet);
+ private click(e:PointerEvent){this.pointerRay(e);if(this.editing&&this.viewPick){const view=this.active?.viewpoints.find(v=>v.id===this.viewPick),hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;if(view&&hit){const point=this.content.worldToLocal(hit.point).toArray();this.onViewGeometry(view.id,moveViewGeometry(view,point) as Partial<Viewpoint>);this.cancelViewGeometryPick();this.onStatus('View geometry placed.');}return;}if(this.editing&&this.collisionPick){const pick=this.collisionPick;this.collisionPick=undefined;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;this.onCollisionPlace(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront(),pick.type,pick.operation);return;}if(this.editing&&this.selectionRequest&&!this.pendingPick){const face=this.ray.intersectObjects(this.collisionSelection.wallHandles(),false)[0];if(face){this.attachGizmo(face.object,'translate',face.object.userData.collisionFace.axis);this.onCollisionSelect(face.object.userData.collisionVolume.id);return;}const hit=this.ray.intersectObjects(this.collisionSelection.shapes.children,true).find(hit=>hit.object instanceof THREE.Mesh);if(hit){this.onCollisionSelect(hit.object.parent!.name);return;}}if(this.editing&&this.viewGeometry.group.visible){const geometryHit=this.ray.intersectObjects(this.viewGeometry.handles(),false)[0];if(geometryHit){this.attachGizmo(geometryHit.object,'translate');return;}}if(this.pendingPick){this.pendingPick=false;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;this.onPick(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront());return;}const hit=this.hitUI();if(hit){this.activate(hit);return;}if(this.mode==='explore'&&!this.blocked&&!this.status)this.walkTo(this.ray.ray);}
+ /** Walk to what a ray points at: the route there is found at once and followed until it ends or the visitor steers. */
+ walkTo(ray:THREE.Ray){
+  const voxels=this.voxels;if(this.mode!=='explore'||!voxels)return;
+  this.routes.cancel();this.routeStall=0;
+  const feet=this.walker.position,click=clickRoute(voxels,ray.origin,ray.direction,{x:feet.x,y:feet.y,z:feet.z},this.walkCapsule());
+  if(click.path)this.routes.follow(click.path);
+  // a spot with nowhere to stand, or no way to it, is marked so that the click is seen to have been heard
+  else if(click.point)this.routes.refuse(click.point);
  }
  private canPointXR(controller:THREE.XRTargetRaySpace){return controller.visible&&(this.hudMount!=='hand'||controller.userData.handedness==='right');}
  private triggerStart(controller:THREE.XRTargetRaySpace){
@@ -865,7 +973,16 @@ export class TourRuntime {
   if(!this.xrInputSuspended&&this.canPointXR(controller)&&press){
    this.controllerRay(controller);const target=press.target,hit=this.hitUI(controller);
    if(target&&(target===hit||!hit&&this.releasedNearPageBubble(target,press.ray)))this.activate(target);
-   else if(!target&&this.teleportController===controller&&!this.status){this.updateTeleport();if(this.teleportPoint){this.routes.cancel();this.placeFeet(this.teleportPoint);this.currentViewpoint='';this.onViewpoint('');this.fadeUntil=performance.now()+220;}}
+   else if(!target&&this.teleportController===controller&&!this.status){
+    this.updateTeleport();
+    const feet=this.teleportPoint,head=this.teleportHead;
+    if(feet||head){
+     this.routes.cancel();
+     if(feet)this.placeFeet(feet);
+     else{this.stopFlight();this.navigator=undefined;this.lastSafeHead=undefined;this.rig.position.add(head!.clone().sub(this.trackedHeadPosition()));this.syncWalker();}
+     this.currentViewpoint='';this.onViewpoint('');this.fadeUntil=performance.now()+220;
+    }
+   }
   }
   if(this.teleportController===controller)this.cancelTeleport();
  }
@@ -875,103 +992,57 @@ export class TourRuntime {
   if(press.direction.dot(ray.direction)<BUBBLE_RELEASE_DIRECTION||press.origin.distanceToSquared(ray.origin)>(.1*this.xrUnit)**2)return false;
   return this.updateBubbleVisibility(target,this.trackedHeadPosition()).appearance.interactive;
  }
- private updateTeleport(){if(!this.teleportController||this.mode==='jumps')return;if(!this.teleportController.visible){this.held.delete(this.teleportController);this.cancelTeleport();return;}this.controllerRay(this.teleportController);this.teleportPoint=undefined;this.teleportRing.visible=false;if(this.xrInputSuspended||this.blocked||this.loading||this.status||this.menuOpen||this.collisionMovementBlocked||this.hitUI(this.teleportController)||this.ray.ray.direction.y>-.06){this.cancelTeleportQuery();this.teleportAim=undefined;return;}if(this.mode==='explore'&&this.pagedCollider){this.updatePagedTeleport(this.teleportController,this.pagedCollider,this.ray.ray.clone());return;}const origin=this.ray.ray.origin,direction=this.ray.ray.direction;let point:THREE.Vector3|undefined,valid=true;
-  if(this.mode==='explore'&&this.world){const hit=this.world.castRayAndGetNormal(new RAPIER.Ray(origin,direction),25,true,undefined,undefined,this.capsule);if(hit){point=this.ray.ray.at(hit.timeOfImpact,new THREE.Vector3());const feet=teleportWalkingFeet(this.world,point,hit.normal,this.capsule,p=>this.validWalkingPlacement(p),Math.max(.25,this.stepHeight),.6);valid=!!feet;if(feet)point=v([feet.x,feet.y,feet.z]);}}else if(this.mesh){const hit=this.ray.intersectObject(this.mesh)[0];if(hit&&hit.distance<25)point=hit.point;}
-  if(this.mode==='fly'&&this.pagedCollider){if(point)this.updateDroneTeleport(this.teleportController,this.pagedCollider,this.ray.ray.clone(),point);else{this.cancelTeleportQuery();this.teleportAim=undefined;this.focusCollision();this.teleportLease?.release();this.teleportLease=undefined;}return;}
-  if(point){valid=valid&&this.clearXRFeetPosition(point,this.mode==='fly'?this.flyRadius:this.xrHeadRadius);this.teleportRing.visible=true;this.teleportRing.position.copy(point).add(new THREE.Vector3(0,.04*this.xrUnit,0));this.teleportRing.scale.setScalar(this.xrUnit);(this.teleportRing.material as THREE.MeshBasicMaterial).color.set(valid?0x9fffc8:0xff665e);if(valid)this.teleportPoint=point;}}
- private showTeleport(point:THREE.Vector3,state:'pending'|'ready'|'invalid'){
-  this.teleportRing.visible=true;this.teleportRing.position.copy(point).add(new THREE.Vector3(0,.04*this.xrUnit,0));this.teleportRing.scale.setScalar(this.xrUnit);
-  (this.teleportRing.material as THREE.MeshBasicMaterial).color.set(state==='ready'?0x9fffc8:state==='pending'?0xc2d9e4:0xff665e);
-  if(state==='ready')this.teleportPoint=point;
- }
- private validTeleportLanding(feet:THREE.Vector3){
-  const center={x:feet.x,y:feet.y+.87,z:feet.z};return !!this.world&&this.validWalkingPlacement(center)&&!this.world.intersectionWithShape(center,{x:0,y:0,z:0,w:1},new RAPIER.Capsule(.6,.25),undefined,undefined,this.capsule);
- }
- private droneTeleportHead(point:THREE.Vector3){return point.clone().add(new THREE.Vector3(0,this.trackedHeadPosition().y-this.rig.position.y,0));}
- private updateDroneTeleport(controller:THREE.XRTargetRaySpace,paged:PagedCollider,ray:THREE.Ray,point:THREE.Vector3){
-  const head=this.droneTeleportHead(point),previous=this.teleportAim;
-  if(!previous?.point||!previous.head||previous.point.distanceToSquared(point)>.0025||previous.head.distanceToSquared(head)>.0025||previous.origin.distanceToSquared(ray.origin)>.0025||previous.direction.dot(ray.direction)<Math.cos(Math.PI/240)){
-   this.cancelTeleportQuery();this.focusCollision(paged);this.teleportLease?.release();this.teleportLease=undefined;
-   this.teleportAim={origin:ray.origin.clone(),direction:ray.direction.clone(),point:point.clone(),head:head.clone(),state:'pending',retryAt:0};
+ /**
+  * Aim the teleport from the controller whose trigger is held, and show where it lands.
+  * The pointer is a thrown arc, which comes down onto the floor wherever it is aimed.
+  * Walking lands on a place to stand; Free fly lands the head clear of the surface.
+  */
+ private updateTeleport(time=performance.now()){
+  const controller=this.teleportController;
+  if(!controller||this.mode==='jumps')return;
+  if(!controller.visible){this.held.delete(controller);this.cancelTeleport();return;}
+  this.controllerRay(controller);
+  if(this.xrInputSuspended||this.blocked||this.loading||this.status||this.menuOpen||this.collisionMovementBlocked||this.hitUI(controller)){this.hideTeleport();return;}
+  const origin=this.ray.ray.origin,direction=this.ray.ray.direction,unit=this.xrUnit,voxels=this.voxels;
+  const headHeight=this.trackedHeadPosition().y-this.rig.position.y;
+  if(this.mode==='explore'){
+   if(!voxels){this.hideTeleport();return;}
+   const arc=walkTeleportArc(voxels,origin,direction,this.walkCapsule(false),unit);
+   // the tracked head may stand taller than the walking capsule
+   const valid=arc.valid&&sphereFits(voxels,arc.target.x,arc.target.y+headHeight,arc.target.z,this.xrHeadRadius);
+   this.showTeleport(arc.points,arc.count,arc.hit?(valid?arc.target:arc.surface):undefined,valid);
+   this.teleportPoint=valid?new THREE.Vector3(arc.target.x,arc.target.y,arc.target.z):undefined;this.teleportHead=undefined;
+   return;
   }
-  const aim=this.teleportAim!;
-  // Drone movement owns a camera sphere, not a standing walking capsule. The
-  // anchor still represents the feet plane, preserving tracked height/offset.
-  if(this.clearXRFeetPosition(point,this.flyRadius)){aim.state='ready';aim.landing=point.clone();aim.retryAt=Infinity;this.showTeleport(point,'ready');return;}
-  this.teleportPoint=undefined;aim.landing=undefined;
-  if(paged.probeHeadMotion(head,head,this.flyRadius)==='blocked'){this.cancelTeleportQuery();aim.state='invalid';aim.retryAt=Infinity;this.showTeleport(point,'invalid');return;}
-  if(aim.state==='ready'||aim.state==='invalid'&&aim.retryAt===Infinity)aim.retryAt=0;
-  if(aim.state!=='invalid'||performance.now()>=aim.retryAt)aim.state='pending';this.showTeleport(point,aim.state==='invalid'?'invalid':'pending');
-  if(this.teleportQuery||performance.now()<aim.retryAt)return;
-  aim.origin.copy(ray.origin);aim.direction.copy(ray.direction);aim.point!.copy(point);aim.head!.copy(head);
-  const query={id:++this.teleportRequest,controller,abort:new AbortController()},generation=this.generation;this.teleportQuery=query;
-  const current=()=>!this.dead&&!query.abort.signal.aborted&&this.teleportQuery===query&&query.id===this.teleportRequest&&generation===this.generation&&this.teleportController===controller&&this.pagedCollider===paged&&this.mode==='fly'&&this.teleportAim===aim;
-  this.focusCollision(paged);void(async()=>{let lease:{release():void}|undefined;
-   try{
-    // A scaled or crouching headset may be far above the picked surface. Load
-    // the actual camera destination instead of an unrelated torso-sized box.
-    lease=await paged.prepare(head,4,{signal:query.abort.signal});if(!current())return;
-    this.focusCollision(paged);this.teleportLease?.release();this.teleportLease=lease;lease=undefined;
-    const clear=this.clearXRFeetPosition(point,this.flyRadius),known=paged.probeHeadMotion(head,head,this.flyRadius);
-    aim.landing=clear?point.clone():undefined;aim.state=clear?'ready':known==='unknown'?'pending':'invalid';aim.retryAt=clear||known==='blocked'?Infinity:performance.now()+3000;
-   }catch(error){if(current()){aim.state='pending';aim.retryAt=performance.now()+3000;this.report('Nearby navigation data: '+String(error),true,'navigation');}}
-   finally{
-    this.focusCollision(paged);lease?.release();const refresh=current();if(this.teleportQuery===query)this.teleportQuery=undefined;
-    if(refresh){this.teleportPoint=undefined;this.teleportRing.visible=false;
-     if(controller.visible&&!this.xrInputSuspended&&!this.blocked&&!this.loading&&!this.status&&!this.menuOpen&&!this.collisionMovementBlocked){
-      this.controllerRay(controller);const live=this.ray.ray,unchanged=aim.origin.distanceToSquared(live.origin)<=1e-12&&aim.direction.distanceToSquared(live.direction)<=1e-16&&head.distanceToSquared(this.droneTeleportHead(point))<=1e-12;
-      if(unchanged&&live.direction.y<=-.06&&!this.hitUI(controller)){const clear=this.clearXRFeetPosition(point,this.flyRadius);this.showTeleport(point,clear?'ready':aim.state==='invalid'?'invalid':'pending');}
-     }
-    }
-   }
-  })();
- }
- private updatePagedTeleport(controller:THREE.XRTargetRaySpace,paged:PagedCollider,ray:THREE.Ray){
-  // Rapier closes cold page seams for movement. Aim against the authoritative
-  // streamed boundary instead, so its temporary cap cannot hide a distant floor.
-  // Ignore normal hand tremor while a cold page loads. Larger aim changes create
-  // a new request identity, so a late floor can never replace a deliberate aim.
-  const previous=this.teleportAim;
-  // Retain a verified landing through small release tremor only when the new
-  // controller ray still has a clear, known path. Proximity alone could keep
-  // a green destination behind a newly aimed post or wall.
-  const nearLanding=previous?.state==='ready'&&previous.point&&previous.origin.distanceToSquared(ray.origin)<=.01&&previous.direction.dot(ray.direction)>=Math.cos(Math.PI/90)&&ray.distanceSqToPoint(previous.point)<=.04;
-  const beforeSurface=nearLanding?ray.at(Math.max(0,ray.direction.dot(previous!.point!.clone().sub(ray.origin))-.03),new THREE.Vector3()):undefined;
-  // An unchanged ray was already checked against every crossed page. A thin
-  // pointer can graze a wall that a 3 mm retention capsule cannot fit beside;
-  // do not discard its verified hit merely because that thicker probe fails.
-  const sameRay=!!previous&&previous.origin.distanceToSquared(ray.origin)<=1e-12&&previous.direction.distanceToSquared(ray.direction)<=1e-16;
-  const steadyLanding=!!beforeSurface&&(sameRay||paged.probeHeadMotion(ray.origin,beforeSurface,.003)==='clear');
-  if(!previous||(previous.state==='ready'?!steadyLanding:previous.origin.distanceToSquared(ray.origin)>.0025||previous.direction.dot(ray.direction)<Math.cos(Math.PI/240))){this.cancelTeleportQuery();this.teleportAim={origin:ray.origin.clone(),direction:ray.direction.clone(),state:'pending',retryAt:0};}const aim=this.teleportAim!;
-  if(aim.point){const valid=aim.state==='ready'&&!!aim.landing&&this.validTeleportLanding(aim.landing);this.showTeleport(valid?aim.landing!:aim.point,valid?'ready':aim.state==='pending'?'pending':'invalid');}
-  else if(aim.state==='pending'){
-   // The current feet plane is only a neutral aiming cue while the real ray
-   // crosses cold pages. It never grants a selectable or assumed floor.
-   const feetY=this.body?this.body.translation().y-(this.crouched?.57:.87):this.rig.position.y,distance=(feetY-ray.origin.y)/ray.direction.y;
-   if(distance>0&&distance<=25)this.showTeleport(ray.at(distance,new THREE.Vector3()),'pending');
+  if(voxels){
+   const arc=flyTeleportArc(voxels,origin,direction,{radius:this.flyRadius,height:headHeight},unit);
+   this.showTeleport(arc.points,arc.count,arc.hit?arc.surface:undefined,arc.valid);
+   this.teleportHead=arc.valid?new THREE.Vector3(arc.target.x,arc.target.y,arc.target.z):undefined;this.teleportPoint=undefined;
+   return;
   }
-  if(this.teleportQuery||performance.now()<aim.retryAt)return;
-  const query={id:++this.teleportRequest,controller,abort:new AbortController()};this.teleportQuery=query;const generation=this.generation,current=()=>!this.dead&&!query.abort.signal.aborted&&this.teleportQuery===query&&query.id===this.teleportRequest&&generation===this.generation&&this.teleportController===controller&&this.pagedCollider===paged&&this.mode==='explore'&&this.teleportAim===aim;
-  this.focusCollision(paged);void(async()=>{let lease:{release():void}|undefined;
-   try{const hit=await paged.raycast(ray,current,{maxDistance:25,retryDelay:3000,signal:query.abort.signal});if(!current())return;aim.retryAt=Infinity;if(!hit){aim.state='invalid';return;}aim.point=hit.point;aim.state='pending';this.showTeleport(hit.point,'pending');lease=await paged.prepare(hit.point,4,{signal:query.abort.signal});if(!current())return;this.focusCollision(paged);this.teleportLease?.release();this.teleportLease=lease;lease=undefined;
-    const tolerance=Math.max(.25,this.stepHeight,paged.manifest.detail*paged.group.getWorldScale(new THREE.Vector3()).x+.05),feet=this.world&&teleportWalkingFeet(this.world,hit.point,hit.normal,this.capsule,p=>this.validWalkingPlacement(p),tolerance,.6);
-    aim.landing=feet?v([feet.x,feet.y,feet.z]):undefined;aim.state=aim.landing?'ready':'invalid';if(!feet)aim.retryAt=performance.now()+3000;
-   }catch(error){if(current()){aim.state='pending';aim.landing=undefined;aim.retryAt=performance.now()+3000;this.report('Nearby navigation data: '+String(error),true,'navigation');}}
-   finally{this.focusCollision(paged);lease?.release();const refresh=current();if(this.teleportQuery===query)this.teleportQuery=undefined;
-    // Publish this request's result. Re-running the query here can form an
-    // unbounded resolved-promise loop and prevent XR frames and trigger release
-    // from running. New controller poses are checked by the next XR frame.
-    if(refresh){this.teleportPoint=undefined;this.teleportRing.visible=false;
-     if(controller.visible&&!this.xrInputSuspended&&!this.blocked&&!this.loading&&!this.status&&!this.collisionMovementBlocked&&!this.menuOpen){
-      this.controllerRay(controller);const ray=this.ray.ray,unchanged=aim.origin.distanceToSquared(ray.origin)<=1e-12&&aim.direction.distanceToSquared(ray.direction)<=1e-16;
-      if(unchanged&&aim.point&&ray.direction.y<=-.06&&!this.hitUI(controller)){const valid=aim.state==='ready'&&!!aim.landing&&this.validTeleportLanding(aim.landing);this.showTeleport(valid?aim.landing!:aim.point,valid?'ready':aim.state==='pending'?'pending':'invalid');}
-     }
-    }
-   }
-  })();
+  // Free fly in a scene without collision: the splats are the only surface there is. Their
+  // ray test visits every pick point, so the arc is tested in longer chords, a few times a
+  // second, and what it found is kept in between.
+  const mesh=this.mesh;if(!mesh){this.hideTeleport();return;}
+  if(time-this.aimTime<60&&this.teleportLine.visible)return;
+  this.aimTime=time;
+  const from=origin.clone(),aim=direction.clone(),ray=this.ray;
+  const arc=traceTeleportArc((start,along,length)=>{ray.ray.origin.set(start.x,start.y,start.z);ray.ray.direction.set(along.x,along.y,along.z);ray.near=0;ray.far=length;return ray.intersectObject(mesh)[0]?.point;},from,aim,unit,SPLAT_ARC_STRIDE);
+  this.controllerRay(controller);
+  this.showTeleport(arc.points,arc.count,arc.hit||undefined,!!arc.hit);
+  // as if standing on the spot, at the height the head is tracked at
+  this.teleportHead=arc.hit?new THREE.Vector3(arc.hit.x,arc.hit.y+headHeight,arc.hit.z):undefined;this.teleportPoint=undefined;
  }
- private cancelTeleportQuery(){const query=this.teleportQuery;this.teleportQuery=undefined;query?.abort.abort();}
- private cancelTeleport(){++this.teleportRequest;this.cancelTeleportQuery();this.teleportAim=undefined;this.teleportController=undefined;this.teleportPoint=undefined;this.teleportRing.visible=false;this.focusCollision();this.teleportLease?.release();this.teleportLease=undefined;}
+ /** Draw the arc and, where it met a surface, the ring: green where the visitor can go, red where not. */
+ private showTeleport(points:Float32Array,count:number,ring:Point3|undefined,valid:boolean){
+  const line=this.teleportLine,position=line.geometry.getAttribute('position') as THREE.BufferAttribute,colour=valid?TELEPORT_VALID:TELEPORT_INVALID,unit=this.xrUnit;
+  (position.array as Float32Array).set(points.subarray(0,count*3));position.needsUpdate=true;line.geometry.setDrawRange(0,count);
+  (line.material as THREE.LineBasicMaterial).color.set(colour);line.visible=count>1;
+  this.teleportRing.visible=!!ring;
+  if(ring){this.teleportRing.position.set(ring.x,ring.y+.04*unit,ring.z);this.teleportRing.scale.setScalar(unit);(this.teleportRing.material as THREE.MeshBasicMaterial).color.set(colour);}
+ }
+ private hideTeleport(){this.teleportPoint=undefined;this.teleportHead=undefined;this.teleportRing.visible=false;this.teleportLine.visible=false;}
+ private cancelTeleport(){this.teleportController=undefined;this.hideTeleport();}
  private setXRSessionIssue(issue:XRSessionIssue|null){
   if(this.dead||issue===this.currentXRSessionIssue)return;
   this.currentXRSessionIssue=issue;
@@ -1186,13 +1257,13 @@ export class TourRuntime {
   for(const controller of this.controllers){
    const line=controller.userData.rayLine as THREE.Line,tip=controller.userData.tip as THREE.Mesh;
    if(!this.canPointXR(controller)){line.visible=false;tip.visible=false;this.held.delete(controller);if(this.teleportController===controller)this.cancelTeleport();continue;}
-   line.visible=true;line.position.copy(controller.getWorldPosition(new THREE.Vector3()));line.quaternion.copy(controller.getWorldQuaternion(new THREE.Quaternion()));
+   /* the arc stands in for the pointer while it is shown */line.visible=controller!==this.teleportController||!this.teleportLine.visible;line.position.copy(controller.getWorldPosition(new THREE.Vector3()));line.quaternion.copy(controller.getWorldQuaternion(new THREE.Quaternion()));
    this.controllerRay(controller);const target=this.hitUI(controller),hit=target?this.ray.intersectObject(target,false)[0]:undefined;
    tip.visible=!!hit;if(hit){tip.position.copy(hit.point);tip.scale.setScalar(Math.max(.6*this.xrUnit,hit.distance*.45));}
    line.scale.z=(hit?.distance||3*this.xrUnit)/12;
    (line.material as THREE.LineBasicMaterial).color.set(target?.userData.action||target?.userData.hotspot?'#80b7d4':'#bdcbd1');hover=target||hover;
   }
-  this.highlight(hover);if(this.teleportController&&time-this.aimTime>60){this.aimTime=time;this.updateTeleport();}
+  this.highlight(hover);if(this.teleportController)this.updateTeleport(time);
  }
  private updateXRContentScroll(dt:number){
   if(!this.currentPage||this.loading||!this.hud.visible||!this.xrContent.extent)return;
@@ -1214,22 +1285,18 @@ export class TourRuntime {
   session.addEventListener('visibilitychange',reset);session.addEventListener('end',cleanup,{once:true});space?.addEventListener('reset',reset);this.headSafetyTrackingCleanup=cleanup;
  }
  private headFadeOpacity(position:THREE.Vector3){
+  const voxels=this.voxels;if(!voxels)return 0;
   const rig=this.rig;rig.updateWorldMatrix(true,false);
-  // A tracked-head sweep belongs to the current rig, never the historical
-  // world-space chord of a Drone/Walk route, turn, teleport or relocation.
-  const from=this.lastSafeHead?.clone().applyMatrix4(rig.matrixWorld)||position,radius=this.xrHeadRadius;
-  let blocked=false;
-  if(this.pagedCollider){
-   // Unknown pages block locomotion, but are not proof of head penetration.
-   // The resident voxel probe excludes synthetic caps at streaming frontiers.
-   blocked=this.pagedCollider.probeHeadMotion(from,position,radius)==='blocked';
-  }else if(this.world&&this.capsule){
-   const ball=new RAPIER.Ball(radius),rotation={x:0,y:0,z:0,w:1},delta=position.clone().sub(from);
-   blocked=!!this.world.intersectionWithShape(position,rotation,ball,undefined,undefined,this.capsule);
-   if(!blocked&&delta.lengthSq()>1e-8)blocked=!!this.world.castShape(from,rotation,delta,ball,0,1,true,undefined,undefined,this.capsule);
+  // The head inside geometry (or outside the collision area, which is solid) blacks the view out.
+  let blocked=!sphereFits(voxels,position.x,position.y,position.z,this.xrHeadRadius);
+  // A head that has passed right through a thin surface is clear again but on the wrong side.
+  // The sweep belongs to the current rig, never the historical world-space chord of a route,
+  // turn, teleport or relocation: those forget the last safe position.
+  if(!blocked&&this.lastSafeHead){
+   const from=this.lastSafeHead.clone().applyMatrix4(rig.matrixWorld),delta=position.clone().sub(from),length=delta.length();
+   if(length>1e-4)blocked=!!voxels.queryRay(from.x,from.y,from.z,delta.x/length,delta.y/length,delta.z/length,length);
   }
-  // Retain a real physical crossing until the visitor retreats. Clear/unknown
-  // samples can become a fresh anchor without pinning old streaming coverage.
+  // Retain a real physical crossing until the visitor retreats.
   if(!blocked)this.lastSafeHead=rig.worldToLocal(position.clone());return blocked?.95:0;
  }
  private frame(time:number,xrFrame?:XRFrame){
@@ -1238,7 +1305,7 @@ export class TourRuntime {
   if(!Number.isFinite(time)){this.interruptFrameObservation();return;}
   if(this.homeVisible&&!this.renderer.xr.isPresenting){this.last=time;return;}
   const sampleMs=time-this.last;
-  const dt=Math.min(.05,(time-this.last)/1000||.016);this.frameMs=this.frameMs*.9+Math.max(1,time-this.last)*.1;this.last=time;const xr=this.renderer.xr.isPresenting,suspended=this.xrInputSuspended;if(suspended){this.resetHeadSafety();this.walkMotion.reset();this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;this.held.clear();this.routes.cancel();this.stopFlight();this.cancelTeleport();}
+  const dt=Math.min(.05,(time-this.last)/1000||.016);this.frameMs=this.frameMs*.9+Math.max(1,time-this.last)*.1;this.last=time;const xr=this.renderer.xr.isPresenting,suspended=this.xrInputSuspended;if(suspended){this.resetHeadSafety();this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;this.held.clear();this.routes.cancel();this.stopFlight();this.cancelTeleport();}
   if(xr&&xrFrame){
    const space=this.renderer.xr.getReferenceSpace();
    const pose=space?xrFrame.getViewerPose(space):null;
@@ -1246,7 +1313,7 @@ export class TourRuntime {
     this.comfortShield.reset();
     this.suspendXRSticks();
     this.interruptFrameObservation();
-    this.resetHeadSafety();this.walkMotion.reset();this.held.clear();if(this.teleportController)this.cancelTeleport();
+    this.resetHeadSafety();this.held.clear();if(this.teleportController)this.cancelTeleport();
     this.fade.visible=false;(this.fade.material as THREE.MeshBasicMaterial).opacity=0;
     return;
    }
@@ -1271,7 +1338,6 @@ export class TourRuntime {
   }
   const activeSticks=xr&&!suspended?this.activeXRSticks():[];
   this.syncXRScale();this.rig.updateMatrixWorld(true);if(xr){this.renderer.xr.updateCamera(this.camera);const views=this.renderer.xr.getCamera();if(views.isArrayCamera)rigidXRViews(views);}const cam=this.camera;
-  this.syncCollisionActivity();if(this.pagedCollider&&(this.editing||this.mode!=='jumps')){this.pagedCollider.update(this.trackedHeadPosition(),time,this.mode==='explore'?this.body?.translation():undefined);if(this.fallbackNavigationDirty&&!this.pagedNavigationAligned&&!this.routes.preparing){this.fallbackNavigationDirty=false;this.routes.build(this.pagedCollider.navigationParts(),{stepHeight:this.stepHeight,preserveRoute:true});}}
   const measureComfortMotion=xr&&this.xrComfortShield&&dt>0;
   let x=this.touch.x,z=this.touch.y,y=this.touchLift,turn=0,comfortSpeed=0,comfortAngularSpeed=0;
   if(!suspended&&!this.blocked&&!this.firstDisplay&&!this.loading&&!this.preparingMode&&!this.collisionMovementBlocked&&!this.gizmo.dragging&&!(xr&&this.menuOpen)){
@@ -1295,17 +1361,63 @@ export class TourRuntime {
     const forward=new THREE.Vector3(0,0,-1).applyQuaternion(orientation),right=new THREE.Vector3(1,0,0).applyQuaternion(orientation);
     // Walking and headset locomotion stay level; desktop flight follows the view.
     if(this.mode==='explore'||xr){forward.y=0;right.y=0;forward.normalize();right.normalize();}
-    const move=right.multiplyScalar(x).addScaledVector(forward,-z).add(new THREE.Vector3(0,y,0));if(move.length()>1)move.normalize();move.multiplyScalar(this.speed*dt*(this.mode==='explore'&&this.crouched?.55:1)).add(this.pointerMove);
-    let routeDistance:number|undefined;if(this.mode==='explore'&&!manual&&this.body){const p=this.body.translation(),toward=this.routes.direction(p);if(toward){if(!xr&&this.routes.followView)this.rig.rotation.y=pathYaw(this.rig.rotation.y,toward.x,toward.z,dt);const distance=toward.length(),walkingSpeed=this.speed*(this.crouched?.55:1),arrivalSpeed=Math.sqrt(2*Math.max(1,this.speed)*6*Math.max(0,distance-.08));routeDistance=distance;move.copy(toward.normalize().multiplyScalar(Math.min(distance,Math.min(walkingSpeed,arrivalSpeed)*dt)));}}
-    if((manual||move.lengthSq()>.000001)&&this.currentViewpoint){if(xr){const previous=this.currentViewpoint;this.setMode(this.mode,true,false,true);if(this.currentViewpoint===previous)move.set(0,0,0);}else{this.currentViewpoint='';this.onViewpoint('');}}
+    const direction=right.multiplyScalar(x).addScaledVector(forward,-z).add(new THREE.Vector3(0,y,0));if(direction.length()>1)direction.normalize();
+    const pace=this.speed*(this.mode==='explore'&&this.crouched?.55:1),move=direction.clone().multiplyScalar(pace*dt).add(this.pointerMove);
+    // A route is followed only while the visitor does not steer.
+    let routeVelocity:THREE.Vector3|undefined;
+    if(this.mode==='explore'&&!manual){
+     const feet=this.walker.position,toward=this.routes.direction(feet);
+     if(toward){
+      if(!xr&&this.routes.followView)this.rig.rotation.y=pathYaw(this.rig.rotation.y,toward.x,toward.z,dt);
+      // full pace along the route, easing off over its last stretch so as to stop on the spot
+      const ahead=this.routes.remaining(feet),arrival=Math.sqrt(2*Math.max(1,this.speed)*6*Math.max(0,ahead-.08));
+      routeVelocity=toward.normalize().multiplyScalar(Math.min(pace,arrival));
+     }
+    }
+    if((manual||routeVelocity||move.lengthSq()>.000001)&&this.currentViewpoint){
+     // Leaving a viewpoint in a headset places the visitor for the mode first, which also ends any route.
+     if(xr){const previous=this.currentViewpoint;this.setMode(this.mode,true,false,true);routeVelocity=undefined;if(this.currentViewpoint===previous){move.set(0,0,0);direction.set(0,0,0);}}
+     else{this.currentViewpoint='';this.onViewpoint('');}
+    }
     // Start after any viewpoint relocation or scale adjustment, and use actual rig motion after collision.
     if(measureComfortMotion)this.comfortPosition.copy(this.rig.position);
-    if(this.mode!=='explore'){const eye=this.trackedHeadPosition(),delta=this.world&&this.mode==='fly'&&(!this.pagedCollider||!this.editing)?flyMovement(this.world,eye,move,this.capsule,this.flyRadius):move;if(this.editing||!this.pagedCollider||this.pagedCollider.allowsMotion(eye,eye.clone().add(new THREE.Vector3(delta.x,delta.y,delta.z)),this.flyRadius,xr&&this.mode==='fly'))this.rig.position.add(new THREE.Vector3(delta.x,delta.y,delta.z));}
-    else if(this.world&&this.character&&this.capsule&&this.body){const horizontal=this.walkMotion.step(move.x/dt,move.z/dt,dt,this.speed);move.x=horizontal.x;move.z=horizontal.z;if(this.pagedCollider){const limit=this.speed*dt*(this.crouched?.55:1),length=Math.hypot(move.x,move.z);if(length>limit){move.x*=limit/length;move.z*=limit/length;this.walkMotion.x=move.x/dt;this.walkMotion.z=move.z/dt;}}if(routeDistance!==undefined&&Math.hypot(move.x,move.z)>routeDistance){const factor=routeDistance/Math.hypot(move.x,move.z);move.x*=factor;move.z*=factor;this.walkMotion.x=move.x/dt;this.walkMotion.z=move.z/dt;}const old={...this.body.translation()},headOrigin=xr?this.trackedHeadPosition():undefined,d=this.walking.step(this.world,this.character,this.capsule,this.body,{x:move.x,z:move.z,dt,jump:this.jumpRequested,stepHeight:this.stepHeight,allows:(from:any,to:any)=>this.allowedWalkingPosition(to,this.crouched)&&(!this.pagedCollider||this.pagedCollider.allowsWalkingMotion(from,to,this.crouched?.3:.6,.24))&&(!headOrigin||this.allowedWalkingHeadMotion(headOrigin,old,from,to))});this.jumpRequested=false;if(d.blocked)this.walkMotion.reset();for(const normal of d.collisions)this.walkMotion.collision(normal);const next=this.body.translation();this.rig.position.x+=next.x-old.x;this.rig.position.z+=next.z-old.z;if(xr){this.rig.position.y+=next.y-old.y;this.walkCamera.reset();}else{const target=next.y+this.viewHeight-(this.crouched?1.17:.87);if(this.walkCamera.y===undefined)this.walkCamera.reset(this.rig.position.y);let eyeY=this.walkCamera.update(target,dt,{smooth:d.terrain||d.grounded&&!this.walking.jumping});if(eyeY!==target){const physical={x:this.rig.position.x,y:target,z:this.rig.position.z},delta=eyeY-target,hit=this.world.castShape(physical,{x:0,y:0,z:0,w:1},{x:0,y:delta,z:0},new RAPIER.Ball(.095),.005,1,true,undefined,undefined,this.capsule);if(hit)eyeY=target+delta*Math.max(0,hit.time_of_impact-.002);if(this.pagedCollider&&!this.pagedCollider.allowsMotion(physical,{...physical,y:eyeY},.095)){let low=0,high=1;for(let i=0;i<8;i++){const mid=(low+high)/2;if(this.pagedCollider.allowsMotion(physical,{...physical,y:target+(eyeY-target)*mid},.095))low=mid;else high=mid;}eyeY=target+(eyeY-target)*low;}this.walkCamera.reset(eyeY);}this.rig.position.y=eyeY;}if(this.routes.points.length&&Math.hypot(move.x,move.z)>.001&&Math.hypot(next.x-old.x,next.z-old.z)<.0005)this.routeStall+=dt;else this.routeStall=0;if(this.routeStall>2){this.routes.cancel();}if(next.y<-200&&this.active)this.setMode('explore',true);}
+    if(this.mode!=='explore'){
+     // Free fly stops at collision for a visitor. An author flies anywhere, to work on places outside the collision area.
+     const voxels=this.mode==='fly'&&!this.editing?this.voxels:undefined;
+     if(voxels&&move.lengthSq()>0){
+      // The sphere is the camera, wherever head tracking has it this frame.
+      const eye=this.trackedHeadPosition(),flyer=this.flyer;
+      if(flyer.collision!==voxels)flyer.collision=voxels;
+      flyer.radius=this.flyRadius;flyer.teleport(eye.x,eye.y,eye.z);
+      const reached=flyer.move(move.x,move.y,move.z);
+      this.rig.position.x+=reached.x-eye.x;this.rig.position.y+=reached.y-eye.y;this.rig.position.z+=reached.z-eye.z;
+     }else this.rig.position.add(move);
+    }else{
+     const walker=this.walker,nudge=this.walkNudge;
+     // The walker takes a velocity. Keys and sticks give one; a wheel notch or a drag asks for a
+     // displacement, which is handed over as velocity over about a third of a second.
+     nudge.x+=this.pointerMove.x;nudge.y+=this.pointerMove.z;
+     const rate=Math.min(1/dt,WALK_NUDGE_RATE);
+     let wantX=direction.x*pace+nudge.x*rate,wantZ=direction.z*pace+nudge.y*rate;
+     nudge.multiplyScalar(1-rate*dt);if(nudge.lengthSq()<1e-8)nudge.set(0,0);
+     if(routeVelocity){wantX=routeVelocity.x;wantZ=routeVelocity.z;}
+     const fromX=walker.position.x,fromY=walker.position.y,fromZ=walker.position.z;
+     walker.update(dt,{moveX:wantX,moveZ:wantZ,jump:this.jumpRequested});this.jumpRequested=false;
+     const feet=walker.position,stepX=feet.x-fromX,stepZ=feet.z-fromZ;
+     this.rig.position.x+=stepX;this.rig.position.z+=stepZ;
+     // On the desktop the eye rides the walker, whose spring already evens out steps and rough
+     // floor. In a headset the rig's floor follows the feet and the head is where it is tracked.
+     if(xr)this.rig.position.y+=feet.y-fromY;else this.rig.position.y=feet.y+this.walkEyeHeight;
+     // A route that makes no headway for two seconds is given up.
+     if(this.routes.active&&Math.hypot(wantX,wantZ)>.1&&Math.hypot(stepX,stepZ)<.03*dt)this.routeStall+=dt;else this.routeStall=0;
+     if(this.routeStall>2)this.routes.cancel();
+     // Below the collision area there is nothing to land on: start again from the walking start.
+     if(!this.editing&&this.voxels&&feet.y<this.voxels.gridMinY-2&&this.active)this.setMode('explore',true);
+    }
     if(measureComfortMotion)comfortSpeed=this.comfortTranslationSpeed(dt);
    }
   }
-  if(this.mode!=='explore'||this.blocked||this.collisionMovementBlocked||this.gizmo.dragging||this.status||this.flight||xr&&this.menuOpen)this.walkMotion.reset();
+  if(this.mode!=='explore'||this.blocked||this.collisionMovementBlocked||this.gizmo.dragging||this.status||this.flight||xr&&this.menuOpen)this.haltWalker();
   if(document.pointerLockElement===this.renderer.domElement&&(this.blocked||this.editing||xr||this.mode==='jumps'))document.exitPointerLock();this.pointerMove.set(0,0,0);
   if(this.flight&&!this.blocked&&!this.collisionMovementBlocked){
    const f=this.flight,t=THREE.MathUtils.clamp((time-f.start)/f.duration,0,1),ease=t*t*(3-2*t);
@@ -1316,7 +1428,7 @@ export class TourRuntime {
     comfortAngularSpeed=Math.max(comfortAngularSpeed,this.comfortRotation.angleTo(this.rig.quaternion)/dt);
    }
    if(!xr)this.camera.rotation.x=THREE.MathUtils.lerp(f.pitch,f.targetPitch,ease);
-   if(t===1){this.flight=undefined;this.lastSafeHead=undefined;const eye=this.camera.getWorldPosition(new THREE.Vector3());if(this.body)this.body.setTranslation({x:eye.x,y:eye.y-.85,z:eye.z},true);}
+   if(t===1){this.flight=undefined;this.lastSafeHead=undefined;this.syncWalker();}
   }
   this.scene.updateMatrixWorld(true);if(xr){this.renderer.xr.updateCamera(this.camera);const views=this.renderer.xr.getCamera();if(views.isArrayCamera)rigidXRViews(views);}if(document.pointerLockElement===this.renderer.domElement){this.ray.setFromCamera(new THREE.Vector2(),this.camera);this.highlight(this.hitUI());}const cameraPosition=cam.getWorldPosition(new THREE.Vector3()),cameraRotation=cam.getWorldQuaternion(new THREE.Quaternion());
   if(xr){
@@ -1332,12 +1444,12 @@ export class TourRuntime {
   else{this.wristDock.visible=false;for(const controller of this.controllers){(controller.userData.rayLine as THREE.Line).visible=false;(controller.userData.tip as THREE.Mesh).visible=false;}}
   if(this.descriptionLabel){this.descriptionLabel.visible=xr&&!!this.currentViewpoint&&!this.menuOpen;this.descriptionLabel.position.copy(cameraPosition).add(new THREE.Vector3(0,-.65,-2).multiplyScalar(this.xrUnit).applyQuaternion(cameraRotation));this.descriptionLabel.quaternion.copy(cameraRotation);this.descriptionLabel.scale.setScalar(this.xrUnit);}
   let opacity=performance.now()<this.fadeUntil?.95:0;
-  if(xr&&!suspended&&!this.flight&&(this.mode==='explore'||this.mode==='fly')&&this.world&&this.capsule)opacity=Math.max(opacity,this.headFadeOpacity(this.trackedHeadPosition()));else this.resetHeadSafety();
+  if(xr&&!suspended&&!this.flight&&(this.mode==='explore'||this.mode==='fly')&&this.voxels)opacity=Math.max(opacity,this.headFadeOpacity(this.trackedHeadPosition()));else this.resetHeadSafety();
   this.fade.position.copy(xr?this.trackedHeadPosition():cameraPosition).add(cam.getWorldDirection(new THREE.Vector3()).multiplyScalar(.2*(xr?this.xrUnit:1)));this.fade.quaternion.copy(cameraRotation);(this.fade.material as THREE.MeshBasicMaterial).opacity=opacity;this.fade.visible=opacity>0;
   if(!xr||!this.xrComfortShield||suspended||this.blocked||this.loading||this.status||this.preparingMode||this.collisionMovementBlocked||this.menuOpen||this.currentPage||this.teleportController||opacity)this.comfortShield.reset();
   else this.comfortShield.update(comfortSpeed,comfortAngularSpeed,dt);
   if(this.readingShade.visible){this.readingShade.position.copy(this.fade.position);this.readingShade.quaternion.copy(cameraRotation);this.readingShade.scale.setScalar(this.xrUnit);}
-  this.pagedCollider?.updateOverview(cam,this.host.clientHeight);
+  this.collisionView.update(cameraPosition);this.routes.update();
   const canRefine=!this.editing&&this.mesh&&this.canObserveScene(suspended)
    &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
    ?this.mesh:undefined;
@@ -1369,5 +1481,5 @@ export class TourRuntime {
   scene.add(overlay);
   try{draw();}finally{scene.remove(overlay);}
  }
- dispose(){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.viewGeometry.clear();this.dead=true;++this.generation;this.renderer.setAnimationLoop(null);this.clearScene();this.routes.dispose();for(const child of [...this.overlay.children])releaseUI(child);this.gizmo.dispose();this.observers.disconnect();this.cleanup.forEach(f=>f());for(const c of [...this.hud.children])release(c);this.backend.dispose();this.renderer.domElement.remove();}
+ dispose(){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.viewGeometry.clear();this.dead=true;++this.generation;this.renderer.setAnimationLoop(null);this.clearScene();this.routes.dispose();this.collisionView.dispose();for(const child of [...this.overlay.children])releaseUI(child);this.gizmo.dispose();this.observers.disconnect();this.cleanup.forEach(f=>f());for(const c of [...this.hud.children])release(c);this.backend.dispose();this.renderer.domElement.remove();}
 }

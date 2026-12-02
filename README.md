@@ -73,7 +73,7 @@ Generation runs on the graphics card (WebGPU) and needs a SOG scene. Walkable sp
 
 ## Paged collision
 
-**Scene → Navigation & starts → Walking step height** sets the maximum climb in world meters, independent of the scene's scale. The default is **0.5334 m** (1.75 ft); choose **0** to disable automatic steps. Coarse voxel steps use checked rise-then-forward capsule motion while keeping the requested walking speed. Ceilings, obstructed landings and unprepared collision remain blocked.
+**Scene → Navigation & starts → Walking step height** sets the maximum climb in world meters, independent of the scene's scale. The default is **0.3 m**, and the range is 0.1 to 0.5 m: the walking capsule is held that far above the floor, so anything lower passes under it and anything taller is an obstacle. A value outside the range saved by an earlier version is brought into it.
 
 Walking uses one motor for gravity, jumping, support, steps and landing. Rapier supplies collision/sliding without a second autostep or ground-snap controller. Ground support checks the full rounded footprint at edges, and step probes use the actual contact rather than skipping past narrow voxels. Accepted contacts drive acceleration; a step that clears an obstacle does not inherit its stale wall response.
 

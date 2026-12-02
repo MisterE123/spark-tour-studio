@@ -68,6 +68,8 @@ test('detail priority follows scene and viewpoint overrides in both a browser wi
  assert.equal(radixRenderSettings(tour,.5).viewPriority,true);
  assert.equal(radixRenderSettings({...tour,adaptiveDetail:false}).viewPriority,false,'automatic follows distance with a fixed budget');
  assert.equal(radixRenderSettings(tour,.5,true).viewPriority,false,'automatic headset detail does not follow the head');
+ const unmeasured=radixRenderSettings(tour,.5,true,false);
+ assert.equal(unmeasured.viewPriority,true,'without measured visibility the head is the only guide');assert.deepEqual(unmeasured.coverage,{mode:'guarded-view'});
  const scene={performance:{radix:{lodSelection:'distance'}}};
  const view={performance:{radix:{lodSelection:'view'}}};
  const effective=viewpointPerformanceSettings(tour,scene,view);

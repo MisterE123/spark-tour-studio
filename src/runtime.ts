@@ -595,7 +595,7 @@ export class TourRuntime {
  private syncAdaptiveSettings(immersive=this.renderer.xr.isPresenting,settingsChanged=false){
   const scale=this.adaptiveDetail.scale;
   if(settingsChanged||scale!==this.appliedAdaptiveScale){
-   const settings=radixRenderSettings(this.performanceSettings,scale,immersive);
+   const settings=radixRenderSettings(this.performanceSettings,scale,immersive,this.backend.stats.backend==='webgpu');
    if(settings.coverage.mode!=='guarded-view')this.discountXrEntryRear=false;
    const preferNearbySurfaces=immersive&&(this.mode==='fly'||this.mode==='explore');
    this.backend.applySettings({...settings,discountXrEntryRear:this.discountXrEntryRear,preferNearbySurfaces});
@@ -637,14 +637,15 @@ export class TourRuntime {
   const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!this.colliderLoading&&(xr||!this.menuOpen&&!this.currentPage);
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
-  // A headset keeps the budget it enters with. Below it, cutting splats
-  // gives up the look of full detail for a few frames per second, because a
-  // headset frame is mostly spent on the surfaces still in view.
-  const minimumScale=xr?Math.min(1,Math.max(coverage/this.adaptiveBaseBudget,radixAdaptiveXrEntryScale(this.performanceSettings))):0;
-  // Coverage alone shows every region at its coarsest level. The reserve
-  // above it is what brings the nearest regions to full detail.
+  const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
+  // Coverage alone shows every region at its coarsest level; what lies above
+  // it brings the regions in view to full detail. A headset frame is mostly
+  // spent on the surfaces in view, so cutting below the budget the headset
+  // entered with gives up that look for a few frames per second. The tuner
+  // holds the entry budget as its focus detail, which it releases only under
+  // persistently long frames.
   const focusBudget=xr&&stats.backend==='webgpu'&&coverage>0
-   ?guardedXrFocusBudget(this.adaptiveBaseBudget,coverage):0;
+   ?Math.max(guardedXrFocusBudget(this.adaptiveBaseBudget,coverage),radixAdaptiveXrEntryScale(this.performanceSettings)*this.adaptiveBaseBudget):0;
   const focusScale=Math.max(minimumScale,Math.min(1,focusBudget/this.adaptiveBaseBudget));
   // Changing the display cadence in this session must keep the eye size
   // and geometry that made that cadence sustainable.

@@ -254,7 +254,7 @@ try{
   await page.waitForFunction(()=>{
    test.tick();
    const r=test.runtime;
-   return r.backend.stats.loading===0&&r.backend.node.projected.eyes===2&&r.backend.node.encodeLinear.value===1&&r.backend.node.geometry.instanceCount>0;
+   return r.backend.stats.loading===0&&r.backend.node.projected.eyes===2&&r.backend.node.encodeLinear.value===0&&r.backend.node.geometry.instanceCount>0;
   });
   report.color=await page.evaluate(async()=>{
    const node=test.runtime.backend.node;
@@ -282,7 +282,7 @@ try{
    return {linear:node.encodeLinear.value,eyeDifferences,baselineShaderStages,candidateShaderStages,errors:test.errors};
   });
   const {linear,eyeDifferences,baselineShaderStages,candidateShaderStages}=report.color;
-  assert.equal(linear,1,'the splat draw uses the sRGB decoding branch');
+  assert.equal(linear,0,'splats are drawn into the layer with their stored display colours');
   assert.ok(baselineShaderStages.some(shader=>shader.stage==='fragment'&&shader.converts));
   assert.ok(candidateShaderStages.some(shader=>shader.stage==='vertex'&&shader.converts));
   assert.ok(candidateShaderStages.some(shader=>shader.stage==='fragment'&&!shader.converts));

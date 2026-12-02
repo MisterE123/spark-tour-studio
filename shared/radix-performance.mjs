@@ -92,22 +92,25 @@ const common=z.object({
  * @param {Record<string,unknown>|undefined} settings
  * @param {number} adaptiveScale
  * @param {boolean} immersive
+ * @param {boolean} measuredVisibility Whether the renderer can measure which surfaces are visible (native WebGPU).
  */
-export function radixRenderSettings(settings,adaptiveScale=1,immersive=false){
+export function radixRenderSettings(settings,adaptiveScale=1,immersive=false,measuredVisibility=true){
  if(!Number.isFinite(adaptiveScale)||adaptiveScale<=0||adaptiveScale>1)throw Error('Automatic detail scale must be greater than zero and at most one.');
  const {lodSelection,sortMode:policy,...specific}=radixPerformanceSettings(settings),{maxSh,...shared}=common.parse(settings||{});
  const automatic=settings?.adaptiveDetail===true;
  // A headset wearer looks around with their eyes, so detail ranked by head
  // direction withholds the finest level from anything off the head's axis.
- // Automatic headset detail keeps coarse coverage of the whole scene and
- // leaves the rest of its budget to the surfaces measured as visible.
- // Splats outside the view are projected and sorted but never drawn, which
- // is a small part of a headset frame.
- const viewPriority=lodSelection==='view'||(lodSelection===undefined&&automatic&&!immersive);
+ // Where visible surfaces can be measured, automatic headset detail keeps
+ // coarse coverage of the whole scene and leaves the rest of its budget to
+ // those surfaces. Splats outside the view are projected and sorted but
+ // never drawn, which is a small part of a headset frame. Without that
+ // measurement the head's direction is the only guide to what is in view.
+ const followsHead=lodSelection==='view'||(lodSelection===undefined&&automatic&&immersive&&!measuredVisibility);
+ const viewPriority=followsHead||(lodSelection===undefined&&automatic&&!immersive);
  /** @type {RadixCoveragePolicy} */
  let coverage={mode:'whole-scene'};
  if(automatic&&!immersive&&adaptiveScale<1)coverage={mode:'whole-scene-with-allowance',authoredBudget:specific.selectedSplatBudget};
- if(automatic&&immersive&&lodSelection==='view'&&specific.lodBehindPenalty>1)coverage={mode:'guarded-view'};
+ if(automatic&&immersive&&followsHead&&specific.lodBehindPenalty>1)coverage={mode:'guarded-view'};
  // Radix's unguarded worker order covers every direction. The eyes still
  // reproject it each XR frame while the next order is being prepared.
  const asyncXR=immersive&&policy==='xr-worker';

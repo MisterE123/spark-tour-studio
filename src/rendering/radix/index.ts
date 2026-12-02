@@ -352,12 +352,7 @@ export class RadixBackend implements SplatBackend {
   const views=view.isArrayCamera?view.cameras:[camera];
   const live=visibility?.asset instanceof RadixAsset && visibility.asset.supportsStationaryDetail &&
     this.stats.backend==='webgpu' && this.node.sortMode==='gpu' && this.settings.method==='ewa' && this.settings.maxStdDev<=SOURCE_BLOCK_MAX_STD_DEV &&
-    // Surface evidence is measured for one head pose. In a headset the head
-    // never holds one: each fresh measurement re-ranked detail, trading levels
-    // with the ranking before it, and leaves visibly flashed while walking or
-    // turning. Headset detail is ranked by distance alone, which a turn leaves
-    // unchanged.
-    !xr ? visibility.asset : undefined;
+    (!xr || views.length===2) ? visibility.asset : undefined;
   if(live)live.updateWorldMatrix(true,false);
   const cutoff=visibility?.cutoff??.9;
   if(live!==this.liveAsset || session!==this.liveSession || cutoff>this.liveCutoff || live&&!this.liveTransform.equals(live.matrixWorld)){

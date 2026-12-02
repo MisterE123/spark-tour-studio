@@ -637,7 +637,10 @@ export class TourRuntime {
   const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!this.colliderLoading&&(xr||!this.menuOpen&&!this.currentPage);
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
-  const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
+  // A headset keeps the budget it enters with. Below it, cutting splats
+  // gives up the look of full detail for a few frames per second, because a
+  // headset frame is mostly spent on the surfaces still in view.
+  const minimumScale=xr?Math.min(1,Math.max(coverage/this.adaptiveBaseBudget,radixAdaptiveXrEntryScale(this.performanceSettings))):0;
   // Coverage alone shows every region at its coarsest level. The reserve
   // above it is what brings the nearest regions to full detail.
   const focusBudget=xr&&stats.backend==='webgpu'&&coverage>0

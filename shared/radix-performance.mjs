@@ -72,7 +72,7 @@ export function guardedXrEntryBudget(budget,whole,guarded){
 /** Geometry available for nearby detail once whole-view coverage is paid for.
  * Leave fixed presets and compulsory over-budget coverage intact. */
 export function guardedXrFocusBudget(authoredBudget,guarded){
- const available=Math.max(0,authoredBudget-guarded);
+ const available=Math.max(0,Math.min(authoredBudget,750000)-guarded);
  return guarded+Math.min(2*guarded,150000,available);
 }
 
@@ -97,22 +97,20 @@ export function radixRenderSettings(settings,adaptiveScale=1,immersive=false){
  if(!Number.isFinite(adaptiveScale)||adaptiveScale<=0||adaptiveScale>1)throw Error('Automatic detail scale must be greater than zero and at most one.');
  const {lodSelection,sortMode:policy,...specific}=radixPerformanceSettings(settings),{maxSh,...shared}=common.parse(settings||{});
  const automatic=settings?.adaptiveDetail===true;
- // A headset wearer looks around with their eyes and turns their head
- // constantly. Detail ranked or trimmed by head direction changes level with
- // every turn, which shows as leaves flashing, and withholds the finest level
- // from anything off the head's axis. Automatic headset detail is therefore
- // ranked by distance alone over the whole scene, so a turn changes nothing.
+ // A headset wearer looks around with their eyes, so detail ranked by head
+ // direction withholds the finest level from anything off the head's axis.
+ // Automatic headset detail keeps coarse coverage of the whole scene and
+ // leaves the rest of its budget to the surfaces measured as visible.
  // Splats outside the view are projected and sorted but never drawn, which
  // is a small part of a headset frame.
  const viewPriority=lodSelection==='view'||(lodSelection===undefined&&automatic&&!immersive);
  /** @type {RadixCoveragePolicy} */
  let coverage={mode:'whole-scene'};
  if(automatic&&!immersive&&adaptiveScale<1)coverage={mode:'whole-scene-with-allowance',authoredBudget:specific.selectedSplatBudget};
- const headsetDistance=automatic&&immersive&&lodSelection!=='view';
  if(automatic&&immersive&&lodSelection==='view'&&specific.lodBehindPenalty>1)coverage={mode:'guarded-view'};
  // Radix's unguarded worker order covers every direction. The eyes still
  // reproject it each XR frame while the next order is being prepared.
  const asyncXR=immersive&&policy==='xr-worker';
  const sortMode=policy==='xr-worker'?(immersive?'cpu':'auto'):policy;
- return {...specific,...shared,...(headsetDistance&&{lodBehindPenalty:1}),sortMode,sortGuard:asyncXR?0:specific.sortGuard,maxShDegree:maxSh,coverage,viewPriority,selectedSplatBudget:Math.max(1,Math.floor(specific.selectedSplatBudget*adaptiveScale))};
+ return {...specific,...shared,sortMode,sortGuard:asyncXR?0:specific.sortGuard,maxShDegree:maxSh,coverage,viewPriority,selectedSplatBudget:Math.max(1,Math.floor(specific.selectedSplatBudget*adaptiveScale))};
 }

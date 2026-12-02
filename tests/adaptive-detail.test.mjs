@@ -31,7 +31,7 @@ test('tracked stereo admits bounded focus detail and releases it under persisten
  assert.equal(guardedXrFocusBudget(authored,55298),165894);
  assert.equal(guardedXrFocusBudget(authored,435207),585207);
  assert.equal(guardedXrFocusBudget(50000,43000),50000);
- assert.equal(guardedXrFocusBudget(authored,810000),960000,'the reserve is counted above coverage, most of which lies outside the view');
+ assert.equal(guardedXrFocusBudget(authored,810000),810000);
  c.reset(floor);let time=0;
  function drive(frames,ms,eligible=true,context='aerial'){
   for(let i=0;i<frames;i++){time+=ms;c.sample({time,frameMs:ms,targetFps:90,eligible,immersive:true,minimumScale:floor,focusScale:focus,context});}

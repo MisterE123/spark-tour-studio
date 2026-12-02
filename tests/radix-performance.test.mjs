@@ -116,7 +116,7 @@ test('only automatic headset detail that follows the view can reallocate offscre
 test('automatic immersive entry starts below a desktop-sized ceiling without changing authored presets',()=>{
  for(const budget of [50000,750000,4000000,5000000,32000000]){
   const settings=PerformanceSettingsSchema.parse({adaptiveDetail:true,radix:{selectedSplatBudget:budget,residentSplatBudget:Math.max(budget,16000000)}}),before=structuredClone(settings),scale=radixAdaptiveXrEntryScale(settings),effective=radixRenderSettings(settings,scale,true);
-  assert.deepEqual(effective.coverage,{mode:'whole-scene'});assert.equal(effective.viewPriority,false);assert.equal(effective.lodBehindPenalty,1,'a head turn does not change automatic headset detail');
+  assert.deepEqual(effective.coverage,{mode:'whole-scene'});assert.equal(effective.viewPriority,false);
   assert.equal(effective.selectedSplatBudget,Math.min(budget,750000));assert.equal(effective.residentSplatBudget,settings.radix.residentSplatBudget);assert.deepEqual(settings,before);
   assert.equal(radixAdaptiveXrEntryScale({...settings,adaptiveDetail:false}),1,'opting out retains the authored entry request');
  }

@@ -489,21 +489,6 @@ test('the same walk and tight budget refine the approached region in desktop and
   }
 });
 
-test('automatic headset detail is the same whichever way the head faces', () => {
-  const tree = xrTree({north:[[-1,-1,-6],[1,1,-5]], south:[[-1,-1,5],[1,1,6]]}, [26_000,25_000]);
-  const effective = radixRenderSettings({adaptiveDetail:true,radix:{selectedSplatBudget:120_000}},.5,true);
-  assert.equal(effective.viewPriority,false);
-  assert.deepEqual(effective.coverage,{mode:'whole-scene'});
-  const settings = {...defaultLodSettings(false),viewPriority:effective.viewPriority,coverage:effective.coverage,splatBudget:effective.selectedSplatBudget,behindPenalty:effective.lodBehindPenalty};
-  const facing = forward => {
-    const levels = new Int8Array(tree.leaves);
-    selectLevels(tree,{x:0,y:0,z:-3},{x:0,y:0,z:forward},settings,levels,new Float32Array(tree.leaves),1,.35);
-    return [...levels];
-  };
-  assert.deepEqual(facing(-1),facing(1));
-  assert.equal(facing(1)[xrLeaf(tree,'north')],0,'the nearer region is finest even with the head turned away');
-});
-
 test('immersive selection under pressure protects stereo, peripheral and straddling boxes, and respects the authored distance limit', () => {
   const tree = xrTree({
     front: [[-.5,-.5,-2], [.5,.5,-1]],

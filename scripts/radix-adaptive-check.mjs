@@ -153,6 +153,10 @@ state.opposedPixels=async()=>{
   finally{gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);}
   return pixels;
  };
+ // The arrival fade runs on the wall clock while this fixture's frames do not.
+ // Let it finish and draw once more, or a fast renderer is sampled mid-fade.
+ while(performance.now()<runtime.fadeUntil)await new Promise(resolve=>setTimeout(resolve,10));
+ await state.tick(1000/90,90);
  const shown=read();
  runtime.backend.node.visible=false;
  let hidden;

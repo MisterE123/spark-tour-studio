@@ -153,37 +153,30 @@ about 5 ms after the far image, projection and sort 2 ms, JavaScript 10 ms
 objects), the rest fixed. Moving splats from full to half resolution no
 longer changes the frame time: the vertex stage and JavaScript dominate.
 
-5. Kept image (`planKept`, `drawKept`; opt-in with `farField.keep`, the
-   image's scale). Beyond IPD / (2 x 1.5 px x pixel angle) from the head, about
-   8 m at half resolution and 14 m at full, the range is drawn once for both
-   eyes into a wider image around the head and reused; each frame re-projects
-   it as a sphere at twice that distance, which covers the eyes' separation
-   and the head's travel. It is redrawn when the head has moved the eyes'
-   separation, turned past its 10 degree margin, or the scene changed, at most
-   every 6 frames. Two cameras each seeing half the field let Radix's two-eye
-   path draw it as one continuous image. Every division of the sorted order
-   uses Radix's own sort keys (distance from the head); dividing by eye depth
-   was not monotonic along the order and left holes.
+Tried and withdrawn: a kept image for the distant range (commit 0dc04d0).
+Beyond IPD / (2 x 1.5 px x pixel angle) from the head, about 8 m at half
+resolution, the range was drawn once for both eyes into a wider image and
+re-projected each frame, redrawn when the head moved or turned past a margin.
+Standing still it measured North 27.8 -> 32-35 FPS and the Aerial overview
+23.7 -> 39 FPS, and screenshots matched direct rendering. In the headset the
+owner found that it visibly removed the stereo depth of the surroundings,
+that geometry flashed at redraws, and that the single-frame redraws (60-170
+ms, 8-18 in 4 s of turning or walking) were sickening. A one-pixel disparity
+bound is not where stereo depth stops being seen. It also did not open the
+way to larger budgets: at 1.5M with nothing drawn per frame a frame still
+took 41 ms, because every shown splat is projected and sorted each frame and
+Radix issues one compute pass per collection object. One finding from it is
+kept: divisions of the sorted order use Radix's own sort keys (distance from
+the head), since eye depth is not monotonic along that order.
 
-   Quest 3 at 750k, standing: North 27.8 -> 32-35 FPS; Aerial overview 23.7
-   -> 39 FPS with every splat in the kept image. In motion it redraws in one
-   long frame (60-170 ms), 8-18 times in 4 s of turning or walking, so pacing
-   is worse than without it. Raising the budget does not yet pay: at 1.5M with
-   nothing drawn per frame a frame still takes 41 ms, because every shown
-   splat is projected and sorted each frame and Radix issues one compute pass
-   per collection object.
-
-Next: (a) take the kept range out of the per-frame projection and sort, with
-its own renderer over the full collection and the per-frame renderer over the
-objects within the kept distance; (b) redraw it in slices of its sorted order
-over several frames into a back image, and as a cube around the head so that
-turning never redraws it; (c) nearer shells kept per eye, each redrawn at the
-rate its parallax needs, so a standing viewer pays per frame only for what is
-within a few metres; (d) count only per-frame splats against the budget.
+Open directions: fade level changes; cut the per-frame cost that does not
+depend on what is drawn (per-object compute passes, the vertex stage at 23 us
+per 1000 visible splats); spend the budget where the head is facing now that
+level changes settle; port settling and the far image to the desktop path.
 
 Test pages on the owner's PC (`test-output/claude-bench/site/tour/`):
-`index-best.html` is the build the owner called the best so far (commit
-7340f92, branch `claude/headset-checkpoint-1`); `index-lab.html` is the
-current experiment without the kept image and `index-kept.html` with it; `index-baseline.html` shows the flashing before step 2.
+`index-best.html` is the build the owner approved on 2 December (far image
+with exact ranges and the facing split; branch `claude/headset-checkpoint-2`
+with `farField.keep` unset); `index-lab.html` is the current experiment; `index-baseline.html` shows the flashing before step 2.
 Headset measurements: `~/tools/vr.sh <page> <scene>` in the PC's Linux VM
 (flashing, detail by level, FPS), `~/tools/split.js` (split depth).

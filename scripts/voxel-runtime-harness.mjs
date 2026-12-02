@@ -41,6 +41,11 @@ export function arena(){
   .box(-1.5,1.4,4.5,1.5,2.5,5)
   .box(-4.2,0,4,-4,2.5,6).box(-6,0,4,-4,2.5,4.2);
 }
+/**
+ * A bare floor 20 m square with its top at y = 0 under 4 m of open air, at 10 cm voxels: the
+ * collision of checks that only need something to walk on.
+ */
+export function floorVoxels(){return voxelScene({size:[20,4.4,20],origin:[-10,-.4,-10],res:.1}).box(-10,-.4,-10,10,0,10);}
 /** The walking capsule the runtime uses at the default eye height and step height. */
 export const WALK_CAPSULE={height:1.8,radius:.2,hover:.3};
 

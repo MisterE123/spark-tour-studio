@@ -5,7 +5,7 @@ import path from 'node:path';
 import {chromium,expect} from '@playwright/test';
 import {createServer} from 'vite';
 import {blankProject, newScene} from '../shared/project.mjs';
-import {floorGlb} from '../tests/fixtures.mjs';
+import {floorVoxels} from './voxel-runtime-harness.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 import {stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 
@@ -13,7 +13,9 @@ const project = blankProject();
 // A small, solid magenta JPEG, deliberately unlike the neutral icon fallback.
 const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCAAnVJ/9k=';
 const gallery = newScene('gallery', 'Gallery', 'scan/lod-meta.json');
-gallery.collider = 'floor.glb';
+// A voxel floor to walk on: the description is served at once, the voxels when the check lets them go.
+const floor = floorVoxels().octree();
+gallery.collider = 'floor.voxel.json';
 gallery.modes.push('explore');
 gallery.viewpoints.push(
   ...Array.from({length: 7}, (_, index) => ({
@@ -45,7 +47,7 @@ let releaseFloor;
 const server = await createServer({
   configFile: false,
   cacheDir,
-  optimizeDeps: {entries: ['src/runtime.ts', 'src/viewer.tsx'], include: ['recast-navigation', 'recast-navigation/generators']},
+  optimizeDeps: {entries: ['src/runtime.ts', 'src/viewer.tsx']},
   server: {host: '127.0.0.1', port: 0, watch: null},
   plugins: [{
     name: 'wrist-menu-fixture',
@@ -61,9 +63,12 @@ const server = await createServer({
         } else if (name === '/config/hosting.json') {
           res.setHeader('Content-Type', 'application/json');
           res.end('{}');
-        } else if (name === '/floor.glb') {
+        } else if (name === '/floor.voxel.json') {
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(floor.metadata));
+        } else if (name === '/floor.voxel.bin') {
           releaseFloor = () => {
-            if (!res.writableEnded) res.end(floorGlb());
+            if (!res.writableEnded) res.end(Buffer.from(floor.buffer));
           };
         } else if (name === '/custom.jpg') {
           res.setHeader('Content-Type', 'image/jpeg');
@@ -250,7 +255,7 @@ try {
   menu = await state();
   assert.equal(menu.mode, 'jumps', 'Walk waits for real collision data');
   assert.ok(!menu.dock.includes('Walk'), 'Pending Walk cannot be submitted twice');
-  await page.waitForFunction(() => wrist.runtime.colliderLoading);
+  await page.waitForFunction(() => wrist.runtime.collisionState === 'loading');
   for (let i = 0; !releaseFloor && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(releaseFloor, 'Walk requested the real fixture collider');
   releaseFloor();

@@ -173,13 +173,10 @@ state.opposedPixels=async()=>{
  });
 };
 state.startXR=async()=>{runtime.renderer.backend.makeXRCompatible=async()=>{};runtime.renderer.setAnimationLoop((time,frame)=>runtime.frame(time,frame));await runtime.enterXR();state.xrRefs={renderer:runtime.renderer,camera:runtime.camera,rig:runtime.rig,manager:runtime.renderer.xr};const before=state.time;state.time=Math.max(state.time,performance.now());if(state.time<before||state.time<(runtime.mesh?.stream?.selectedAt||0))throw Error('The isolated cadence clock must remain monotonic across XR entry');runtime.last=state.time;};
-state.reset=patch=>{runtime.adaptiveDesktop=false;runtime.desktopSustainedBudget=undefined;runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());state.alignClock();};
+state.reset=patch=>{runtime.adaptiveDesktop=false;runtime.desktopSustainedBudget=undefined;runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;state.time=Math.max(state.time,performance.now());state.alignClock();};
 state.ready=true;
 `);
-await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.worker':'src/navigation.worker.ts','paged-physics.worker':'src/paged-physics.worker.ts'},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'isolated-urls',setup(builder){
- builder.onResolve({filter:/^@dimforge\/rapier3d-compat\?url&no-inline$/},()=>({path:'physics-url',namespace:'fixture'}));
- builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default "./unused-physics.mjs"',loader:'js'}));
- builder.onLoad({filter:/[\\/](walking-routes|paged-collider)\.ts$/},async({path:source})=>({contents:(await fs.readFile(source,'utf8')).replaceAll('./navigation.worker.ts','./navigation.worker.js').replaceAll('./paged-physics.worker.ts','./paged-physics.worker.js'),loader:'ts',resolveDir:path.dirname(source)}));
+await build({entryPoints:{harness:path.join(output,'harness.ts')},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'isolated-urls',setup(builder){
  }}]});
 const {server,url}=await startServer({root:output}),report={output,scope:'Controlled cadence through actual production feedback and Radix backend, with raw-interval production-frame probe; synthetic assets and headset hardware boundary only.',backends:[]};let browser;
 const watchdog=setTimeout(()=>{console.error('Adaptive regression exceeded its180-second bound');void browser?.close();},180000);

@@ -159,9 +159,21 @@ runs:
     - name: Check frame history and the compact Scene performance graph
       shell: pwsh
       run: node scripts/frame-performance-check.mjs
-    - name: Check collision suspension in authored preview and physical mode recovery
+    - name: Check Walk on voxel collision with keyboard, jump, crouch and click to walk
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
-      run: node scripts/collision-preview-lifecycle-check.mjs
+      run: node scripts/voxel-walk-check.mjs
+    - name: Check Free fly, mode switches, bubbles, the collision display and stale, old and broken colliders
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/voxel-collision-runtime-check.mjs
+    - name: Check the VR teleport arc, stick walking, Free fly teleport and the head fade
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/voxel-xr-teleport-check.mjs
     - name: Check packaged queued imports, source replacement and offline export
       shell: pwsh
       run: node scripts/radix-authoring-check.mjs
@@ -174,15 +186,9 @@ runs:
     - name: Check streamed navigable collision generation
       shell: pwsh
       run: node scripts/paged-collision-engine-check.mjs
-    - name: Check cached walking routes and storage fallback
-      shell: pwsh
-      run: node scripts/navigation-cache-check.mjs
     - name: Check portable HTML resource completeness and ordinary links
       shell: pwsh
       run: node scripts/portable-resources-check.mjs
-    - name: Check Drone head clearance, scaled preparation and canceled XR targets
-      shell: pwsh
-      run: node scripts/xr-drone-teleport-check.mjs
     - name: Check packaged Studio identity and visitor dependency graph
       env:
         SPARK_PACKAGED: '1'

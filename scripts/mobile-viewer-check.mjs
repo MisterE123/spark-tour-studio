@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {chromium,expect} from '@playwright/test';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {plainTextDocument} from '../shared/rich-text.mjs';
-import {floorGlb} from '../tests/fixtures.mjs';
+import {floorVoxels} from './voxel-runtime-harness.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
 const output=path.resolve(process.env.SPARK_TEST_VIEWER_OUTPUT||path.join('test-output','mobile-viewer-'+Date.now()));await fs.mkdir(output,{recursive:true});
@@ -13,7 +13,9 @@ const project=blankProject();project.title='The grounds and aerial tour';project
 const first=newScene('a','North graveyard and the surrounding grounds','scan/lod-meta.json'),second=newScene('b','Inside the historic church','scan/lod-meta.json');
 second.modes=['fly'];
 first.viewpoints=Array.from({length:12},(_,i)=>({...first.viewpoints[0],id:i?'view-'+i:'start',name:'The grounds · view '+(i+1),description:'Explore the church and its surrounding landscape.',position:[i*.1,1.7,3]}));
-first.collider='floor.glb';first.modes=['jumps','fly','explore'];
+// A voxel floor to walk on, served as the pair a scene's collider names.
+const floor=floorVoxels().octree(),floorJson=JSON.stringify(floor.metadata),floorBin=Buffer.from(floor.buffer);
+first.collider='floor.voxel.json';first.modes=['jumps','fly','explore'];
 for(const view of first.viewpoints)view.extendedDescription={enabled:true,richText:plainTextDocument(('The church and its grounds have a long history.\n\n').repeat(12)),links:[{id:'interior',label:'Explore the interior',sceneId:'b'}]};
 project.scenes=[first,second];
 const {files}=sogLodFixture();
@@ -23,7 +25,8 @@ const checks=[];
 async function serveFixture(page,tour=project){
  await page.route('**/config/tour.json',route=>route.fulfill({json:tour}));
  await page.route('**/config/hosting.json',route=>route.fulfill({json:{}}));
- await page.route('**/floor.glb',route=>route.fulfill({contentType:'model/gltf-binary',body:floorGlb()}));
+ await page.route('**/floor.voxel.json',route=>route.fulfill({contentType:'application/json',body:floorJson}));
+ await page.route('**/floor.voxel.bin',route=>route.fulfill({contentType:'application/octet-stream',body:floorBin}));
  await page.route('**/scan/**',route=>{
   const file=new URL(route.request().url()).pathname.split('/scan/')[1],body=files[file];
   return body?route.fulfill({contentType:file.endsWith('.json')?'application/json':'image/webp',body:Buffer.from(body)}):route.fulfill({status:404});
@@ -152,7 +155,7 @@ try{
   try{
    const page=await context.newPage(),tour=structuredClone(project);
    tour.scenes[0].modes=['fly','explore'];
-   tour.scenes[1].modes=['fly','jumps','explore'];tour.scenes[1].collider='floor.glb';
+   tour.scenes[1].modes=['fly','jumps','explore'];tour.scenes[1].collider='floor.voxel.json';
    await serveFixture(page,tour);await page.goto(url);
    await page.getByRole('button',{name:'Enter tour',exact:true}).click();
    const modes=page.getByRole('group',{name:'Movement mode'}),scenes=page.getByRole('combobox',{name:'Scenes'});

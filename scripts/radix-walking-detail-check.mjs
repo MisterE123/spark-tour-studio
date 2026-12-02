@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {chromium} from '@playwright/test';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {PerformanceSettingsSchema} from '../shared/performance.mjs';
-import {floorGlb} from '../tests/fixtures.mjs';
+import {writeCollider,floorVoxels,identity} from './voxel-runtime-harness.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 
 const require=createRequire(import.meta.url);
@@ -53,9 +53,8 @@ function subtree(leaves){
 }
 const tree=subtree(children);
 await fs.writeFile(path.join(scan,'lod-meta.json'),JSON.stringify({...original,tree,filenames,counts,count:counts.reduce((a,b)=>a+b)}));
-await fs.writeFile(path.join(projectRoot,'floor.glb'),floorGlb());
 const scene=newScene('walking','Walking detail','scan/lod-meta.json');
-scene.collider='floor.glb';scene.modes=['jumps','explore'];scene.viewpoints[0].position=[0,1.7,6];
+scene.collider=await writeCollider(projectRoot,'floor',floorVoxels(),identity());scene.modes=['jumps','explore'];scene.viewpoints[0].position=[0,1.7,6];
 const settings=PerformanceSettingsSchema.parse({adaptiveDetail:true,adaptiveTargetFps:60,pixelRatio:.5,maxSh:0,radix:{
  selectedSplatBudget:200000,residentSplatBudget:200000,lodRangeMax:2,lodBaseDistance:2,lodMultiplier:1.6,lodUpdateDistance:.1
 }});
@@ -97,7 +96,7 @@ try{
   const cadence=()=>1000/11*r.adaptiveDetailScale**.65;
   probe.frame=async()=>{probe.time+=cadence();r.frame(probe.time);await new Promise(resolve=>setTimeout(resolve,5));};
   // Feed elapsed frame intervals to the normal controller, keeping the real
-  // renderer, pager and Walk physics for the ensuing camera motion and draws.
+  // renderer, pager and Walk collision for the ensuing camera motion and draws.
   for(let i=0;i<1200;i++){const frameMs=cadence();probe.time+=frameMs;r.updateAdaptivePerformance(probe.time,frameMs,false,false,0);}
   r.last=probe.time;
    r.lastDesktopDraw=probe.time;

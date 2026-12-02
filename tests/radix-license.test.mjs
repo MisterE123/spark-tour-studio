@@ -22,7 +22,7 @@ test('every adapted SOGS example identifies its upstream owner, license and exac
  const shipped=(await fs.readFile(new URL('../licenses/PlayCanvas-engine-LICENSE.txt',import.meta.url),'utf8')).replaceAll('\r','');
  assert.ok((await fs.readFile(new URL('../scripts/licenses.mjs',import.meta.url),'utf8')).includes("'dist/licenses/PlayCanvas-engine-LICENSE.txt'"));
  for(const file of Object.keys(provenance.originalExampleSha256)){
-  const source=await fs.readFile(new URL('sog/'+file,root),'utf8');
+  const source=(await fs.readFile(new URL('sog/'+file,root),'utf8')).replaceAll('\r','');
   assert.ok(source.includes('SPDX-License-Identifier: MIT'),file);assert.ok(source.includes('WORLD LABS TECHNOLOGIES, INC.'),file);
   assert.ok(source.includes(provenance.exampleCommit+'/examples/sogs/'+file),file);assert.ok(source.includes('Local changes:'),file);
   // Upstream marks these five as derived from the PlayCanvas engine.

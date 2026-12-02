@@ -173,7 +173,7 @@ state.opposedPixels=async()=>{
  });
 };
 state.startXR=async()=>{runtime.renderer.backend.makeXRCompatible=async()=>{};runtime.renderer.setAnimationLoop((time,frame)=>runtime.frame(time,frame));await runtime.enterXR();state.xrRefs={renderer:runtime.renderer,camera:runtime.camera,rig:runtime.rig,manager:runtime.renderer.xr};const before=state.time;state.time=Math.max(state.time,performance.now());if(state.time<before||state.time<(runtime.mesh?.stream?.selectedAt||0))throw Error('The isolated cadence clock must remain monotonic across XR entry');runtime.last=state.time;};
-state.reset=patch=>{runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());state.alignClock();};
+state.reset=patch=>{runtime.adaptiveDesktop=false;runtime.desktopSustainedBudget=undefined;runtime.applyPerformance({...state.authored,...patch,radix:{...state.authored.radix,...patch?.radix}});runtime.loading=null;runtime.firstDisplay=undefined;runtime.fadeUntil=0;runtime.blocked=false;runtime.menuOpen=false;runtime.setEditing(false);runtime.flight=undefined;runtime.currentPage=null;runtime.preparingMode=false;runtime.colliderLoading=false;state.time=Math.max(state.time,performance.now());state.alignClock();};
 state.ready=true;
 `);
 await build({entryPoints:{harness:path.join(output,'harness.ts'),'navigation.worker':'src/navigation.worker.ts','paged-physics.worker':'src/paged-physics.worker.ts'},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent',plugins:[{name:'isolated-urls',setup(builder){
@@ -232,6 +232,12 @@ try{
   // all fixture files are local. Initial-cover loading is checked separately.
   state=await page.evaluate(()=>{test.runtime.mesh.stream.stats.loading=3;return test.feedback(9000,24);});assert.equal(state.scale,.5625,'reported refinement does not suppress a beneficial adjustment');assert.ok(state.selected<original,'actual LoD selection decreases, not just UI metadata');await record('Pending refinement count is not a feedback eligibility gate',state);
   state=await page.evaluate(()=>test.feedback(20000,24));assert.equal(state.scale,.75);assert.equal(state.budget,37500);await record('An ineffective second cut restores the last beneficial budget',state);
+  // The budget a device sustained belongs to the device. Changed settings or
+  // another scene start from it instead of from the full authored budget.
+  state=await page.evaluate(()=>{test.runtime.applyPerformance({...test.authored,radix:{...test.authored.radix,selectedSplatBudget:100000}});return test.snapshot();});
+  assert.equal(state.scale,.375);assert.equal(state.budget,37500);await record('A larger authored budget starts at the budget the device sustained',state);
+  state=await page.evaluate(()=>{test.runtime.applyPerformance(test.authored);return test.snapshot();});
+  assert.equal(state.scale,.75);assert.equal(state.budget,37500);await record('Changed settings keep the sustained budget',state);
   state=await page.evaluate(async()=>{
    test.reset({});
    const trial=await test.feedback(7000,20);

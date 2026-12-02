@@ -92,9 +92,45 @@ test('a large desktop budget cut with negligible FPS gain rolls back and stays b
 test('an unhelpful second cut restores the last beneficial scale',()=>{
  const h=harness();
  h.drive(7000,{fps:20});assert.equal(h.controller.scale,.75);
- h.drive(9000,{fps:24});assert.equal(h.controller.scale,.5625);
+ // The first cut gained 8.3 ms for a quarter of the budget, and 60 FPS is
+ // far beyond that rate of gain, so the second cut goes to the floor.
+ h.drive(9000,{fps:24});assert.equal(h.controller.scale,.25);assert.equal(h.controller.settledScale,.75,'a trial has not earned its cut');
  h.drive(60000,{fps:24});assert.equal(h.controller.scale,.75);
- assert.deepEqual(h.trace.map(({scale})=>scale),[.75,.5625,.75]);
+ assert.deepEqual(h.trace.map(({scale})=>scale),[.75,.25,.75]);
+});
+
+test('later desktop cuts are sized from the gain the first cut measured',()=>{
+ // Frame time is a fixed 28 ms plus 20 ms per quarter of the budget.
+ const fps=scale=>1000/(28+80*scale);
+ const far=harness();
+ far.drive(40000,{fps,targetFps:60});
+ assert.deepEqual(far.trace.map(({scale})=>scale),[.75,.25],'a device far from its target reaches the floor in two decisions');
+ assert.ok(far.trace[1].time<16000);
+ // A device close to its target keeps the standard step: 36.7 ms is wanted
+ // from 42 ms and each quarter of the budget buys 10 ms.
+ const near=harness(),nearFps=scale=>1000/(12+40*scale);
+ near.drive(16000,{fps:nearFps,targetFps:30});
+ assert.deepEqual(near.trace.map(({scale})=>scale),[.75,.5625]);
+ near.drive(60000,{fps:nearFps,targetFps:30});
+ assert.ok(near.controller.scale>=.5625&&near.controller.scale<.75,'detail is not cut beyond what the target needs');
+});
+
+test('a scene that is still streaming in cannot make a useful cut look useless',()=>{
+ // 28 ms fixed and 20 ms per million drawn. The scene streams toward its
+ // four-million budget at 150,000 splats a second while frames are graded.
+ const controller=new AdaptiveDetailController(),trace=[];
+ let shown=1_000_000,time=0;
+ while(time<90000){
+  const frameMs=28+20*shown/1e6,before=controller.scale;
+  controller.sample({time,frameMs,targetFps:60,eligible:true,context:'scene:desktop',shownSplats:shown});
+  if(controller.scale!==before)trace.push({time,scale:controller.scale,shown});
+  const budget=controller.scale*4_000_000;
+  shown=shown<budget?Math.min(budget,shown+150*frameMs):Math.max(budget,shown-600*frameMs);
+  time+=frameMs;
+ }
+ assert.ok(trace[0].shown>=3_800_000,'no cut is tried while each window draws more than the last');
+ assert.equal(controller.scale,.25,'the loaded scene still reaches a budget the device sustains');
+ assert.equal(controller.rejectedDesktopTrial,undefined);
 });
 
 test('desktop feedback waits for queued work to settle before comparing frame times',()=>{

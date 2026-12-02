@@ -579,12 +579,25 @@ export class TourRuntime {
  private resetAdaptivePerformance(immersive:boolean,entering=false){
   this.adaptiveRefresh.configure(immersive?this.renderer.xr.getSession():null,!!this.performanceSettings.adaptiveDetail);
   this.adaptiveRefresh.interrupt();
+  // Frame time follows the splats a device draws, whichever scene they belong
+  // to. A device that settled below a scene's budget starts the next scene at
+  // the budget it sustained, and regains detail there if frames come quickly.
+  if(this.adaptiveDesktop){
+   // Full scale says the device is quick enough only up to this scene's
+   // budget, so a higher budget it failed to sustain earlier still stands.
+   const settled=this.adaptiveDetail.settledScale,earlier=this.desktopSustainedBudget;
+   this.desktopSustainedBudget=settled<1?settled*this.adaptiveBaseBudget:earlier!==undefined&&earlier>=this.adaptiveBaseBudget?earlier:undefined;
+  }
+  this.adaptiveDesktop=!immersive&&!!this.performanceSettings.adaptiveDetail;
   this.adaptiveBaseBudget=radixPerformanceSettings(this.performanceSettings).selectedSplatBudget;
-  this.adaptiveDetail.reset(immersive?radixAdaptiveXrEntryScale(this.performanceSettings):1);
+  const sustained=this.adaptiveDesktop&&this.desktopSustainedBudget!==undefined?Math.min(1,Math.max(.25,this.desktopSustainedBudget/this.adaptiveBaseBudget)):1;
+  this.adaptiveDetail.reset(immersive?radixAdaptiveXrEntryScale(this.performanceSettings):sustained);
   this.discountXrEntryRear=entering&&!!this.performanceSettings.adaptiveDetail;
   this.syncAdaptiveSettings(immersive,true);
  }
  private lastDesktopDraw?:number;
+ private adaptiveDesktop=false;
+ private desktopSustainedBudget?:number;
  private interruptFrameObservation(){
   this.lastDesktopDraw=undefined;
   this.adaptiveRefresh.interrupt();

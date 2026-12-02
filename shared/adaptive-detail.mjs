@@ -5,7 +5,9 @@
 export class AdaptiveDetailController {
  constructor(){this.scale=1;this.context='';this.resetHistory();}
  reset(initialScale=1){if(!Number.isFinite(initialScale)||initialScale<=0||initialScale>1)throw Error('Initial automatic detail scale must be greater than zero and at most one.');this.context='';this.resetHistory();this.scale=initialScale;return this.scale;}
- resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.xrFocusReleased=false;this.interrupt();}
+ resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.desktopGain=undefined;this.xrFocusReleased=false;this.interrupt();}
+ /** The scale last confirmed by measurement: a trial in progress has not earned its cut yet. */
+ get settledScale(){return this.desktopTrial?.scale??this.scale;}
  /** Break frame continuity while preserving accepted detail and prior trial results. */
  interrupt(){this.lastTime=undefined;this.clearObservation();}
  clearObservation(){
@@ -114,25 +116,47 @@ export class AdaptiveDetailController {
    (shownSplats!==undefined&&rejected.shownSplats!==undefined&&Math.abs(shownSplats-rejected.shownSplats)>=Math.max(rejected.shownSplats*.25,1));
   this.fastMs=!trial&&healthy?this.fastMs+observed:0;
   if(trial||(slow&&changed&&this.scale>.25)){
+   if(this.desktopFrames===0)this.desktopShownStart=shownSplats;
    this.desktopFrameSum+=frameMs;
    this.desktopFrames++;
    this.desktopObservedMs+=observed;
   }else this.resetDesktopWindow();
   if(this.desktopObservedMs>=2000&&time-this.lastChange>=5000){
-   const mean=this.desktopFrameSum/this.desktopFrames;
-   if(trial){
+   const mean=this.desktopFrameSum/this.desktopFrames,start=this.desktopShownStart;
+   // Frame times before and after a cut compare one workload with a smaller
+   // one only if nothing else changed it. While a scene is still streaming
+   // in, every window draws more than the last, and a cut graded then looks
+   // useless however much it would save. Wait for a steady count.
+   if(shownSplats!==undefined&&start!==undefined&&Math.abs(shownSplats-start)>Math.max(start*.05,1)){this.resetDesktopWindow();return this.scale;}
+   if(trial&&shownSplats!==undefined&&trial.shownSplats!==undefined&&shownSplats>trial.shownSplats*1.05){
+    // More is drawn than before the cut, so the scene grew underneath the
+    // trial. Withdraw it without a verdict and try again from this count.
+    this.cancelDesktopTrial();
+    this.lastChange=time;
+    this.settledSince=time;
+   }else if(trial){
     // A trial cut should buy at least 10% and 2 ms in delivered frame
     // time. Wait for the reduced selection to settle before measuring it.
     if(trial.frameMs-mean<Math.max(trial.frameMs*.1,2)){
      this.rejectedDesktopTrial=trial;
+     this.desktopGain=undefined;
      this.cancelDesktopTrial();
      this.lastChange=time;
      this.settledSince=time;
-    }else this.desktopTrial=undefined;
+    }else{
+     // An accepted cut measures what detail costs on this device: frame
+     // time gained per unit of scale given up.
+     this.desktopGain=(trial.frameMs-mean)/(trial.scale-this.scale);
+     this.desktopTrial=undefined;
+    }
    }else{
     this.desktopTrial={scale:this.scale,frameMs:mean,shownSplats};
     this.rejectedDesktopTrial=undefined;
-    this.scale=Math.max(.25,this.scale*.75);
+    // The first cut is a fixed step. Later cuts are sized from the measured
+    // gain, so a device far from its target reaches a sustainable budget in
+    // two decisions instead of spending most of a minute at a low frame rate.
+    const needed=this.desktopGain>0?(mean-budget*1.1)/this.desktopGain:0;
+    this.scale=Math.max(.25,Math.min(this.scale*.75,this.scale-needed));
     this.lastChange=time;
     this.settledSince=time;
    }
@@ -146,5 +170,5 @@ export class AdaptiveDetailController {
   }
   return this.scale;
  }
- resetDesktopWindow(){this.desktopFrameSum=0;this.desktopFrames=0;this.desktopObservedMs=0;}
+ resetDesktopWindow(){this.desktopFrameSum=0;this.desktopFrames=0;this.desktopObservedMs=0;this.desktopShownStart=undefined;}
 }

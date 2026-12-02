@@ -494,7 +494,9 @@ try{
     return {baseline,combined:passes,eyeDifferences:after.map((eye,i)=>eye.pixels.reduce((n,v,j)=>n+Number(v!==before[i].pixels[j]),0))};
    }finally{r.backend.renderFrame=draw;renderer._renderOutput=output;}
   });
-  assert.deepEqual(report.outputPasses,{baseline:2,combined:1,eyeDifferences:[0,0]});
+  // Splats and menus are drawn in display space straight into the layer, so no
+  // separate output pass runs with or without the combined frame.
+  assert.deepEqual(report.outputPasses,{baseline:0,combined:0,eyeDifferences:[0,0]});
   report.viewport=await checkXRViewport(page);
   await page.evaluate(async()=>{
    test.attach();test.event('squeezestart');test.tick(4);

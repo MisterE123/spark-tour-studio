@@ -1,29 +1,22 @@
 # Manual acceptance
 
-## Paged collision upgrade
+## Voxel collision generation and upgrade
 
-- Open an older tour with a GLB collider. Confirm ordinary viewing, Walk/Drone, alignment, wireframe, save/reopen and export still work. Generate another collider with **Legacy GLB mesh**, checking smooth/blocky output and cancellation independently of the paged path.
-- In **Selected areas**, author overlapping add/remove balls and rotated boxes around intended navigable volume. Include enough height for a visitor. Check ordered overrides, one-wall box resizing, live selection response, undo/redo and retained shapes after switching to **Entire scene** and back.
-- In **Entire scene**, confirm generation waits for an estimated box. Estimate a representative capture containing distant outliers; review and adjust the box in 3D and numerically before generation. Test re-estimation, scene scale/rotation, and retained bounds after save/reopen, undo/redo and portable export.
-- Compare exact domains with **Extend areas upward** off/on. Check the additional headroom slider/field, model solidity inside the region, blocked removed regions and blocked space outside the domain. Try low ceilings, thin regions and disjoint volumes; a standing visitor must still fit.
-- Adjust Page edge length at several detail levels. Check the displayed cell dimensions, 4-cell alignment, 256-cell limit and automatic clamping when detail changes. Save/reopen and export a non-default size, then throttle downloads to compare time until nearby space becomes available and the number of requests.
-- Generate a large real RAD at several detail levels, including companion files and a transformed scene. Record authoring duration, peak memory and temporary disk use. Cancel while reading pages, writing collision tiles and preparing walking tiles; the original collider must remain usable, partial outputs must not replace it, and another generation must succeed.
-- Cold-load a generated tour and verify nearby collision/walking tiles arrive without rasterizing the whole scene. Walk/Drone across tile seams, slopes, stairs, doors and narrow passages. Click paths across multiple tiles and toward disconnected destinations. Check continuous sliding, jump/crouch, capsule clearance and safe starting positions.
-- Regenerate a collider with a large completely empty navigable volume. Confirm its manifest contains compact `airNodes`, omitted all-air leaves produce no HTTP requests, and cold loading/movement through the region stay fast with bounded nearby physics. Compare several page sizes. Check the domain edges, transitions into mixed obstacle pages and navigation across those transitions. An air parent must never conceal a thin wall, removed area or partly occupied child; those regions must retain full-detail collision. Re-export and test portable/local-network/remote hosting separately. Existing colliders without summaries must still work.
-- Throttle tile downloads and physics preparation; remove or corrupt one collision tile and one walking tile separately. Movement must wait until full-detail data is verified and its physics is installed. Try a large right-drag pan across an evicted page while adjacent seams are rebuilding; it must not skip blocked space. Check retry, rapid scene changes, cancellation, bounded residency and eventual resource cleanup.
-- Change scene and collider alignment with the wireframe enabled. Check preserved camera/streaming and matching paged movement, wireframe, bubble picking/occlusion and click-to-walk coordinates. Scene changes must retain movement mode when usable.
-- Save a local Git tour version containing paged collision, reopen it, restore an earlier version and export. Verify every reachable manifest, collision tile and navigation tile is included; missing, malformed, unsafe-path or checksum-invalid companions must block a complete export.
-- Export a portable folder, block external networking and cold-start it. Host another export under a subdirectory. Move the collision folder to another CORS-enabled origin using only `collisionBaseUrl`; leave `assetBaseUrl` unchanged and check application resources still load locally.
-- On Quest 3/3S, test smooth movement, trigger teleport, physical head collision, routes and scene switching around streamed boundaries. Check frame rate and memory on a representative capture, safe behavior during failures, and unchanged XR session identity. Desktop/phone fixture checks do not replace physical headset acceptance.
+- Use a copy of a real project. Open a scene with authored shapes and a clear walking start, then choose **Tools → Generate collider**. Test **Automatic** on a small Open scene and a broad outdoor scene. Record selected Gaussians, chosen voxel size, file size, generation time and warnings. Compare a finer setting and change the opacity threshold on a scene with transparent splats.
+- Test a closed Room with floor, ceiling and walls. Try an open boundary and a start without clearance; inspect the warnings. Cancel a run, retry, and verify the result belongs to the scene you started on.
+- Move, rotate and resize add/remove boxes and balls. On a rotated box, drag each face and verify the opposite face stays fixed. Check undo/redo and save/reopen. Verify **Entire scene** starts with editable estimated bounds.
+- Save and reopen. Confirm each generated scene points to `colliders/<id>/scene.voxel.json` and has `scene.voxel.bin` beside it. In a portable export, check both files and run offline. In a referenced export, relocate both files under `collisionBaseUrl`; test both requests from the viewer origin with CORS enabled.
+- In a copy opened in the voxel viewer, verify an old `.collision.json` or `.glb` does not enable Walk. Regenerate the scene and test Walk. Move, turn or rescale it and check that the stale collider is not used. Regenerate at the new transform and check the overlay and movement alignment.
+- In the visitor viewer, start in Viewpoints. Confirm it does not request the collision pair. Enter Walk or Free fly and verify the pair is requested as complete files. Remove the binary in an expendable hosted copy, return a real 404 and verify the viewer reports a collision load failure instead of enabling Walk.
 
 ## v1.18 web viewer polish
 
 - On a cold desktop visit, try the optional guided introduction, skip it, replay it from Help, and revisit the site. Test each mode and touch override. Check that the invitation is noticeable without blocking entry or the scene directory and that guidance can be dismissed. Ask a visitor unfamiliar with 3D controls to navigate between views and open content.
 - Click scenery and bubbles with the cursor free: ordinary clicks must never capture it. Free drag should grab the scene, right drag should pan. Choose Mouse look deliberately, check its indicator and center dot, then Escape. Open settings/content or switch scenes/modes while captured; the cursor must release.
-- In Drone, compare Space with E and Shift with Q, including pitched camera movement. In Walk compare Space/E jumps and Shift/Q crouches, low ceilings, landing, arrow/WASD equivalence and held keys. Test keyboard focus on inputs and menus.
+- In Free fly, compare Space with E and Shift with Q, including pitched camera movement. In Walk compare Space/E jumps and Shift/Q crouches, low ceilings, landing, arrow/WASD equivalence and held keys. Test keyboard focus on inputs and menus.
 - Adjust Glass shade, save/reopen/export, and compare light and dark captures, title/search surfaces and numerical inputs. Check local theme settings also reach Quest popup panels.
 - On Quest 3/3S, read a long multi-block popup. Scroll continuously with the left stick and held Up/Down buttons, select wide/tall photos to enlarge, return to the same position, and close. Check clipping, both eyes, captions, missing/slow images, content replacement, repeated scene switches and stable XR session identity. Inspect text size and panel distance on hardware.
-- Move/rotate/resize many add/remove collision shapes on a large streamed capture. Compare dragging responsiveness and check tint accuracy after selecting, reordering, removing, undoing and switching scenes. Mesh generation must still obey the authored regions. Legacy exports retain GLB physics; test the optional streamed collision format separately using the checks above.
+- Move/rotate/resize many add/remove collision shapes on a large streamed capture. Compare dragging responsiveness and check tint accuracy after selecting, reordering, removing, undoing and switching scenes. Generate voxel collision and verify it respects the authored areas.
 
 ## v1.14 publishing destinations and large uploads
 
@@ -56,8 +49,8 @@
 
 ## v1.11.2 live edits and XR polish
 
-- With the collision wireframe enabled, edit scene/collider position, rotation and scale, relink the GLB and undo. Confirm the overlay remains visible, the RAD does not reload, camera stays in place, and Walk physics follows the new geometry.
-- On Quest, enter directly into the tour, open the compact menu with grip/wrist, and confirm ray targets and text are comfortable. Select viewpoints across walls in Drone and Walk; a temporary transition fade must clear. Deliberately lean through geometry and confirm the physical-head fade still works.
+- With the voxel overlay enabled, change scene position, rotation and scale. Check that collision is not used at the new transform. Undo to the original transform and check that the loaded collision can be used again.
+- On Quest, enter directly into the tour, open the compact menu with grip/wrist, and confirm ray targets and text are comfortable. Select viewpoints across walls in Free fly and Walk; a temporary transition fade must clear. Deliberately lean through geometry and confirm the physical-head fade still works.
 - Open a bubble containing text, wide and tall images, rich-text images and several blocks. Scroll through every block with the left stick or held scroll controls, check correct aspect ratios/captions and photo enlargement, and verify usable controls after a failed image request. Rapidly close or scroll while images load.
 - Search-jump to information bubbles in another scene on desktop, phone and Quest. Confirm a nearby valid position facing the bubble, with physical headset pitch/roll unchanged. Check the full-screen cover behind the glass title/search panels on short/tall windows and mobile. The directory should initially show Scenes in tour order; select Views/Bubbles/All to search other content.
 
@@ -72,7 +65,7 @@
 
 - Select scenes in Tour order and move them up/down. Check boundary controls, undo/redo, name browsing, save/reopen and export. Splash scenes, visitor scene chooser and Quest scene menu should follow the saved order; stable links and the chosen starting scene should stay intact.
 - Search the splash directory by scene, view name, description and bubble content words. Check duplicated names across scenes, empty results, a large tour and phone scrolling. Unlisted viewpoints should stay absent. Select results in other scenes and during failures; retry should complete the original destination visit.
-- Visit information and link bubbles in Viewpoints, Drone and Walk. Information opens its popup; a link-bubble result should go to the marker before its link is selected. Check nearby clearance, floors, walls and rough terrain. In Quest, verify preserved physical tracking and XR session identity through destination visits.
+- Visit information and link bubbles in Viewpoints, Free fly and Walk. Information opens its popup; a link-bubble result should go to the marker before its link is selected. Check nearby clearance, floors, walls and rough terrain. In Quest, verify preserved physical tracking and XR session identity through destination visits.
 - Place bubbles partly in rough ground or at mesh edges. With occlusion enabled, slight surface burial or a visible rim should remain visible; broad obstructions should hide them after repeated checks. Try sparse LoD updates, movement and the occlusion checkbox separately.
 - Justify paragraphs/headings, mix alignment with links/lists/images, undo/redo, reopen and export. Verify popup and page alignment in desktop/mobile browsers, including Firefox. XR continues to use structured text panels.
 - Open Help → Distribution instructions and About & licenses. Verify the version matches the EXE; follow the website, CDN and Launch Tour.exe steps using a fresh export and another network device.
@@ -89,7 +82,6 @@
 - Type formatted content with headings, lists, quotes, links and local images. Undo, reopen and export; confirm formatting/media survive in the popup and individual page. Check long content, image width, scrolling and links on mobile/Quest.
 - On Quest 3/3S inspect the new dark glass menu, icon faces, navigation controls, distance/occlusion picking and rich-content panel scrolling on a representative capture.
 
-The user's LichtFeld export will be tested manually. No matching collision GLB was available during implementation. The following checks remain necessary before production use.
 
 ## LichtFeld scene
 
@@ -99,25 +91,13 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 - Place a bubble on the scene, move it with the gizmo, save/reopen, and verify its location.
 - Exercise a scene with large coordinates. Compare compact storage with Extended splat precision in performance settings; check whether coordinate banding disappears without moving the authored annotations.
 
-## Collision
-
-- Use Tools → Generate collider with an imported RAD, or import an existing GLB. Test paged and legacy formats independently, several detail levels, cancellation and a large capture; check wireframe alignment and memory use.
-- Import and align it; confirm wireframe positions and capture a walking start above the floor.
-- Walk against walls, through doors, up/down stairs and slopes. Check narrow passages, holes and weak scan geometry.
-- Verify invalid starts report an error. Walk is unavailable until a collider loads; the other two modes still function.
-
 ## Quest 3 / 3S WebXR
 
-- Run the exported launcher, enable Share on this network, and enter its HTTPS address in Quest Browser on the same Wi-Fi. Verify the local certificate warning, scene loading and Enter VR. Also scan the QR from another device.
-- Check all billboards are readable from the front after snap turns, scene changes and physically moving around the menu.
-- Enter immersive VR; select bubbles and viewpoints with both controllers. Squeeze to reposition the world menu.
-- Select scenes repeatedly and while loading. Confirm no new Enter VR prompt or application-driven session end.
-- Confirm Viewpoints preserve tracking, trigger-hold/release teleports, and Drone maps left stick to translation and right stick to lift/turn. Test snap turns and Walk.
-- Check that menu buttons are opaque and readable, grip closes/reopens the menu, and Exit VR requires confirmation.
-- Click-to-walk should detour around walls. Unreachable clicks stay silent; movement or Escape cancels a route.
-- Check physical head movement near collider surfaces, panel readability, long-text scrolling and image rendering.
-- Confirm custom HTML and external embeds show the expected browser fallback.
-- Exit/re-enter XR, try reference-space recentering, and assess frame rate with a representative large scene. Reduce quality as needed.
+- In an exported tour, enable **Share on this network** and open the launcher HTTPS address from Quest Browser on the same Wi-Fi.
+- In Walk, hold a trigger and observe the curved arc. Release on a green floor target with standing room; verify the feet land correctly. Aim at a ceiling, a narrow ledge and an obstructed landing; confirm invalid aim does not move you. Check a taller headset pose under a low ceiling.
+- In Free fly, aim at a floor and a wall in a generated scene. Release only on a valid target and check the head arrives clear of geometry. In a scene without collision, verify Free fly can aim at splat surfaces.
+- Verify controls on both sticks, turning, grip menu and bubble selection. Trigger clicks on menu items or bubbles must not teleport. Test physical head penetration, scene changes without leaving XR, and headset recentering.
+- Check panel readability, long-text scrolling, image rendering and browser fallbacks for custom HTML. Exit and re-enter XR and test on a representative large scene.
 
 ## Export and other devices
 
@@ -128,7 +108,7 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 - Validate custom-page relative assets and scripting under the iframe sandbox. Check imported pages for dynamically constructed external requests before claiming offline operation.
 
 ## v1.4 acceptance
-- Use the user's 35-million-splat PLY with Standard collision detail. Confirm preparation completes, the original remains unchanged, and the generated wireframe and walking floor are usable. Test Detailed separately; fixture checks do not establish large-capture performance.
+- Use a copy of a representative large capture converted to streamed SOGS. Keep the source unchanged. Run the voxel generation and movement checks above on real hardware.
 - Select viewpoints during desktop and Quest viewing. Confirm smooth arrival, tracking preservation, flight cancellation with manual movement, and the optional fade setting.
 - Confirm no viewpoint bubbles appear; content bubble captions remain readable near and far.
 - Import scene and viewpoint audio. Check looping, volumes, mute, selection changes, scene cleanup, save/reopen and a portable export offline.
@@ -147,13 +127,13 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 - Pause during a conversion, cancel a waiting item and an active item, retry, and confirm cancelled files never add scenes. Retry a failed file after repairing its chunks.
 - Save/reopen completed scenes and export their chunks. Close with work pending: Cancel keeps the queue running; Save and close cancels unfinished imports and retains completed scenes. Pending jobs do not resume after restart.
 
-## Walk, path ribbon and touch controls
+## Walk, Free fly and click-to-walk
 
-- Walk with Shift held: verify the desktop eye lowers 60 cm, low passages remain traversable, releasing below a ceiling keeps the view low, and emerging allows standing. Check slopes/steps while crouched.
-- Jump with Space: check floors, stairs, ceilings, landing and no repeat/midair jumps. Holding Space should jump once.
-- Click destinations and check the white translucent flat ribbon on curved paths, stairs and transformed scenes; route arrival/cancellation removes it.
-- Free Fly should stop and slide at collider walls/floors in desktop and real Quest WebXR. Head-crossing fade applies in Walk and Free Fly.
-- On phones/tablets use touch look, pad movement, hold Crouch, Jump and flight Up/Down. Verify pointer cancellation releases movement. Test Automatic/Always show/Hide and saved preference.
+- Test with the viewer on a generated scene. In Walk, climb a low step, detour around a wall and check a low ceiling. Verify the 0.3 m default and the 0.1–0.5 m setting limits. Raise and lower the setting across a known riser and compare both manual stepping and route selection. Check that a separate manual jump works and does not repeat while held.
+- Hold crouch, move through a low passage and release below a ceiling. Confirm you stand only when there is clearance. Verify the authored view height on desktop and mobile and physical headset height in VR.
+- Click a reachable floor behind an obstacle and follow the route to its end. Click an invalid surface and look for the brief refusal marker. Click a bubble and make sure it opens instead of starting a walk. Steer, press Escape and choose a new destination to check cancellation or replacement. Deliberately look away while following a route; the camera should stop turning for you without cancelling the walk.
+- In Free fly, move into walls and floors and along ceilings; check that movement slides without gravity. Verify authoring can fly freely and that visitor Free fly is unrestricted on a scene with no collision.
+- On mobile, exercise touch look, the movement pad, crouch/jump and vertical flight. Release each touch outside its control and verify movement stops. Check Automatic, Always show and Hide.
 
 ## Typed viewpoints and thumbnails
 
@@ -162,12 +142,6 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 - Preview on desktop and touch: photosphere position stays fixed; orbit radius and angle limits hold; slider stays on its plane and optional rectangle. Verify smooth transitions and interruption.
 - Enable idle animation for each type, including a starting pose near a bound. Motion should start continuously, remain bounded and stop on visitor input; reselecting resumes it.
 - On real Quest, verify persistent session identity, physical head tracking, controller interaction, menu pause, transitions and idle movement comfort.
-
-## 1.8.1 movement checks
-
-- In Tourv2, choose Walk and click clear ground near the starting view, including while the walking map builds. Verify route arrival, replacement, Escape cancellation and silent disconnected destinations.
-- Adjust Walking view height in Scene → Navigation, save/reopen and export. Verify immediate camera-height changes, unchanged feet/collision placement, crouch lowering relative to that height and reload persistence. VR must retain physical headset height.
-- In Free Fly, move toward floors, walls and ceilings. Verify collision and sliding, vertical movement without gravity, and unrestricted movement in scenes without a collider. Check physical head penetration fade in Quest.
 
 ## 1.8.2 bubble authoring
 
@@ -198,7 +172,7 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 
 ## 1.9.1 mode switches
 
-- Move away from the entry: switch Viewpoints → Drone/Walk and Drone ↔ Walk. Verify position/facing retention where valid, nearby grounded placement, walking-start fallback when no local floor exists, and remaining in the previous mode when neither placement works. Check slopes, walls, transformed colliders and low ceilings.
+- Move away from the entry: switch Viewpoints → Free fly/Walk and Free fly ↔ Walk. Verify position/facing retention where valid, nearby grounded placement, walking-start fallback when no local floor exists, and remaining in the previous mode when neither placement works. Check slopes, walls, transformed colliders and low ceilings.
 - Visit another viewpoint, move away, then return to Viewpoints: it should return to that view. Verify deleting that view falls back to an existing entry/first viewpoint.
 - Move/look in the editor, enter Preview and return to Edit. Camera should stay put, including before the starting thumbnail finishes. Selecting a saved viewpoint explicitly should still use photosphere/orbit/slider controls.
 - Confirm distinct info / outgoing photograph / stacked-location bubble icons on mouse, touch and Quest. Check slightly darker glass over bright and dark scenes and preserved physical head tracking when switching modes in XR.
@@ -206,7 +180,7 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 
 ## Scene modes and unlisted entry points
 
-- Select Drone, Walk or Viewpoints; change scenes from the scene picker and scene bubbles. The destination retains that mode when enabled; unsupported or invalid Walk destinations fall back to an enabled usable mode. In Walk, ordinary scene arrivals use walking start; an explicit bubble destination grounds near that entry.
+- Select Free fly, Walk or Viewpoints; change scenes from the scene picker and scene bubbles. The destination retains that mode when enabled; unsupported or invalid Walk destinations fall back to an enabled usable mode. In Walk, ordinary scene arrivals use walking start; an explicit bubble destination grounds near that entry.
 - Uncheck Listed in visitor views on a scene entry. Save/reopen/export; verify it is absent from the browser view strip and Quest Views menu but scene entry and direct bubble links still reach it. Unlist every view and verify scene entry continues to work without visitor list buttons.
 - In Quest, switch scenes repeatedly and rapidly in each mode, retry a failed destination, and verify the XR session remains active and movement works in the new scene.
 
@@ -222,20 +196,9 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 - Select another destination and confirm automatic turning returns. Manual movement or Escape still cancels walking. Verify real Quest head tracking remains independent of route direction.
 
 
-## v1.19.7 collision click picking and box faces
+## Movement speed and scene scale
 
-- In Tourv2, Preview East Inside Graveyard in Walk with collision wireframe shown. Click reachable floors across page boundaries and near voxel step edges; routes should start and move the capsule. Repeat cold and warm, with the wireframe off, and after rotating the view. Click a bubble while a destination is being prepared: the bubble wins and the old walk never starts later. Actual blocked or disconnected destinations remain silent.
-- Repeat on a legacy collision GLB. Verify a floor click never selects another storey, and capsule clearance still rejects low ceilings and enclosed obstacles.
-- Select a rotated Add/Remove box in collision authoring. Drag each positive and negative face with Move, Rotate and Scale selected; the opposite face stays fixed. Verify undo/redo, saved/reopened dimensions, camera-distance handle sizing, and whole-scene bounds. Switch tools after a face drag: the requested whole-shape control appears. Preview hides authoring handles.
-
-
-## v1.19.8 automatic-step route refinement
-
-- Click across a low ridge with the scene step limit above its height: the path should cross it without jumping. Lower the step limit below the ridge height and confirm the path detours or rejects an unreachable destination. Space/E jumping remains a separate manual action.
-- Test a successful but indirect route, not just a failed search. Verify the current step limit is used with older tiles; impossible narrow gaps, tall risers, ceilings, disconnected floors and drops above the step limit must not become shortcuts.
-- Compare Tourv2 East Inside Graveyard routes from the saved walking start. A numerically shorter fine-mesh route that the capsule cannot walk must retain the original safe detour. Confirm actual arrival, bounded resident physics, manual cancellation, repeated clicks and same-session scene changes. Hardware Quest behavior remains manual acceptance.
-
-- Authored navigation: base 4 m/s × scene 0.5 × visitor 2 must move at 4 m/s in Walk and Drone. Switch to a scene factor of 2; the visitor choice must remain 2×. Reopen/export and repeat.
+- Authored navigation: base 4 m/s × scene 0.5 × visitor 2 must move at 4 m/s in Walk and Free fly. Switch to a scene factor of 2; the visitor choice must remain 2×. Reopen/export and repeat.
 - Quest VR scales: compare scene 2× / viewpoint 3× with 1×. Verify apparent world size, eye separation, tracked room motion, readable panels, controller rays, teleport, native history scrolling and linked scene buttons. Move to a view with another factor, switch movement modes, change scenes, then exit/re-enter VR. Preserve session identity across scene links, restore desktop scale after exit, and retain splat/collider alignment throughout.
 - Viewpoint history: author rich text with images and local linked files; disable/re-enable, undo/redo, save/reopen and portable export. Verify panel close/reopen, long-content scrolling, short-content fit, mobile layout, unlisted destination viewpoints and deletion of linked scenes/viewpoints. History must not block scene input outside its own panel.
 
@@ -243,8 +206,7 @@ The user's LichtFeld export will be tested manually. No matching collision GLB w
 ## Mixed-scale defaults, compact mobile and resilient XR
 
 - Set Tour bubble fade 25m, leave a room inherited, and set an aerial scene to 40×. Verify effective 1000m, explicit distance, no-fade and reset; save/reopen/export. Old strength-based projects retain their original fades before editing. Check scene occlusion/translucency/size overrides.
-- Set Tour walking height and step height, inherit on one scene, override another (including step 0), reset and export. Changing an inherited step default while generating collisions must prevent applying stale navigation tiles.
+- Set tour walking height and step height. Inherit both on one scene, override them on another, then restore inheritance and export. Check that changing step height changes movement and route selection without rebuilding the collision files.
 - On phone portrait, landscape and a small screen, keep the central scene unobstructed; open/scroll/close Tour controls, change scene/view/mode, reopen About this view and use actual touch movement. Check safe-area edges and landscape Settings/content scrolling.
-- On Quest 3/3S, enter an auto-animated Orbit view: no automatic rig rotation or movement. Right-stick turning pivots at the tracked head without orbit snapping; left-stick movement stays constrained and keeps physical look direction. Triggers select bubbles in Viewpoints; Walk/Drone teleport remains available.
-- Enter North Graveyard in Tourv2 with Viewpoints disabled: its raw entry pose must not attach an orbit navigator. In viewpoint mode inspect requests: no collision metadata, collision tiles or walking tiles. Switch to movement to load them on demand.
-- Simulate a neighboring collision tile 404: current support and healthy nearby movement remain usable, missing areas stay blocked, no fatal scene overlay/session exit occurs, and repairing the tile permits recovery without refresh. Aim teleport across a cold tile seam, cancel/reaim while loading and test a failed destination; current support must stay pinned.
+- On Quest 3/3S, enter an auto-animated Orbit view: no automatic rig rotation or movement. Right-stick turning pivots at the tracked head without orbit snapping; left-stick movement stays constrained and keeps physical look direction. Triggers select bubbles in Viewpoints; Walk/Free fly teleport remains available.
+- Enter a scene with Viewpoints disabled and verify its raw entry does not attach an orbit navigator.

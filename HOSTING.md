@@ -6,7 +6,7 @@ Export a tour from Studio, then upload the complete website folder to a static H
 
 The bundled local server compresses HTML, JavaScript, CSS, JSON, SVG and text responses of at least 1 KiB when the browser accepts gzip. Compression streams through bounded buffers; it does not create a second compressed copy of a scan in memory. The editor's local preview and the launcher's HTTPS network share use the same server behavior.
 
-SOG archives, WebP textures, retained RAD/RADC files, collision tiles, binary
+SOG archives, WebP textures, retained RAD/RADC files, voxel collision binaries,
 models, images, audio, video and byte-range responses remain uncompressed. JSON
 SOGS manifests can be compressed. This improves delivery of application text,
 not the already encoded splat textures themselves.
@@ -62,12 +62,11 @@ Text compression does not change SH degree, splat count or SOGS chunk sizes.
 Compare lower-SH imports or different conversion chunk settings while keeping
 the original. Viewer presets change rendering work independently of source size.
 
-The asset host must honor byte-range requests with correct `206 Partial Content`
-and `Content-Range` responses. Do not rewrite missing SOGS manifests, `.sog`,
+For older bundled viewers that stream RAD, the asset host must honor byte-range requests with correct `206 Partial Content` and `Content-Range` responses. SOGS textures and voxel collision files are fetched as whole objects. Do not rewrite missing SOGS manifests, `.sog`,
 `.webp`, retained `.rad`/`.radc`, collision or media paths to the HTML entry point.
 A missing asset must return `404` so the viewer can report the actual failure.
 
-Edit `config/hosting.json` to set `assetBaseUrl` or per-scene `sceneUrls`; bundled application resources remain on the website's origin. Set `collisionBaseUrl` separately when relocating paged collision. Preserve relative companion chunk and collision tile paths. An asset origin different from the tour must permit that tour through CORS. HTTPS is required for immersive WebXR outside localhost.
+Set `assetBaseUrl` or per-scene `sceneUrls` in `config/hosting.json` to move splats. Set `collisionBaseUrl` independently to move collision. Keep each scene's `colliders/<id>/scene.voxel.json` and `scene.voxel.bin` side by side under that base. Serve the JSON as `application/json` and the binary as `application/octet-stream`. The viewer fetches both files in full when it needs collision; splat streaming is separate. Keep app files on the website origin. Enable CORS for that origin on any separate asset host, and use HTTPS for immersive WebXR outside localhost.
 
 Object inspector bubbles use a standalone `.sog` archive. Each inspector's
 `objectSog` in `config/tour.json` accepts a path relative to the tour website or

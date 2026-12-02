@@ -1,5 +1,7 @@
 # Collision scalability review
 
+> Historical notes on the retired collision systems. For the current voxel design and generator, see [the collision design](specs/collision/README.md) and [generator notes](specs/collision/generator.md).
+
 Reviewed 2026-10-19. This is a proposed next architecture, not a claim that streamed collisions are included in this release.
 
 ## Findings

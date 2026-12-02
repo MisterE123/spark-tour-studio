@@ -155,11 +155,13 @@ export interface LodStats {
 // was drawn up for, shows this many pixels per radian at its centre.
 const REFERENCE_PIXELS_PER_RADIAN = 540 / Math.tan(Math.PI / 8);
 
-// The distance scale of a headset view. A level has to match the pixels a
-// surface covers. The field of view alone says a headset's wide view needs
-// far less detail than a desktop window, but each eye's image is large: at
-// its centre a Quest 3 draws about 750 pixels per radian against the
-// reference screen's 1300. Scale distance by that ratio.
+// The distance scale of a headset view by its pixels. A level has to match
+// the pixels a surface covers. The field of view alone says a headset's wide
+// view needs far less detail than a desktop window, but each eye's image is
+// large: at its centre a Quest 3 draws about 750 pixels per radian against
+// the reference screen's 1300, a ratio of 1.75 where the field of view gives
+// 2.67. The caller takes the smaller of the two scales, so a small eye image
+// keeps the field-of-view rule and nothing loses detail to this.
 function stereoPixelScale(cameras?: readonly THREE.Camera[]): number | undefined {
   if (cameras?.length !== 2) return undefined;
   const eye = cameras[0] as THREE.PerspectiveCamera & {viewport?: THREE.Vector4};
@@ -360,7 +362,8 @@ export class SogLodStream {
       || headMargin === Infinity && this.lastHeadMargin !== Infinity
       || this.stereoCoverage.changed(XR_GUARD_ANGLE, headMargin));
     const perspective = this.camera as THREE.PerspectiveCamera;
-    const fov = stereoPixelScale(cameras) ?? (perspective.isPerspectiveCamera ? fovScale(perspective.fov, perspective.aspect) : 1);
+    const fieldOfView = perspective.isPerspectiveCamera ? fovScale(perspective.fov, perspective.aspect) : 1;
+    const fov = Math.min(fieldOfView, stereoPixelScale(cameras) ?? Infinity);
     const projectionChanged = Math.abs(fov - this.lastFovScale) > 1e-4;
     const changedView = moved || this.dirty || projectionChanged || headMargin !== this.lastHeadMargin
       || this.stereoCoverage.changed(turnAngle, s.updateDistance);

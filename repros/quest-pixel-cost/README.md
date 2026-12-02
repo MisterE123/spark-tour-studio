@@ -201,7 +201,9 @@ Distance scale. PlayCanvas's rule scales LoD distance by the field of view
 against 45 degrees, which gave 2.67 in the headset: level 0 only within 1.9 m
 in North and 9 m in Aerial. By pixels the headset is not that coarse: about
 750 pixels per radian at the centre of an eye's image against 1300 for a
-45-degree view 1080 pixels tall, a scale of 1.75. Stereo views use that. At a
+45-degree view 1080 pixels tall, a scale of 1.75. Stereo views use the smaller
+of the two scales, so a small eye image (the 320 x 240 check fixtures) keeps
+the field-of-view rule. At a
 binding budget the fit is unchanged; what moves is how far out a central
 visible surface may be upgraded to level 0 (2.9 m in North).
 

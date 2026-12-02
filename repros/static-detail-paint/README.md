@@ -4,6 +4,8 @@ The question is whether a visitor can stop in front of the church or a marker, s
 
 ## Try the experimental viewer
 
+**Settings → Display → Visibility-guided detail** enables the live selector in a Studio export. The same switch is on the VR wrist. It starts enabled on the experimental branch. Opening an existing streamed SOGS project in the new Studio and exporting it again is sufficient. [Live selection and matched image results](LIVE_VISIBILITY.md)
+
 Open a streamed SOGS scene in the experimental viewer and stop near a surface. **Settings → Display → Stationary detail** starts on in desktop and immersive VR. It works independently of **Automatically adjust detail**. For a comparison, toggle Stationary detail off and on from the same position. The wrist and browser controls share the preference, and an explicit opt-out survives a reload.
 
 Stationary detail uses the camera or the direction the headset faces. It follows the center and neighboring rays through the streamed leaf bounds. It first tries to finish the nearest surface to level zero (or the finest authored level), then refines surrounding and overlapping regions. This works on WebGPU with GPU sorting. WebGL2 and asynchronous CPU sorting retain ordinary streaming.
@@ -53,3 +55,16 @@ For the desktop feature check, build the viewer locally and use the real input p
 ```sh
 node repros/static-detail-paint/desktop-tour-check.mjs <export-url> dist <results-dir> "North Graveyard" "Hungars Aerial"
 ```
+
+Use `live-visibility-check.mjs` to compare real desktop viewer builds against the same authored level-zero draw at a captured camera and during a five-second turn and sidestep. It opens an isolated read-only loopback server for the export, uses the normal viewer animation loop and records splat draw submissions. The moving image comes directly from the canvas at a reproducible pose about 200 ms into the turn. Captures compare RGB and luminance-gradient error on aligned 8%, 24%, 40% and 55% crops. The browser and GPU adapter are included in the results.
+
+```powershell
+$env:LIVE_VISIBILITY_REFERENCE_SCOPE = 'full'
+node repros/static-detail-paint/live-visibility-check.mjs <export-dir> <baseline-build> <baseline-results> <pose.json> [more-poses.json ...]
+$env:LIVE_VISIBILITY_REFERENCE = '<baseline-results>'
+node repros/static-detail-paint/live-visibility-check.mjs <export-dir> <candidate-build> <candidate-results> <pose.json> [more-poses.json ...]
+```
+
+The default moving budget is 425,000 splats with adaptive detail off. Set `LIVE_VISIBILITY_BUDGET` to `pose` to use each packet's recorded budget on desktop. `LIVE_VISIBILITY_ADAPTIVE=on` enables the normal automatic detail controller under that configured budget. `LIVE_VISIBILITY_PRIORITY` can explicitly select `view` or `distance` for both runs. `LIVE_VISIBILITY_HOLD_MS` sets the stationary hold, which defaults to 12 seconds. `LIVE_VISIBILITY_ENABLED` can set the visibility-guided preference to `on` or `off` before the page loads.
+
+Use `LIVE_VISIBILITY_PROFILE_GPU=1` in a separate run to measure the visibility compute pass on a timestamp-capable adapter. `LIVE_VISIBILITY_DEBUG_RANKS=1` adds source residency, chosen levels, visibility evidence, and source-range costs to each image capture. Keep private pose packets, frame traces and images outside Git.

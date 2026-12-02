@@ -18,6 +18,8 @@ import {Resident} from './sog/resident';
 import {SurfaceProxy} from './surface-proxy';
 import {DesktopDetail,type StationaryDetail} from './desktop-detail';
 import {XrDetail} from './xr-detail';
+import {GpuVisibility,type GpuVisibilitySnapshot} from './sog/gpu-visibility';
+import {SOURCE_BLOCK_MAX_STD_DEV} from './sog/source-block-bounds';
 
 const DEFAULTS:RadixRenderSettings=radixRenderSettings({});
 const asError=(error:unknown)=>error instanceof Error?error:new Error(String(error));
@@ -134,14 +136,17 @@ class RadixAsset extends SplatAssetGroup {
  get readyOutsideView(){return this.settled==='ready'&&this.stats.guardedCoverageSplats===0&&this.stats.selected===0;}
  notePublished(){this.published=true;}
  reportError(error:unknown){this.fail(error,true);}
- update(now:number,eyes?:readonly THREE.Camera[],deferUpload=false,stationary?:StationaryDetail){
+ update(now:number,eyes?:readonly THREE.Camera[],deferUpload=false,stationary?:StationaryDetail,
+     live?:{feedback?:GpuVisibilitySnapshot;scope:object}){
   if(this.dead)return;
   this.updateWorldMatrix(true,false);this.updateDistances();
   if(this.stream){
    // Streaming uses asset-local units. Keep both tracked eyes inside the
    // near guard even for tours with a custom scene or headset scale.
-   if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes,deferUpload,stationary))this.current=this.stream.collection;
+   if(this.stream.update(now,this.owner.rearCoverageMargin/this.lastScale,eyes,deferUpload,stationary,
+       live && {...live,worldMargin:.35/this.lastScale}))this.current=this.stream.collection;
    const s=this.stream.stats;Object.assign(this.stats,{guardedCoverageSplats:s.guardedCoverageSplats,selected:s.selected,shown:s.shown,residentSplats:s.residentSplats,residentFiles:s.residentFiles,loading:s.loading,failed:s.failed,stationaryDetailSplats:s.stationaryDetailSplats});
+   this.stats.liveLevelZero=s.liveLevelZero;this.stats.liveCulled=s.liveCulled;this.stats.livePlans=s.livePlans;this.stats.liveFrontLeaves=s.liveFrontLeaves;
    if(this.settled==='pending'&&this.stream.baseReady)this.finish();
   }
   if(this.proxy&&this.options.prepareSurfacePicking?.()!==false)this.proxy.update(this.stream?.baseResidentCount);
@@ -185,6 +190,14 @@ export class RadixBackend implements SplatBackend {
  private readonly uploadFence=new SogUploadFence();
  private readonly desktopDetail=new DesktopDetail();
  private readonly xrDetail=new XrDetail();
+ private visibility?:GpuVisibility;
+ private liveAsset?:RadixAsset;
+ private liveScope:object={};
+ private liveSession:XRSession|null=null;
+ private readonly liveTransform=new THREE.Matrix4();
+ private liveEyes:readonly THREE.Camera[]=[];
+ private liveCutoff=.9;
+ private liveTime=0;
  private desktopIdle=false;
  private readonly uploadAssets:RadixAsset[]=[];
  private readonly outsideAssets:RadixAsset[]=[];
@@ -274,7 +287,8 @@ export class RadixBackend implements SplatBackend {
   }
   return margin;
  }
- update(camera:THREE.Camera,time=performance.now(),detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D}){
+ update(camera:THREE.Camera,time=performance.now(),detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D},
+     visibility?:{asset:SplatAssetGroup;cutoff:number}){
   if(this.dead)return;
   this.emptyCollection=undefined;
   this.uploadAssets.length=0;
@@ -299,6 +313,20 @@ export class RadixBackend implements SplatBackend {
   }else this.xrDetail.interrupt();
   this.uploadQueue=(xr||stationary)&&typeof queue?.onSubmittedWorkDone==='function'?queue:undefined;
   const views=view.isArrayCamera?view.cameras:[camera];
+  const live=visibility?.asset instanceof RadixAsset && visibility.asset.supportsStationaryDetail &&
+    this.stats.backend==='webgpu' && this.node.sortMode==='gpu' && this.settings.method==='ewa' && this.settings.maxStdDev<=SOURCE_BLOCK_MAX_STD_DEV &&
+    (!xr || views.length===2) ? visibility.asset : undefined;
+  if(live)live.updateWorldMatrix(true,false);
+  const cutoff=visibility?.cutoff??.9;
+  if(live!==this.liveAsset || session!==this.liveSession || cutoff>this.liveCutoff || live&&!this.liveTransform.equals(live.matrixWorld)){
+   this.visibility?.invalidate();this.liveScope={};this.liveAsset=live;this.liveSession=session;
+   if(live)this.liveTransform.copy(live.matrixWorld);
+  }
+  this.liveEyes=views;this.liveTime=time;this.liveCutoff=cutoff;
+  // Reuse recent surface evidence for ranking while a new view is sampled.
+  // Dropping hidden source blocks has a separate, much tighter pose check.
+  if(live&&!this.visibility)this.visibility=GpuVisibility.create(this.renderer,{maxTravel:.20,maxAngleDegrees:8});
+  const feedback=live?this.visibility?.current(views,this.liveScope):undefined;
   this.rearCoverageMargin=this.coverageMargin(view);
   this.head.fov=THREE.MathUtils.radToDeg(2*Math.atan(1/Math.max(1e-9,Math.abs(eye?.projectionMatrix.elements[5]||1))));
   this.head.aspect=Math.abs((eye?.projectionMatrix.elements[5]||1)/(eye?.projectionMatrix.elements[0]||1));
@@ -307,7 +335,8 @@ export class RadixBackend implements SplatBackend {
   Object.assign(this.stats,{selected:0,shown:0,residentSplats:0,loading:0,failed:0,guardedCoverageSplats:undefined,coarseCoverageSplats:undefined});
   for(const asset of this.assets){
    if(!this.attached(asset))continue;
-   if(applied)try{asset.update(time,views,!!this.uploadQueue,detail?.asset===asset?stationary:undefined);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
+   if(applied)try{asset.update(time,views,!!this.uploadQueue,detail?.asset===asset?stationary:undefined,
+       asset===live?{feedback,scope:this.liveScope}:undefined);if(this.uploadQueue)this.uploadAssets.push(asset);}catch(error){asset.reportError(error);}
    objects.push(...asset.collection.objects.map(entry=>entry.object));if(asset.collection.count)members.add(asset);
    if(asset.readyOutsideView)this.outsideAssets.push(asset);
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
@@ -332,6 +361,9 @@ export class RadixBackend implements SplatBackend {
   if(this.uploadQueue&&this.renderer.xr.isPresenting)this.xrDetail.afterRender(this.uploadQueue);
   this.uploadAssets.length=0;
   const collection=this.node.collection,drewCurrent=this.completedDraw>this.markedDraw&&this.drawnCollection===collection;
+  if(drewCurrent&&this.liveAsset&&this.members.size===1&&this.members.has(this.liveAsset)){
+   this.visibility?.request(this.node,this.liveEyes,this.liveScope,this.liveTime,this.liveCutoff);
+  }
   if(drewCurrent||this.emptyCollection===collection)for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);
   // A deliberately empty stereo view is a valid first frame once the coarse
   // files are ready. A nonempty replacement still needs an applied draw.
@@ -349,6 +381,14 @@ export class RadixBackend implements SplatBackend {
  applySettings(values:Partial<RadixRenderSettings>){
   if(this.dead)return;
   const previous=this.settings;this.settings={...previous,...values};const s=this.settings;
+  // Opacity measured with a different footprint, lens resolution or filtering
+  // cannot justify hiding a block in the next view.
+  if(previous.minAlpha!==s.minAlpha || previous.maxStdDev!==s.maxStdDev ||
+     previous.minPixelRadius!==s.minPixelRadius || previous.maxPixelRadius!==s.maxPixelRadius ||
+     previous.minContribution!==s.minContribution || previous.blurAmount!==s.blurAmount ||
+     previous.preBlurAmount!==s.preBlurAmount || previous.pixelRatio!==s.pixelRatio){
+   this.visibility?.invalidate();this.liveScope={};
+  }
   s.selectedSplatBudget=Math.round(finite(s.selectedSplatBudget,1,32_000_000,DEFAULTS.selectedSplatBudget));s.residentSplatBudget=Math.round(finite(s.residentSplatBudget,1000,64_000_000,DEFAULTS.residentSplatBudget));
   this.node.method=s.method;this.node.sortBits=s.sortBits;this.node.sortMode=s.sortMode==='cpu'?'cpu':this.stats.backend==='webgpu'?'gpu':'cpu';
   this.node.autoSort={distance:s.autoSortDistance,angle:THREE.MathUtils.degToRad(s.autoSortAngle)};
@@ -361,6 +401,7 @@ export class RadixBackend implements SplatBackend {
  }
  dispose(){
   if(this.dead)return;this.dead=true;
+  this.visibility?.dispose();
   for(const asset of [...this.assets])asset.dispose();
   this.node.dispose();this.node.removeFromParent();this.members.clear();this.presented.clear();this.composed=[];
   if(!this.sharedPool){this.renderer.setAnimationLoop(null);this.sortPool.dispose();this.renderer.dispose();this.renderer.domElement.remove();}

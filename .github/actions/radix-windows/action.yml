@@ -61,6 +61,15 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/radix-walking-detail-check.mjs
+    - name: Verify live visibility in both eyes and source bounds on software WebGPU
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+        SPARK_SOURCE_BLOCK_WEBGPU_TEST: software
+      shell: pwsh
+      run: |
+        node --test tests/source-block-bounds.test.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        node scripts/radix-gpu-visibility-check.mjs
     - name: Verify stationary detail and the first moving frame on software WebGPU
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

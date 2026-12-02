@@ -1,5 +1,6 @@
 export const xrComfortShieldLabel='VR movement comfort shield';
 export const stationaryDetailLabel='Stationary detail';
+export const liveDetailLabel='Visibility-guided detail';
 const comfortKey='spark-tour-vr-comfort-shield';
 const detailKey='spark-tour-stationary-detail';
 
@@ -17,3 +18,5 @@ export function loadXrComfortShield(){return loadDefaultOn(comfortKey);}
 export function saveXrComfortShield(enabled){save(comfortKey,enabled);}
 export function loadStationaryDetail(){return loadDefaultOn(detailKey);}
 export function saveStationaryDetail(enabled){save(detailKey,enabled);}
+export function loadLiveDetail(){return loadDefaultOn('perspectives-live-detail');}
+export function saveLiveDetail(enabled){save('perspectives-live-detail',enabled);}

@@ -3,7 +3,7 @@ import type {TourRuntime} from './runtime';
 import {defaultPerformance} from '../shared/performance.mjs';
 import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
 import {applyVisitorPerformance,applyVisitorPreset,changeAutomaticDetail,changeRadixPerformance,commonControls,lockedVisitorRadixKeys,radixControls,selectedVisitorPreset} from './performance-controls';
-import {stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
+import {liveDetailLabel,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 
 export interface WristSettingControl {
  id:string;
@@ -22,7 +22,7 @@ export interface WristSettingsPage {
  controls:WristSettingControl[];
 }
 
-type VisitorViewSetting='snap'|'swapSticks'|'xrFly'|'xrComfortShield'|'stationaryDetail';
+type VisitorViewSetting='snap'|'swapSticks'|'xrFly'|'xrComfortShield'|'stationaryDetail'|'liveDetail';
 type ViewSettingsListener=()=>void;
 const viewSettingsListeners=new WeakMap<TourRuntime,Set<ViewSettingsListener>>();
 
@@ -103,6 +103,7 @@ export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
    }),
    {id:'adaptiveDetail',label:'Automatic detail',value:current.adaptiveDetail?'On':'Off',activate:()=>apply(changeAutomaticDetail(runtime.performanceSettings,!runtime.performanceSettings.adaptiveDetail))},
    toggle('stationaryDetail',stationaryDetailLabel,'On','Off'),
+   toggle('liveDetail',liveDetailLabel,'On','Off'),
    numericControl('adaptiveTargetFps','Desktop frame-rate target',current.adaptiveTargetFps??60,30,60,5,value=>apply({...runtime.performanceSettings,adaptiveTargetFps:value}),'VR follows headset refresh',!current.adaptiveDetail),
    {id:'audio',label:'Audio',value:runtime.audio.muted?'Muted':'On',activate:()=>runtime.audio.setMuted(!runtime.audio.muted)}
   ]},

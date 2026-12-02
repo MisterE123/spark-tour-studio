@@ -14,7 +14,7 @@ const output = await fs.mkdtemp(path.join(outputRoot, 'radix-refinement-'));
 const bundle = path.join(output, 'stream.mjs');
 await build({
   stdin: {
-    contents: 'export * from "./src/rendering/radix/sog/lod"; export {SogLodStream} from "./src/rendering/radix/sog/lodStream"; export {StereoCoverage} from "./src/rendering/radix/sog/stereo-coverage";',
+    contents: 'export * from "./src/rendering/radix/sog/lod"; export {SogLodStream} from "./src/rendering/radix/sog/lodStream"; export {StereoCoverage} from "./src/rendering/radix/sog/stereo-coverage"; export {prepareLiveDetail,ViewStamp} from "./src/rendering/radix/sog/live-detail";',
     resolveDir: process.cwd(),
   },
   outfile: bundle, bundle: true, format: 'esm', platform: 'node', packages: 'external', logLevel: 'silent',
@@ -42,6 +42,52 @@ test.after(async () => {
   await fs.rmdir(output);
 });
 const {parseLod, SogLodStream, defaultLodSettings, selectLevels, StereoCoverage} = api;
+
+test('live source compaction preserves partial offsets, either eye and unknown blocks; movement restores just the occluded block', async()=>{
+  const bounds=new Float32Array([
+    95,0,-5, 96,1,-4,     // outside both guarded viewports
+    -.1,-.1,-3, .1,.1,-2, // visible in the first eye
+    .5,.5,-4, 1,1,-3,     // opaque foreground covers this block
+    NaN,NaN,NaN,NaN,NaN,NaN,
+  ]);
+  const tree={leaves:1,levels:2,bounds:new Float32Array([-1,-1,-5,96,1,-2]),
+    file:new Int32Array([0,1]),offset:new Uint32Array([20,0]),count:new Uint32Array([450,12])};
+  const world=new THREE.Matrix4(),camera=new THREE.PerspectiveCamera(65,1,.01,300);
+  camera.updateMatrixWorld();
+  const feedback={evidence:()=>({frontScore:1}),crossesEyePlane:()=>false,isOccluded:(_bounds,at)=>at===12};
+  const plan=await api.prepareLiveDetail(tree,0,1,[bounds,undefined],[camera],world,.35,1,feedback,()=>false);
+  assert.deepEqual(plan.ranges.get(0),{count:214,spans:[128,128,384,86]});
+  assert.deepEqual(plan.moving.ranges.get(0),{count:342,spans:[128,342]});
+  assert.deepEqual([...plan.chains.count],[214,12]);
+  assert.deepEqual([...plan.moving.chains.count],[342,12]);
+  assert.equal(plan.occlusionUsed,true);
+  const right=camera.clone();right.position.x=95;right.updateMatrixWorld();
+  const stereo=await api.prepareLiveDetail(tree,0,1,[bounds,undefined],[camera,right],world,.35,1,undefined,()=>false);
+  assert.equal(stereo.ranges.has(0),false);
+  assert.equal(stereo.chains.finest,450);
+  assert.equal(plan.stamp.matches([camera,right],world,.2,9),false);
+  assert.equal(plan.stamp.matches([camera],world,.2,9),true);
+  camera.rotateY(.2);camera.updateMatrixWorld();
+  assert.equal(plan.stamp.matches([camera],world,.2,9),false);
+  assert.equal(await api.prepareLiveDetail(tree,0,1,[bounds,undefined],[camera],world,.35,1,undefined,()=>true),undefined);
+});
+
+test('a new immersive session or opacity policy immediately releases an old pending visibility plan', () => {
+  const camera = new THREE.PerspectiveCamera(70, 1, .01, 100);
+  camera.updateMatrixWorld();
+  const originalScope = {}, currentScope = {};
+  const pager = {
+    liveScope:originalScope, liveGeneration:7, livePlan:{}, readyPlan:{}, preparingLive:true,
+    baseReady:true, boundsPending:false, liveRevision:0, liveAttempt:0, stats:{},
+    settings:{rangeMin:0,rangeMax:1}, tree:{levels:2}
+  };
+  const changed = SogLodStream.prototype.updateLivePlan.call(pager, 1, [camera], {scope:currentScope,worldMargin:.35});
+  assert.equal(changed,true);
+  assert.equal(pager.liveGeneration,8);
+  assert.equal(pager.livePlan,undefined);
+  assert.equal(pager.readyPlan,undefined);
+  assert.equal(pager.preparingLive,false);
+});
 
 test('stereo budget pressure favors the head ray while keeping guarded coverage and pager ranks', () => {
   const boxes = [
@@ -281,6 +327,29 @@ function xrLeaf(tree, id) {
   return Array.from({length: tree.leaves}, (_, leaf) => leaf)
     .find(leaf => tree.files[tree.file[leaf * tree.levels]].endsWith('/' + id + '-0/meta.json'));
 }
+
+test('desktop distance mode pays for measured finest detail within its authored distance cap', () => {
+  const tree = xrTree({
+    facade:[[-.2,-.2,-6],[.2,.2,-5.8]],
+    side:[[1,-.2,-2],[1.2,.2,-1.8]],
+    distant:[[-.2,-.2,-14],[.2,.2,-13.8]],
+  }, {facade:[50,35],side:[50,35],distant:[45,35]});
+  const leaves = ['facade', 'side', 'distant'].map(id => xrLeaf(tree, id));
+  const settings = {...defaultLodSettings(false), viewPriority:false, baseDistance:10, rangeMax:1, splatBudget:120};
+  const live = {chains:api.levelChains(tree, 0, 1), rankScale:new Float32Array(tree.leaves).fill(1),
+    centerSupport:new Float32Array(tree.leaves)};
+  live.centerSupport[leaves[0]] = .5;
+  live.centerSupport[leaves[2]] = .95;
+  function select(feedback, baseDistance = settings.baseDistance) {
+    const levels = new Int8Array(tree.leaves);
+    const count = selectLevels(tree, {x:0,y:0,z:0}, {x:0,y:0,z:-1}, {...settings,baseDistance}, levels,
+      new Float32Array(tree.leaves), 1, 0, undefined, undefined, undefined, feedback);
+    return {count, levels:leaves.map(leaf => levels[leaf])};
+  }
+  assert.deepEqual(select(), {count:120, levels:[1,0,1]});
+  assert.deepEqual(select(live), {count:120, levels:[0,1,1]});
+  assert.equal(select(live, 20).levels[2], 0, 'the stronger distant surface can finish when the authored cap admits it');
+});
 
 test('coarse residency publishes picking sources once even when two leaves share a file', () => {
   const tree = xrTree({first: [[-1,-1,-4],[1,1,-3]], second: [[1,-1,-5],[3,1,-4]], third: [[3,-1,-6],[5,1,-5]]});

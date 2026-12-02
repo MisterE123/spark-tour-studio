@@ -9,7 +9,7 @@ import {glassVariables} from '../shared/appearance.mjs';
 import {guideStorageKey} from '../shared/onboarding.mjs';
 import React,{useState,useEffect,useLayoutEffect,useRef,useCallback} from 'react';
 import {createRoot} from 'react-dom/client';
-import type {TourRuntime} from './runtime';import {SceneLoading,useSceneLoading} from './scene-loading';
+import type {TourRuntime,XRSessionIssue} from './runtime';import {SceneLoading,useSceneLoading} from './scene-loading';
 import type {Project,Hosting,Mode,Page,TourDestination} from './model';
 import {validateProject,ProjectSchema,HostingSchema} from '../shared/project.mjs';
 import {Button,Field,Stage,ControlsHelp,TouchPad,ContentModal,useMobileControls,MobileControlSetting} from './ui';
@@ -19,7 +19,7 @@ import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
 import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
 import {setVisitorViewSetting,subscribeVisitorViewSettings} from './wrist-settings';
-import {loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
+import {liveDetailLabel,loadLiveDetail,saveLiveDetail,loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 import './style.css';
 
 const homeHosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};
@@ -49,6 +49,7 @@ function Viewer(){
  useEffect(()=>{if(!compact)setTourControls(false);},[compact]);
  const [viewpointId,setViewpointId]=useState('');
  const [resumeVR,setResumeVR]=useState(false);
+ const [xrIssue,setXRIssue]=useState<XRSessionIssue|null>(null);
  const [project,setProject]=useState<Project|null>(null),[hosting,setHosting]=useState(homeHosting);
  const [rt,setRt]=useState<TourRuntime|null>(null),[sceneId,setSceneId]=useState(''),[started,setStarted]=useState(false);
  const loading=useSceneLoading(rt),ready=!!rt?.ready&&!loading;
@@ -61,6 +62,7 @@ function Viewer(){
  const [speed,setSpeed]=useState(1),[snap,setSnap]=useState(true),[swapSticks,setSwapSticks]=useState(false),[xrFly,setXrFly]=useState(false),[muted,setMuted]=useState(false);
  const [xrComfortShield,setXrComfortShield]=useState(loadXrComfortShield);
  const [stationaryDetail,setStationaryDetail]=useState(loadStationaryDetail);
+ const [liveDetail,setLiveDetail]=useState(loadLiveDetail);
  const base=new URL('./',location.href).href;
  useTourDocumentBranding(project,base);
  const branding=resolveBranding(project),brandLogo=brandUrl(branding.logo,base);
@@ -72,11 +74,13 @@ function Viewer(){
  },[]);
  useEffect(()=>{if(!rt)return;rt.onStatus=(s,e)=>{setStatus(s);setError(!!e);};rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onMode=setMode;rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{rt.onPointerCapture=()=>{};};},[rt]);
  useEffect(()=>{
-  if(!rt)return;
+  if(!rt){setXRIssue(null);return;}
   const resumed=()=>setResumeVR(false);
+  setXRIssue(rt.xrSessionIssue);
+  rt.onXRSessionIssue=setXRIssue;
   rt.onXRInterrupted=()=>setResumeVR(true);
   rt.renderer.xr.addEventListener('sessionstart',resumed);
-  return()=>{rt.onXRInterrupted=()=>{};rt.renderer.xr.removeEventListener('sessionstart',resumed);};
+  return()=>{rt.onXRSessionIssue=()=>{};rt.onXRInterrupted=()=>{};rt.renderer.xr.removeEventListener('sessionstart',resumed);};
  },[rt]);
  useEffect(()=>{if(rt)rt.speedMultiplier=speed;},[rt,speed]);
  useEffect(()=>{if(!rt)return;rt.audio.setMuted(muted);return rt.audio.subscribeMuted(setMuted);},[rt]);
@@ -84,9 +88,11 @@ function Viewer(){
  useEffect(()=>{
   if(!rt)return;
   rt.snap=snap;rt.swapSticks=swapSticks;rt.xrFly=xrFly;rt.xrComfortShield=xrComfortShield;rt.stationaryDetail=stationaryDetail;
+  rt.liveDetail=liveDetail;
   return subscribeVisitorViewSettings(rt,()=>{
    setSnap(rt.snap);setSwapSticks(rt.swapSticks);setXrFly(rt.xrFly);
    setXrComfortShield(rt.xrComfortShield);setStationaryDetail(rt.stationaryDetail);
+   setLiveDetail(rt.liveDetail);
   });
  },[rt]);
  useEffect(()=>{if(rt&&project)rt.applyPerformance(tourPerformanceSettings(project.performance));},[rt,project]);
@@ -128,7 +134,7 @@ function Viewer(){
    </div>
    <div className="title-side">{project&&!loadError&&<TourDirectory project={project} base={base} disabled={!rt} onVisit={visit}/>}</div>
   </section>:<>
-   {resumeVR&&supportsVR&&<div className="xr-resume" role="group" aria-label="VR session ended">
+   {resumeVR&&supportsVR&&!xrIssue&&<div className="xr-resume" role="group" aria-label="VR session ended">
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
    </div>}
@@ -158,7 +164,10 @@ function Viewer(){
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>}
-  {status&&started&&!rt?.loading&&<div role="status" className={'status '+(error?'error':'')}><Icon name={error?'error':'schedule'}/>{status}{mode==='explore'&&!error&&<Button onClick={()=>{rt?.routes.cancel();setStatus('');}}><Icon name="close"/>Stop walking</Button>}{error&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Retry</Button>}</div>}
+  {started&&!loading&&(xrIssue&&!(error&&status)?<div role="alert" className="status error"><Icon name="error"/><span>{xrIssue.message}</span>
+   <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
+   <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>
+  </div>:status&&<div role="status" className={'status '+(error?'error':'')}><Icon name={error?'error':'schedule'}/>{status}{mode==='explore'&&!error&&<Button onClick={()=>{rt?.routes.cancel();setStatus('');}}><Icon name="close"/>Stop walking</Button>}{error&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Retry</Button>}</div>)}
   {settings&&<dialog ref={settingsDialog} className="viewer-settings-dialog" aria-labelledby="viewer-settings-heading"
    onCancel={event=>{event.preventDefault();setSettings(false);}}
    onPointerDown={event=>{pressedOutside.current=event.button===0&&event.target===event.currentTarget;}}
@@ -170,6 +179,7 @@ function Viewer(){
     <MobileControlSetting value={mobile.choice} onChange={mobile.setChoice}/>
    </InspectorSection>
    <InspectorSection title="Display" icon="tune" defaultOpen className="settings-group">
+    <label className="check"><input type="checkbox" checked={liveDetail} onChange={e=>{const next=e.target.checked;if(rt)setVisitorViewSetting(rt,'liveDetail',next);else{saveLiveDetail(next);setLiveDetail(next);}}}/>{liveDetailLabel}</label>
     <label className="check"><input type="checkbox" checked={stationaryDetail} onChange={e=>{const next=e.target.checked;if(rt)setVisitorViewSetting(rt,'stationaryDetail',next);else{saveStationaryDetail(next);setStationaryDetail(next);}}}/>{stationaryDetailLabel}</label>
     <p className="muted">Lets detail increase while the view is still, on desktop and in VR.</p>
     <ViewerPerformance project={project} runtime={rt}/>

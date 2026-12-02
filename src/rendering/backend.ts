@@ -17,6 +17,7 @@ export interface SplatAssetMetadata {format:'sog'|'sogs'|'sog-lod';lod:boolean;s
 export interface SplatAssetStats {
  phase:'loading'|'streaming'|'ready'|'error'|'disposed';selected:number;shown:number;residentSplats:number;residentFiles:number;loading:number;failed:number;error:string;
  stationaryDetailSplats?:number;
+ liveLevelZero?:number;liveCulled?:number;livePlans?:number;liveFrontLeaves?:number;
  /** Cost of drawing one coarse range for every leaf at the authored LoD range. */
  coarseCoverageSplats?:number;
  guardedCoverageSplats?:number;
@@ -59,7 +60,8 @@ export interface SplatBackend {
  createInspectionPass(onInvalidate:()=>void):SplatBackend;
  invalidateOrder():void;
  createAsset(url:string,options?:SplatAssetOptions):SplatAssetGroup;
- update(camera:THREE.Camera,time?:number,detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D}):void;
+ update(camera:THREE.Camera,time?:number,detail?:{asset:SplatAssetGroup;maxBudget:number;rig?:THREE.Object3D},
+   visibility?:{asset:SplatAssetGroup;cutoff:number}):void;
  /** Draw the scene and overlay. A coalesced stationary desktop frame returns false. */
  renderFrame(draw:()=>void):boolean;
  applySettings(settings:Partial<RadixRenderSettings>):void;

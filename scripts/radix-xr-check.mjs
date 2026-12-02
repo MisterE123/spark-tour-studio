@@ -45,9 +45,13 @@ class Session extends EventTarget {
  cancelAnimationFrame(){this.callback=null;}
  updateRenderState(value){Object.assign(this.renderState,value);}
  async requestReferenceSpace(){if(state.failReferenceSpace){state.failReferenceSpace=false;throw Error('Fixture reference-space request failed');}return this.referenceSpace;}
- async end(){this.ended++;this.dispatchEvent(new Event('end'));}
+ async end(){if(state.failEnd){state.failEnd=false;throw new DOMException('Fixture session did not close','OperationError');}this.ended++;this.dispatchEvent(new Event('end'));}
 }
-Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>true,requestSession:async(mode,options)=>{const session=new Session();state.sessions.push(session);state.requests.push({mode,options});return session;}}});
+Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>true,requestSession:async(mode,options)=>{
+ if(state.failRequest){state.failRequest=false;throw new DOMException('Fixture immersive request refused','NotSupportedError');}
+ const before=state.beforeRequest;state.beforeRequest=undefined;before?.();
+ const session=new Session();state.sessions.push(session);state.requests.push({mode,options});return session;
+}}});
 const runtime=state.runtime=await TourRuntime.create(document.querySelector('#stage'));
 runtime.onStatus=(text,error)=>state.statuses.push({text,error});
 // Observe, then forward, the actual timestamp-less Animation.start bootstrap
@@ -166,8 +170,57 @@ try{
  await page.goto(url+'index.html?radixBackend=webgpu-gl&diagnostics=1');await page.waitForFunction(()=>window.test?.ready);await page.waitForFunction(()=>test.runtime.ready);assert.equal(await page.evaluate(()=>test.runtime.backend.stats.backend),'webgpu-gl');
  const finiteClock=(snapshot,label)=>assert.ok(snapshot.frameClock.averageFinite&&snapshot.frameClock.lastFinite,label+' must retain a finite frame average and timestamp: '+JSON.stringify(snapshot.frameClock));
  report.startup=await page.evaluate(()=>test.snapshot());finiteClock(report.startup,'Actual desktop animation startup');
+ if(report.runtimeSource==='working tree'){
+  await progress('Checking VR request refusal preserves the running desktop tour');
+  report.requestFailure=await page.evaluate(async()=>{
+   const r=test.runtime,scene=r.active,mesh=r.mesh,generation=r.generation,statuses=test.statuses.length;
+   r.camera.updateWorldMatrix(true,false);const pose=r.camera.matrixWorld.clone();
+   const frames=r.getRenderStats().frames;
+   test.failRequest=true;const entered=await r.enterXR();
+   const issue=r.xrSessionIssue;
+   r.camera.updateWorldMatrix(true,false);
+   const preserved=r.active===scene&&r.mesh===mesh&&r.generation===generation&&pose.equals(r.camera.matrixWorld);
+   const ready=r.ready,unchangedStatus=test.statuses.length===statuses;
+   r.dismissXRSessionIssue();
+   return {entered,issue,preserved,ready,unchangedStatus,stillReady:r.ready,dismissed:r.xrSessionIssue===null,detail:r.lastXRSessionError?.detail,frames};
+  });
+  const refused=report.requestFailure;
+  assert.equal(refused.entered,false);
+  assert.deepEqual([refused.issue.action,refused.issue.phase,refused.issue.name,refused.issue.code],['enter','request','NotSupportedError',9]);
+  assert.match(refused.issue.message,/room tracking.*browser supports immersive VR/i);
+  assert.match(refused.detail,/NotSupportedError: Fixture immersive request refused/);
+  assert.ok(refused.preserved&&refused.ready&&refused.unchangedStatus&&refused.stillReady&&refused.dismissed);
+  await page.waitForFunction(frames=>test.runtime.getRenderStats().frames>frames,refused.frames);
+  report.requestDuringFirstView=await page.evaluate(async()=>{
+   const r=test.runtime,hasPresented=r.backend.hasPresented;
+   r.backend.hasPresented=()=>false;
+   try{
+    await r.selectScene('a');
+    const loading=r.loading,pending=r.firstDisplay,mesh=r.mesh,statuses=test.statuses.length;
+    const gatesHeld=!!loading&&!!pending&&!r.ready;
+    test.failRequest=true;await r.enterXR();
+    return {gatesHeld,loadingKept:r.loading===loading,presentationKept:r.firstDisplay===pending,
+     sceneKept:r.mesh===mesh,statusKept:test.statuses.length===statuses,ready:r.ready,issue:r.xrSessionIssue?.phase};
+   }finally{r.backend.hasPresented=hasPresented;}
+  });
+  assert.deepEqual(report.requestDuringFirstView,{gatesHeld:true,loadingKept:true,presentationKept:true,sceneKept:true,statusKept:true,ready:false,issue:'request'});
+  await page.waitForFunction(()=>test.runtime.ready);
+ }
  const entryYaw=await page.evaluate(()=>test.runtime.rig.rotation.y);
- await progress('Starting the actual Three XRManager');await page.evaluate(()=>test.runtime.enterXR());
+ await progress('Starting the actual Three XRManager');
+ if(report.runtimeSource==='working tree'){
+  report.entryRetry=await page.evaluate(async()=>{
+   const r=test.runtime,scene=r.active,mesh=r.mesh,generation=r.generation;
+   const issue={sceneId:scene.id,message:'Fixture scene resource error while retrying VR',unsupported:false};
+   test.beforeRequest=()=>{r.renderIssue=issue;r.report(issue.message,true);};
+   const entered=await r.retryXRSession();
+   const result={entered,cleared:r.xrSessionIssue===null,sceneErrorKept:r.renderIssue===issue&&r.status===issue.message,
+    sceneKept:r.active===scene&&r.mesh===mesh&&r.generation===generation,presenting:r.renderer.xr.isPresenting};
+   r.renderIssue=null;r.report('');
+   return result;
+  });
+  assert.deepEqual(report.entryRetry,{entered:true,cleared:true,sceneErrorKept:true,sceneKept:true,presenting:true});
+ }else await page.evaluate(()=>test.runtime.enterXR());
  const first=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));report.first=first;assert.ok(first.snapshot.actualManager);assert.ok(Object.values(first.snapshot.identities).every(Boolean));assert.equal(first.snapshot.layers[0].scale,.65);assert.ok(first.snapshot.layers[0].complete);assert.ok(first.rows.every(row=>row.eyeError<1e-6));
  // The room reference forward is arbitrary (the fixture starts yawed .21 rad).
  const actualYaw=()=>page.evaluate(()=>{const m=test.runtime.renderer.xr.getCamera().cameras[0].matrixWorld.elements;return Math.atan2(m[8],m[10]);});
@@ -288,7 +341,32 @@ try{
  await progress('Recovering a failed destination inside the same session');await page.evaluate(()=>test.change('bad'));await pump(()=>test.changeDone&&!test.runtime.loading,'failed destination');const failed=await page.evaluate(()=>test.snapshot());report.failed=failed;assert.ok(failed.statuses.some(value=>value.error&&/404/.test(value.text)));assert.ok(Object.values(failed.identities).every(Boolean));await page.evaluate(()=>test.change('a'));await pump(()=>test.changeDone&&test.runtime.ready,'recovered SOG');report.recovered=await page.evaluate(()=>test.snapshot());assert.ok(Object.values(report.recovered.identities).every(Boolean));
  await progress('Retaining Walk during transformed scene and VR-scale changes');await page.evaluate(()=>test.mode('explore'));await pump(()=>test.modeDone&&!test.runtime.preparingMode,'walk before scaled scene');await page.evaluate(()=>test.change('b'));await pump(()=>test.changeDone&&test.runtime.ready,'scaled walking scene');report.scaledWalk=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));assert.equal(report.scaledWalk.snapshot.mode,'explore');assert.ok(report.scaledWalk.snapshot.world&&report.scaledWalk.snapshot.body);assert.ok(Object.values(report.scaledWalk.snapshot.identities).every(Boolean));assert.ok(report.scaledWalk.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2&&row.eyes.every(eye=>Math.abs(eye.determinant-1)<1e-6)));
  await progress('Checking next-session scale and failed-session cleanup');await page.evaluate(()=>test.runtime.applyPerformance(test.settings(1.2)));assert.equal(await page.evaluate(()=>test.layers[0].scale),.65,'active eye buffer remains unchanged');report.afterSessionEnd=await page.evaluate(async()=>{test.interrupted=0;test.runtime.onXRInterrupted=()=>{test.interrupted++;};await test.sessions[0].end();return test.snapshot();});finiteClock(report.afterSessionEnd,'Actual XR sessionend animation restart');assert.ok(report.afterSessionEnd.frameClock.bootstrapCallbacks.length>0,'the actual Three animation restart exercised a timestamp-less callback');await page.evaluate(()=>test.runtime.enterXR());const second=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));report.second=second;finiteClock(second.snapshot,'XR re-entry');assert.equal(second.snapshot.layers[1].scale,1.2);assert.equal(second.snapshot.requests.length,2);assert.equal(second.snapshot.sessions[0].ended,1);assert.ok(second.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2));
- await page.evaluate(async()=>{await test.runtime.exitXR();test.failReferenceSpace=true;await test.runtime.enterXR();});const broken=await page.evaluate(()=>test.snapshot());report.sessionFailure=broken;assert.equal(await page.evaluate(()=>test.interrupted),1,'only an interrupted, established immersive session should offer Resume VR');finiteClock(broken,'Failed session initialization cleanup');assert.equal(broken.sessions[2].ended,1,'failed session initialization releases the newly requested session');assert.equal(broken.presenting,false);await page.evaluate(()=>test.runtime.enterXR());const final=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));report.final=final;finiteClock(final.snapshot,'Subsequent recovered XR session');assert.equal(final.snapshot.requests.length,4);assert.ok(final.snapshot.presenting);assert.ok(final.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2));
+ if(report.runtimeSource==='working tree'){
+  report.exitRetry=await page.evaluate(async()=>{
+   const r=test.runtime,scene=r.active,mesh=r.mesh,generation=r.generation,statuses=test.statuses.length;
+   test.failEnd=true;const exited=await r.exitXR(),issue=r.xrSessionIssue;
+   const ready=r.ready,presenting=r.renderer.xr.isPresenting,wristShown=r.menuOpen&&r.hud.visible;
+   const retried=await r.retryXRSession();
+   return {exited,issue,ready,presenting,wristShown,retried,cleared:r.xrSessionIssue===null,
+    statusesKept:test.statuses.length===statuses,sceneKept:r.active===scene&&r.mesh===mesh&&r.generation===generation};
+  });
+  const retry=report.exitRetry;
+  assert.equal(retry.exited,false);
+  assert.deepEqual([retry.issue.action,retry.issue.phase,retry.issue.name],['exit','exit','OperationError']);
+  assert.ok(retry.ready&&retry.presenting&&retry.wristShown&&retry.retried&&retry.cleared&&retry.statusesKept&&retry.sceneKept);
+ }else await page.evaluate(()=>test.runtime.exitXR());
+ await page.evaluate(async()=>{test.failReferenceSpace=true;await test.runtime.enterXR();});
+ const broken=await page.evaluate(()=>test.snapshot());report.sessionFailure=broken;
+ assert.equal(await page.evaluate(()=>test.interrupted),1,'only an interrupted, established immersive session should offer Resume VR');
+ finiteClock(broken,'Failed session initialization cleanup');
+ assert.equal(broken.sessions[2].ended,1,'failed session initialization releases the newly requested session');
+ assert.equal(broken.presenting,false);
+ if(report.runtimeSource==='working tree'){
+  assert.equal(broken.ready,true,'unsuccessful XR initialization keeps the desktop scene ready');
+  assert.equal(await page.evaluate(()=>test.runtime.xrSessionIssue?.phase),'initialize');
+  await page.evaluate(()=>test.runtime.retryXRSession());
+ }else await page.evaluate(()=>test.runtime.enterXR());
+ const final=await page.evaluate(()=>({snapshot:test.snapshot(),rows:test.tick(3)}));report.final=final;finiteClock(final.snapshot,'Subsequent recovered XR session');assert.equal(final.snapshot.requests.length,4);assert.ok(final.snapshot.presenting);assert.ok(final.rows.every(row=>row.eyeError<1e-6&&row.sortHeadError<1e-6&&row.radixHeadError<1e-6&&row.radixEyes===2));
  const readbackObserverWarnings=consoleErrors.filter(text=>/^\[\.WebGL-[^\]]+\]GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): GPU stall due to ReadPixels(?: \(this message will no longer repeat\))?$/.test(text));
  report.readbackObserverWarnings=readbackObserverWarnings;
  const unexpectedConsole=consoleErrors.filter(text=>!text.startsWith("THREE.TSL: Return statement used in an inline 'Fn()'. Define a layout struct to allow return values.")&&!/^Failed to load resource: the server responded with a status of 404/.test(text)&&!readbackObserverWarnings.includes(text));

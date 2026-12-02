@@ -44,11 +44,19 @@ import {createWristPanel} from './wrist-panel';
 import {WristNavigation} from './wrist-navigation';
 import {WristShortcuts} from './wrist-shortcuts';
 import {highlightWristDock} from './wrist-dock';
-import {loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield} from '../shared/visitor-preferences.mjs';
+import {loadLiveDetail,saveLiveDetail,loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield} from '../shared/visitor-preferences.mjs';
 import {XrComfortShield} from './xr-comfort-shield';
 
 export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
+export interface XRSessionIssue {
+ action:'enter'|'exit';
+ phase:'support'|'request'|'initialize'|'exit';
+ message:string;
+ name:string;
+ code?:number|string;
+ detail:string;
+}
 type HudMount='hand'|'fallback'|'loading';
 const BUBBLE_RELEASE_DIRECTION=Math.cos(THREE.MathUtils.degToRad(3));
 const v=(a:Vec3)=>new THREE.Vector3(...a);
@@ -104,6 +112,12 @@ export class TourRuntime {
  // The room's forward direction is independent of the authored tour heading.
  private xrLocalYaw?:number;
  private requestedXRExit=false;
+ private enteringXR=false;
+ private currentXRSessionIssue:XRSessionIssue|null=null;
+ private latestXRSessionError:XRSessionIssue|null=null;
+ get xrSessionIssue(){return this.currentXRSessionIssue;}
+ get lastXRSessionError(){return this.latestXRSessionError;}
+ onXRSessionIssue=(issue:XRSessionIssue|null)=>{};
  onXRInterrupted=()=>{};
  private xrArrivalOffset=0;
  private pendingXRHeading?:number;
@@ -124,6 +138,9 @@ export class TourRuntime {
   if(!enabled)this.comfortShield.reset();
  }
  private stationaryDetailEnabled=loadStationaryDetail();
+ private liveDetailEnabled=loadLiveDetail();
+ get liveDetail(){return this.liveDetailEnabled;}
+ set liveDetail(enabled:boolean){this.liveDetailEnabled=enabled;saveLiveDetail(enabled);}
  get stationaryDetail(){return this.stationaryDetailEnabled;}
  set stationaryDetail(enabled:boolean){
   this.stationaryDetailEnabled=enabled;
@@ -151,7 +168,7 @@ export class TourRuntime {
  onStatus=(text:string,error=false)=>{};onScene=(id:string)=>{};onMode=(mode:Mode)=>{};onPage=(page:Page)=>{};onPick=(point:Vec3)=>{};onSelect=(id:string)=>{};onMove=(id:string,point:Vec3)=>{};
  private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private collider?:THREE.Group;private world?:Rapier.World;private body?:Rapier.RigidBody;private character?:Rapier.KinematicCharacterController;private capsule?:Rapier.Collider;private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
  private colliderGeneration=0;private colliderSource='';private colliderVisible=false;private transformKey='';private colliderTransformKey='';colliderTransition:Promise<void>=Promise.resolve();private xrContent=new XRContent();
- private initialColliderLoad?:{generation:number;sceneId:string;promise:Promise<void>};private sceneResourcesReady=false;private colliderLoading=false;private colliderFailure='';private navigationFailure=false;private statusScope:'scene'|'navigation'|'xr'='scene';
+ private initialColliderLoad?:{generation:number;sceneId:string;promise:Promise<void>};private sceneResourcesReady=false;private colliderLoading=false;private colliderFailure='';private navigationFailure=false;private statusScope:'scene'|'navigation'='scene';
  private get collisionMovementBlocked(){return !this.editing&&this.mode!=='jumps'&&!!this.active?.collider&&(this.colliderLoading||!this.world);}
  private pagedCollider?:PagedCollider;private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private collisionPreparations=0;private modeTransition:Promise<void>=Promise.resolve();private fallbackNavigationDirty=false;private pagedNavigationAligned=true;private teleportRequest=0;private teleportLease?:{release():void};private teleportQuery?:{id:number;controller:THREE.XRTargetRaySpace;abort:AbortController};private teleportAim?:{origin:THREE.Vector3;direction:THREE.Vector3;point?:THREE.Vector3;head?:THREE.Vector3;landing?:THREE.Vector3;state:'pending'|'ready'|'invalid';retryAt:number};
  private get teleportAimPending(){return !!this.teleportQuery;}
@@ -201,10 +218,12 @@ export class TourRuntime {
   const wheel=(e:WheelEvent)=>{e.preventDefault();if(this.blocked||this.gizmo.dragging||this.renderer.xr.isPresenting)return;this.audio.unlock();this.navigator?.takeControl();if(this.mode==='jumps'&&!this.editing)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?this.host.clientHeight:1);this.pointerMove.add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-THREE.MathUtils.clamp(pixels,-300,300)*this.speed*.002));};this.renderer.domElement.addEventListener('wheel',wheel,{passive:false});this.cleanup.push(()=>this.renderer.domElement.removeEventListener('wheel',wheel));
   for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
   this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.walkMotion.reset();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.walkCamera.reset();this.walking.reset();if(this.mode==='explore'&&this.body)this.rig.position.y=this.body.translation().y-(this.crouched?.57:.87);else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
-  this.renderer.xr.addEventListener('sessionend',()=>{this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.walkCamera.reset();this.walking.reset();this.stopFlight();this.walkMotion.reset();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();if(this.body){if(this.mode==='explore'){const body=this.body.translation();this.rig.position.y=body.y-(this.crouched?.55:.85)+this.walkEyeHeight;}else this.body.setTranslation({x:pos.x,y:pos.y-.85,z:pos.z},true);}});
   let enteredXR=false;
-  this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.resetAdaptivePerformance(true,true);});
-  this.renderer.xr.addEventListener('sessionend',()=>{this.resetAdaptivePerformance(false);if(enteredXR&&!this.dead&&!this.requestedXRExit)this.onXRInterrupted();enteredXR=false;});
+  // A partially initialized session can end before entering immersive mode.
+  // Three restores rendering in that case, and the tour keeps its 2D pose.
+  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.walkCamera.reset();this.walking.reset();this.stopFlight();this.walkMotion.reset();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();if(this.body){if(this.mode==='explore'){const body=this.body.translation();this.rig.position.y=body.y-(this.crouched?.55:.85)+this.walkEyeHeight;}else this.body.setTranslation({x:pos.x,y:pos.y-.85,z:pos.z},true);}});
+  this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.dismissXRSessionIssue();this.resetAdaptivePerformance(true,true);});
+  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;enteredXR=false;this.dismissXRSessionIssue();this.resetAdaptivePerformance(false);if(!this.dead&&!this.requestedXRExit)this.onXRInterrupted();});
   this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
   this.renderer.setAnimationLoop((t,frame)=>this.frame(t,frame));
   if(new URLSearchParams(location.search).has('diagnostics'))(window as unknown as {tourRuntime:TourRuntime}).tourRuntime=this;
@@ -270,7 +289,7 @@ export class TourRuntime {
  }
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
  private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting)this.refreshHud();}
- private report(text:string,error=false,scope:'scene'|'navigation'|'xr'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
+ private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
  private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.walkMotion.reset();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.colliderTransformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
@@ -569,6 +588,15 @@ export class TourRuntime {
  }
  private canObserveScene(suspended:boolean){
   return this.ready&&!this.loading&&this.backend.stats.shown>0&&!document.hidden&&!suspended;
+ }
+ private liveOpacityCutoff(xr:boolean){
+  if(!this.performanceSettings.adaptiveDetail)return .90;
+  const refresh=(this.renderer.xr.getSession() as (XRSession&{frameRate?:number})|null)?.frameRate;
+  const target=xr?(refresh||72):(this.performanceSettings.adaptiveTargetFps??60);
+  const pressure=this.frameMs*target/1000;
+  // The selector captures this value when requesting a new visibility map.
+  // Quantized steps keep a small change in frame time from changing every leaf.
+  return pressure>2.4?.6:pressure>1.6?.7:pressure>1.2?.8:.9;
  }
  private updateAdaptivePerformance(time:number,frameMs:number,xr:boolean,suspended:boolean,opacity:number){
   if(!this.performanceSettings.adaptiveDetail)return;
@@ -906,13 +934,54 @@ export class TourRuntime {
  }
  private cancelTeleportQuery(){const query=this.teleportQuery;this.teleportQuery=undefined;query?.abort.abort();}
  private cancelTeleport(){++this.teleportRequest;this.cancelTeleportQuery();this.teleportAim=undefined;this.teleportController=undefined;this.teleportPoint=undefined;this.teleportRing.visible=false;this.focusCollision();this.teleportLease?.release();this.teleportLease=undefined;}
+ private setXRSessionIssue(issue:XRSessionIssue|null){
+  if(this.dead||issue===this.currentXRSessionIssue)return;
+  this.currentXRSessionIssue=issue;
+  if(issue)this.latestXRSessionError=issue;
+  this.onXRSessionIssue(issue);
+  if(this.renderer.xr.isPresenting){if(issue)this.menuOpen=true;this.refreshHud(!!issue);}
+ }
+ private reportXRSessionError(phase:XRSessionIssue['phase'],error:unknown){
+  const original=error as {name?:unknown;code?:unknown}|null|undefined;
+  const name=typeof original?.name==='string'?original.name:'Error';
+  const code=typeof original?.code==='number'||typeof original?.code==='string'?original.code:undefined;
+  let message='The browser couldn’t start VR. Try again or continue the tour in your browser.';
+  if(phase==='exit')message='VR didn’t close. Try exiting VR again.';
+  else if(phase==='request'&&name==='NotSupportedError')message='The browser couldn’t start VR. Check room tracking on your headset and make sure your browser supports immersive VR.';
+  else if(phase==='support')message='Immersive VR is unavailable with the current browser or graphics setup.';
+  this.setXRSessionIssue({action:phase==='exit'?'exit':'enter',phase,message,name,code,detail:String(error)});
+ }
+ dismissXRSessionIssue(){this.setXRSessionIssue(null);}
+ retryXRSession(){return this.currentXRSessionIssue?.action==='exit'?this.exitXR():this.enterXR();}
  private async exitXR(){
   const session=this.renderer.xr.getSession();
-  if(!session)return false;
+  if(this.dead||this.requestedXRExit)return false;
+  if(!session){if(this.currentXRSessionIssue?.action==='exit')this.dismissXRSessionIssue();return false;}
   this.requestedXRExit=true;
-  try{await session.end();return true;}catch(error){this.requestedXRExit=false;this.wristNavigation.reset();this.report(String(error),true,'xr');return false;}
+  try{await session.end();this.dismissXRSessionIssue();return true;}
+  catch(error){this.requestedXRExit=false;this.wristNavigation.reset();this.reportXRSessionError('exit',error);return false;}
  }
- async enterXR(){try{if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr'))throw new Error('WebXR immersive VR is unavailable in this browser.');const gpu=this.backend.stats.backend==='webgpu';if(gpu&&!('XRGPUBinding' in globalThis))throw new Error('This browser needs the WebGL XR backend. Reopen with ?radixBackend=webgpu-gl before entering VR.');if(!this.renderer.xr.isPresenting)this.renderer.xr.setFramebufferScaleFactor(radixPerformanceSettings(this.performanceSettings).xrResolutionScale);const session=await navigator.xr.requestSession('immersive-vr',gpu?{requiredFeatures:['webgpu','local-floor']}:{optionalFeatures:['local-floor']});try{await this.renderer.xr.setSession(session);}catch(error){await session.end().catch(()=>{});throw error;}}catch(e){this.report(String(e),true,'xr');}}
+ async enterXR(){
+  if(this.dead||this.enteringXR||this.renderer.xr.isPresenting)return false;
+  this.enteringXR=true;
+  let phase:XRSessionIssue['phase']='support';
+  try{
+   const xr=navigator.xr;
+   if(!xr||!await xr.isSessionSupported('immersive-vr'))throw new Error('WebXR immersive VR is unavailable in this browser.');
+   if(this.dead)return false;
+   const gpu=this.backend.stats.backend==='webgpu';
+   if(gpu&&!('XRGPUBinding' in globalThis))throw new Error('This browser does not expose XRGPUBinding for the WebGPU renderer.');
+   this.renderer.xr.setFramebufferScaleFactor(radixPerformanceSettings(this.performanceSettings).xrResolutionScale);
+   phase='request';
+   const session=await xr.requestSession('immersive-vr',gpu?{requiredFeatures:['webgpu','local-floor']}:{optionalFeatures:['local-floor']});
+   if(this.dead){await session.end().catch(()=>{});return false;}
+   phase='initialize';
+   try{await this.renderer.xr.setSession(session);}
+   catch(error){await session.end().catch(()=>{});throw error;}
+   return true;
+  }catch(error){this.reportXRSessionError(phase,error);return false;}
+  finally{this.enteringXR=false;}
+ }
  private gripMenu(controller:THREE.XRTargetRaySpace){
   if(controller.visible)this.toggleMenu();
  }
@@ -964,13 +1033,13 @@ export class TourRuntime {
  }
  private showWristNavigation(){
   const resume=this.menuReturnPage;
-  const model=this.wristNavigation.model(this,this.status,{
+  const model=this.wristNavigation.model(this,this.status||this.currentXRSessionIssue?.message||'',{
    refresh:()=>this.refreshHud(),close:()=>this.dismissWristMenu(),
    selectScene:id=>{this.dismissWristMenu();void this.selectScene(id);},
    retryScene:()=>{const dest=this.pendingDestination;if(dest){this.dismissWristMenu();void this.selectScene(dest.id,dest.viewpoint);}},
    resume:resume?()=>this.openContent(resume):undefined,
    exit:async home=>{if(await this.exitXR()&&home)this.onWristHome?.();}
-  },this.statusScope);
+  },!this.status&&this.currentXRSessionIssue?'xr':this.statusScope);
   createWristPanel(this.hud,model);
  }
  private positionHud(reposition=false){
@@ -1031,7 +1100,7 @@ export class TourRuntime {
   if(this.dockHand!==mountHand){this.dockHand=mountHand;this.held.clear();}
   dock.visible=this.renderer.xr.isPresenting&&!this.xrInputSuspended&&!this.loading&&!!(left||right);
   if(!dock.visible)return;
-  this.shortcuts.sync(this,this.menuOpen&&!this.currentPage,this.wristNavigation.pending,this.wristNavigation.problem,!!this.status,this.shortcutActions);
+  this.shortcuts.sync(this,this.menuOpen&&!this.currentPage,this.wristNavigation.pending,this.wristNavigation.problem,!!(this.status||this.currentXRSessionIssue),this.shortcutActions);
   const unit=this.xrUnit,head=this.camera.getWorldPosition(this.dockHead);
   if(this.hud.visible&&!this.dockHand){
    // Lay out the dock below the actual reader, including expanded portrait photos.
@@ -1235,10 +1304,12 @@ export class TourRuntime {
   // Every overlay material ignores scene depth. A standalone depth clear has
   // no camera in Three's common renderer and throws for XR multiview arrays.
   this.pagedCollider?.updateOverview(cam,this.host.clientHeight);
-  const detail=this.stationaryDetail&&!this.editing&&this.mesh&&this.canObserveScene(suspended)
+  const canRefine=!this.editing&&this.mesh&&this.canObserveScene(suspended)
    &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
-   ?{asset:this.mesh,maxBudget:this.adaptiveBaseBudget,rig:xr?this.rig:undefined}:undefined;
-  this.backend.update(cam,time,detail);
+   ?this.mesh:undefined;
+  const detail=this.stationaryDetail&&canRefine?{asset:canRefine,maxBudget:this.adaptiveBaseBudget,rig:xr?this.rig:undefined}:undefined;
+  const visibility=this.liveDetail && canRefine ? {asset:canRefine,cutoff:this.liveOpacityCutoff(xr)} : undefined;
+  this.backend.update(cam,time,detail,visibility);
   const drawn=this.backend.renderFrame(()=>{
    this.renderer.autoClear=true;
    this.renderer.render(this.scene,this.camera);

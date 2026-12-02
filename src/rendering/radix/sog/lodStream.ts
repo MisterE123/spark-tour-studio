@@ -27,6 +27,9 @@ import { availableLevel, fovScale, selectLevels, type LodSettings, type SogLodTr
 import {StereoCoverage, XR_GUARD_ANGLE} from './stereo-coverage.js';
 import {planStationaryExchange, type StationaryExchange} from './stationary-exchange.js';
 import {StationaryFocus} from './stationary-focus.js';
+import {prepareLiveDetail, sameDrawRanges, type DrawRanges, type LiveDetailPlan} from './live-detail';
+import {readSourceBlocks, SOURCE_BLOCK_SIZE} from './source-block-bounds';
+import type {GpuVisibilitySnapshot} from './gpu-visibility';
 import { Resident } from "./resident.js";
 import { MAX_RANGES, RANGES_BUNDLE, sogObject, type SogArrays, type SogSelection } from "./sh.js";
 import { fetchBytes, urlSource, type SogSource } from "./sog.js";
@@ -63,6 +66,10 @@ interface LodFile {
   // The object drawing this file's shown ranges, and what it was made from
   key?: string;
   object?: AnySplatObject;
+  liveBounds?: Float32Array;
+  boundsRequested?: boolean;
+  authoredRanges?: number;
+  drawCuts?: (DrawRanges|undefined)[];
 }
 
 interface FileJob {
@@ -99,6 +106,10 @@ export interface LodStats {
   listMs: number;
   stationaryDetailSplats: number;
   stationaryExchangeSplats: number;
+  liveLevelZero?:number;
+  liveCulled?:number;
+  livePlans?:number;
+  liveFrontLeaves?:number;
   // Files wanted and not resident, per tier (TIERS order)
   waiting: number[];
 }
@@ -158,6 +169,16 @@ export class SogLodStream {
   private pendingBytes = 0;
   private readonly maxPendingBytes: number;
   private readonly selection?: SogSelection;
+  private livePlan?:LiveDetailPlan;
+  private readyPlan?:LiveDetailPlan;
+  private liveRevision=0;
+  private liveGeneration=0;
+  private liveScope?:object;
+  private preparingLive=false;
+  private readingBounds=false;
+  private liveAttempt=-Infinity;
+  private lastBoundsRead=-Infinity;
+  private boundsPending=true;
 
   constructor({ renderer, tree, camera, matrixWorld, settings, degree, signal, onError, onBaseResident, selection, maxPendingBytes = 128 * 1024 * 1024 }: {
     renderer: WebGPURenderer;
@@ -192,6 +213,7 @@ export class SogLodStream {
     this.environment = tree.environment ? file(tree.environment, -1) : undefined;
     for (let at = 0; at < tree.file.length; at += 1) if (tree.file[at] >= 0) {
       const each = this.files[tree.file[at]];
+      each.authoredRanges=(each.authoredRanges??0)+1;
       each.required = Math.max(each.required, tree.offset[at] + tree.count[at]);
     }
     this.desired = new Int8Array(tree.leaves).fill(-1);
@@ -241,11 +263,13 @@ export class SogLodStream {
   // Re-select if the camera moved, settings changed or a file landed, load
   // what is wanted and rebuild the objects that changed; whether the
   // collection is new
-  update(now = performance.now(), headMargin = 0, cameras?: readonly THREE.Camera[], deferUpload = false, stationary?: StationaryDetail): boolean {
+  update(now = performance.now(), headMargin = 0, cameras?: readonly THREE.Camera[], deferUpload = false, stationary?: StationaryDetail,
+      live?:{feedback?:GpuVisibilitySnapshot;scope:object;worldMargin:number}): boolean {
     if (this.disposed || this.paused) {
       return false;
     }
     const s = this.settings;
+    const liveChanged=this.updateLivePlan(now,cameras,live);
     const useProjection = s.coverage.mode === 'guarded-view' ? Number.isFinite(headMargin) : s.viewPriority && s.behindPenalty > 1 && cameras?.length === 1;
     this.stereoCoverage.update(useProjection ? cameras : undefined, this.matrixWorld);
     this.toObject.copy(this.matrixWorld).invert();
@@ -267,7 +291,7 @@ export class SogLodStream {
     const projectionChanged = Math.abs(fov - this.lastFovScale) > 1e-4;
     const changedView = moved || this.dirty || projectionChanged || headMargin !== this.lastHeadMargin
       || this.stereoCoverage.changed(turnAngle, s.updateDistance);
-    if (!s.freeze && (crossedGuard || (changedView && now - this.selectedAt >= MIN_SELECT_MS))) {
+    if (!s.freeze && (liveChanged || crossedGuard || (changedView && now - this.selectedAt >= MIN_SELECT_MS))) {
       // Only carry fine-detail preferences across continuous motion. A new
       // viewpoint, wide turn, lens or preset should choose its own detail.
       const continuous = s.viewPriority && !this.dirty && !projectionChanged
@@ -280,7 +304,7 @@ export class SogLodStream {
       this.lastFovScale = fov;
       this.lastHeadMargin = headMargin;
       this.stats.selected = selectLevels(this.tree, this.eye, this.forward, s, this.desired, this.distance, fov, headMargin,
-        continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats);
+        continuous ? this.previousDesired : undefined, this.stereoCoverage, this.stats, this.livePlan);
       this.stereoCoverage.remember();
       this.stats.selections += 1;
       if (this.exchange) {
@@ -337,6 +361,76 @@ export class SogLodStream {
     const landed = this.landNext();
     if (landed) this.uploadedAfterRender = true;
     return landed !== undefined;
+  }
+
+  private updateLivePlan(now:number,cameras:readonly THREE.Camera[]|undefined,
+      live:{feedback?:GpuVisibilitySnapshot;scope:object;worldMargin:number}|undefined) {
+    const old=this.livePlan;
+    if (live?.scope!==this.liveScope) {
+      this.liveScope=live?.scope;
+      this.liveGeneration++;
+      this.preparingLive=false;
+      this.livePlan=this.readyPlan=undefined;
+    }
+    if (!live || !cameras?.length || this.settings.freeze || !this.baseReady) {
+      if (this.preparingLive || old || this.readyPlan) {
+        this.liveGeneration++;this.preparingLive=false;this.livePlan=this.readyPlan=undefined;
+      }
+      return old!==undefined;
+    }
+    const margin=live.worldMargin;
+    const min=Math.min(this.tree.levels-1,Math.max(0,this.settings.rangeMin));
+    const span=Math.max(1,Math.min(this.tree.levels-1,this.settings.rangeMax)-min+1);
+    const usable=(p:LiveDetailPlan|undefined)=>{
+      if(!p || p.chains.rangeMin!==min || p.chains.span!==span ||
+          !p.stamp.matches(cameras,this.matrixWorld,.23,9))return undefined;
+      // Head sway can invalidate opacity evidence well before it exhausts the
+      // geometric guard. Immediately restore just the hidden blocks, retaining
+      // coverage and surface priorities from the same prepared view.
+      if(p.occlusionUsed && !p.feedback?.matches(cameras,live.scope,.012,.6))return p.moving;
+      return p;
+    };
+    this.livePlan=usable(this.livePlan);
+    if (this.readyPlan) {
+      const ready=usable(this.readyPlan);
+      if (ready) {
+        this.livePlan=ready;
+        this.stats.livePlans=(this.stats.livePlans??0)+1;
+      }
+      this.readyPlan=undefined;
+    }
+    if (this.boundsPending && !this.readingBounds && now-this.lastBoundsRead>=80) {
+      // Most visible files first. Each source generation is analyzed once.
+      const file=this.files.find(f=>f.object && f.gpu && !f.boundsRequested)
+        ?? this.files.find(f=>f.gpu && !f.boundsRequested);
+      this.lastBoundsRead=now;
+      if (file?.gpu && file.resident) {
+        file.boundsRequested=true;
+        if (Math.ceil(file.splats/SOURCE_BLOCK_SIZE)+(file.authoredRanges??0)<=MAX_RANGES) {
+          const gpu=file.gpu,release=file.resident.hold();
+          this.readingBounds=true;
+          // Let the current frame submit its draw before optional compute.
+          queueMicrotask(()=>void readSourceBlocks(this.renderer,gpu).then(bounds=>{
+            if (bounds && !this.disposed && file.gpu===gpu) {file.liveBounds=bounds;this.liveRevision++;}
+          }).catch(()=>{}).finally(()=>{release();this.readingBounds=false;}));
+        }
+      } else this.boundsPending=false;
+    }
+    const current=this.livePlan;
+    const due=!current || current.revision!==this.liveRevision || current.feedback!==live.feedback
+      || !current.stamp.matches(cameras,this.matrixWorld,.04,1.8);
+    if (due && !this.preparingLive && (this.liveRevision || live.feedback) && now-this.liveAttempt>=85) {
+      this.liveAttempt=now;this.preparingLive=true;
+      const generation=this.liveGeneration;
+      const canceled=()=>this.disposed || this.liveGeneration!==generation;
+      const work=prepareLiveDetail(this.tree,min,min+span-1,this.files.map(f=>f.liveBounds),
+        cameras,this.matrixWorld,margin,this.liveRevision,live.feedback,canceled,
+        !!live.feedback?.matches(cameras,live.scope,.012,.6));
+      void work.then(plan=>{if(!canceled())this.readyPlan=plan;})
+        .catch(()=>{}).finally(()=>{if(!canceled())this.preparingLive=false;});
+    }
+    this.stats.liveFrontLeaves=this.livePlan?.frontLeaves??0;
+    return this.livePlan!==old;
   }
 
   private endExchange() {
@@ -456,6 +550,7 @@ export class SogLodStream {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.readyPlan=this.livePlan=undefined;
     this.unlinkAbort?.();
     for (const file of [...this.files, ...(this.environment ? [this.environment] : [])]) {
       file.resident?.drop();
@@ -695,6 +790,7 @@ export class SogLodStream {
     catch (error) { this.failJob(next, error); return false; }
     this.stats.decodeMs = performance.now() - start;
     file.gpu = gpu;
+    this.boundsPending=true;
     file.splats = gpu.arrays.count;
     const resident = file.resident = new Resident(() => {
       gpu.arrays.dispose();
@@ -728,6 +824,8 @@ export class SogLodStream {
     const ranges = new Map<number, number[]>();
     stats.shownLevels.fill(0);
     stats.shown = 0;
+    stats.liveLevelZero=0;
+    stats.liveCulled=0;
     stats.stationaryDetailSplats = 0;
     stats.stationaryExchangeSplats = 0;
     // Resolve all ordinary moving levels first. A paid upgrade and its
@@ -760,18 +858,25 @@ export class SogLodStream {
       if (level >= 0 && finer !== undefined && finer < level) {
         const painted = this.resident(leaf, finer) ? finer : shown[leaf];
         if (painted >= finer && painted < level && this.resident(leaf, painted)) {
-          stats.stationaryDetailSplats += tree.count[leaf * tree.levels + painted] - tree.count[leaf * tree.levels + level];
+          const finerAt=leaf*tree.levels+painted, movingAt=leaf*tree.levels+level;
+          stats.stationaryDetailSplats += Math.max(0,(this.livePlan?.ranges.get(finerAt)?.count??tree.count[finerAt])
+            -(this.livePlan?.ranges.get(movingAt)?.count??tree.count[movingAt]));
           level = painted;
         }
       }
       shown[leaf] = level;
       if (level >= 0) {
         const at = leaf * tree.levels + level;
-        const list = ranges.get(tree.file[at]) ?? [];
-        list.push(leaf);
-        ranges.set(tree.file[at], list);
+        const count=this.livePlan?.ranges.get(at)?.count??tree.count[at];
+        if (count) {
+          const list = ranges.get(tree.file[at]) ?? [];
+          list.push(leaf);
+          ranges.set(tree.file[at], list);
+        }
+        if(level===0)stats.liveLevelZero+=count;
+        stats.liveCulled+=tree.count[at]-count;
         stats.shownLevels[level] += 1;
-        stats.shown += tree.count[at];
+        stats.shown += count;
       }
     }
 
@@ -785,6 +890,7 @@ export class SogLodStream {
       const leaves = ranges.get(f);
       if (!leaves) {
         file.key = file.object = undefined;
+        file.drawCuts=undefined;
         return;
       }
       file.lastUsed = now;
@@ -795,7 +901,10 @@ export class SogLodStream {
 
   // The file's object for `key`, made anew when the key changed
   private objectOf(file: LodFile, key: string, leaves: number[] | undefined): AnySplatObject {
-    if (file.key === key && file.object) {
+    const cuts=leaves && this.livePlan ? leaves.map(l=>this.livePlan!.ranges.get(l*this.tree.levels+file.level)) : undefined;
+    const drawCuts=cuts?.some(Boolean)?cuts:undefined;
+    if (file.key === key && file.object && sameDrawRanges(file.drawCuts,drawCuts)) {
+      file.drawCuts=drawCuts;
       return file.object;
     }
     const gpu = file.gpu!;
@@ -814,6 +923,7 @@ export class SogLodStream {
     }
     const pooled = ranges;
     file.key = key;
+    file.drawCuts=drawCuts;
     file.object = sogObject(gpu, {
       degree: this.degree, matrixWorld: this.matrixWorld, ranges, count, tint: file.tint,
       selection: this.selection,
@@ -835,13 +945,17 @@ export class SogLodStream {
     const rows: number[] = [];
     let total = 0;
     let end = -1;
-    for (const at of spans) {
-      const offset = tree.offset[at];
+    const add=(offset:number,length:number)=>{
       if (offset !== end) {
         rows.push(total, offset);
       }
-      total += tree.count[at];
-      end = offset + tree.count[at];
+      total += length;
+      end = offset + length;
+    };
+    for (const at of spans) {
+      const cut=this.livePlan?.ranges.get(at);
+      if (!cut) add(tree.offset[at],tree.count[at]);
+      else for(let i=0;i<cut.spans.length;i+=2)add(cut.spans[i],cut.spans[i+1]);
     }
     if (rows.length / 2 > MAX_RANGES) {
       throw new Error(`SOG LoD: ${rows.length / 2} ranges in one file (at most ${MAX_RANGES})`);
@@ -866,6 +980,8 @@ export class SogLodStream {
       splats -= file.splats;
       file.state = "idle";
       file.gpu = undefined;
+      if(file.liveBounds)this.liveRevision++;
+      file.liveBounds=undefined;file.boundsRequested=false;
       file.resident!.drop();
       file.resident = undefined;
       this.stats.evicted += 1;

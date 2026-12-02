@@ -106,7 +106,13 @@ export class StereoCoverage {
 
   outside(bounds: Float32Array, b: number, travel: number) {
     if (!this.active) return false;
-    for (let eye = 0; eye < 2; eye++) {
+    return this.outsideGuard(bounds, b, travel);
+  }
+
+  /** For footprint-expanded source blocks. A single real viewport is sufficient on desktop. */
+  outsideGuard(bounds: Float32Array, b: number, travel: number) {
+    if (!this.eyeCount) return false;
+    for (let eye = 0; eye < this.eyeCount; eye++) {
       const origin = this.eyes[eye];
       const x0 = bounds[b] - origin.x, x1 = bounds[b+3] - origin.x;
       const y0 = bounds[b+1] - origin.y, y1 = bounds[b+4] - origin.y;

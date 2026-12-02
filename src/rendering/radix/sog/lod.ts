@@ -19,6 +19,7 @@ import {sogResourceUrl} from './sog.js';
 import {inspectSogLod} from '../../../../shared/sog-metadata.mjs';
 import {guardedXrEntryBudget, type RadixCoveragePolicy} from '../../../../shared/radix-performance.mjs';
 import {XR_GUARD_ANGLE, type StereoCoverage} from './stereo-coverage.js';
+import {finishVisibleSurfaces} from './visible-upgrade.js';
 
 interface RawNode {
   bound: { min: number[]; max: number[] };
@@ -245,6 +246,7 @@ let finestAllowedBand = new Uint8Array(0);
 let omittedLeaves = new Uint8Array(0);
 
 const binOf = (x: number) => Math.min(BINS - 1, Math.max(0, Math.floor(x)));
+const billedBand = (level:number, first:number, span:number) => Math.max(0,Math.min(span-1,level-first));
 
 // A soft center cone in the camera's viewing direction. As in Spark's
 // traversal, interpolate in cosine space. SOG offers a center per region.
@@ -387,9 +389,9 @@ function cameraPriorityDistance(bounds: Float32Array, b: number, eye: Vec3Like, 
 // one adds, summed from the coarsest end, finds the largest s within the
 // budget. The first unaffordable sub-bin ends the primary fit. Camera
 // priority can finish nearby partially refined regions using spare slots.
-export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like, s: LodSettings, out: Int8Array, d: Float32Array, fov = 1, headMargin = 0, previous?: Int8Array, stereo?: StereoCoverage, stats?: { guardedCoverageSplats?: number }): number {
+export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like, s: LodSettings, out: Int8Array, d: Float32Array, fov = 1, headMargin = 0, previous?: Int8Array, stereo?: StereoCoverage, stats?: { guardedCoverageSplats?: number }, live?: {chains:LevelChains;rankScale:Float32Array;centerSupport:Float32Array;protectedDonors?:Uint8Array}): number {
   const { leaves, bounds } = tree;
-  const chains = levelChains(tree, s.rangeMin, s.rangeMax);
+  const chains = live?.chains ?? levelChains(tree, s.rangeMin, s.rangeMax);
   const { span, rangeMin } = chains;
   const canTrimCoverage = s.coverage.mode === 'guarded-view' && Number.isFinite(headMargin);
   const stereoPriority = canTrimCoverage && stereo?.active ? stereo : undefined;
@@ -409,7 +411,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     viewLogDistances = new Float64Array(leaves);
   }
   if (monoPriority && monoForeground.length < leaves) monoForeground = new Uint8Array(leaves);
-  if ((s.viewPriority || canTrimCoverage) && finestAllowedBand.length < leaves) {
+  if ((s.viewPriority || canTrimCoverage || live) && finestAllowedBand.length < leaves) {
     finestAllowedBand = new Uint8Array(leaves);
   }
   if (stereoFocus && omittedLeaves.length < leaves) omittedLeaves = new Uint8Array(leaves);
@@ -478,6 +480,9 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
         const weight = Math.exp(-.5 * focus.slopeSq / (XR_FOCUS_WIDTH * XR_FOCUS_WIDTH));
         rankDistance = Math.min(rankDistance, Math.max(focus.minDepth * fov, rankDistance * (1 - XR_FOCUS_STRENGTH * weight)));
       }
+      // Surface evidence can order incoming files and fund bounded focal
+      // exchanges. Retain the normal base fit across the rest of the image.
+      if (live) d[leaf] *= live.rankScale[leaf];
       viewLogDistances[leaf] = (Math.log(Math.max(rankDistance, 1e-6)) - logBase - LOG_MIN) * BIN_SCALE;
     }
   }
@@ -510,7 +515,7 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
     for (let leaf = 0; leaf < leaves; leaf += 1) {
       let b = span - 1;
       while (b > 0 && binOf(switchAt(leaf, b)) < UNIT_BIN) b -= 1;
-      if (s.viewPriority || canTrimCoverage) finestAllowedBand[leaf] = b;
+      if (s.viewPriority || canTrimCoverage || live) finestAllowedBand[leaf] = b;
       requested += chains.count[leaf * span + b];
     }
   }
@@ -640,7 +645,9 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
         }
       } else if (viewLogDistances[leaf] > finestThreshold) continue;
       if (cappedByDistance && chains.level[first + finestAllowedBand[leaf]] > level) continue;
-      const cost = tree.count[leaf * tree.levels + level] - tree.count[leaf * tree.levels + selected];
+      const cost = live
+        ? chains.count[first+billedBand(level,rangeMin,span)] - chains.count[first+billedBand(selected,rangeMin,span)]
+        : tree.count[leaf * tree.levels + level] - tree.count[leaf * tree.levels + selected];
       if (cost > 0 && cost <= spare) {
         // Projected area falls with squared distance. Among affordable
         // finishes, favor the greater on-screen benefit per added splat.
@@ -655,5 +662,10 @@ export function selectLevels(tree: SogLodTree, eye: Vec3Like, forward: Vec3Like,
       total += cost;
     }
   }
-  return total;
+  // Desktop usually uses distance-based selection. Its real visibility
+  // evidence can still pay for a focal upgrade under the same distance cap.
+  return live && requested > budget && coarsest < budget
+    ? finishVisibleSurfaces(chains, live.centerSupport, live.rankScale, out, previous,
+      limit ? finestAllowedBand : undefined, budget, total, live.protectedDonors)
+    : total;
 }

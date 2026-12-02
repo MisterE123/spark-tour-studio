@@ -96,6 +96,9 @@
     }
   ],
   "original": {
-    "floor.mjs": "Written for this project; SuperSplat Viewer has no standable-floor search, path search or teleport validation."
+    "floor.mjs": "Written for this project; SuperSplat Viewer has no standable-floor search, path search or teleport validation.",
+    "placement.mjs": "Written for this project: the nearest place to stand around a point.",
+    "teleport-arc.mjs": "Written for this project: the VR teleport arc and where it puts a walking or a flying visitor.",
+    "surface.mjs": "Written for this project: the voxel surface near a point as quads, for showing collision to an author."
   }
 }

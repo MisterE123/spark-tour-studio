@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {VoxelFlyer,findClearSphere} from '../shared/voxel/flyer.mjs';
+import {VoxelFlyer,findClearSphere,sphereFits} from '../shared/voxel/flyer.mjs';
 import {parseVoxelCollision} from '../shared/voxel/collision.mjs';
 import {voxelScene,random} from './voxel-fixture.mjs';
 
@@ -73,6 +73,31 @@ test('the sphere stays inside the voxel grid, which is the authored collision ar
  for(let i=0;i<100;i++)outside.move(.1,0,0);assert.equal(outside.held,false);near(outside.position.x,3.8,.002,'entered, crossed and stopped at the far side');
  // a place to put the camera is looked for inside the grid
  const nudged=findClearSphere(collision,2,2.95,2,.2);near(nudged.y,2.8,1e-9,'below the top face');assert.equal(findClearSphere(collision,2,5,2,.2),null,'far outside there is nowhere near');
+});
+
+test('sphereFits agrees with the sphere query, inside the grid and across its faces',()=>{
+ const rnd=random(8),collision=voxelScene({size:[3,3,3]}).where(()=>rnd()<.01).build(),out={x:0,y:0,z:0};let fits=0,blocked=0,outside=0;
+ for(let i=0;i<8000;i++){
+  const x=rnd()*3.4-.2,y=rnd()*3.4-.2,z=rnd()*3.4-.2,radius=.03+rnd()*.4,expected=!collision.querySphere(x,y,z,radius,out);
+  assert.equal(sphereFits(collision,x,y,z,radius),expected,`sphere ${i} at ${x}, ${y}, ${z} radius ${radius}`);
+  const within=x-radius>=0&&y-radius>=0&&z-radius>=0&&x+radius<=3&&y+radius<=3&&z+radius<=3;
+  if(expected){fits++;assert.ok(within,`sphere ${i} fits although it leaves the grid`);}else within?blocked++:outside++;
+ }
+ assert.ok(fits>500&&blocked>500&&outside>500,`every answer is well covered: ${fits} fit, ${blocked} are blocked by voxels, ${outside} leave the grid`);
+ // spheres that exactly touch a voxel or a face fit, as they do for the query
+ const wall=voxelScene({size:[4,4,4]}).box(2,0,0,2.2,4,4).build();
+ assert.equal(sphereFits(wall,1.7,2,2,.3),true);assert.equal(sphereFits(wall,1.71,2,2,.3),false);assert.equal(sphereFits(wall,.3,2,2,.3),true,'touching the face');assert.equal(sphereFits(wall,.29,2,2,.3),false);
+ assert.equal(sphereFits(wall,NaN,2,2,.3),false);
+});
+
+test('a place for a large sphere is searched in proportion to its size',()=>{
+ // a visitor scaled up tenfold has a head 1 m in radius: at 5 cm voxels the search must not try every voxel
+ const collision=voxelScene({size:[8,6,8]}).box(0,0,0,8,.2,8).build();
+ let started=performance.now();const up=findClearSphere(collision,4,.5,4,1);assert.ok(up,'above the floor');near(up.y,1.25,.26,'a radius above it, to the step of the search');assert.ok(sphereFits(collision,up.x,up.y,up.z,1));
+ assert.equal(findClearSphere(voxelScene({size:[8,1.6,8]}).box(0,0,0,8,.2,8).build(),4,.8,4,1),null,'no room for it anywhere');
+ assert.ok(performance.now()-started<1500,'both searches are quick: '+(performance.now()-started).toFixed(0)+' ms');
+ // the reach can be shortened
+ assert.ok(findClearSphere(collision,4,.25,4,.2));assert.equal(findClearSphere(collision,4,.05,4,.2,1),null,'a radius is not enough from inside the floor');
 });
 
 test('collision is held while the sphere is inside geometry, and takes over once it is out',()=>{

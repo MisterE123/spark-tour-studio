@@ -20,6 +20,8 @@
 // The sweep's rays do not see a face, so the sphere reaches it by up to one
 // part of a move and the push-out sets it back, which is a slide along it.
 
+import { PENETRATION_EPSILON } from './collision.mjs';
+
 /** @typedef {import('./collision.mjs').VoxelCollision} VoxelCollision */
 /** @typedef {{x: number, y: number, z: number}} Point */
 
@@ -52,6 +54,84 @@ const MAX_PARTS = 256;
  */
 const CLEAR_SEARCH_REACH_RADII = 3;
 
+/**
+ * Coarsest step of findClearSphere, as a fraction of the radius. The step is a voxel while a
+ * voxel is no smaller than this, which it is for a visitor's head at 5 cm voxels; a sphere many
+ * voxels across (a visitor scaled up tenfold) is searched in proportion to its size, so that the
+ * search stays a few thousand positions whatever the sphere.
+ */
+const CLEAR_SEARCH_STEP_RADII = 0.25;
+
+/** Scratch block mask for readBlock. */
+const blockMask = new Uint32Array(2);
+
+/**
+ * Whether a sphere fits at a position: it touches no geometry and lies wholly inside the grid.
+ * The same answer as `querySphere` finding nothing, reached by reading the voxels a block at a
+ * time and stopping at the first one in the way. A position deep inside geometry is refused
+ * after one block, and free space is passed over 64 voxels at a time, which is what makes a
+ * search over many positions, or a sphere many voxels across, affordable.
+ *
+ * @param {VoxelCollision} collision - The scene's collision.
+ * @param {number} x - Centre X.
+ * @param {number} y - Centre Y.
+ * @param {number} z - Centre Z.
+ * @param {number} radius - Sphere radius.
+ * @returns {boolean} True if the sphere is clear.
+ */
+export function sphereFits(collision, x, y, z, radius) {
+    const res = collision.voxelResolution;
+    const minX = collision.gridMinX;
+    const minY = collision.gridMinY;
+    const minZ = collision.gridMinZ;
+    // outside the grid is solid to a sphere, give or take the depth querySphere does not report
+    if (
+        !(x - radius >= minX - PENETRATION_EPSILON) ||
+        !(y - radius >= minY - PENETRATION_EPSILON) ||
+        !(z - radius >= minZ - PENETRATION_EPSILON) ||
+        !(x + radius <= minX + collision.numVoxelsX * res + PENETRATION_EPSILON) ||
+        !(y + radius <= minY + collision.numVoxelsY * res + PENETRATION_EPSILON) ||
+        !(z + radius <= minZ + collision.numVoxelsZ * res + PENETRATION_EPSILON)
+    ) {
+        return false;
+    }
+    const radiusSq = radius * radius;
+    // the voxels the sphere's bounds touch; the clamps only trim a bound that lies on a face
+    const x0 = Math.max(0, Math.floor((x - radius - minX) / res));
+    const y0 = Math.max(0, Math.floor((y - radius - minY) / res));
+    const z0 = Math.max(0, Math.floor((z - radius - minZ) / res));
+    const x1 = Math.min(collision.numVoxelsX - 1, Math.floor((x + radius - minX) / res));
+    const y1 = Math.min(collision.numVoxelsY - 1, Math.floor((y + radius - minY) / res));
+    const z1 = Math.min(collision.numVoxelsZ - 1, Math.floor((z + radius - minZ) / res));
+
+    for (let bz = z0 >> 2; bz <= z1 >> 2; bz++) {
+        for (let by = y0 >> 2; by <= y1 >> 2; by++) {
+            for (let bx = x0 >> 2; bx <= x1 >> 2; bx++) {
+                collision.readBlock(bx, by, bz, blockMask);
+                if (blockMask[0] === 0 && blockMask[1] === 0) continue;
+                for (let bit = 0; bit < 64; bit++) {
+                    if (((blockMask[bit >> 5] >>> (bit & 31)) & 1) === 0) continue;
+                    const ix = bx * 4 + (bit & 3);
+                    const iy = by * 4 + ((bit >> 2) & 3);
+                    const iz = bz * 4 + (bit >> 4);
+                    if (ix < x0 || ix > x1 || iy < y0 || iy > y1 || iz < z0 || iz > z1) continue;
+                    // distance from the voxel's box to the centre, as resolveDeepestPenetration measures it
+                    const vx = minX + ix * res;
+                    const vy = minY + iy * res;
+                    const vz = minZ + iz * res;
+                    const dx = x - Math.max(vx, Math.min(x, vx + res));
+                    const dy = y - Math.max(vy, Math.min(y, vy + res));
+                    const dz = z - Math.max(vz, Math.min(z, vz + res));
+                    const distSq = dx * dx + dy * dy + dz * dz;
+                    if (distSq >= radiusSq) continue;
+                    if (distSq <= 1e-12 || radius - Math.sqrt(distSq) > PENETRATION_EPSILON) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 /** Rays of the sweep: [offset along tangent, offset along bitangent, is the centre ray]. */
 const SWEEP_RAY_OFFSETS = [
     [0, 0, true],
@@ -77,18 +157,21 @@ const sweepHit = { nx: 0, ny: 1, nz: 0, travel: 0 };
  *
  * Searches offsets of whole voxels from the point, nearest first. The step is the voxel size on
  * purpose: the positions where a sphere's centre fits are free space shrunk by its radius, which
- * can be a band one voxel wide, and a coarser step walks over it.
+ * can be a band one voxel wide, and a coarser step walks over it. Only for a sphere more than
+ * four voxels in radius is the step a quarter of the radius instead, which keeps the search
+ * bounded and can miss such a band.
  *
  * @param {VoxelCollision} collision - The scene's collision.
  * @param {number} x - Wanted centre X.
  * @param {number} y - Wanted centre Y.
  * @param {number} z - Wanted centre Z.
  * @param {number} radius - Sphere radius.
+ * @param {number} [reachRadii] - How far to search, in radii. Default 3.
  * @returns {Point | null} A clear centre, or null with none in reach.
  */
-export function findClearSphere(collision, x, y, z, radius) {
-    const step = collision.voxelResolution;
-    const reach = radius * CLEAR_SEARCH_REACH_RADII;
+export function findClearSphere(collision, x, y, z, radius, reachRadii = CLEAR_SEARCH_REACH_RADII) {
+    const step = Math.max(collision.voxelResolution, radius * CLEAR_SEARCH_STEP_RADII);
+    const reach = radius * reachRadii;
     const reachSq = reach * reach;
     const maxCells = Math.ceil(reach / step);
 
@@ -121,7 +204,7 @@ export function findClearSphere(collision, x, y, z, radius) {
                     const cy = y + dy * step;
                     const cz = z + dz * step;
 
-                    if (collision.querySphere(cx, cy, cz, radius, pushOut)) continue;
+                    if (!sphereFits(collision, cx, cy, cz, radius)) continue;
 
                     bestDistSq = distSq;
                     best = { x: cx, y: cy, z: cz };
@@ -393,8 +476,9 @@ export class VoxelFlyer {
         // a sphere a skin larger, which leaves the real one just clear of the surface. Upstream
         // pushes the sphere flush; a rim ray of the next sweep then starts on the surface the
         // sphere is sliding along, half the time inside it, reads as an obstacle dead ahead, and
-        // the slide loses a third of its speed.
-        if (!collision.querySphere(position.x, position.y, position.z, this.radius + COLLISION_SKIN, pushOut)) {
+        // the slide loses a third of its speed. The cheap test comes first: it has the same answer
+        // as the query, and in free flight it is all that runs.
+        if (sphereFits(collision, position.x, position.y, position.z, this.radius + COLLISION_SKIN) || !collision.querySphere(position.x, position.y, position.z, this.radius + COLLISION_SKIN, pushOut)) {
             // the larger sphere touches nothing, so the real one is clear: the usual case
             this._lastClear.x = position.x;
             this._lastClear.y = position.y;
@@ -425,7 +509,7 @@ export class VoxelFlyer {
      * @private
      */
     _isClear(collision, p) {
-        return !collision.querySphere(p.x, p.y, p.z, this.radius, pushOut);
+        return sphereFits(collision, p.x, p.y, p.z, this.radius);
     }
 
     /**

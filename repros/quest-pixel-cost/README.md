@@ -169,10 +169,61 @@ Radix issues one compute pass per collection object. One finding from it is
 kept: divisions of the sorted order use Radix's own sort keys (distance from
 the head), since eye depth is not monotonic along that order.
 
+JavaScript per headset frame, measured by wrapping calls on the Quest 3
+(North, 750k, 29 objects, about 12 ms): Radix projection 3.7-4.5 ms, of which
+34 `renderer.compute` calls take 3.8 ms (36 command submissions, 259 uniform
+uploads); the main render 3.2 ms, of which the 69 visible menu and marker
+meshes take about 1.9 ms; stream update 1.2 ms; XR indicators 0.7 ms; view
+data 0.7 ms; menu hit test 0.6 ms; bubble visibility 0.5 ms (135 calls).
+No single item is large. Batching the per-object projection passes needs a
+compute program per object, because one pass cannot give each dispatch its
+own uniform values; the saving is about 1.2 ms.
+
 Open directions: fade level changes; cut the per-frame cost that does not
 depend on what is drawn (per-object compute passes, the vertex stage at 23 us
 per 1000 visible splats); spend the budget where the head is facing now that
 level changes settle; port settling and the far image to the desktop path.
+
+## Desktop tuner on a slow device, December 2, 2026
+
+Stand-in for a weak laptop: the Quest 3's own 2D browser (1280 x 670), North
+Graveyard, 4M authored budget, 60 FPS target. Completed draws, fixed budgets:
+
+| Budget | Drawn | Frame |
+| --- | --- | --- |
+| 4.0M | 3.35M | 100 ms |
+| 3.0M | 2.55M | 82 ms |
+| 2.25M | 1.96M | 69 ms |
+| 1.5M | 1.29M | 55 ms |
+| 1.0M | 0.91M | 45 ms |
+
+That is about 28 ms fixed plus 21 ms per million splats drawn, the same
+per-splat cost as the headset's vertex stage.
+
+Before these changes the tuner stayed at 4M and 10 FPS in a freshly opened
+scene. It tried its first cut while the scene was still streaming in, so the
+frames after the cut drew more than the frames before it, the cut looked
+useless, and the rejection blocked further tries. Three changes:
+
+1. A cut is measured against the splats drawn. It is graded only when the
+   drawn count is steady, taken from the drawn count when the scene is
+   smaller than its budget or has not reached it, asked for a gain in
+   proportion to what it removed, and withdrawn without a verdict if the
+   scene grew underneath it.
+2. An accepted cut gives the cost per splat on this device, and the next cut
+   is sized from it. North: first cut at 19 s (to what was drawn x 0.75),
+   second at 27 s straight to the floor, 44 ms from 33 s on.
+3. The budget a device sustained carries into the next scene and into
+   changed settings. Hungars Aerial then opened at 1M and 21-42 ms instead
+   of streaming to 4M first.
+
+Not done: the stream fills to the full budget before the first cut, so the
+first scene still spends about 20 s near 10 FPS. Frame time against drawn
+count during that fill already gives the cost per splat on this device, but
+on a quick device the same frames are slowed by uploads rather than by
+splats, and a cut decided from them would lower detail there for no reason.
+Waiting for a steady count also stops such cuts, which the old tuner could
+make.
 
 Test pages on the owner's PC (`test-output/claude-bench/site/tour/`):
 `index-best.html` is the build the owner approved on 2 December (far image

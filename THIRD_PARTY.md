@@ -66,6 +66,16 @@ relicensed by this project.
   `licenses/PlayCanvas-splat-transform-LICENSE.txt`, included in every build.
   Source: https://github.com/playcanvas/supersplat-viewer and
   https://github.com/playcanvas/splat-transform .
+- The editor's collision generator bundles PlayCanvas splat-transform
+  **3.13.1** and PlayCanvas engine **2.24.3** under MIT (their voxel pipeline,
+  SOG reader and WebGPU device), and loads splat-transform's WebP decoder,
+  libwebp compiled to WebAssembly, under libwebp's BSD license
+  (`licenses/libwebp-COPYING.txt`). They are bundled into an editor-only
+  worker; the viewer in exported tours does not load them. This copy is
+  separate from the 3.10.3 pinned by the PLY converter above. Source:
+  https://github.com/playcanvas/splat-transform ,
+  https://github.com/playcanvas/engine and
+  https://github.com/webmproject/libwebp .
 - The editor bundles the official GitHub CLI 2.102.0 Windows x64 distribution
   under MIT. Its original notice is in `github-tools/LICENSE.txt`.
   The download is pinned and checksum-verified. Source and license:

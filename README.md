@@ -61,6 +61,16 @@ Drag either panel divider to resize it; the dividers also accept arrow keys. Hid
 
 Undo/redo covers tour edits. Autosave recovery is offered when reopening a project. Original assets are not deleted when removing scenes. Relink missing assets in the scene/content inspectors. `.sources.json` records authoring-only external file locations; it is not exported.
 
+## Collision generation
+
+**Tools → Generate collider** builds a scene's collision from its splats as one voxel file pair, `colliders/<id>/scene.voxel.json` and `scene.voxel.bin`. Select the part of the scene visitors may enter with green ball and box shapes (coral shapes take parts away), or choose **Entire scene** and adjust the estimated box. Three settings remain:
+
+- **Detail** is the voxel size. **Automatic** uses 5 cm for areas up to 75 m across and larger voxels beyond that, so the file stays quick to download; 5, 10, 20 and 50 cm can be chosen instead.
+- **Scene type**: **Open (outdoor)** makes everything below the ground solid and turns places without ground into walls. **Room (enclosed)** makes everything the outside can reach solid; the selection must include the room's walls, floor and ceiling.
+- **Opacity threshold** is how opaque the splats in a spot must be to block movement.
+
+Generation runs on the graphics card (WebGPU) and needs a SOG scene. Walkable space is found from the scene's walking start, so place that view inside the selection. The result line gives the voxel size, the number of Gaussians used, the file size and the time, and warns when the file is larger than about 8 MB. Scenes generated with earlier versions keep their paged or GLB collider until collision is generated again. The sections below describe that earlier system.
+
 ## Paged collision
 
 **Scene → Navigation & starts → Walking step height** sets the maximum climb in world meters, independent of the scene's scale. The default is **0.5334 m** (1.75 ft); choose **0** to disable automatic steps. Coarse voxel steps use checked rise-then-forward capsule motion while keeping the requested walking speed. Ceilings, obstructed landings and unprepared collision remain blocked.

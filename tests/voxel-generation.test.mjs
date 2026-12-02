@@ -170,10 +170,10 @@ test('selected Gaussians grow in blocks and come out as exact columns in order',
  const sink=new SelectedGaussians(4);
  assert.deepEqual(Object.keys(sink.columns()),GAUSSIAN_COLUMNS);
  for(let row=0;row<11;row++)sink.push(...GAUSSIAN_COLUMNS.map((_name,column)=>row*100+column));
- assert.equal(sink.count,11);assert.equal(sink.blocks.length,3);
+ assert.equal(sink.count,11);assert.equal(sink.blocks.length,GAUSSIAN_COLUMNS.length);assert.ok(sink.blocks.every(list=>list.length===3),'three blocks of four rows per column');
  const out=sink.columns();
  GAUSSIAN_COLUMNS.forEach((name,column)=>{assert.equal(out[name].length,11);assert.deepEqual([...out[name]],Array.from({length:11},(_value,row)=>row*100+column));});
- assert.equal(sink.count,0);assert.equal(sink.blocks.length,0);
+ assert.equal(sink.count,0);assert.ok(sink.blocks.every(list=>list.length===0),'the blocks are released');
  sink.push(1,2,3,4,5,6,7,8,9,10,11);assert.deepEqual([...sink.columns().opacity],[11]);
 });
 

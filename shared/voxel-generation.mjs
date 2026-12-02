@@ -130,28 +130,32 @@ export function opacityLogit(opacity){
 /**
  * Columns of the selected Gaussians, already in the world frame, in the
  * layout splat-transform's DataTable wants. Rows arrive in batches while the
- * scene is read, so the columns grow in fixed blocks: memory follows the
+ * scene is read, so each column grows in fixed blocks: memory follows the
  * selection, and no block is ever copied to make room for the next.
  */
 export const GAUSSIAN_COLUMNS=['x','y','z','rot_0','rot_1','rot_2','rot_3','scale_0','scale_1','scale_2','opacity'];
 export class SelectedGaussians{
- constructor(blockRows=1<<18){this.blockRows=blockRows;this.blocks=[];this.count=0;this.at=blockRows;this.current=null;}
+ constructor(blockRows=1<<18){this.blockRows=blockRows;this.blocks=GAUSSIAN_COLUMNS.map(()=>[]);this.count=0;this.at=blockRows;this.current=null;}
  push(x,y,z,r0,r1,r2,r3,s0,s1,s2,opacity){
-  if(this.at===this.blockRows){this.current=new Float32Array(this.blockRows*11);this.blocks.push(this.current);this.at=0;}
-  const block=this.current,o=this.at*11;
-  block[o]=x;block[o+1]=y;block[o+2]=z;block[o+3]=r0;block[o+4]=r1;block[o+5]=r2;block[o+6]=r3;block[o+7]=s0;block[o+8]=s1;block[o+9]=s2;block[o+10]=opacity;
+  if(this.at===this.blockRows){this.current=this.blocks.map(list=>{const block=new Float32Array(this.blockRows);list.push(block);return block;});this.at=0;}
+  const c=this.current,at=this.at;
+  c[0][at]=x;c[1][at]=y;c[2][at]=z;c[3][at]=r0;c[4][at]=r1;c[5][at]=r2;c[6][at]=r3;c[7][at]=s0;c[8][at]=s1;c[9][at]=s2;c[10][at]=opacity;
   this.at++;this.count++;
  }
- /** One exact-length array per column. The blocks are released afterwards. */
+ /**
+  * One exact-length array per column. Columns are joined one at a time and
+  * their blocks released as they go, so the peak is the selection plus one
+  * column, not twice the selection.
+  */
  columns(){
-  const {count,blockRows}=this,out=GAUSSIAN_COLUMNS.map(()=>new Float32Array(count));
-  for(let index=0;index<this.blocks.length;index++){
-   const block=this.blocks[index],start=index*blockRows,rows=Math.min(blockRows,count-start);
-   for(let row=0;row<rows;row++){const o=row*11;for(let column=0;column<11;column++)out[column][start+row]=block[o+column];}
-   this.blocks[index]=null;
-  }
-  this.blocks=[];this.current=null;this.at=blockRows;this.count=0;
-  return Object.fromEntries(GAUSSIAN_COLUMNS.map((name,column)=>[name,out[column]]));
+  const {count,blockRows}=this,out={};
+  GAUSSIAN_COLUMNS.forEach((name,column)=>{
+   const joined=new Float32Array(count),list=this.blocks[column];
+   for(let index=0;index<list.length;index++){const start=index*blockRows;joined.set(start+blockRows<=count?list[index]:list[index].subarray(0,count-start),start);list[index]=null;}
+   this.blocks[column]=[];out[name]=joined;
+  });
+  this.current=null;this.at=blockRows;this.count=0;
+  return out;
  }
 }
 

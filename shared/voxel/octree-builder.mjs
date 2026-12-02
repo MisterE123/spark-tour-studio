@@ -8,8 +8,7 @@
 // place of sorted Morton streams). The node order, the leaf order, the
 // collapse of solid regions, the tree depth and the metadata are upstream's,
 // so that the same voxels give the same bytes. The MIT notice that covers
-// upstream's code is in licenses/SuperSplat-Viewer-LICENSE.txt (PlayCanvas
-// publishes both projects under it).
+// upstream's code is in licenses/PlayCanvas-splat-transform-LICENSE.txt.
 
 // Builds a format 1.1 voxel octree from a function that says which voxels are
 // solid. It exists for tests and small fixtures: it visits every voxel of the

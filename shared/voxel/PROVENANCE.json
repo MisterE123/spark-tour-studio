@@ -1,0 +1,100 @@
+{
+  "about": "Where the voxel collision modules in this folder come from. The notices ship as licenses/SuperSplat-Viewer-LICENSE.txt and licenses/PlayCanvas-splat-transform-LICENSE.txt; scripts/licenses.mjs copies them into every build and tests/voxel-license.test.mjs checks this record against the files.",
+  "sources": [
+    {
+      "name": "@playcanvas/supersplat-viewer",
+      "title": "SuperSplat Viewer",
+      "version": "1.44.0",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2026 PlayCanvas Ltd.",
+      "repository": "https://github.com/playcanvas/supersplat-viewer",
+      "commit": "1f3e986b3278fb66b089d174df0319e42405ed14",
+      "notice": "SuperSplat-Viewer-LICENSE.txt",
+      "licenseSha256": "44716a2a1040df078772702d677d46f7d97f40c2375bf8221d4b3b741143f823",
+      "files": {
+        "collision.mjs": {
+          "relation": "ported",
+          "from": [
+            "src/collision/collision.ts",
+            "src/collision/voxel-collision.ts"
+          ],
+          "localChanges": [
+            "TypeScript types became JSDoc",
+            "FlippedVoxelCollision, flipXY, loadVoxelCollision and DEFAULT_VOXEL_RESOLUTION left out",
+            "parseVoxelCollision and its validation added",
+            "isVoxelSolid and readBlock treat blocks beyond the tree's reach as empty"
+          ]
+        },
+        "walker.mjs": {
+          "relation": "modelled on",
+          "from": [
+            "src/cameras/walk-controller.ts"
+          ],
+          "localChanges": [
+            "no camera, input or engine types; the position is the feet",
+            "a wanted velocity in place of per-frame input deltas",
+            "a step's motion is divided so that fast motion cannot pass through thin geometry",
+            "a wall removes the velocity that runs into it",
+            "the ground probe starts higher, ignores geometry above the capsule's bottom and ground more than the hover height below the highest ground",
+            "sizes are options and can change while walking",
+            "no search for a floor on entry (floor.mjs standable does that)"
+          ]
+        },
+        "flyer.mjs": {
+          "relation": "modelled on",
+          "from": [
+            "src/cameras/sphere-mover.ts",
+            "src/collision/find-spawn.ts",
+            "src/cameras/fly-controller.ts"
+          ],
+          "localChanges": [
+            "no engine types",
+            "a move is divided into parts of half a radius",
+            "the sphere is kept inside the voxel grid",
+            "the push-out keeps the sweep's 1 mm skin",
+            "the fly controller's hold while inside geometry lives in the mover"
+          ]
+        }
+      },
+      "originalSha256": {
+        "src/collision/collision.ts": "b743b40692def8f1dc243c687aa636ccb9ba179514092f3e0a7f6ca5018c0a99",
+        "src/collision/voxel-collision.ts": "fcfc022b1d6211cfb1ed4531a4da4d072005d2f853ef75fc3b2053d2208e11dc",
+        "src/collision/find-spawn.ts": "bf71e653d561ad2abe68be537fa7b1b3dd4ad4193c6e092709d448ac702c89a7",
+        "src/cameras/walk-controller.ts": "650b03b547c99eea5b897dcec184ef4e44b442dc5f71f9a0891bf8a91eb6d056",
+        "src/cameras/sphere-mover.ts": "8b15d17057e6f76e849a5562a4faba666616f1bf5e1c67841a4f4441067834b5",
+        "src/cameras/fly-controller.ts": "951c04ee8a147b2c384963e5ca50780af7f7cd73db0838535967c153f1b04e6c"
+      }
+    },
+    {
+      "name": "@playcanvas/splat-transform",
+      "title": "PlayCanvas splat-transform",
+      "version": "3.13.1",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2011-2026 PlayCanvas Ltd.",
+      "repository": "https://github.com/playcanvas/splat-transform",
+      "commit": "6a750f9a468ec3560a86a37d137d4132f6167938",
+      "notice": "PlayCanvas-splat-transform-LICENSE.txt",
+      "licenseSha256": "42fa51ddd556be151a29f381fb97ee975825dcc454e805ea3ea9c079cca04d34",
+      "files": {
+        "octree-builder.mjs": {
+          "relation": "follows",
+          "from": [
+            "src/lib/writers/sparse-octree.ts",
+            "src/lib/writers/write-voxel.ts"
+          ],
+          "localChanges": [
+            "rewritten for a small dense grid; the bytes written for the same voxels are upstream's"
+          ]
+        }
+      },
+      "originalSha256": {
+        "src/lib/writers/sparse-octree.ts": "11eaab6fb160852341e47236dc44058641e2b444cde402e587b93b4ac18e8f99",
+        "src/lib/writers/write-voxel.ts": "98e69d0cef4ea4fd5a35520dff7ae2465100f83dcab92a0875b828e841c7ccee"
+      },
+      "testFixtures": "tests/fixtures/voxel/tiny.voxel.* and carved.voxel.* are output of this version's command line on the splats tests/fixtures/voxel/make-ply.mjs writes."
+    }
+  ],
+  "original": {
+    "floor.mjs": "Written for this project; SuperSplat Viewer has no standable-floor search, path search or teleport validation."
+  }
+}

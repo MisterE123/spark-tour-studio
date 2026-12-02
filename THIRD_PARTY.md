@@ -53,6 +53,19 @@ relicensed by this project.
   explicit CPU fallback. Source:
   https://github.com/playcanvas/splat-transform and
   https://github.com/playcanvas/engine and https://github.com/dawn-gpu/node-webgpu .
+- Voxel collision (`shared/voxel/`): the octree reader and its ray, sphere and
+  capsule queries are ported from **SuperSplat Viewer 1.44.0** (commit
+  `1f3e986b3278fb66b089d174df0319e42405ed14`), and the walking and free-fly
+  controllers are modelled on its walk controller and sphere mover: Copyright
+  (c) 2011-2026 PlayCanvas Ltd., MIT. The octree builder used by the tests
+  follows the writer of **PlayCanvas splat-transform 3.13.1** (commit
+  `6a750f9a468ec3560a86a37d137d4132f6167938`), same copyright holder and
+  license. Each file names the upstream files it came from and its local
+  changes; `shared/voxel/PROVENANCE.json` records them with the hashes of the
+  originals. The full notices are `licenses/SuperSplat-Viewer-LICENSE.txt` and
+  `licenses/PlayCanvas-splat-transform-LICENSE.txt`, included in every build.
+  Source: https://github.com/playcanvas/supersplat-viewer and
+  https://github.com/playcanvas/splat-transform .
 - The editor bundles the official GitHub CLI 2.102.0 Windows x64 distribution
   under MIT. Its original notice is in `github-tools/LICENSE.txt`.
   The download is pinned and checksum-verified. Source and license:

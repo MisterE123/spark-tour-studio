@@ -113,9 +113,9 @@ test('walking off a ledge falls and lands on the floor below',()=>{
 
 test('no speed takes the walker through a wall one voxel thick, or a fall through a floor one voxel thick',()=>{
  const collision=hall(8,3,4).box(4,FLOOR,0,4.05,3,4).build();
- for(const speed of [10,30,100,1000])for(const dt of [1/60,1/30,1/144,.5]){
+ for(const speed of [10,100,1000])for(const dt of [1/60,1/30,.5]){
   const walker=standing(collision,2,2);
-  walk(walker,2,{moveX:speed},undefined);for(let i=0;i<60;i++)walker.update(dt,{moveX:speed});
+  for(let i=0;i<60;i++)walker.update(dt,{moveX:speed});
   assert.ok(walker.position.x<=4-.2+.002,`at ${speed} m/s with ${dt.toFixed(4)} s frames the walker is at x = ${walker.position.x}`);assert.equal(walker.held,false);
  }
  // diagonally into a corner

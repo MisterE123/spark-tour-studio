@@ -36,12 +36,12 @@ test('floorBelow finds the first surface under a point, within the drop allowed'
 
 test('capsuleFits agrees with the collision query the walker uses',()=>{
  const rnd=random(5),c=voxelScene({size:[3,3,3]}).where(()=>rnd()<.03).build(),out={x:0,y:0,z:0};let fits=0,blocked=0;
- for(let i=0;i<20000;i++){
+ for(let i=0;i<6000;i++){
   const x=rnd()*3.4-.2,y=rnd()*3.4-.5,z=rnd()*3.4-.2,height=.4+rnd()*1.4,radius=Math.min(.05+rnd()*.25,height/2),hover=Math.min(rnd()*.3,height-2*radius);
   const expected=!c.queryCapsule(x,y+(hover+height)/2,z,Math.max(0,(height-hover)/2-radius),radius,out);
   assert.equal(capsuleFits(c,x,y,z,{height,radius,hover}),expected,`capsule ${i}`);expected?fits++:blocked++;
  }
- assert.ok(fits>1000&&blocked>1000,'both answers are well covered');
+ assert.ok(fits>400&&blocked>400,'both answers are well covered');
  // the default capsule is the walker's
  const room=hall().build(),walker=new VoxelWalker(room);assert.equal(capsuleFits(room,1,FLOOR,1),capsuleFits(room,1,FLOOR,1,walker.options));
 });

@@ -250,6 +250,9 @@ export class VoxelFlyer {
             }
 
             const confined = this.confine && this._insideGrid(collision);
+            const beforeX = position.x;
+            const beforeY = position.y;
+            const beforeZ = position.z;
             remaining.x = dx * scale;
             remaining.y = dy * scale;
             remaining.z = dz * scale;
@@ -258,6 +261,9 @@ export class VoxelFlyer {
                 if (!this._moveAndSlide(collision)) break;
             }
             if (confined) this._clampToGrid(collision);
+            // A part that went nowhere (the sphere is wedged) would be repeated exactly by every
+            // part after it, since each asks for the same move from the same place.
+            if (position.x === beforeX && position.y === beforeY && position.z === beforeZ) break;
         }
         return position;
     }

@@ -3134,6 +3134,11 @@ async function writeRad(data, { chunkSize = RAD_CHUNK_SIZE, sh = true, radSh = "
   return file;
 }
 
+// src/core/url.ts
+function fileName(url) {
+  return url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop();
+}
+
 // src/core/rdx.ts
 var RDX_VERSION = 1;
 var RDX_CHUNK_SIZE = 65536;
@@ -3212,7 +3217,7 @@ async function encodeRdxChunks(data, { chunkSize = RDX_CHUNK_SIZE, progress } = 
 function rdxChunkName(headerName, chunk) {
   const at = headerName.search(/\.rdx($|[?#])/);
   if (at < 0) {
-    throw new Error(`${headerName} does not end in .rdx`);
+    throw new Error(`${fileName(headerName)} does not end in .rdx`);
   }
   return `${headerName.slice(0, at)}-${chunk}${headerName.slice(at)}`;
 }
@@ -3311,7 +3316,7 @@ async function openRdx(readRange) {
 async function fetchBytes(url, init) {
   const response = await fetch(url, init);
   if (!response.ok) {
-    throw new Error(`Failed to load ${url}: ${response.status}`);
+    throw new Error(`Failed to load ${fileName(url)}: ${response.status}`);
   }
   return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
 }
@@ -4020,7 +4025,7 @@ var Zstd = class {
     try {
       out = zstd ? zstd.zstdDecompressSync(bytes2) : native && streams("decompress") ? await pipe(new Uint8Array(bytes2), new DecompressionStream("zstd")) : decompress2(bytes2);
     } catch (error) {
-      throw new Error(`Invalid zstd stream: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Invalid zstd stream: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     if (out.byteLength !== size) {
       throw new Error(`zstd stream decoded to ${out.byteLength} bytes, not ${size}`);
@@ -4984,10 +4989,10 @@ var SplatFiles = class _SplatFiles {
   static async fetch(url, { init, progress, ...target } = {}) {
     const response = await fetch(url, init);
     if (!response.ok) {
-      throw new Error(`Failed to load ${url}: ${response.status}`);
+      throw new Error(`Failed to load ${fileName(url)}: ${response.status}`);
     }
     const bytes2 = await readResponse(response, span(progress, 0, 0.4));
-    return _SplatFiles.decode(bytes2, { ...target, name: url, progress: span(progress, 0.4, 1) });
+    return _SplatFiles.decode(bytes2, { ...target, name: fileName(url), progress: span(progress, 0.4, 1) });
   }
 };
 export {
@@ -5014,4 +5019,39 @@ export {
   defineBundle,
   encodeShScale
 };
+/*!
+ * The FSE encoder below translates Zstandard's fse_compress.c and fse.h
+ * (https://github.com/facebook/zstd), used under its BSD license:
+ *
+ * BSD License
+ *
+ * For Zstandard software
+ *
+ * Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without modification,
+ * are permitted provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright notice, this
+ *    list of conditions and the following disclaimer.
+ *
+ *  * Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ *  * Neither the name Facebook, nor Meta, nor the names of its contributors may
+ *    be used to endorse or promote products derived from this software without
+ *    specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
 //# sourceMappingURL=radix-core.module.js.map

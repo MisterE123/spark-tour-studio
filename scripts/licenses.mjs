@@ -8,9 +8,14 @@ await fs.copyFile('licenses/Node-LICENSE.txt','dist/licenses/Node-LICENSE.txt');
 const radixRoot='src/rendering/radix',radix=JSON.parse(await fs.readFile(radixRoot+'/vendor/PROVENANCE.json','utf8'));
 await fs.copyFile(radixRoot+'/vendor/LICENSE','dist/licenses/Radix-LICENSE.txt');
 await fs.copyFile(radixRoot+'/vendor/PROVENANCE.json','dist/licenses/Radix-PROVENANCE.json');
+// Radix's bundles contain third-party code; its package ships their notices.
+await fs.copyFile(radixRoot+'/vendor/THIRD_PARTY_NOTICES.txt','dist/licenses/Radix-THIRD-PARTY-NOTICES.txt');
+// Upstream marks five of the adapted example modules as derived from the
+// PlayCanvas engine. Minified bundles drop source comments, so its notice ships as a file.
+await fs.copyFile('licenses/PlayCanvas-engine-LICENSE.txt','dist/licenses/PlayCanvas-engine-LICENSE.txt');
 await fs.copyFile(radixRoot+'/README.md','dist/licenses/Radix-SOGS-ADAPTER.md');
-list.push({name:radix.name,version:radix.version,license:radix.license,copyright:radix.copyright,commit:radix.packageCommit,notice:'Radix-LICENSE.txt'});
-list.push({name:'World Labs Radix SOGS LoD example adapter',license:'MIT',copyright:radix.copyright,commit:radix.exampleCommit,source:radix.repository+'/tree/'+radix.exampleCommit+'/examples/sogs',notice:'Radix-LICENSE.txt',modifications:'Radix-SOGS-ADAPTER.md',provenance:'Radix-PROVENANCE.json'});
+list.push({name:radix.name,version:radix.version,license:radix.license,copyright:radix.copyright,commit:radix.packageCommit,notice:'Radix-LICENSE.txt',thirdPartyNotices:'Radix-THIRD-PARTY-NOTICES.txt'});
+list.push({name:'World Labs Radix SOGS LoD example adapter',license:'MIT',copyright:radix.copyright,commit:radix.exampleCommit,source:radix.repository+'/tree/'+radix.exampleCommit+'/examples/sogs',notice:'Radix-LICENSE.txt',derivedFromNotice:'PlayCanvas-engine-LICENSE.txt',modifications:'Radix-SOGS-ADAPTER.md',provenance:'Radix-PROVENANCE.json'});
 for(const name of new Set(['@sparkjsdev/spark','three','@dimforge/rapier3d-compat','react','react-dom','zod','fflate','recast-navigation','@recast-navigation/core','@recast-navigation/generators','@recast-navigation/wasm',...bundledPackages])){const root=path.join('node_modules',name);const pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));let text='';for(const file of await fs.readdir(root)){if(/^licen[sc]e|^copying|^notice/i.test(file)){const stat=await fs.stat(path.join(root,file));if(stat.isFile())text+=await fs.readFile(path.join(root,file),'utf8')+'\n';}}if(!text)text=`License identifier: ${pkg.license}. See ${pkg.repository?.url||pkg.homepage||name}.`;const target=name.replaceAll('/','_')+'.txt';await fs.writeFile(path.join('dist/licenses',target),`${name} ${pkg.version}\n\n${text}`);list.push({name,version:pkg.version,license:pkg.license});}
 await fs.writeFile('dist/licenses/dependencies.json',JSON.stringify(list,null,2));
 

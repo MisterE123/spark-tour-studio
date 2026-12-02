@@ -4,25 +4,36 @@
   "license": "MIT",
   "copyright": "2026 WORLD LABS TECHNOLOGIES, INC.",
   "repository": "https://github.com/sparkjsdev/radix",
-  "packageCommit": "e36742ee524a844ca79fbec8ea910d5598123690",
-  "exampleCommit": "b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1",
-  "tarball": "https://registry.npmjs.org/@sparkjsdev/radix/-/radix-0.0.1.tgz",
-  "tarballSha256": "675dcb35eeecefe170ad8f816c067dbe03616697e45ff0c148779c6d2c0a31b6",
-  "tarballIntegrity": "sha512-9eFB/D+A0okR08a9UhMsw6efRqc7r41vjmcIAJ63zQn1u8HsCJNJi8xjSbXfw9cClLmRo9axxLoD57ue+hOH7A==",
-  "moduleSha256": "8633fa532e88358df44b907dc2d01d7cc6206c4f0fa5ceed7f56bf26161442e6",
-  "patchedModuleSha256": "ee2cd1af2b119989024ae2142fafd0c4b916e8da19d3a657382c91eb9fb9f59c",
-  "distribution": "radix.module.js carries the local stereo color conversion patch; moduleSha256 records the original published file and patchedModuleSha256 records the vendored file. radix-core.module.js and types/ are unmodified published package files; adjacent .d.ts entries are local type-export glue",
+  "packageCommit": "d28c7d31790dff721c5868b1ded17ce95dbc88da",
+  "exampleCommit": "d28c7d31790dff721c5868b1ded17ce95dbc88da",
+  "build": "No npm release contains this commit, so the distribution is built from the repository at packageCommit: `npm ci --ignore-scripts`, then `node scripts/build-lib.mjs --lib-only` (Node 22.23.5; esbuild 0.28.2 and TypeScript 6.0.3 from upstream's lockfile). Two builds in different folders gave identical files. The same procedure at the 0.0.1 release commit reproduces the published radix-core.module.js byte for byte, and radix.module.js except for one comment that names the build folder. Upstream's package.json still gives the version as 0.0.1 at this commit.",
+  "published": {
+    "version": "0.0.1",
+    "commit": "e36742ee524a844ca79fbec8ea910d5598123690",
+    "tarball": "https://registry.npmjs.org/@sparkjsdev/radix/-/radix-0.0.1.tgz",
+    "tarballSha256": "675dcb35eeecefe170ad8f816c067dbe03616697e45ff0c148779c6d2c0a31b6",
+    "tarballIntegrity": "sha512-9eFB/D+A0okR08a9UhMsw6efRqc7r41vjmcIAJ63zQn1u8HsCJNJi8xjSbXfw9cClLmRo9axxLoD57ue+hOH7A==",
+    "moduleSha256": "8633fa532e88358df44b907dc2d01d7cc6206c4f0fa5ceed7f56bf26161442e6",
+    "coreModuleSha256": "bcf493a6e431b9b25e1d746847b0553fa56ff07bffedd3bc97e3b77527194ab4",
+    "note": "The last npm release, kept for reference and for repros/radix-buffer-growth, which demonstrates the scratch-buffer growth that upstream pull request 6 fixed after it."
+  },
+  "moduleSha256": "9b4487c8851c549e17f54e2a3d299f3ca6ca1ba59ddd6efb926668ef620717c9",
+  "patchedModuleSha256": "203568aabd4b083f5050d78a4d6e285ceed7ca1c4b2161a93347e1128044b991",
+  "coreModuleSha256": "2f4b9ca2ec506c100d815a42870efba625ec2d66f2393013b7a3d47ed6c8b640",
+  "thirdPartyNoticesSha256": "d64ea6167347709a82e2fcac4b045f07077c869fdb218d42d6b082d01c4fcc19",
+  "distribution": "radix.module.js carries the local stereo color conversion patch; moduleSha256 records the file as built from packageCommit and patchedModuleSha256 records the vendored file. radix-core.module.js, the source maps, THIRD_PARTY_NOTICES.txt and types/ are unmodified build outputs; adjacent .d.ts entries are local type-export glue",
   "sogAdapter": "../sog contains adapted upstream example code, not a published SOG API",
   "originalExampleSha256": {
-    "lod.ts": "ac7df3b9e22e1b539620c0bbfce773795a4fc91d570b068106aeebd0f26da66b",
+    "lod.ts": "b0dfcda111d21f8cadc933b582407383ea9d748a84d5c2d6d148cf8fae7328c2",
     "webp.ts": "50fbdc8fe9c671ddabf2d0af2b21b53bce75365914ae169153b08217ed41cdad",
-    "sog.ts": "c2640ec1f1e6cf909db700fe1add40f55687edcb106ecd4e84989eb45fee2a26",
-    "lodStream.ts": "d757fec2cfb7da3deba0f39208c516ec13242c0c49e872d10e60f821e5e2d2bc",
-    "gpuDecode.ts": "62d8be56e411f12084a19fd72faab3894b2ab115d56ec19735f6a556574133ce",
+    "sog.ts": "44125f4fa6e4638a956d9669d8ee10177a3502468dcb5d0b2b24fcdfa188240d",
+    "lodStream.ts": "082458e952e24105a54357ae33d6e0546eabe6cffc8bd4fcba3680df23a69906",
+    "gpuDecode.ts": "e7614b3927340aa910b54e91587a5bc1434a74c59397ef74f568f625032e2b04",
     "zip.ts": "0b4fa4abab82850642ab8e9d2dc2b8053d44936574bda97d6ac90ca35eb70228",
     "resident.ts": "55c2e686dc42cdc85893573e13744cbc4c573c1df40dd9bd2bafc026337ce7c5",
-    "sh.ts": "987df3cb1d9123f344235827b7e94756b6ac10acdf9ed505da8876c6ba6c3c1d"
+    "sh.ts": "7531acdc0bfe267be6448c451c2569a2cfbde0e99e7e91324c5b17b73a30eb08"
   },
+  "exampleNotices": "At exampleCommit upstream's gpuDecode.ts, lod.ts, lodStream.ts, sh.ts and sog.ts open with the PlayCanvas engine's MIT notice. Their code is unchanged from the previously adapted commit b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1; the adapted copies carry the same notice.",
   "localModifications": [
     "Relative imports to pinned local distribution",
     "Strict metadata and range validation",
@@ -33,6 +44,5 @@
     "Application wrapper supplies physical stereo eye midpoint rather than Three's offset union/culling camera to both SOG LoD selection and Radix projection/shared sorting; tracked eyes and camera rig are unchanged",
     "Application wrapper retires CPU orders on an empty collection and retries failed sorts with bounded backoff",
     "In radix.module.js, native WebGPU XR stereo splats apply the existing conditional sRGB decoding in the vertex shader, preserving fragment alpha and blending"
-  ],
-  "coreModuleSha256": "bcf493a6e431b9b25e1d746847b0553fa56ff07bffedd3bc97e3b77527194ab4"
+  ]
 }

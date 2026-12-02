@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 WORLD LABS TECHNOLOGIES, INC.
-// Adapted from https://github.com/sparkjsdev/radix/blob/b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1/examples/sogs/zip.ts
+// Adapted from https://github.com/sparkjsdev/radix/blob/d28c7d31790dff721c5868b1ded17ce95dbc88da/examples/sogs/zip.ts
 // Local changes: imports, validation, cancellation and resource ownership. See ../README.md.
 // A minimal ZIP reader for bundled SOG files (.sog, or Spark's SOGS .zip):
 // the end-of-central-directory record, the central directory and each

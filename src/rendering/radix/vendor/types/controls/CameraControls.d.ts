@@ -46,7 +46,6 @@ export declare class CameraControls {
     xr?: XrInput;
     rig?: THREE.Object3D;
     pick?: (x: number, y: number) => Promise<THREE.Vector3 | undefined>;
-    readonly storageKey?: string;
     private pageDefaults;
     private pivot?;
     private pivotLook;
@@ -66,11 +65,10 @@ export declare class CameraControls {
     private dragMoves;
     private lastTime?;
     private abort;
-    constructor({ canvas, object, settings, storageKey, xr, rig }: {
+    constructor({ canvas, object, settings, xr, rig }: {
         canvas: HTMLCanvasElement;
         object: THREE.Object3D;
         settings?: Partial<CameraControlsSettings>;
-        storageKey?: string;
         xr?: XrInput;
         rig?: THREE.Object3D;
     });
@@ -78,12 +76,7 @@ export declare class CameraControls {
     get mode(): CameraControlsMode;
     set mode(mode: CameraControlsMode);
     set(settings: Partial<CameraControlsSettings>): void;
-    save({ personal }?: {
-        personal?: boolean;
-    }): void;
-    reset({ personal }?: {
-        personal?: boolean;
-    }): void;
+    reset(): void;
     getTarget(out?: THREE.Vector3): THREE.Vector3;
     lookAt(target: THREE.Vector3): void;
     update(): boolean;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 WORLD LABS TECHNOLOGIES, INC.
-// Adapted from https://github.com/sparkjsdev/radix/blob/b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1/examples/sogs/webp.ts
+// Adapted from https://github.com/sparkjsdev/radix/blob/d28c7d31790dff721c5868b1ded17ce95dbc88da/examples/sogs/webp.ts
 // Local changes: imports, validation, cancellation and resource ownership. See ../README.md.
 // SOG images: WebP bytes into ImageBitmaps (decoded off the main thread),
 // and their exact RGBA bytes. A 2D canvas would premultiply alpha (SOG keeps

@@ -4,10 +4,12 @@ The MIT license in `LICENSE` covers 3DGS Perspectives Studio's original code.
 Dependencies retain their own copyright and license terms; they are not
 relicensed by this project.
 
-- Radix 0.0.1 (experimental viewer renderer): Copyright © 2026 WORLD LABS
+- Radix (experimental viewer renderer, built from upstream commit
+  `d28c7d31790dff721c5868b1ded17ce95dbc88da`; upstream's package version is
+  0.0.1): Copyright © 2026 WORLD LABS
   TECHNOLOGIES, INC., MIT. The separately adapted **SOGS / streamed LoD adapter**
   comes from World Labs' Radix example code at commit
-  `b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1`; it is not an independently
+  `d28c7d31790dff721c5868b1ded17ce95dbc88da`; it is not an independently
   published SOGS API. Original files, hashes, local modifications and exact
   package/source revisions are recorded in
   `src/rendering/radix/vendor/PROVENANCE.json` and
@@ -15,6 +17,12 @@ relicensed by this project.
   both the renderer and adapted example modules. Every built website and Studio
   includes `licenses/Radix-LICENSE.txt`, `Radix-PROVENANCE.json` and
   `Radix-SOGS-ADAPTER.md`. Source: https://github.com/sparkjsdev/radix .
+  Radix's bundles contain fzstd (MIT) and code translated from Zstandard
+  (used under BSD), glam (used under MIT) and DirectXMath (MIT); upstream's
+  notices for them are included as `licenses/Radix-THIRD-PARTY-NOTICES.txt`. Five of the
+  adapted example modules carry the PlayCanvas engine's MIT notice, as
+  upstream's files do; it is included as
+  `licenses/PlayCanvas-engine-LICENSE.txt`.
 - Spark 2.4.0 (retained legacy RAD collision decoder), Three.js, React, Zod, Recast Navigation, Electron, Tiptap OSS,
   ProseMirror:
   MIT (with their included notices).

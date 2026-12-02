@@ -5,6 +5,15 @@ synchronously inside Radix's sorting callback. It uses synthetic data and the
 unmodified Radix and Three.js packages. No Studio project or splat asset is needed.
 See `REPORT.md` for the measured growth-versus-replay evidence and source path.
 
+**Status, December 2, 2026:** upstream merged the fix as pull request 6
+(`a280a68`): the sorter's scratch buffers are now allocated on the GPU without a
+mapped upload. Studio's vendored Radix is built from a later upstream commit and
+includes it. No npm release contains the fix yet, so the handoff built from this
+folder still pins the published 0.0.1 archive, recorded under `published` in
+`src/rendering/radix/vendor/PROVENANCE.json`, and shows the original behaviour.
+Opened in place from a Studio checkout, `app.js` imports the vendored module and
+shows the fixed behaviour.
+
 ## Run the supplied page
 
 Serve this folder on localhost or HTTPS. With Node installed:

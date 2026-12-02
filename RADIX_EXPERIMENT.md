@@ -56,16 +56,18 @@ gates pass in `test-output/sogs-gpu-delivery-zip.log` and
 
 ## Scope and provenance
 
-The shared viewer uses **Radix 0.0.1** behind `src/rendering/backend.ts`.
+The shared viewer uses **Radix**, built from upstream commit
+`d28c7d31790dff721c5868b1ded17ce95dbc88da`, behind `src/rendering/backend.ts`.
 Navigation, collisions, viewpoints, stories, branding and project persistence
 remain outside that boundary. Renderer-specific settings use the optional
 `performance.radix` namespace; opening an older project retains its Spark data.
 
 Radix's SOGS LoD support is currently **example code**, adapted here from
-World Labs' commit `b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1`. It is not a stable
-public SOGS loader API. The renderer distribution is pinned to the official
-0.0.1 archive, verified by SHA-256, and vendored to avoid the preview package's
-platform-specific build dependencies. See
+World Labs' commit `d28c7d31790dff721c5868b1ded17ce95dbc88da`. It is not a stable
+public SOGS loader API. No npm release contains that commit, which is the
+first pinned here to include the fix for sort scratch buffers growing through
+mapped uploads, so the renderer distribution is built from the repository at
+that commit, recorded by SHA-256, and vendored. See
 [adapter notes](src/rendering/radix/README.md) and
 [provenance](src/rendering/radix/vendor/PROVENANCE.json).
 

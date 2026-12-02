@@ -12,7 +12,10 @@ for(let i=0;i<args.length;i++){if(args[i]==='--zip')continue;if(args[i]==='--evi
 const out=path.resolve(output||path.join(root,'test-output','radix-buffer-growth-standalone'));
 if(out===root||out===here||!out.startsWith(root+path.sep)||out===path.join(root,'release')||out.startsWith(path.join(root,'release')+path.sep))throw new Error('Choose a dedicated output directory inside the workspace, outside release/.');
 try{if((await fs.readdir(out)).length)throw new Error('Choose a new or empty output directory; stale investigation files must not enter the developer handoff.');}catch(error){if(error.code!=='ENOENT')throw error;}
-const provenance=JSON.parse(await fs.readFile(path.join(root,'src/rendering/radix/vendor/PROVENANCE.json'),'utf8'));
+// Studio's vendored Radix has moved past the release this reproduction is
+// about. The handoff still pins the last published archive, which shows the
+// growth that upstream pull request 6 fixed.
+const provenance=JSON.parse(await fs.readFile(path.join(root,'src/rendering/radix/vendor/PROVENANCE.json'),'utf8')).published;
 const response=await fetch(provenance.tarball);
 if(!response.ok)throw new Error('Could not download pinned Radix archive: HTTP '+response.status);
 const archive=Buffer.from(await response.arrayBuffer());

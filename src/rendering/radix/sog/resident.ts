@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 WORLD LABS TECHNOLOGIES, INC.
-// Adapted from https://github.com/sparkjsdev/radix/blob/b831cc5e98b52a83b6f0ac6ba5fc50b5ac883be1/examples/sogs/resident.ts
+// Adapted from https://github.com/sparkjsdev/radix/blob/d28c7d31790dff721c5868b1ded17ce95dbc88da/examples/sogs/resident.ts
 // Local changes: imports, validation, cancellation and resource ownership. See ../README.md.
 // GPU arrays shared by splat objects: freed once the owner drops them and
 // every object holding them has been released (Radix releases an object

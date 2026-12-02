@@ -6,15 +6,17 @@ export declare class WgpuBuffer<F extends ArrayFormat = ArrayFormat> {
     readonly format: F;
     readonly atomic: boolean;
     readonly indirect: boolean;
+    readonly gpuOnly: boolean;
     attribute: StorageBufferAttribute;
     node: TslNode;
     capacity: number;
-    constructor({ renderer, format, count, atomic, indirect, label }: {
+    constructor({ renderer, format, count, atomic, indirect, gpuOnly, label }: {
         renderer: WebGPURenderer;
         format: F;
         count: number;
         atomic?: boolean;
         indirect?: boolean;
+        gpuOnly?: boolean;
         label?: string;
     });
     get components(): number;

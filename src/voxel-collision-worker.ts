@@ -160,7 +160,7 @@ async function createDevice(fail:(message:string)=>void){
 
 // splat-transform reports these as plain log lines and carries on. Each means the result is not what the author asked for.
 const NOTICES:[RegExp,string][]=[
- [/skipping carve/i,'The starting point is not in open space inside the collision area, so walkable space was not separated from everything else. Put the walking start inside the area.'],
+ [/skipping carve/i,'There is no room to stand at the starting point, so walkable space was not separated from everything else. Check that the walking start is inside the collision area with standing height above it.'],
  [/skipping exterior fill/i,'The room is not closed: open space inside it reaches the outside of the area. Use Open (outdoor), or enlarge the area to include the walls, floor and ceiling.']
 ];
 

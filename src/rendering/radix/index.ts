@@ -424,6 +424,20 @@ function installDisplayOutput(renderer:WebGPURenderer){
  };
 }
 
+// Three's WebGL backend selects a render target's draw buffers before it binds
+// that target's framebuffer. Drawing straight into a headset layer leaves the
+// canvas bound at that point, and WebGL rejects a colour attachment there.
+function bindBeforeDrawBuffers(renderer:WebGPURenderer){
+ const backend=renderer.backend as unknown as {isWebGPUBackend?:boolean;gl?:WebGL2RenderingContext;state?:{drawBuffers(context:{textures:unknown},framebuffer:WebGLFramebuffer|null):void;bindFramebuffer(target:number,framebuffer:WebGLFramebuffer|null):unknown}};
+ const gl=backend.gl,state=backend.state;
+ if(backend.isWebGPUBackend||!gl||!state)return;
+ const drawBuffers=state.drawBuffers.bind(state);
+ state.drawBuffers=(context,framebuffer)=>{
+  if(framebuffer&&context.textures!==null)state.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+  drawBuffers(context,framebuffer);
+ };
+}
+
 export async function createRadixBackend(options:RadixBackendOptions={}):Promise<RadixBackend>{
  let backend=options.backend??'auto';
  if(backend==='auto'&&options.xr!==false&&typeof navigator!=='undefined'&&navigator.xr&&!('XRGPUBinding' in globalThis)){
@@ -431,6 +445,7 @@ export async function createRadixBackend(options:RadixBackendOptions={}):Promise
  }
  const renderer=await createRenderer({backend,canvas:options.canvas,xr:options.xr??true,multiview:options.multiview??true,directCanvas:true,antialias:false});
  installDisplayOutput(renderer);
+ bindBeforeDrawBuffers(renderer);
  // Three currently omits the requested eye-buffer scale from this binding.
  const xr=renderer.xr as unknown as {getWebGPUBinding?:()=>{createProjectionLayer:(init?:Record<string,unknown>)=>unknown}|null;getFramebufferScaleFactor:()=>number};
  if(xr.getWebGPUBinding){const get=xr.getWebGPUBinding.bind(xr),patched=new WeakSet<object>();xr.getWebGPUBinding=()=>{const binding=get();if(binding&&!patched.has(binding)){const create=binding.createProjectionLayer.bind(binding);binding.createProjectionLayer=init=>create({...init,scaleFactor:xr.getFramebufferScaleFactor()});patched.add(binding);}return binding;};}

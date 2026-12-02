@@ -69,4 +69,4 @@ export interface SplatBackend {
  markRendered():void;
  dispose():void;
 }
-export interface RadixBackendOptions {canvas?:HTMLCanvasElement;backend?:'auto'|'webgpu'|'webgpu-gl';xr?:boolean;multiview?:boolean;directCanvas?:boolean;settings?:Partial<RadixRenderSettings>}
+export interface RadixBackendOptions {canvas?:HTMLCanvasElement;backend?:'auto'|'webgpu'|'webgpu-gl';xr?:boolean;multiview?:boolean;settings?:Partial<RadixRenderSettings>}

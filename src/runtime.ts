@@ -5,7 +5,7 @@ import {moveViewGeometry,viewFromCamera} from '../shared/view-authoring.mjs';
 import {WalkMotion} from '../shared/walk-motion.mjs';
 import {keyboardMotion,isJumpKey,lookRotation} from '../shared/navigation-input.mjs';
 import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleType,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
-import {BackgroundLayer} from './background';
+import {BackgroundLayer,displayColor} from './background';
 import {ObjectInspectionPass} from './object-inspection-pass';
 import {PerformanceSettingsSchema,viewpointPerformanceSettings} from '../shared/performance.mjs';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
@@ -68,6 +68,22 @@ function label(text:string,width=768,height=128,bg='#16323a'){
  const words=text.split(/\s+/);let line='',y=48;for(const w of words){if(c.measureText(line+w).width>width-40){c.fillText(line,20,y);line='';y+=42;}line+=w+' ';}c.fillText(line,20,y);
  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;return tex;
 }
+interface TransparentRenderItem{object:THREE.Object3D|null;groupOrder:number|null;renderOrder:number|null;z:number|null;id:number|null}
+/** An overlay root is a Scene attached beneath the scene being rendered. */
+function inOverlay(object:THREE.Object3D|null){
+ for(;object;object=object.parent)if((object as THREE.Scene).isScene)return object.parent!==null;
+ return false;
+}
+/** Three's stable back-to-front order, with every overlay item after the scene's. */
+function overlayLast(a:TransparentRenderItem,b:TransparentRenderItem){
+ const rank=Number(inOverlay(a.object))-Number(inOverlay(b.object));
+ return rank||(a.groupOrder??0)-(b.groupOrder??0)||(a.renderOrder??0)-(b.renderOrder??0)||(b.z??0)-(a.z??0)||(a.id??0)-(b.id??0);
+}
+function drawWithTransparentList(object:THREE.Object3D){
+ const material=(object as THREE.Mesh).material;
+ for(const item of Array.isArray(material)?material:material?[material]:[])if(!item.transparent){item.transparent=true;item.needsUpdate=true;}
+}
+
 export class TourRuntime {
  readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walkMotion=new WalkMotion();readonly walking=new WalkingMotor();private walkCamera=new WalkCamera();onViewPickCancel=()=>{};
  onCollisionVolume=(volume:CollisionVolume)=>{};onCollisionSelect=(id:string)=>{};onCollisionPlace=(point:Vec3,type:'ball'|'box',operation:'add'|'remove')=>{};onCollisionPickCancel=()=>{};
@@ -176,14 +192,14 @@ export class TourRuntime {
  private authoringSurfacePicking=false;
  static async create(host:HTMLElement,signal?:AbortSignal){
   const preference=new URL(location.href).searchParams.get('radixBackend');
-  const backend=await createRadixBackend({backend:preference==='webgpu'||preference==='webgpu-gl'?preference:'auto',xr:true,directCanvas:false});
+  const backend=await createRadixBackend({backend:preference==='webgpu'||preference==='webgpu-gl'?preference:'auto',xr:true});
   if(signal?.aborted||!host.isConnected){backend.dispose();throw new DOMException('Viewer preparation cancelled.','AbortError');}
   try{return new TourRuntime(host,backend);}catch(error){backend.dispose();throw error;}
  }
  constructor(readonly host:HTMLElement,readonly backend:SplatBackend){
   this.cleanup.push(()=>this.headSafetyTrackingCleanup?.());
   this.inspection=new ObjectInspectionPass(backend,()=>{if(this.renderer.xr.isPresenting)this.refreshHud();});
-  this.renderer=backend.renderer;this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.xr.enabled=true;this.renderer.xr.cameraAutoUpdate=false;this.renderer.xr.setReferenceSpaceType('local-floor');this.renderer.setClearColor('#0b151d');this.renderer.domElement.tabIndex=0;host.appendChild(this.renderer.domElement);
+  this.renderer=backend.renderer;this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.xr.enabled=true;this.renderer.xr.cameraAutoUpdate=false;this.renderer.xr.setReferenceSpaceType('local-floor');this.renderer.setClearColor(displayColor('#0b151d'));this.renderer.setTransparentSort(overlayLast);this.renderer.domElement.tabIndex=0;host.appendChild(this.renderer.domElement);
   this.backgroundLayer=new BackgroundLayer(this.scene,message=>this.report(message,true),(url,options)=>this.backend.createAsset(url,options));
   this.applyPerformance(this.performanceSettings);this.scene.add(backend.node,this.content,this.rig);this.content.add(this.viewGeometry.group);this.overlay.add(this.bubbles,this.viewMarkers,this.hud,this.xrIndicators,this.teleportRing);this.xrIndicators.add(this.wristDock);
   this.hud.renderOrder=1;this.wristDock.visible=false;
@@ -1225,10 +1241,8 @@ export class TourRuntime {
      this.positionHud(this.menuRecenterFrames>0&&--this.menuRecenterFrames===0);
      if(!suspended)this.updateXRContentScroll(dt);
      this.updateXRIndicators(head,time);
-     this.backend.renderFrame(()=>{
-      this.inspection.render(time,0,0,{camera:this.camera,head,rotation,unit:this.xrUnit});
-      this.drawOverlay(this.inspectionOverlay);
-     });
+     this.backend.renderFrame(()=>this.withOverlay(this.inspection.scene,this.inspectionOverlay,()=>
+      this.inspection.render(time,0,0,{camera:this.camera,head,rotation,unit:this.xrUnit})));
     }else if(this.viewport)this.inspection.render(time,this.viewport.clientWidth,this.viewport.clientHeight);
     return;
    }
@@ -1301,8 +1315,6 @@ export class TourRuntime {
   if(!xr||!this.xrComfortShield||suspended||this.blocked||this.loading||this.status||this.preparingMode||this.collisionMovementBlocked||this.menuOpen||this.currentPage||this.teleportController||opacity)this.comfortShield.reset();
   else this.comfortShield.update(comfortSpeed,comfortAngularSpeed,dt);
   if(this.readingShade.visible){this.readingShade.position.copy(this.fade.position);this.readingShade.quaternion.copy(cameraRotation);this.readingShade.scale.setScalar(this.xrUnit);}
-  // Every overlay material ignores scene depth. A standalone depth clear has
-  // no camera in Three's common renderer and throws for XR multiview arrays.
   this.pagedCollider?.updateOverview(cam,this.host.clientHeight);
   const canRefine=!this.editing&&this.mesh&&this.canObserveScene(suspended)
    &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
@@ -1310,11 +1322,10 @@ export class TourRuntime {
   const detail=this.stationaryDetail&&canRefine?{asset:canRefine,maxBudget:this.adaptiveBaseBudget,rig:xr?this.rig:undefined}:undefined;
   const visibility=this.liveDetail && canRefine ? {asset:canRefine,cutoff:this.liveOpacityCutoff(xr)} : undefined;
   this.backend.update(cam,time,detail,visibility);
-  const drawn=this.backend.renderFrame(()=>{
+  const drawn=this.backend.renderFrame(()=>this.withOverlay(this.scene,this.overlay,()=>{
    this.renderer.autoClear=true;
    this.renderer.render(this.scene,this.camera);
-   this.drawOverlay(this.overlay);
-  });
+  }));
   if(drawn!==false)this.backend.markRendered();
   const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();}}
   if(drawn!==false){
@@ -1326,10 +1337,15 @@ export class TourRuntime {
   if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0){const id=this.thumbnailPending.id;this.thumbnailPending=undefined;this.onViewpointThumbnail(id,this.thumbnail());}}
  }
  private comfortTranslationSpeed(dt:number){return this.comfortPosition.distanceTo(this.rig.position)/(this.xrUnit*dt);}
- private drawOverlay(scene:THREE.Scene){
-  this.renderer.autoClear=false;
-  try{this.renderer.render(scene,this.camera);}
-  finally{this.renderer.autoClear=true;}
+ // The overlay is drawn in the scene's own render pass. With the direct output path a
+ // second pass would have to load the headset's layer texture back, which Quest Browser
+ // returns corrupted, and on a tile-based GPU it costs a full-frame store and reload.
+ // Overlay materials ignore scene depth, so they only need to draw last: each one joins
+ // the transparent list and overlayLast orders that list.
+ private withOverlay(scene:THREE.Scene,overlay:THREE.Scene,draw:()=>void){
+  overlay.traverseVisible(drawWithTransparentList);
+  scene.add(overlay);
+  try{draw();}finally{scene.remove(overlay);}
  }
  dispose(){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.viewGeometry.clear();this.dead=true;++this.generation;this.renderer.setAnimationLoop(null);this.clearScene();this.routes.dispose();for(const child of [...this.overlay.children])releaseUI(child);this.gizmo.dispose();this.observers.disconnect();this.cleanup.forEach(f=>f());for(const c of [...this.hud.children])release(c);this.backend.dispose();this.renderer.domElement.remove();}
 }

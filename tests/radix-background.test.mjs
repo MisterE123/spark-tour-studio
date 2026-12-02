@@ -65,5 +65,5 @@ test('two-color sky uses a node material, stays camera centered and releases bot
  const shell=layer.hemisphere;assert.ok(shell);assert.equal(shell.material.isMeshBasicNodeMaterial,true);assert.ok(shell.material.colorNode);assert.equal(shell.material.depthTest,false);assert.equal(shell.material.depthWrite,false);assert.equal(shell.material.side,THREE.BackSide);
  const camera=new THREE.PerspectiveCamera();camera.position.set(2,3,4);camera.updateMatrixWorld();shell.onBeforeRender(null,scene,camera);assert.deepEqual(shell.position.toArray(),[2,3,4]);
  let geometry=0,material=0;shell.geometry.addEventListener('dispose',()=>geometry++);shell.material.addEventListener('dispose',()=>material++);
- await layer.load({type:'solid',color:'#224466'},'https://tour.test/',{assetBaseUrl:'./'},3);assert.equal(geometry,1);assert.equal(material,1);assert.equal(layer.hemisphere,undefined);assert.equal(scene.background.getHexString(),'224466');layer.clear();
+ await layer.load({type:'solid',color:'#224466'},'https://tour.test/',{assetBaseUrl:'./'},3);assert.equal(geometry,1);assert.equal(material,1);assert.equal(layer.hemisphere,undefined);assert.equal(scene.background.getHexString('srgb-linear'),'224466');layer.clear();
 });

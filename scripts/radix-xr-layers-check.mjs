@@ -72,7 +72,7 @@ class Session extends EventTarget {
  requestAnimationFrame(callback){this.callback=callback;return 1;}cancelAnimationFrame(){this.callback=null;}updateRenderState(value){Object.assign(this.renderState,value);}async requestReferenceSpace(){return this.referenceSpace;}async end(){this.ended++;this.dispatchEvent(new Event('end'));}
 }
 Object.defineProperty(navigator,'xr',{configurable:true,value:{isSessionSupported:async()=>true,requestSession:async()=>{const session=new Session();state.sessions.push(session);return session;}}});
-const backend=await createRadixBackend({backend:native?'webgpu':'webgpu-gl',xr:true,multiview:new URL(location.href).searchParams.get('multiview')!=='0',directCanvas:false});
+const backend=await createRadixBackend({backend:native?'webgpu':'webgpu-gl',xr:true,multiview:new URL(location.href).searchParams.get('multiview')!=='0'});
 const runtime=state.runtime=new TourRuntime(document.querySelector('#stage'),backend);runtime.onStatus=(text,error)=>state.statuses.push({text,error});
 // Headless browsers have no native immersive context. No render/manager method
 // above this context-compatibility boundary is replaced.

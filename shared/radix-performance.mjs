@@ -78,7 +78,7 @@ export function guardedXrFocusBudget(authoredBudget,guarded){
 
 const common=z.object({
  pixelRatio:number(.5,2,1.5),maxSh:integer(0,3,3),
- minAlpha:number(0,.1,.5/255),maxStdDev:number(2,3,Math.sqrt(8)),
+ minAlpha:number(0,.1,.5/255),maxStdDev:number(2,3,2.2),
  minPixelRadius:number(0,3,0),maxPixelRadius:number(64,1024,512)
 });
 

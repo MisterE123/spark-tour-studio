@@ -2,6 +2,7 @@ import {installWebGPUXRProjectionRecovery} from './xr-projection-recovery';
 import {renderRadixXRFrame} from './xr-frame-output';
 import * as THREE from 'three';
 import type {WebGPURenderer} from 'three/webgpu';
+import {sRGBTransferOETF,vec4} from 'three/tsl';
 import {selectionTextureData} from '../../../shared/collision-selection.mjs';
 import {radixSourceIssue} from '../../../shared/radix-source.mjs';
 import {radixRenderSettings} from '../../../shared/radix-performance.mjs';
@@ -408,12 +409,28 @@ export class RadixBackend implements SplatBackend {
  }
 }
 
+// Splats are drawn straight into the canvas or XR layer with their stored display
+// colours, as stock Radix does. That skips Three's half-float frame-buffer target and
+// output pass, and it is the only path on which the headset applies fixed foveation
+// to the splat draw. Every other material still shades in linear light, so its result
+// is encoded here on the way out. Radix's own material supplies a fragment node and
+// is not routed through this hook.
+function installDisplayOutput(renderer:WebGPURenderer){
+ const context=(renderer as unknown as {contextNode:{value:Record<string,unknown>}}).contextNode.value;
+ context.getOutput=(output:any,builder:{material?:{premultipliedAlpha?:boolean}})=>{
+  const encode=(rgb:any):any=>sRGBTransferOETF(rgb);
+  if(builder.material?.premultipliedAlpha!==true)return vec4(encode(output.rgb),output.a);
+  return vec4(encode(output.rgb.div(output.a.max(1e-5))).mul(output.a),output.a);
+ };
+}
+
 export async function createRadixBackend(options:RadixBackendOptions={}):Promise<RadixBackend>{
  let backend=options.backend??'auto';
  if(backend==='auto'&&options.xr!==false&&typeof navigator!=='undefined'&&navigator.xr&&!('XRGPUBinding' in globalThis)){
   try{if(await navigator.xr.isSessionSupported('immersive-vr'))backend='webgpu-gl';}catch{/* Desktop WebGPU remains available if XR capability cannot be queried. */}
  }
- const renderer=await createRenderer({backend,canvas:options.canvas,xr:options.xr??true,multiview:options.multiview??true,directCanvas:options.directCanvas??false,antialias:false});
+ const renderer=await createRenderer({backend,canvas:options.canvas,xr:options.xr??true,multiview:options.multiview??true,directCanvas:true,antialias:false});
+ installDisplayOutput(renderer);
  // Three currently omits the requested eye-buffer scale from this binding.
  const xr=renderer.xr as unknown as {getWebGPUBinding?:()=>{createProjectionLayer:(init?:Record<string,unknown>)=>unknown}|null;getFramebufferScaleFactor:()=>number};
  if(xr.getWebGPUBinding){const get=xr.getWebGPUBinding.bind(xr),patched=new WeakSet<object>();xr.getWebGPUBinding=()=>{const binding=get();if(binding&&!patched.has(binding)){const create=binding.createProjectionLayer.bind(binding);binding.createProjectionLayer=init=>create({...init,scaleFactor:xr.getFramebufferScaleFactor()});patched.add(binding);}return binding;};}

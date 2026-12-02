@@ -5,13 +5,15 @@ import {solidBackgroundColors} from '../shared/background.mjs';
 import {radixSourceIssue} from '../shared/radix-source.mjs';
 import type {SceneBackground,Hosting} from './model';
 import type {SplatAssetGroup,SplatAssetOptions} from './rendering/backend';
+/** A clear colour for the direct output path: the target receives these values unconverted. */
+export const displayColor=(value:THREE.ColorRepresentation)=>new THREE.Color(value).convertLinearToSRGB();
 export type BackgroundAssetFactory=(url:string,options:SplatAssetOptions)=>SplatAssetGroup;
 export class BackgroundLayer {
  mesh?:SplatAssetGroup;texture?:THREE.Texture;hemisphere?:THREE.Mesh<THREE.SphereGeometry,MeshBasicNodeMaterial>;private version=0;private key='';private pending:Promise<void>=Promise.resolve();
  constructor(private scene:THREE.Scene,private onError:(message:string)=>void,private createAsset:BackgroundAssetFactory){}
- clear(){++this.version;this.key='';this.scene.background=new THREE.Color('#0b151d');this.scene.backgroundRotation.set(0,0,0);this.mesh?.removeFromParent();this.mesh?.dispose();this.mesh=undefined;this.hemisphere?.removeFromParent();this.hemisphere?.geometry.dispose();this.hemisphere?.material.dispose();this.hemisphere=undefined;this.texture?.dispose();this.texture=undefined;this.pending=Promise.resolve();}
+ clear(){++this.version;this.key='';this.scene.background=displayColor('#0b151d');this.scene.backgroundRotation.set(0,0,0);this.mesh?.removeFromParent();this.mesh?.dispose();this.mesh=undefined;this.hemisphere?.removeFromParent();this.hemisphere?.geometry.dispose();this.hemisphere?.material.dispose();this.hemisphere=undefined;this.texture?.dispose();this.texture=undefined;this.pending=Promise.resolve();}
  private solid(value:SceneBackground){
-  const {top,bottom}=solidBackgroundColors(value);this.scene.background=new THREE.Color(top);
+  const {top,bottom}=solidBackgroundColors(value);this.scene.background=displayColor(top);
   if(top.toLowerCase()===bottom.toLowerCase())return;
   // A camera-centered shell gives each XR eye the same world-up horizon. Colors
   // blend in linear space; no downloaded sky image or extra streaming is needed.

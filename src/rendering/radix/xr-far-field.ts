@@ -16,7 +16,7 @@ import type {SplatRenderer} from './vendor/radix.module.js';
 export class XRFarField {
   /** Belongs in the scene that holds the splat renderer. Visible only for a frame whose far image was drawn. */
   readonly quad: THREE.Mesh;
-  /** Depth from each eye, in headset metres, beyond which splats use the smaller image. */
+  /** Depth from each eye, in the eye's own units, beyond which splats use the smaller image. */
   distance = 4;
   /** Far image size relative to one eye of the headset layer. */
   scale = .5;

@@ -638,9 +638,9 @@ export class TourRuntime {
   const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
   const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
-  // Actual per-eye selection on the foreground is required. An aggregate
-  // whole-scene floor alone can also come from a background or Distance mode.
-  const focusBudget=xr&&stats.backend==='webgpu'&&this.mesh?.stats.guardedCoverageSplats
+  // Coverage alone shows every region at its coarsest level. The reserve
+  // above it is what brings the nearest regions to full detail.
+  const focusBudget=xr&&stats.backend==='webgpu'&&coverage>0
    ?guardedXrFocusBudget(this.adaptiveBaseBudget,coverage):0;
   const focusScale=Math.max(minimumScale,Math.min(1,focusBudget/this.adaptiveBaseBudget));
   // Changing the display cadence in this session must keep the eye size

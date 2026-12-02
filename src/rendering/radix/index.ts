@@ -206,8 +206,8 @@ export class RadixBackend implements SplatBackend {
  private uploadQueue?:GPUQueue;
  private lastUploadAsset?:RadixAsset;
  private readonly physicalView=new THREE.ArrayCamera();
- /** In a headset, splats more than `distance` metres deep are drawn at `scale` of the eye resolution. Unset draws every splat at full resolution. */
- farField?:{distance:number;scale:number}={distance:4,scale:.5};
+ /** In a headset, splats deeper than `reach` times the scene's full-detail distance are drawn at `scale` of the eye resolution. Unset draws every splat at full resolution. */
+ farField?:{reach:number;scale:number}={reach:1,scale:.5};
  private far?:XRFarField;
  private farDrawn=false;
  private readonly eyePosition=new THREE.Vector3();
@@ -261,12 +261,18 @@ export class RadixBackend implements SplatBackend {
   const xr=this.renderer.xr,parent=this.node.parent;
   if(!camera||!this.farField||!parent||!xr.isPresenting||this.stats.backend!=='webgpu'||this.node.sortMode!=='gpu'||this.settings.method!=='ewa'||this.node.collection.count===0){this.far?.release();return;}
   const far=this.far??=new XRFarField(this.renderer);
-  far.distance=this.farField.distance;far.scale=this.farField.scale;
+  far.scale=this.farField.scale;
   if(far.quad.parent!==parent)parent.add(far.quad);
   // The main render applies this frame's rig motion to the tracked eyes. The
   // far image needs the same eyes first.
   if(xr.cameraAutoUpdate)xr.updateCamera(camera as THREE.PerspectiveCamera);
   const stereo=xr.getCamera();
+  // The scene's LoD base distance is where its finest level stops being
+  // selected, in the scene's own units. Express it in the eye's units, which
+  // carry the rig's scale.
+  let sceneScale=1;for(const asset of this.assets){sceneScale=asset.matrixWorld.getMaxScaleOnAxis();break;}
+  const eyeScale=this.eyePosition.setFromMatrixColumn(((stereo as THREE.ArrayCamera).cameras?.[0]??stereo).matrixWorld,0).length()||1;
+  far.distance=this.farField.reach*this.settings.lodBaseDistance*sceneScale/eyeScale;
   if(!far.follow(stereo))return;
   this.node.prepare(this.physicalCamera(stereo));
   this.farDrawn=true;
@@ -346,7 +352,12 @@ export class RadixBackend implements SplatBackend {
   const views=view.isArrayCamera?view.cameras:[camera];
   const live=visibility?.asset instanceof RadixAsset && visibility.asset.supportsStationaryDetail &&
     this.stats.backend==='webgpu' && this.node.sortMode==='gpu' && this.settings.method==='ewa' && this.settings.maxStdDev<=SOURCE_BLOCK_MAX_STD_DEV &&
-    (!xr || views.length===2) ? visibility.asset : undefined;
+    // Surface evidence is measured for one head pose. In a headset the head
+    // never holds one: each fresh measurement re-ranked detail, trading levels
+    // with the ranking before it, and leaves visibly flashed while walking or
+    // turning. Headset detail is ranked by distance alone, which a turn leaves
+    // unchanged.
+    !xr ? visibility.asset : undefined;
   if(live)live.updateWorldMatrix(true,false);
   const cutoff=visibility?.cutoff??.9;
   if(live!==this.liveAsset || session!==this.liveSession || cutoff>this.liveCutoff || live&&!this.liveTransform.equals(live.matrixWorld)){

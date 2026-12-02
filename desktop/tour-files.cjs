@@ -22,6 +22,8 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
  for(const page of pages){const html=normalizeContentResource(page.html);if(html){htmlReference(html,true);continue;}for(const block of page.blocks){if(block.type==='text')richHtml(block.richText);else if(block.type==='link'||block.type==='embed')htmlReference(block.url);}}
  for(const scene of project.scenes)for(const view of scene.viewpoints)richHtml(view.extendedDescription?.richText);
  const collisionRefs=new Set(project.scenes.map(s=>collisionReference(s.collider,delivery)).filter(ref=>/\.collision\.json(?:[?#]|$)/i.test(ref)));
+ // A voxel collider is a pair of files; the reference names the JSON and the binary sits beside it.
+ const voxelRefs=new Set(project.scenes.map(s=>collisionReference(s.collider,delivery)).filter(ref=>/\.voxel\.json(?:[?#]|$)/i.test(ref)));
  const put=async(name,source)=>{assetPath(root,name);await safeParents(root,path.resolve(root,name));const stat=await fs.stat(source);if(!stat.isFile())throw Error('Asset is not a file: '+name);files.set(name,{path:name,source,bytes:stat.size});};
  const walk=async(dir,target)=>{for(const entry of await fs.readdir(dir,{withFileTypes:true})){const name=path.posix.join(target,entry.name);if(ignored(name))continue;const from=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Custom content contains a symbolic link: '+name);if(entry.isDirectory())await walk(from,name);else if(entry.isFile())await put(name,from);}};
  for(const ref of references){
@@ -33,6 +35,7 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
    for(const prefix of Object.keys(sources))if(name.startsWith(prefix+'/'))prefixes.add(prefix);
    if(htmlRefs.has(ref))await walk(path.dirname(source),path.posix.dirname(name));
    if(collisionRefs.has(ref)){const api=require('./paged-collision.cjs'),manifest=await api.validateLocalManifest(source);for(const entry of api.entries(manifest)){const to=path.posix.join(path.posix.dirname(name),api.relativeAsset(entry.url)),from=path.resolve(path.dirname(source),entry.url);await put(to,from);}}
+   if(voxelRefs.has(ref)){const local=await require('./voxel-collision.cjs').validateLocalVoxel(source);await put(path.posix.join(path.posix.dirname(name),local.binName),local.binPath);}
    if(objectRefs.has(ref))continue;
    if(radRefs.has(ref)&&sogKind(source)){const graph=await sogFiles(source);for(const file of graph.files){if(!file.path)continue;await put(path.posix.join(path.posix.dirname(name),file.path),file.source);}}
    else if(radRefs.has(ref)){const meta=await radMeta(source);for(const chunk of meta.chunks){if(!chunk.filename)continue;const companion=await radCompanion(source,chunk.filename),to=path.posix.join(path.posix.dirname(name),companion.path);await put(to,companion.source);}}

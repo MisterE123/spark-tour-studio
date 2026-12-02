@@ -46,7 +46,7 @@ export function validateProject(value){
   if(s.background&&s.background.type!=='solid'){if(!s.background.source)errors.push(`${s.name}: choose a background asset.`);if(s.background.type==='splat'&&s.background.source&&!isSplatReference(s.background.source))errors.push(`${s.name}: background splat must be a SOG, Streamed SOG or retained RAD asset.`);}
   if(!s.source)errors.push(`${s.name}: choose a splat source.`);
   if(s.source && !isSplatReference(s.source))errors.push(`${s.name}: source must be .sog, meta.json, lod-meta.json or a retained .rad asset.`);
-  if(s.collider&&!/\.(?:glb|collision\.json)(?:[?#]|$)/i.test(s.collider))errors.push(`${s.name}: collision must be a GLB or .collision.json asset.`);
+  if(s.collider&&!/\.(?:glb|collision\.json|voxel\.json)(?:[?#]|$)/i.test(s.collider))errors.push(`${s.name}: collision must be a .voxel.json, .collision.json or GLB asset.`);
   if(!s.viewpoints.some(v=>v.id===s.entry))errors.push(`${s.name}: missing entry viewpoint.`);
   if(s.modes.includes('explore')&&(!s.collider||!s.viewpoints.some(v=>v.id===s.walkStart)))errors.push(`${s.name}: Walk needs a collider and walking start.`);
   for(const v of s.viewpoints){unique(v.extendedDescription?.links||[],`${s.name} ${v.name} scene button`);for(const link of v.extendedDescription?.links||[]){const target=p.scenes.find(t=>t.id===link.sceneId);if(!target)errors.push(`${s.name}: view “${v.name}” has a broken scene button.`);else if(link.viewpointId&&!target.viewpoints.some(t=>t.id===link.viewpointId))errors.push(`${s.name}: view “${v.name}” has a missing destination viewpoint.`);}}

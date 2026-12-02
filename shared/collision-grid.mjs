@@ -1,4 +1,4 @@
-import {CollisionOptionsSchema} from './collision-selection.mjs';
+import {RetiredCollisionOptionsSchema as CollisionOptionsSchema} from './retired-collision-options.mjs';
 // Vertical columns keep selected height layers separate. Enclosure walls are
 // intervals, so a tall perimeter need not allocate millions of boxed voxels.
 export class CollisionGrid {

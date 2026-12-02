@@ -1,9 +1,13 @@
 import {Vector3} from 'three';
-import {CollisionAuthoringSchema,compileSelection,sceneMatrix} from '../shared/collision-selection.mjs';
+import {compileSelection,sceneMatrix} from '../shared/collision-selection.mjs';
+import {RetiredCollisionAuthoringSchema as CollisionAuthoringSchema} from '../shared/retired-collision-options.mjs';
 import {CollisionGrid,blockySurface} from '../shared/collision-grid.mjs';
 import {finishSurface,collisionGlb} from '../shared/collision-surface.mjs';
 import {scanSplatLeaves} from './splat-leaves';
-import type {CollisionAuthoring,Transform} from './model';
+import type {Transform} from './model';
+import type {z} from 'zod';
+// The GLB generator is retired; it keeps the options it was written for.
+type CollisionAuthoring=z.infer<typeof CollisionAuthoringSchema>;
 
 // Spark's chunk URL resolver uses window.location; decoding does not need a
 // DOM or renderer. Provide its URL context in this dedicated module worker.

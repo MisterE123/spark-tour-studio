@@ -33,6 +33,7 @@
     "zod": "4.3.6"
   },
   "devDependencies": {
+    "@playcanvas/splat-transform": "3.13.1",
     "@playwright/test": "1.63.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
@@ -41,6 +42,7 @@
     "electron-builder": "26.15.3",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
+    "playcanvas": "2.24.3",
     "postject": "1.0.0-alpha.6",
     "pyodide": "314.0.7",
     "qrcode": "1.5.4",

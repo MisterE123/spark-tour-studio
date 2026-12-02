@@ -1,5 +1,6 @@
 import {Vector3} from 'three';
-import {CollisionAuthoringSchema,sceneMatrix} from '../shared/collision-selection.mjs';
+import {sceneMatrix} from '../shared/collision-selection.mjs';
+import {RetiredCollisionAuthoringSchema as CollisionAuthoringSchema} from '../shared/retired-collision-options.mjs';
 import {PAGED_COLLISION_FORMAT,collisionTileBounds,parseCollisionTileKey,encodeCollisionTile,collisionSha256,validatePagedCollisionManifest} from '../shared/paged-collision.mjs';
 import {CollisionTileAccumulator,readStagedCollisionTile,compileNavigableDomain,navigableTileKeys,allowedCollisionCells,collisionFieldCells,CollisionBoundsSampler,quantizeCollisionCell} from '../shared/paged-collision-generator.mjs';
 import {scanSplatLeaves} from './splat-leaves';

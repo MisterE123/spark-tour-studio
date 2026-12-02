@@ -23,7 +23,7 @@ relicensed by this project.
   adapted example modules carry the PlayCanvas engine's MIT notice, as
   upstream's files do; it is included as
   `licenses/PlayCanvas-engine-LICENSE.txt`.
-- Spark 2.4.0 (retained legacy RAD collision decoder), Three.js, React, Zod, Recast Navigation, Electron, Tiptap OSS,
+- Spark 2.4.0 (retained legacy RAD collision decoder), Three.js, React, Zod, Electron, Tiptap OSS,
   ProseMirror:
   MIT (with their included notices).
 - Google Material Symbols: Copyright Google LLC, Apache-2.0. The locally bundled
@@ -31,7 +31,6 @@ relicensed by this project.
   and recolored for glass. Source: https://github.com/google/material-design-icons
   and https://developers.google.com/fonts/docs/material_symbols . Full license:
   `licenses/Google-Material-Symbols-LICENSE.txt` (included in every tour export).
-- Rapier: Apache-2.0, distributed with its license text.
 - The bundled Node.js runtime includes its own MIT license and third-party
   notices in `licenses/Node-LICENSE.txt`.
 - This Radix branch retains the source of the legacy RAD importer and Spark
@@ -89,14 +88,6 @@ components independently of 3DGS Perspectives Studio's MIT license.
 
 Scan files, images, audio and authored tour content are supplied by authors and
 are not licensed by this repository.
-
-The editor-only collision engine bundles unmodified Pyodide 314.0.7 under
-MPL-2.0, with source available at https://github.com/pyodide/pyodide/tree/314.0.7 .
-NumPy 2.4.6, SciPy 1.18.0 and scikit-image 0.26.0 retain their BSD licenses and
-component notices. Their complete dependency closure, versions, SHA-256 hashes,
-and wheel license files are included in `editor-engine/dependencies.json` and
-`editor-engine/licenses/` in the Windows editor. Python retains its PSF license.
-These packages are not copied into exported viewer websites.
 
 3DGS Perspectives Studio's ball/box selection, voxel enclosure, merged-face surface builder
 and GLB writer were authored independently under MIT. No GPL-marked Lichtfeld

@@ -117,7 +117,7 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/radix-cpu-sort-check.mjs
-    - name: Check finest SOGS selection and both collision meshers
+    - name: Check finest SOGS selection for collision generation
       shell: pwsh
       run: node scripts/radix-collision-check.mjs
     - name: Check persistent XR manager, stereo navigation and resolution settings
@@ -180,12 +180,6 @@ runs:
     - name: Check retained unsupported scenes, source replacement and retry
       shell: pwsh
       run: node scripts/radix-invalid-scenes-check.mjs
-    - name: Check offline collision selection and enclosure meshing
-      shell: pwsh
-      run: node scripts/collision-engine-check.mjs
-    - name: Check streamed navigable collision generation
-      shell: pwsh
-      run: node scripts/paged-collision-engine-check.mjs
     - name: Check portable HTML resource completeness and ordinary links
       shell: pwsh
       run: node scripts/portable-resources-check.mjs

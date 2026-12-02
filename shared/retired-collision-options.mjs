@@ -1,9 +1,0 @@
-import {z} from 'zod';
-import {CollisionVolumeSchema} from './collision-selection.mjs';
-// Authoring options of the paged-tile and GLB generators, kept verbatim for
-// those retired modules and their tests until they are removed. The editor and
-// project files use the voxel options in collision-selection.mjs.
-const finite=z.number().finite();
-export function collisionPageConfig(detail,pageSize=8){const step=detail*4,min=Math.ceil(2/step-1e-8)*step,max=Math.floor(Math.min(64,detail*256)/step+1e-8)*step,size=Number(Math.max(min,Math.min(max,Math.round(pageSize/step)*step)).toFixed(8));return {step:Number(step.toFixed(8)),min:Number(min.toFixed(8)),max:Number(max.toFixed(8)),size,cells:Math.round(size/detail)};}
-export const RetiredCollisionOptionsSchema=z.object({detail:z.union([z.literal(.05),z.literal(.1),z.literal(.2),z.literal(.5),z.literal(1)]).default(.1),pageSize:finite.min(2).max(64).default(8),surface:z.enum(['smooth','blocky']).default('smooth'),smoothing:finite.min(0).max(.45).default(.35),wallHeight:finite.min(.5).max(10).default(3),extrudeUp:z.boolean().default(false),ignoreTransparent:z.boolean().default(true),opacityCutoff:finite.min(.01).max(.95).default(.15)}).refine(v=>Math.abs(collisionPageConfig(v.detail,v.pageSize).size-v.pageSize)<1e-7,{message:'Page size must contain a multiple of 4 cells per edge, at most 256, and fit the detail range.',path:['pageSize']});
-export const RetiredCollisionAuthoringSchema=z.object({scope:z.enum(['selected','entire']).default('selected'),format:z.enum(['paged','glb']).default('paged'),bounds:CollisionVolumeSchema.refine(v=>v.type==='box'&&v.operation==='add','Whole-scene bounds must be an additive box.').optional(),volumes:z.array(CollisionVolumeSchema).max(128).default([]),options:RetiredCollisionOptionsSchema.prefault({})});

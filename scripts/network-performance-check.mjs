@@ -5,7 +5,8 @@ import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {defaultPerformance,tourPerformanceSettings} from '../shared/performance.mjs';
 import {radFixture} from '../tests/fixtures.mjs';
-import {encodeCollisionTile,collisionCellId,collisionTileBounds,collisionSha256} from '../shared/paged-collision.mjs';
+import {floorVoxels,identity,writeCollider} from './voxel-runtime-harness.mjs';
+import {voxelBinReference} from '../shared/voxel-collision-files.mjs';
 
 // Reproduce Settings opening before the configuration arrives on a cold network
 // visit, using the real exported launcher and float32 paged foreground/background.
@@ -16,14 +17,9 @@ const project=blankProject();project.description='Credits\nRead more: '+descript
  const scene=newScene(id,'Network scene '+id,'scene.rad');scene.transform.position=[-center,0,0];scene.viewpoints[0].position=[center,1.7,3];
  scene.background={type:'splat',source:'scene.rad',transform:{position:[-center,0,-2],rotation:[0,0,0],scale:1}};return scene;
 });project.startScene='a';project.performance=defaultPerformance();
-// A cold walking scene must load real .scv pages through the same shared HTTPS
-// server as its manifest. A GLB-only fixture misses the sharing extension filter.
-const {PagedCollisionWriter}=createRequire(import.meta.url)('../desktop/paged-collision.cjs'),writer=await PagedCollisionWriter.create(root);
-const occupied=[];for(let x=0;x<40;x++)for(let y=0;y<15;y++)for(let z=0;z<40;z++)occupied.push(collisionCellId(x,y,z,40));
-const collisionBytes=encodeCollisionTile({coord:[0,0,0],tileCells:40,occupied}),entry={key:'0,0,0',coord:[0,0,0],url:'tiles/0_0_0.scv',bytes:collisionBytes.length,sha256:await collisionSha256(collisionBytes),bounds:collisionTileBounds([0,0,0],8),voxels:occupied.length};
-await writer.writeTile(entry,collisionBytes);
-const collisionRef=await writer.finalize({format:'spark-tour-collision',version:1,representation:'allowed-space',detail:.2,tileCells:40,tileSize:8,coordinateSystem:'generation',sourceTransform:{position:[0,0,0],rotation:[0,0,0],scale:1},bounds:{min:[0,0,0],max:[8,8,8]},tiles:[entry]});
-const walk=newScene('walk','Shared walking scene','scene.rad');walk.collider=collisionRef;walk.modes=['explore','fly'];walk.viewpoints[0].position=[4,1.7,4];project.scenes.push(walk);
+// Exercise the real voxel metadata and binary through the shared HTTPS server.
+const collisionRef=await writeCollider(root,'walk',floorVoxels(),identity()),collisionBin=voxelBinReference(collisionRef),collisionBytes=await fs.readFile(path.join(root,collisionBin));
+const walk=newScene('walk','Shared walking scene','scene.rad');walk.collider=collisionRef;walk.modes=['explore','fly'];walk.viewpoints[0].position=[4,1.7,4];walk.walkStart=walk.entry;project.scenes.push(walk);
 // The saved custom tour profile deliberately differs from its named preset,
 // matching the user's export without copying any of their capture or media.
 project.performance.defaultSettings={...project.performance.presets[0].settings,pagedExtSplats:true,pixelRatio:1.2,maxSh:1};
@@ -51,7 +47,7 @@ try{
  if(address){const shared=await(await fetch(url+'__share',{method:'POST',body:new URLSearchParams({token,address})})).text();shareUrl=shared.match(/https:\/\/[0-9.]+:\d+\//)?.[0];assert.ok(shareUrl,'Launcher must show the HTTPS sharing address');}
  else{const {startSharing}=createRequire(import.meta.url)('../launcher/sharing.cjs');fallback=await startSharing({root,host:'127.0.0.1',port:0,cacheRoot:path.join(root,'certificate-cache')});shareUrl=fallback.url;console.log('No private interface on this test host; HTTPS browser regression uses the sharing server on loopback.');}
  const remote=await get(shareUrl+'config/tour.json');assert.equal(remote.status,200);assert.equal(remote.body,config);assert.equal(await(await fetch(url+'config/tour.json')).text(),config);assert.equal(remote.headers['cache-control'],'no-cache');
- const collisionUrl=new URL(entry.url,new URL(collisionRef,shareUrl)).href,collision=await get(collisionUrl);assert.equal(collision.status,200,'shared HTTPS must serve paged collision .scv files, not just their JSON manifest');assert.deepEqual(collision.bytes,Buffer.from(collisionBytes));
+ const collisionUrl=new URL(collisionBin,shareUrl).href,collision=await get(collisionUrl);assert.equal(collision.status,200,'shared HTTPS must serve voxel collision .bin files, not just their JSON manifest');assert.deepEqual(collision.bytes,Buffer.from(collisionBytes));
  browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  for(const [name,site,options] of [
   ['desktop-local',url,{viewport:{width:1100,height:900}}],
@@ -64,8 +60,8 @@ try{
   await context.route('https://example.test/**',route=>route.fulfill({contentType:'text/html',body:'<title>External reference fixture</title><p>External reference</p>'}));
   const tourControls=async()=>{const toggle=page.getByRole('button',{name:'Tour controls',exact:true});if(await toggle.count())await toggle.click();};
   let release,releaseCollision;const gate=new Promise(resolve=>release=resolve),collisionGate=new Promise(resolve=>releaseCollision=resolve);let delayed=true,collisionRequests=0;const collisionResponses=[];
-  page.on('response',response=>{if(response.url().endsWith('.scv'))collisionResponses.push(response.status());});
-  await page.route('**/*',async route=>{const request=route.request().url();if(!request.startsWith(site)&&!request.startsWith('blob:')&&!request.startsWith('data:')){external.push(request);return route.abort();}if(delayed&&request===site+'config/tour.json'){await gate;delayed=false;}if(request.endsWith('.scv')){collisionRequests++;await collisionGate;}return route.continue();});
+  page.on('response',response=>{if(response.url().endsWith('/scene.voxel.bin'))collisionResponses.push(response.status());});
+  await page.route('**/*',async route=>{const request=route.request().url();if(!request.startsWith(site)&&!request.startsWith('blob:')&&!request.startsWith('data:')){external.push(request);return route.abort();}if(delayed&&request===site+'config/tour.json'){await gate;delayed=false;}if(request.endsWith('/scene.voxel.bin')){collisionRequests++;await collisionGate;}return route.continue();});
   try{
    await page.goto(site+'?diagnostics=1',{waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Settings',exact:true}).click();
    await expect(page.getByText('Loading tour settings…',{exact:true})).toBeVisible();await expect(page.getByLabel('Extended splat precision (ExtSplats)',{exact:true})).toHaveCount(0);release();
@@ -95,15 +91,15 @@ try{
    // a valid walking start or falling back to Free fly.
    await tourControls();await page.getByLabel('Scene',{exact:true}).selectOption('walk');await expect.poll(()=>collisionRequests,{timeout:60000}).toBeGreaterThan(0);
    await page.waitForFunction(()=>{const r=window.tourRuntime;return r.preparingMode&&!!r.loading;},null,{timeout:60000});
-   await page.waitForTimeout(250);assert.ok(await page.evaluate(()=>{const r=window.tourRuntime;return r.preparingMode&&!r.navigationFailure&&!!r.loading;}),'cold walking entry waits for its delayed collision page');releaseCollision();
+   await page.waitForTimeout(250);assert.ok(await page.evaluate(()=>{const r=window.tourRuntime;return r.preparingMode&&!r.navigationFailure&&!!r.loading;}),'cold walking entry waits for its delayed collision file');releaseCollision();
    await page.waitForFunction(()=>{const r=window.tourRuntime;return r.active?.id==='walk'&&r.sceneResourcesReady&&!r.loading&&!r.preparingMode;},null,{timeout:60000});
-   const before=await page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,status:r.status,ready:r.ready,failure:r.navigationFailure,body:{...r.body.translation()},allowed:r.pagedCollider.allows(r.body.translation(),.6,.24),pages:r.pagedCollider.residentTiles,triangles:r.pagedCollider.physicsTriangles};});
-   assert.equal(before.mode,'explore');assert.equal(before.status,'');assert.equal(before.failure,false);assert.ok(before.ready&&before.allowed&&before.pages>0&&before.triangles>0);assert.ok(collisionResponses.length>0&&collisionResponses.every(status=>status===200));
-   if(options.hasTouch){const pad=page.getByLabel('Touch movement pad',{exact:true});await pad.waitFor();const box=await pad.boundingBox(),touch=await context.newCDPSession(page);try{await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width*.5,y:box.y+box.height*.2,radiusX:2,radiusY:2}]});await page.waitForFunction(start=>{const p=window.tourRuntime.body.translation();return Math.hypot(p.x-start.x,p.z-start.z)>.2;},before.body);await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}).catch(()=>{});await touch.detach();}}
-   else{await page.evaluate(()=>window.tourRuntime.renderer.domElement.focus());await page.keyboard.down('w');try{await page.waitForFunction(start=>{const p=window.tourRuntime.body.translation();return Math.hypot(p.x-start.x,p.z-start.z)>.2;},before.body);}finally{await page.keyboard.up('w');}}
-   await page.waitForTimeout(100);const after=await page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,body:{...r.body.translation()},grounded:r.walking.grounded,allowed:r.pagedCollider.allows(r.body.translation(),.6,.24),failures:r.pagedCollider.stream.failures.size};});assert.equal(after.mode,'explore');assert.ok(after.grounded&&after.allowed);assert.equal(after.failures,0);assert.ok(Math.abs(after.body.y-.87)<.04);assert.ok(Math.hypot(after.body.x-before.body.x,after.body.z-before.body.z)>.2);
+   const before=await page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,status:r.status,ready:r.ready,failure:r.navigationFailure,feet:{...r.walker.position},collision:r.collisionState,held:r.walker.held};});
+   assert.equal(before.mode,'explore');assert.equal(before.status,'');assert.equal(before.failure,false);assert.ok(before.ready&&before.collision==='ready'&&!before.held);assert.ok(collisionResponses.length>0&&collisionResponses.every(status=>status===200));
+   if(options.hasTouch){const pad=page.getByLabel('Touch movement pad',{exact:true});await pad.waitFor();const box=await pad.boundingBox(),touch=await context.newCDPSession(page);try{await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width*.5,y:box.y+box.height*.2,radiusX:2,radiusY:2}]});await page.waitForFunction(start=>{const p=window.tourRuntime.walker.position;return Math.hypot(p.x-start.x,p.z-start.z)>.2;},before.feet);await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}finally{await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}).catch(()=>{});await touch.detach();}}
+   else{await page.evaluate(()=>window.tourRuntime.renderer.domElement.focus());await page.keyboard.down('w');try{await page.waitForFunction(start=>{const p=window.tourRuntime.walker.position;return Math.hypot(p.x-start.x,p.z-start.z)>.2;},before.feet);}finally{await page.keyboard.up('w');}}
+   await page.waitForTimeout(100);const after=await page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,feet:{...r.walker.position},grounded:r.walker.grounded,held:r.walker.held};});assert.equal(after.mode,'explore');assert.ok(after.grounded&&!after.held);assert.ok(Math.abs(after.feet.y)<.04);assert.ok(Math.hypot(after.feet.x-before.feet.x,after.feet.z-before.feet.z)>.2);
    await page.screenshot({path:path.join(root,name+'-walk.png')});await fs.writeFile(path.join(root,name+'-walk.json'),JSON.stringify({before,after,collisionRequests,collisionResponses},null,2));
-   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS '+name+': saved precision, cold reload, delayed paged collision entry and grounded keyboard/touch walking with external requests blocked.');
+   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS '+name+': saved precision, cold reload, delayed voxel collision entry and grounded keyboard/touch walking with external requests blocked.');
   }finally{release();releaseCollision();await context.close();}
  }
  assert.deepEqual(tourPerformanceSettings(JSON.parse(await fs.readFile(path.join(root,'config/tour.json'),'utf8')).performance),project.performance.defaultSettings);

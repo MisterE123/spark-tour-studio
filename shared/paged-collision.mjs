@@ -113,7 +113,7 @@ export function collisionTileSurface(tile,detail,{allowedSpace=false,allowed=all
  const {tileCells:n,coord}=tile;if(!finite(detail)||detail<=0)fail('surface detail.');const full=tile.full||tile.bytes&&new DataView(tile.bytes.buffer,tile.bytes.byteOffset,tile.bytes.byteLength).getUint32(32,true)===1,field=full?undefined:new Uint8Array(n**3),low=full?[0,0,0]:[n,n,n],high=full?[n-1,n-1,n-1]:[-1,-1,-1];if(!full)for(const id of occupiedCollisionCells(tile)){field[id]=1;const p=collisionCellPosition(id,n);for(let a=0;a<3;a++){low[a]=Math.min(low[a],p[a]);high[a]=Math.max(high[a],p[a]);}}
  const positions=[],indices=[],vertices=new Map(),at=(p)=>p.some(v=>v<0||v>=n)?neighbor?.(p.map((v,a)=>coord[a]*n+v))?1:0:full?1:field[collisionCellId(...p,n)];
  const vertex=p=>{const key=p.join(',');let id=vertices.get(key);if(id!==undefined)return id;id=positions.length/3;vertices.set(key,id);for(let axis=0;axis<3;axis++)positions.push((coord[axis]*n+p[axis])*detail);return id;};
- // Greedy coplanar quads reduce Recast/Rapier construction cost. Each tile is
+ // Greedy coplanar quads reduce mesh construction cost. Each tile is
  // independently closed, so a missing neighbor never exposes a hole in solids.
  for(let axis=0;axis<3;axis++){const u=(axis+1)%3,v=(axis+2)%3,mask=new Int8Array(n*n),p=[0,0,0];for(let plane=low[axis];plane<=high[axis]+1;plane+=full?n:1){
   mask.fill(0);for(let row=low[v];row<=high[v];row++)for(let col=low[u];col<=high[u];col++){p[axis]=plane-1;p[u]=col;p[v]=row;const before=at(p);p[axis]=plane;const after=at(p);mask[row*n+col]=before===after||plane===0&&!after||plane===n&&!before?0:before?1:-1;}

@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankProject,newScene,ProjectSchema,validateProject} from '../shared/project.mjs';
 import {applySceneImport,duplicateScene} from '../shared/authoring.mjs';
-import {DEFAULT_STEP_HEIGHT,normalizeStepHeight} from '../shared/walking.mjs';
+import {DEFAULT_WALK_STEP_HEIGHT as DEFAULT_STEP_HEIGHT,walkStepHeight as normalizeStepHeight} from '../shared/navigation-settings.mjs';
 
 function project(){const p=blankProject();p.scenes=[newScene('north','North','north.rad'),newScene('south','South','south.rad')];p.startScene='north';return p;}
 
-test('old projects retain optional step height and use the 1.75 ft default in meters',()=>{
+test('old projects retain optional step height and use the current voxel default in meters',()=>{
  const p=ProjectSchema.parse(project());
  assert.equal(p.scenes[0].walkStepHeight,undefined);
- assert.equal(DEFAULT_STEP_HEIGHT,.5334);
- assert.equal(normalizeStepHeight(p.scenes[0].walkStepHeight),.5334);
+ assert.equal(DEFAULT_STEP_HEIGHT,.3);
+ assert.equal(normalizeStepHeight(p.scenes[0].walkStepHeight),.3);
  assert.deepEqual(validateProject(p),[]);
 });
 

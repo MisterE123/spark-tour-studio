@@ -1,15 +1,15 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {radFixture} from './fixtures.mjs';
-const require=createRequire(import.meta.url),{CollisionDiagnostics,DIRECTORY,MAX_BYTES,MAX_LOGS}=require('../desktop/collision-diagnostics.cjs'),{PagedCollisionWriter}=require('../desktop/paged-collision.cjs'),{startServer,privateStateFile}=require('../desktop/server.cjs'),{collectTourFiles,ignored}=require('../desktop/tour-files.cjs'),{exportTour}=require('../desktop/export.cjs');
+const require=createRequire(import.meta.url),{CollisionDiagnostics,DIRECTORY,MAX_BYTES,MAX_LOGS}=require('../desktop/collision-diagnostics.cjs'),{startServer,privateStateFile}=require('../desktop/server.cjs'),{collectTourFiles,ignored}=require('../desktop/tour-files.cjs'),{exportTour}=require('../desktop/export.cjs');
 const input=()=>({sceneId:'scene',source:'https://user:password@assets.example/scene.rad?token=secret#private',format:'paged',scope:'selected',volumeCount:1,hasBounds:false,options:{detail:.05,pageSize:8,wallHeight:5,extrudeUp:true,ignoreTransparent:true,opacityCutoff:.27,surface:'smooth',smoothing:.35},annotations:'Never record this annotation'});
 const temporary=()=>fs.mkdtemp(path.join(os.tmpdir(),'spark-collision-diagnostics-'));
 const records=async log=>(await fs.readFile(log.file,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
 
-test('collision diagnostics retain bounded worker-error evidence after generation staging is aborted',async()=>{const root=await temporary();try{
- const log=await CollisionDiagnostics.create(root,input(),'1.19.2'),writer=await PagedCollisionWriter.create(root);await writer.append('0,0,0',new Uint32Array([0]));
+test('collision diagnostics retain bounded worker-error evidence',async()=>{const root=await temporary();try{
+ const log=await CollisionDiagnostics.create(root,input(),'1.19.2');
  for(let i=0;i<1000;i++)await log.append({type:'phase',phase:'Scanning original splats',completed:i,total:1000});
- await writer.abort();await log.append({type:'error',message:'Worker failed requesting https://name:pass@assets.example/chunk.radc?signature=secret#key',annotations:'Do not record'});
- const lines=await records(log);assert.deepEqual(lines.map(line=>line.type),['start','phase','error']);assert.equal(lines[0].source,'https://assets.example/scene.rad');assert.equal(lines[0].options.pageSize,8);assert.match(lines.at(-1).message,/Worker failed/);const text=await fs.readFile(log.file,'utf8');assert.doesNotMatch(text,/secret|password|signature|annotation|name:pass/i);assert.ok(Buffer.byteLength(text)<MAX_BYTES);assert.deepEqual(await fs.readdir(path.join(root,'colliders')),[]);assert.equal(await log.append({type:'phase',phase:'late'}),false);
+ await log.append({type:'error',message:'Worker failed requesting https://name:pass@assets.example/chunk.radc?signature=secret#key',annotations:'Do not record'});
+ const lines=await records(log);assert.deepEqual(lines.map(line=>line.type),['start','phase','error']);assert.equal(lines[0].source,'https://assets.example/scene.rad');assert.equal(lines[0].options.pageSize,8);assert.match(lines.at(-1).message,/Worker failed/);const text=await fs.readFile(log.file,'utf8');assert.doesNotMatch(text,/secret|password|signature|annotation|name:pass/i);assert.ok(Buffer.byteLength(text)<MAX_BYTES);assert.equal(await log.append({type:'phase',phase:'late'}),false);
  }finally{await fs.rm(root,{recursive:true,force:true});}});
 
 test('diagnostic events validate permitted fields and retain success/cancellation with limited file retention',async()=>{const root=await temporary();try{

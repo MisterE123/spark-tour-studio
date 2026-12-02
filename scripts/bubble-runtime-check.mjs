@@ -7,7 +7,7 @@ import {radFixture} from '../tests/fixtures.mjs';
 
 const output=path.resolve('test-output','bubble-runtime-'+Date.now());
 await fs.mkdir(output,{recursive:true});
-const server=await createServer({configFile:false,root:process.cwd(),cacheDir:path.join(output,'.vite'),optimizeDeps:{entries:['src/runtime.ts','shared/project.mjs','src/physics-loader.ts']},server:{host:'127.0.0.1',port:0,watch:null},plugins:[{name:'bubble-check-fixtures',configureServer(server){server.middlewares.use((request,response,next)=>{const route=request.url.split('?')[0];if(route==='/bubble-test.rad'){response.setHeader('Content-Type','application/octet-stream');response.end(radFixture().rad);}else if(route==='/bubble-test'){response.setHeader('Content-Type','text/html');response.end('<html><body style="margin:0;background:linear-gradient(35deg,#40573f,#18263a)"></body></html>');}else next();});}}]});
+const server=await createServer({configFile:false,root:process.cwd(),cacheDir:path.join(output,'.vite'),optimizeDeps:{entries:['src/runtime.ts','shared/project.mjs']},server:{host:'127.0.0.1',port:0,watch:null},plugins:[{name:'bubble-check-fixtures',configureServer(server){server.middlewares.use((request,response,next)=>{const route=request.url.split('?')[0];if(route==='/bubble-test.rad'){response.setHeader('Content-Type','application/octet-stream');response.end(radFixture().rad);}else if(route==='/bubble-test'){response.setHeader('Content-Type','text/html');response.end('<html><body style="margin:0;background:linear-gradient(35deg,#40573f,#18263a)"></body></html>');}else next();});}}]});
 await server.listen();
 const url='http://127.0.0.1:'+server.httpServer.address().port;
 const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -48,19 +48,9 @@ try{
  assert.equal(cached,0,'stationary checks are cached instead of raycasting every frame');
  await page.evaluate(()=>{r.mesh.raycast=(ray,hits)=>{if(ray.far>2.8)hits.push({distance:2.8,point:ray.ray.at(2.8,new THREE.Vector3()),object:r.mesh});};r.bubbleOcclusion=new WeakMap();r.frame(r.last+200);r.frame(r.last+20);});
  assert.equal(await hit(),'info','the marker host surface near the endpoint does not occlude its bubble');
- // Slight endpoint burial and a partly exposed rim stay visible; a broad wall
- // still hides the complete marker after repeated observations.
- // Real collider creation awaits the lazy engine. This synthetic world must
- // honor that same contract before runtime constructs its Rapier ray.
- await page.evaluate(async()=>{await (await import('/src/physics-loader.ts')).loadPhysics();r.mesh.raycast=()=>{};r.world={castRay:(ray,limit)=>limit>2.55?{timeOfImpact:2.55}:null};r.bubbleOcclusion=new WeakMap();r.frame(r.last+200);r.frame(r.last+200);});
- assert.equal(await hit(),'info','rough geometry close to the surface placement is tolerated');
- await page.evaluate(()=>{r.world={castRay:ray=>ray.dir.y>.01?null:{timeOfImpact:1}};r.bubbleOcclusion=new WeakMap();r.frame(r.last+200);r.frame(r.last+200);});
- assert.equal(await hit(),'info','a visible upper rim is not culled by the center ray');
- await page.evaluate(()=>{r.world={castRay:()=>({timeOfImpact:1})};r.bubbleOcclusion=new WeakMap();for(let i=0;i<4;i++)r.frame(r.last+200);});
- assert.equal(await hit(),null,'collider occlusion uses the same selection cutoff');
  await page.evaluate(()=>{r.setEditing(true);r.selectHotspot('info');r.frame(r.last+20);});
  assert.equal(await hit(),'info','selection reveals an occluded bubble in Edit');
- await page.evaluate(async()=>{r.setEditing(false);r.world=undefined;r.mesh.removeFromParent();r.mesh=undefined;r.active.source='/bubble-test.rad';r.active.hotspots[0].position=[0,1.7,-3];await r.load(r.project,{assetBaseUrl:'./',sceneUrls:{}},location.href,'north');});
+ await page.evaluate(async()=>{r.setEditing(false);r.mesh.removeFromParent();r.mesh=undefined;r.active.source='/bubble-test.rad';r.active.hotspots[0].position=[0,1.7,-3];await r.load(r.project,{assetBaseUrl:'./',sceneUrls:{}},location.href,'north');});
  await page.waitForFunction(()=>{r.frame(r.last+20);return r.spark.display?.numSplats===1&&r.mesh?.paged?.numSplats===1;});
  await page.evaluate(()=>{r.bubbleOcclusion=new WeakMap();r.frame(r.last+200);r.frame(r.last+200);r.frame(r.last+200);});
  assert.equal(await hit(),null,'the real paged RAD splat hides a bubble behind it');
@@ -68,7 +58,7 @@ try{
  await page.evaluate(()=>{r.rig.position.x=3;r.scene.updateMatrixWorld(true);r.bubbleOcclusion=new WeakMap();r.frame(r.last+200);});
  assert.equal(await page.evaluate(()=>r.bubbles.children[0].visible),true,'moving around the real splat reveals the bubble');
  await page.evaluate(()=>{r.mesh.removeFromParent();r.mesh.dispose();r.mesh=undefined;});
- await page.evaluate(()=>{r.setEditing(false);r.world=undefined;r.project.bubbles.occlusion=false;r.rig.position.set(0,1.7,9);r.bubbles.scale.setScalar(2);r.active.transform.scale=2;r.active.hotspots[0].position=[0,.85,0];r.project.bubbles.distanceFade=1;r.syncHotspots();r.frame(r.last+200);});
+ await page.evaluate(()=>{r.setEditing(false);r.project.bubbles.occlusion=false;r.rig.position.set(0,1.7,9);r.bubbles.scale.setScalar(2);r.active.transform.scale=2;r.active.hotspots[0].position=[0,.85,0];r.project.bubbles.distanceFade=1;r.syncHotspots();r.frame(r.last+200);});
  assert.equal(await page.evaluate(()=>r.bubbles.children[0].visible),false,'distance fading uses world meters after scene scaling');
  await page.evaluate(()=>{r.bubbles.scale.setScalar(1);r.active.transform.scale=1;r.active.hotspots[0].position=[0,1.7,0];r.rig.position.z=3;r.project.bubbles.distanceFade=0;r.syncHotspots();r.renderer.xr.isPresenting=true;r.renderer.xr.updateCamera=()=>{};r.renderer.render=()=>{};r.menuOpen=false;r.frame(r.last+200);r.controllerRay(r.rig);});
  assert.equal(await page.evaluate(()=>r.hitUI()?.userData.id),'info','XR rays select the visible bubble');

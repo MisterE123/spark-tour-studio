@@ -12,6 +12,8 @@ const root=path.resolve('test-output','studio-build-'+Date.now());await fs.mkdir
 const manifest=JSON.parse(await fs.readFile(path.join(dist,'.vite/manifest.json'),'utf8')),seen=new Set(),viewerFiles=[];
 function walk(key){if(seen.has(key))return;seen.add(key);const entry=manifest[key];assert.ok(entry,'Missing manifest module: '+key);viewerFiles.push(entry.file,...entry.css||[]);for(const child of [...entry.imports||[],...entry.dynamicImports||[]])walk(child);}
 walk('index.html');
+assert.ok(!Object.values(manifest).some(entry=>/\b(?:collision-worker|paged-collision|navigation\.worker)\b/i.test(entry.file.replace('voxel-collision-worker','voxel-worker'))),'Retired worker leaked into a build');
+await assert.rejects(fs.access(path.join(dist,'editor-engine')), {code:'ENOENT'});
 for(const file of new Set(viewerFiles)){const content=await fs.readFile(path.join(dist,file),'utf8');assert.doesNotMatch(content,/studio-build-badge|studio-build-details|codex\/experimental-/,`Studio build identity leaked into viewer dependency ${file}`);}
 const args=['--disable-background-timer-throttling','--disable-renderer-backgrounding'];
 const app=await electron.launch({...process.env.SPARK_PACKAGED?{executablePath:path.join(packageRoot,'3DGS Perspectives Studio.exe'),args}:{args:['.',...args]},env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000});

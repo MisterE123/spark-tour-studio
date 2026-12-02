@@ -111,7 +111,8 @@ async function leafPlan(url:string,finest:ChunkSource,volumes:CollisionVolume[])
   // The tree must account for exactly the rows splat-transform will serve.
   if(!index||index.total!==finest.meta.numGaussians)return null;
   const plan=selectLeafRows(index,volumes);
-  return plan.rows<index.total?plan:null;
+  // Listing rows costs a little per row; when it would skip under a tenth of the scene, reading every chunk in order is as fast.
+  return plan.rows<=index.total*.9?plan:null;
  }catch{return null;}
 }
 

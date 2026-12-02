@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {NodeMaterial, type WebGPURenderer} from 'three/webgpu';
+import {NodeMaterial, type IndirectStorageBufferAttribute, type WebGPURenderer} from 'three/webgpu';
 import {cameraIndex, float, positionGeometry, texture, uv, vec2, vec4} from 'three/tsl';
-import type {SplatRenderer} from './vendor/radix.module.js';
+import {TSL, WgpuBuffer, WgpuCompute, type SplatRenderer} from './vendor/radix.module.js';
 
 // Distant splats are wide and smooth. They cover every headset pixel several
 // times over, which is a large part of the fill cost at eye resolution, yet
@@ -9,10 +9,16 @@ import type {SplatRenderer} from './vendor/radix.module.js';
 // therefore drawn into a smaller stereo image, and that image is laid beneath
 // the nearer splats inside the main pass.
 //
-// Radix projects and sorts once for the frame. The two draws differ only in
-// the clip planes of the eyes handed to Radix: the far image keeps what lies
-// beyond the split plane and the main pass keeps what lies in front of it, so
-// each splat is drawn exactly once and back-to-front order is unchanged.
+// Radix projects and sorts once for the frame. Its order runs from the
+// farthest splat to the nearest, so the far image is the first part of that
+// order and the main pass is the rest: each splat is drawn, and its vertices
+// are processed, exactly once, and back-to-front order is unchanged. A small
+// compute pass finds where the order crosses the split distance and writes
+// the two draws' instance ranges.
+const QUADS = 1024;
+const DEPTH = new Float32Array(1), DEPTH_BITS = new Uint32Array(DEPTH.buffer);
+const DEPTH_LOW = 113 << 23, DEPTH_HIGH = (145 << 23) - 1, DEPTH_MASK = 0xfffff;
+
 export class XRFarField {
   /** Belongs in the scene that holds the splat renderer. Visible only for a frame whose far image was drawn. */
   readonly quad: THREE.Mesh;
@@ -20,10 +26,13 @@ export class XRFarField {
   distance = 4;
   /** Far image size relative to one eye of the headset layer. */
   scale = .5;
-  /** Eyes for Radix while the far image is drawn: the tracked eyes with the near plane at the split. */
+  /** Eyes for Radix while the far image is drawn: the tracked eyes, reporting the headset eye size. */
   readonly farEyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
-  /** Eyes for Radix in the main pass: the tracked eyes with the far plane at the split. */
-  readonly nearEyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
+  /** Indirect draw arguments: the far image's instances, then the main pass's. */
+  private readonly ranges: WgpuBuffer<'uint32'>;
+  private readonly splitCode = TSL.uniform(0, 'uint');
+  private split?: WgpuCompute;
+  private splitFor?: {sorter: object; words: object};
   private readonly scene = new THREE.Scene();
   private readonly targetEyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
   private readonly camera = new THREE.ArrayCamera(this.targetEyes);
@@ -31,8 +40,9 @@ export class XRFarField {
   private target?: THREE.RenderTarget;
 
   constructor(private readonly renderer: WebGPURenderer) {
-    for (const item of [this.camera, ...this.targetEyes, ...this.farEyes, ...this.nearEyes]) { item.matrixAutoUpdate = false; item.matrixWorldAutoUpdate = false; }
-    for (const eye of [...this.farEyes, ...this.nearEyes]) eye.viewport = new THREE.Vector4();
+    for (const item of [this.camera, ...this.targetEyes, ...this.farEyes]) { item.matrixAutoUpdate = false; item.matrixWorldAutoUpdate = false; }
+    for (const eye of this.farEyes) eye.viewport = new THREE.Vector4();
+    this.ranges = new WgpuBuffer({renderer, format: 'uint32', count: 10, indirect: true, label: 'xr_farFieldDrawArgs'});
     this.scene.matrixWorldAutoUpdate = false;
     // The image is already display-encoded and premultiplied. A fragment node
     // is written unchanged, as Radix's own material is.
@@ -74,17 +84,64 @@ export class XRFarField {
     array.cameras.forEach((eye, i) => {
       this.copy(this.targetEyes[i], eye);
       // Radix sized each footprint for the headset eye when it projected the
-      // frame, so both draws report that size rather than the far image's.
-      for (const [to, far] of [[this.farEyes[i], true], [this.nearEyes[i], false]] as const) {
-        this.copy(to, eye);
-        to.viewport!.copy(eye.viewport!);
-        this.clip(to.projectionMatrix, far);
-      }
+      // frame, so the far draw reports that size rather than the far image's.
+      this.copy(this.farEyes[i], eye);
+      this.farEyes[i].viewport!.copy(eye.viewport!);
     });
     return true;
   }
 
-  /** Draw the far image from the projection Radix prepared for this frame. Call after `follow`, before the main render. */
+  /** The indirect arguments and byte offset for the far image's draw or the main pass's. */
+  drawRange(far: boolean) { return {attribute: this.ranges.attribute as unknown as IndirectStorageBufferAttribute, offset: far ? 0 : 20}; }
+
+  /**
+   * Divide the order Radix has just sorted at the split distance. Returns
+   * false when this Radix build does not expose what the division reads; the
+   * frame then needs one ordinary full-resolution draw.
+   */
+  partition(node: SplatRenderer) {
+    // Runtime-private to the vendored Radix revision.
+    const radix = node as unknown as {sorter?: {values: any; count: any}; drawState?: {projected?: {load(name: string, index: unknown): any}}; projected?: {eyes: number}};
+    const sorter = radix.sorter, words = radix.drawState?.projected;
+    if (!sorter?.values || !sorter.count || !words?.load || radix.projected?.eyes !== 2) return false;
+    if (this.splitFor?.sorter !== sorter || this.splitFor.words !== words) {
+      this.split?.dispose();
+      this.split = this.divide(sorter, words);
+      this.splitFor = {sorter, words};
+    }
+    // Radix stores each eye's view depth as the float's bits, offset and
+    // shortened to 20 bits, so the codes order as the depths do.
+    DEPTH[0] = this.distance;
+    this.splitCode.value = Math.min(DEPTH_MASK, (Math.min(Math.max(DEPTH_BITS[0], DEPTH_LOW), DEPTH_HIGH) - DEPTH_LOW + 128) >>> 8);
+    this.split!.dispatch(this.renderer, [1]);
+    return true;
+  }
+
+  private divide(sorter: {values: any; count: any}, words: {load(name: string, index: unknown): any}) {
+    const {uint, Loop, If, select, min} = TSL, ranges = this.ranges, code = this.splitCode;
+    return new WgpuCompute({label: 'xr_farFieldDrawArgs', workgroupSize: [1], body: () => {
+      const count = sorter.count.toVar(), from = uint(0).toVar(), to = count.toVar();
+      // Depth falls along the order. Find the first splat no deeper than the split.
+      Loop(24, () => {
+        If(from.lessThan(to), () => {
+          const middle = from.add(to).shiftRight(uint(1)).toVar();
+          const index = sorter.values.element(middle).toVar();
+          const left = words.load('w0', index).y.bitAnd(uint(DEPTH_MASK)).toVar();
+          // An eye that does not see the splat stores no depth for it.
+          const depth = select(left.equal(uint(DEPTH_MASK)), words.load('w1', index).y.bitAnd(uint(DEPTH_MASK)), left);
+          If(depth.greaterThan(code), () => { from.assign(middle.add(uint(1))); }).Else(() => { to.assign(middle); });
+        });
+      });
+      // Each instance draws QUADS splats, so the division lands on the nearest instance.
+      const instances = count.add(uint(QUADS - 1)).div(uint(QUADS)).toVar();
+      const far = min(instances, from.add(uint(QUADS / 2)).div(uint(QUADS))).toVar();
+      const set = (at: number, value: unknown) => ranges.element(uint(at)).assign(value);
+      set(0, uint(QUADS * 6)); set(1, far); set(2, uint(0)); set(3, uint(0)); set(4, uint(0));
+      set(5, uint(QUADS * 6)); set(6, instances.sub(far)); set(7, uint(0)); set(8, uint(0)); set(9, far);
+    }});
+  }
+
+  /** Draw the far image from the projection Radix prepared for this frame. Call after `follow` and `partition`, before the main render. */
   render(node: SplatRenderer) {
     // Three walks `children` to collect draws. The renderer keeps its own
     // parent, and with it the transform it is drawn with in the main pass.
@@ -111,22 +168,8 @@ export class XRFarField {
     this.target = undefined;
     this.material.dispose();
     this.quad.geometry.dispose();
-  }
-
-  // WebGPU keeps clip depths from 0 to w. Rewrite the depth row so that range
-  // spans the eye's near plane to the split, or the split to its far plane.
-  private clip(projection: THREE.Matrix4, far: boolean) {
-    const e = projection.elements, a = e[10], b = e[14], split = this.distance;
-    const near = b / a, end = b / (1 + a);
-    const from = far ? split : near, to = far ? end : split;
-    if (!(from > 0)) return;
-    if (Number.isFinite(to) && to > from) {
-      e[10] = -to / (to - from);
-      e[14] = -from * to / (to - from);
-    } else {
-      e[10] = -1;
-      e[14] = -from;
-    }
+    this.split?.dispose();
+    this.ranges.dispose();
   }
 
   private resize(width: number, height: number) {

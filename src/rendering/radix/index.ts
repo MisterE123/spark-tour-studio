@@ -224,11 +224,14 @@ export class RadixBackend implements SplatBackend {
    const view=this.physicalCamera(camera);
    if(this.farDrawn&&this.far){
     // This frame is already projected and sorted for the whole view. Each of
-    // its two draws keeps one side of the split plane.
-    (view as THREE.ArrayCamera).cameras=this.far.isFarCamera(camera)?this.far.farEyes:this.far.nearEyes;
+    // its two draws takes its own part of that order.
+    const far=this.far.isFarCamera(camera),range=this.far.drawRange(far);
+    if(far)(view as THREE.ArrayCamera).cameras=this.far.farEyes;
     (this.node as unknown as {preparedAt:number}).preparedAt=this.renderer.info.render.calls-1;
-   }
-   prepare(renderer,scene,view);this.beforeDrawCalls=this.renderer.info.render.drawCalls;
+    prepare(renderer,scene,view);
+    this.node.geometry.setIndirect(range.attribute,range.offset);
+   }else prepare(renderer,scene,view);
+   this.beforeDrawCalls=this.renderer.info.render.drawCalls;
   };
   this.node.onAfterRender=()=>{
    const {collection,geometry,sortMode,view}=this.node,order=view?.order;
@@ -275,6 +278,7 @@ export class RadixBackend implements SplatBackend {
   far.distance=this.farField.reach*this.settings.lodBaseDistance*sceneScale/eyeScale;
   if(!far.follow(stereo))return;
   this.node.prepare(this.physicalCamera(stereo));
+  if(!far.partition(this.node)){far.release();return;}
   this.farDrawn=true;
   far.render(this.node);
  }

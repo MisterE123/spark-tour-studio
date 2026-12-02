@@ -184,6 +184,47 @@ depend on what is drawn (per-object compute passes, the vertex stage at 23 us
 per 1000 visible splats); spend the budget where the head is facing now that
 level changes settle; port settling and the far image to the desktop path.
 
+## Snap turns and the Aerial overview, December 2, 2026
+
+Owner's headset findings on the experimental build: a snap turn blurred
+everything and then redid the fine detail, and the church in the Aerial
+overview looked blotted.
+
+Snap turn (30 degrees, North, Quest 3). A turn of 12 degrees or more was
+treated as a new view: levels switched at once, without the settling or the
+held-level advantage, while the visibility plan was still the old view's.
+Surfaces that stayed in view fell to 38-54% of their splats and recovered in
+0.3-0.6 s. Without head-direction ranking a turn in place leaves every surface
+at its distance, so it now settles like any other motion: 97-100% held.
+
+Distance scale. PlayCanvas's rule scales LoD distance by the field of view
+against 45 degrees, which gave 2.67 in the headset: level 0 only within 1.9 m
+in North and 9 m in Aerial. By pixels the headset is not that coarse: about
+750 pixels per radian at the centre of an eye's image against 1300 for a
+45-degree view 1080 pixels tall, a scale of 1.75. Stereo views use that. At a
+binding budget the fit is unchanged; what moves is how far out a central
+visible surface may be upgraded to level 0 (2.9 m in North).
+
+The church. From the overview it is 50-75 m away: 21 leaves at level 3, about
+6k splats for the building (62k at level 2, 213k at level 1). The pass that
+makes a looked-at headstone sharp (`visible-upgrade.ts`) upgrades a central
+measured surface only to the finest level, and only where its distance allows
+that level, so the church never qualifies. `central-allowed-level.patch`
+lets a central surface take the finest level its distance allows, after the
+full-detail candidates. With the church centred at 57 m it put 11-12 of the
+21 leaves at level 2 (7k -> 29k splats). It is not applied: about 220 leaves
+have central support in that view, their support changes with every plan, and
+the set that fits the 18% budget share keeps changing. Standing still: 214
+level changes and 59 straight back in 3 s, 20 FPS instead of 26, up to 1.2M
+shown. North was unaffected (level 0 kept, 28.3 FPS). It needs the chosen set
+to persist between plans before it can ship.
+
+Two other allocations were simulated from the live tree and not built. Ordering
+the budget fit by each leaf's decimation relative to its own level 0, per
+distance, put the whole church at level 2 at the same budget, with 40% more
+splats in view. Ordering by absolute spacing from bounding-box area sent the
+budget to sparse distant leaves instead; box area is too poor a proxy.
+
 ## Desktop tuner on a slow device, December 2, 2026
 
 Stand-in for a weak laptop: the Quest 3's own 2D browser (1280 x 670), North

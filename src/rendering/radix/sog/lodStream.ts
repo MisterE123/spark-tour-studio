@@ -151,6 +151,23 @@ export interface LodStats {
   waiting: number[];
 }
 
+// A 45-degree view 1080 pixels tall, the screen PlayCanvas's distance rule
+// was drawn up for, shows this many pixels per radian at its centre.
+const REFERENCE_PIXELS_PER_RADIAN = 540 / Math.tan(Math.PI / 8);
+
+// The distance scale of a headset view. A level has to match the pixels a
+// surface covers. The field of view alone says a headset's wide view needs
+// far less detail than a desktop window, but each eye's image is large: at
+// its centre a Quest 3 draws about 750 pixels per radian against the
+// reference screen's 1300. Scale distance by that ratio.
+function stereoPixelScale(cameras?: readonly THREE.Camera[]): number | undefined {
+  if (cameras?.length !== 2) return undefined;
+  const eye = cameras[0] as THREE.PerspectiveCamera & {viewport?: THREE.Vector4};
+  const p = eye.projectionMatrix.elements, width = eye.viewport?.z, height = eye.viewport?.w;
+  const perRadian = Math.sqrt(Math.abs(p[0] * p[5]) * (width ?? 0) * (height ?? 0)) / 2;
+  return perRadian > 0 && Number.isFinite(perRadian) ? REFERENCE_PIXELS_PER_RADIAN / perRadian : undefined;
+}
+
 function outgrow(plan:LiveDetailPlan, chains:LiveDetailPlan['chains']):LiveDetailPlan {
   const outgrown:LiveDetailPlan={...plan,chains,ranges:new Map(),occlusionUsed:false,outsideSplats:0,occludedSplats:0,moving:undefined};
   outgrown.outgrown=outgrown;
@@ -343,19 +360,23 @@ export class SogLodStream {
       || headMargin === Infinity && this.lastHeadMargin !== Infinity
       || this.stereoCoverage.changed(XR_GUARD_ANGLE, headMargin));
     const perspective = this.camera as THREE.PerspectiveCamera;
-    const fov = perspective.isPerspectiveCamera ? fovScale(perspective.fov, perspective.aspect) : 1;
+    const fov = stereoPixelScale(cameras) ?? (perspective.isPerspectiveCamera ? fovScale(perspective.fov, perspective.aspect) : 1);
     const projectionChanged = Math.abs(fov - this.lastFovScale) > 1e-4;
     const changedView = moved || this.dirty || projectionChanged || headMargin !== this.lastHeadMargin
       || this.stereoCoverage.changed(turnAngle, s.updateDistance);
     if (!s.freeze && (liveChanged || crossedGuard || (changedView && now - this.selectedAt >= MIN_SELECT_MS))) {
       // Only carry fine-detail preferences across continuous motion. A new
-      // viewpoint, wide turn, lens or preset should choose its own detail.
-      const continuous = (s.viewPriority || cameras?.length === 2 && !!this.livePlan) && !this.dirty && !projectionChanged
-        && angle < XR_GUARD_ANGLE && distance < s.baseDistance * .25;
+      // viewpoint, lens or preset should choose its own detail, and so should
+      // a wide turn where detail is ranked by the head's direction.
+      // Without that ranking a turn in place, a snap turn included, leaves
+      // every surface at the distance it had. What was in view keeps its
+      // levels while the surfaces that came into view are measured.
+      const inPlace = !this.dirty && !projectionChanged && distance < s.baseDistance * .25;
+      const turned = angle >= XR_GUARD_ANGLE;
+      const continuous = inPlace && (s.viewPriority ? !turned : cameras?.length === 2 && !!this.livePlan);
       if (continuous) this.previousDesired.set(this.desired);
       // A new scene, preset, lens or viewpoint shows its own selection at once.
-      const settle = cameras?.length === 2 && !this.dirty && !projectionChanged
-        && angle < XR_GUARD_ANGLE && distance < s.baseDistance * .25;
+      const settle = cameras?.length === 2 && inPlace && !(s.viewPriority && turned);
       this.selectedAt = now;
       this.dirty = false;
       this.lastEye.copy(this.eye);

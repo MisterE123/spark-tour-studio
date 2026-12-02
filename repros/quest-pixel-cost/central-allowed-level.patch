@@ -1,0 +1,133 @@
+diff --git a/src/rendering/radix/sog/visible-upgrade.ts b/src/rendering/radix/sog/visible-upgrade.ts
+index e9fa7ac..d8fdbff 100644
+--- a/src/rendering/radix/sog/visible-upgrade.ts
++++ b/src/rendering/radix/sog/visible-upgrade.ts
+@@ -1,11 +1,17 @@
+ import type {LevelChains} from './lod';
+ 
+ const MAX_EXCHANGES = 4;
++// One building seen from across a scene spans dozens of leaves, among a few
++// hundred at the centre of the view. The budget share is what limits these.
++const MAX_CAPPED_EXCHANGES = 256;
+ const MAX_BUDGET_SHARE = .18;
+ 
+ // The distance fit can afford dozens of intermediate levels and still leave
+-// every surface at the center one step short of the authored finest level.
+-// Exchange some of those peripheral upgrades for measured central surfaces.
++// every surface at the center one step short of the level its distance
++// allows. Exchange some of those peripheral upgrades for measured central
++// surfaces. A surface too far for the finest level still gains the finest
++// level its distance allows: the subject of a wide view is looked at as much
++// as an object within reach.
+ // A donor always keeps a valid representation. A failed exchange is atomic.
+ export function finishVisibleSurfaces(chains: LevelChains, support: Float32Array, rankScale: Float32Array,
+     out: Int8Array, previous: Int8Array | undefined, allowed: Uint8Array | undefined, budget: number, total: number,
+@@ -13,7 +19,7 @@ export function finishVisibleSurfaces(chains: LevelChains, support: Float32Array
+   if (!Number.isFinite(budget) || !Number.isFinite(total) || total < 0 || total > budget || budget <= 0) return total;
+   const {span, rangeMin, level, count} = chains;
+   const band = (selected: number) => Math.max(0, Math.min(span - 1, selected - rangeMin));
+-  const candidates: {leaf: number; to: number; cost: number; score: number}[] = [];
++  const candidates: {leaf: number; to: number; cost: number; score: number; full: boolean}[] = [];
+   const donors: number[] = [];
+   let allowance = Math.floor(budget * MAX_BUDGET_SHARE);
+   for (let leaf = 0; leaf < out.length; leaf++) {
+@@ -25,26 +31,35 @@ export function finishVisibleSurfaces(chains: LevelChains, support: Float32Array
+     if (level[first + selected] !== current || !(currentCost > 0)) continue;
+     if (!protectedDonors?.[leaf] && support[leaf] < .01 && selected < span - 1) donors.push(leaf);
+ 
+-    const target = level[first];
+-    const targetCost = count[first];
+-    const allowedBand = allowed?.[leaf] ?? 0;
+-    // A missing level can make multiple bands refer to the same real range.
+-    // Honor the allowed representation rather than its band number.
+-    if (allowedBand >= span || level[first + allowedBand] !== target || !(target >= 0 && target < current && targetCost > 0)) continue;
+-    const cost = targetCost - currentCost;
+-    if (support[leaf] > .025 && cost >= 0 && cost <= allowance) {
++    if (!(support[leaf] > .025)) continue;
++    // A missing level can make multiple bands refer to the same real range,
++    // so compare representations rather than band numbers. Take the finest
++    // allowed one the allowance can pay for.
++    let target = -1, cost = 0;
++    const finest = level[first];
++    for (let b = Math.max(0, allowed?.[leaf] ?? 0); b < selected; b++) {
++      const candidate = level[first + b], extra = count[first + b] - currentCost;
++      if (candidate >= 0 && candidate < current && count[first + b] > 0 && extra >= 0 && extra <= allowance) {
++        target = candidate; cost = extra;
++        break;
++      }
++    }
++    if (target >= 0) {
+       const retain = previous?.[leaf] === target ? 1.2 : 1;
+-      candidates.push({leaf, to: target, cost, score: retain * support[leaf] / Math.sqrt(Math.max(2048, cost))});
++      candidates.push({leaf, to: target, cost, score: retain * support[leaf] / Math.sqrt(Math.max(2048, cost)), full: target === finest});
+     }
+   }
+   if (!candidates.length) return total;
+-  candidates.sort((a, b) => b.score - a.score);
++  // Surfaces within reach of full detail come first and keep their own limit.
++  // What the allowance has left goes to surfaces whose distance holds them to
++  // a coarser level.
++  candidates.sort((a, b) => Number(b.full) - Number(a.full) || b.score - a.score);
+   donors.sort((a, b) => rankScale[b] - rankScale[a]);
+ 
+-  let completed = 0;
++  let completed = 0, capped = 0;
+   const changes: {leaf: number; to: number; saves: number}[] = [];
+   for (const candidate of candidates) {
+-    if (candidate.cost > allowance) continue;
++    if (candidate.cost > allowance || (candidate.full ? completed === MAX_EXCHANGES : capped === MAX_CAPPED_EXCHANGES)) continue;
+     let deficit = total + candidate.cost - budget;
+     changes.length = 0;
+     for (const leaf of donors) {
+@@ -79,7 +94,7 @@ export function finishVisibleSurfaces(chains: LevelChains, support: Float32Array
+     out[candidate.leaf] = candidate.to;
+     total += candidate.cost;
+     allowance -= candidate.cost;
+-    if (++completed === MAX_EXCHANGES) break;
++    if (candidate.full) completed++; else capped++;
+   }
+   return total;
+ }
+diff --git a/tests/radix-visible-upgrade.test.mjs b/tests/radix-visible-upgrade.test.mjs
+index fdac090..ad26370 100644
+--- a/tests/radix-visible-upgrade.test.mjs
++++ b/tests/radix-visible-upgrade.test.mjs
+@@ -44,11 +44,36 @@ test('a broad range crossing the eye plane cannot fund a visible surface upgrade
+     {levels:[1,0,2],count:99});
+ });
+ 
+-test('a sparse allowed band can resolve to the finest range while masked and unavailable targets stay put', () => {
++test('a sparse allowed band resolves to the finest range that exists and is allowed, and masked leaves stay put', () => {
+   const rows = [[[2,28],[2,28],[4,15],[4,15]], [0,12,9,4], [26,14,12,7], [[-1,0],[-1,0],[-1,0],[-1,0]]];
+   const starting = [4,3,3,-1];
++  // Leaf 1 has no finest range and takes the next. Leaf 2 is too far for its
++  // finest range and takes the finest one its distance allows.
+   const result = exchange(rows, starting, 100, {rangeMin:1, support:[.5,1,1,1], allowed:[1,0,1,0]});
+-  assert.deepEqual(result, {levels:[2,3,3,-1], count:49});
++  assert.deepEqual(result, {levels:[2,2,2,-1], count:54});
++  assert.deepEqual(exchange(rows, starting, 100, {rangeMin:1, support:[.5,1,1,1], allowed:[1,2,2,0]}),
++    {levels:[2,3,3,-1], count:49}, 'a surface already at the level its distance allows stays put');
++});
++
++test('surfaces within reach of full detail are served before those their distance holds back', () => {
++  // The allowance is 18 of 100. Leaf 0 may take its finest range for 12; leaf 1 is held to its middle range, at a better score.
++  const rows = [[30,24,18], [40,22,14], [30,30,10]];
++  assert.deepEqual(exchange(rows, [2,2,0], 100, {support:[.2,.9,0], allowed:[0,1,0]}), {levels:[0,2,0], count:74});
++  // Many distance-held surfaces can share what the allowance has left.
++  const many = 40, far = Array.from({length:many}, () => [30,20,19]);
++  const result = exchange(far, new Array(many).fill(2), 2000, {support:new Array(many).fill(.3), allowed:new Array(many).fill(1)});
++  assert.equal(result.levels.filter(level => level === 1).length, many);
++  // With the budget spent and nothing to take detail from, none can be paid for.
++  const tight = exchange(Array.from({length:200}, () => [30,20,19]), new Array(200).fill(2), 200 * 19,
++    {support:new Array(200).fill(.3), allowed:new Array(200).fill(1)});
++  assert.equal(tight.levels.filter(level => level === 1).length, 0);
++});
++
++test('a central surface takes the finest allowed level the exchange allowance can pay for', () => {
++  // The allowance is 18% of 200. The finest range costs 40 more and the next 14 more.
++  const rows = [[60,34,20], [70,70,10]];
++  assert.deepEqual(exchange(rows, [2,0], 200, {support:[.5,0]}), {levels:[1,0], count:104});
++  assert.deepEqual(exchange(rows, [2,0], 400, {support:[.5,0]}), {levels:[0,0], count:130});
+ });
+ 
+ test('donors keep coverage when the coarsest range is masked and when coarse is the only current range', () => {

@@ -6,9 +6,10 @@
 // out, and the position is the feet, not the eye); the caller gives a wanted
 // velocity in place of per-frame input deltas; a step's motion is divided so
 // that a fast walker cannot pass through a thin wall; a wall takes away the
-// velocity that runs into it; the ground probe ignores a ray that starts
-// inside geometry and one that looks past the edge of the ground to a lower
-// level; sizes are options and can change while walking. The MIT notice that covers upstream's code is in
+// velocity that runs into it; the ground probe ignores a ray that meets ground
+// above the capsule's bottom and one that looks past the edge of the ground
+// to a lower level; sizes are options and can change while walking. The MIT
+// notice that covers upstream's code is in
 // licenses/SuperSplat-Viewer-LICENSE.txt.
 
 // A visitor walking on voxel collision: an upright capsule that a spring holds
@@ -182,8 +183,9 @@ export class VoxelWalker {
     }
 
     /**
-     * Feet position: the point on the floor under the visitor, interpolated between simulation
-     * steps for display. A live object that update and teleport overwrite; copy it to keep it.
+     * Feet position: the point on the floor under the visitor, interpolated between the last two
+     * simulation steps for display, so it trails the simulation by up to one step, as upstream's
+     * camera does. A live object that update and teleport overwrite; copy it to keep it.
      *
      * @returns {{x: number, y: number, z: number}} The feet.
      */

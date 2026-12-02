@@ -115,22 +115,45 @@ test('later desktop cuts are sized from the gain the first cut measured',()=>{
  assert.ok(near.controller.scale>=.5625&&near.controller.scale<.75,'detail is not cut beyond what the target needs');
 });
 
-test('a scene that is still streaming in cannot make a useful cut look useless',()=>{
- // 28 ms fixed and 20 ms per million drawn. The scene streams toward its
- // four-million budget at 150,000 splats a second while frames are graded.
+// 28 ms fixed and 20 ms per million drawn, in a scene that streams toward its
+// four-million budget while frames are graded.
+function streamingScene(rate){
  const controller=new AdaptiveDetailController(),trace=[];
  let shown=1_000_000,time=0;
  while(time<90000){
-  const frameMs=28+20*shown/1e6,before=controller.scale;
-  controller.sample({time,frameMs,targetFps:60,eligible:true,context:'scene:desktop',shownSplats:shown});
+  const frameMs=28+20*shown/1e6,before=controller.scale,budget=controller.scale*4_000_000;
+  controller.sample({time,frameMs,targetFps:60,eligible:true,context:'scene:desktop',shownSplats:shown,budgetSplats:budget});
   if(controller.scale!==before)trace.push({time,scale:controller.scale,shown});
-  const budget=controller.scale*4_000_000;
-  shown=shown<budget?Math.min(budget,shown+150*frameMs):Math.max(budget,shown-600*frameMs);
+  const now=controller.scale*4_000_000;
+  shown=shown<now?Math.min(now,shown+rate(shown)*frameMs):Math.max(now,shown-600*frameMs);
   time+=frameMs;
  }
+ return {controller,trace};
+}
+
+test('a scene that is still streaming in cannot make a useful cut look useless',()=>{
+ const {controller,trace}=streamingScene(()=>150);
  assert.ok(trace[0].shown>=3_800_000,'no cut is tried while each window draws more than the last');
  assert.equal(controller.scale,.25,'the loaded scene still reaches a budget the device sustains');
  assert.equal(controller.rejectedDesktopTrial,undefined);
+});
+
+test('a cut tried before the scene has reached its budget is taken from what is drawn',()=>{
+ // The last quarter of the budget arrives slowly enough to look steady.
+ const {controller,trace}=streamingScene(shown=>shown<3_000_000?150:30);
+ assert.ok(trace[0].shown>3_000_000&&trace[0].shown<3_500_000);
+ assert.ok(Math.abs(trace[0].scale-.75*trace[0].shown/4_000_000)<1e-9,'the first cut removes a quarter of the drawn count');
+ assert.deepEqual(trace.map(({scale})=>scale).slice(1),[.25],'the measured gain sizes the second cut');
+ assert.equal(controller.rejectedDesktopTrial,undefined);
+});
+
+test('a cut that removed little is asked for a proportionally small gain',()=>{
+ // Coverage keeps most of the scene drawn: a quarter less budget removes 8%.
+ const drive=(gainMs)=>{const c=new AdaptiveDetailController();let time=0,shown=100000;
+  const run=(duration,frameMs)=>{for(const end=time+duration;time<end;time+=frameMs)c.sample({time,frameMs,targetFps:60,eligible:true,shownSplats:shown,budgetSplats:c.scale*100000});};
+  run(7000,50);assert.equal(c.scale,.75);shown=92000;run(7000,50-gainMs);return c.scale;};
+ assert.equal(drive(1.9),1,'under 2 ms is within noise');
+ assert.ok(drive(2.5)<=.75,'3.2% of the frame time is that cut\'s share');
 });
 
 test('desktop feedback waits for queued work to settle before comparing frame times',()=>{

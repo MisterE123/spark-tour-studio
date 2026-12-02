@@ -226,20 +226,25 @@ try{
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
   let state=await page.evaluate(async()=>{test.reset({});return test.settle();});await record('Initial actual backend and coverage',state);assert.equal(state.backend,backend,'This fixture requires the actual '+backend+' renderer; received '+state.backend+'. Browser, GPU service, renderer device and candidate-adapter diagnostics are recorded in result.json.');assert.equal(state.scale,1);const original=state.selected;assert.ok(original>12500,'actual scene exceeds adaptive minimum budget');
   await record('Real SOG scene starts at authored budget',state);
-  state=await page.evaluate(()=>test.feedback(7000,20));assert.equal(state.scale,.75);assert.equal(state.budget,37500);assert.equal(state.base.radix.selectedSplatBudget,50000);await record('20 FPS below30 target reduces actual stream budget',state);
+  // The fixture holds 32,768 splats under a 50,000 budget. A cut is taken from
+  // what is drawn, so the first one removes a quarter of the scene.
+  const firstCut=32768/50000*.75,secondCut=firstCut*.75;
+  state=await page.evaluate(()=>test.feedback(7000,20));assert.equal(state.scale,firstCut);assert.equal(state.budget,24576);assert.equal(state.base.radix.selectedSplatBudget,50000);await record('20 FPS below30 target reduces actual stream budget',state);
   assert.deepEqual(await page.evaluate(()=>test.runtime.mesh.stream.settings.coverage),{mode:'whole-scene-with-allowance',authoredBudget:50000},'reduced desktop selection receives the authored ceiling');
   // Exercise the reported-pending-work gate independently of network timing;
   // all fixture files are local. Initial-cover loading is checked separately.
-  state=await page.evaluate(()=>{test.runtime.mesh.stream.stats.loading=3;return test.feedback(9000,24);});assert.equal(state.scale,.5625,'reported refinement does not suppress a beneficial adjustment');assert.ok(state.selected<original,'actual LoD selection decreases, not just UI metadata');await record('Pending refinement count is not a feedback eligibility gate',state);
-  state=await page.evaluate(()=>test.feedback(20000,24));assert.equal(state.scale,.75);assert.equal(state.budget,37500);await record('An ineffective second cut restores the last beneficial budget',state);
+  state=await page.evaluate(()=>{test.runtime.mesh.stream.stats.loading=3;return test.feedback(9000,24);});assert.equal(state.scale,secondCut,'reported refinement does not suppress a beneficial adjustment');assert.ok(state.selected<original,'actual LoD selection decreases, not just UI metadata');await record('Pending refinement count is not a feedback eligibility gate',state);
+  state=await page.evaluate(()=>test.feedback(20000,24));assert.equal(state.scale,firstCut);assert.equal(state.budget,24576);await record('An ineffective second cut restores the last beneficial budget',state);
   // The budget a device sustained belongs to the device. Changed settings or
   // another scene start from it instead of from the full authored budget.
-  state=await page.evaluate(()=>{test.runtime.applyPerformance({...test.authored,radix:{...test.authored.radix,selectedSplatBudget:100000}});return test.snapshot();});
-  assert.equal(state.scale,.375);assert.equal(state.budget,37500);await record('A larger authored budget starts at the budget the device sustained',state);
+  state=await page.evaluate(()=>{test.runtime.applyPerformance({...test.authored,radix:{...test.authored.radix,selectedSplatBudget:80000}});return test.snapshot();});
+  assert.equal(state.budget,24576);assert.ok(Math.abs(state.scale-24576/80000)<1e-9);await record('A larger authored budget starts at the budget the device sustained',state);
   state=await page.evaluate(()=>{test.runtime.applyPerformance(test.authored);return test.snapshot();});
-  assert.equal(state.scale,.75);assert.equal(state.budget,37500);await record('Changed settings keep the sustained budget',state);
+  assert.equal(state.budget,24576);assert.ok(Math.abs(state.scale-firstCut)<1e-9);await record('Changed settings keep the sustained budget',state);
   state=await page.evaluate(async()=>{
+   // Let the selection return to the whole scene: a cut is taken from what is drawn.
    test.reset({});
+   for(let i=0;i<400&&test.snapshot().shown<32768;i++){await test.tick(50,60);await new Promise(resolve=>setTimeout(resolve,10));}
    const trial=await test.feedback(7000,20);
    Object.defineProperty(document,'hidden',{configurable:true,value:true});
    try{
@@ -250,7 +255,7 @@ try{
     document.dispatchEvent(new Event('visibilitychange'));
    }
   });
-  assert.equal(state.trialBudget,37500);
+  assert.equal(state.trialBudget,24576);
   assert.equal(state.scale,1);
   assert.equal(state.budget,50000,'losing visibility during a trial immediately restores the last verified stream budget');
   await record('Desktop visibility loss rolls back an unfinished budget trial before the next frame',state);

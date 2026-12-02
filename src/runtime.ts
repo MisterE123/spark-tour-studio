@@ -663,7 +663,7 @@ export class TourRuntime {
   // Changing the display cadence in this session must keep the eye size
   // and geometry that made that cadence sustainable.
   const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown-(this.mesh?.stats.stationaryDetailSplats??0),holdRecovery:xr&&this.adaptiveRefresh.reduced});
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown-(this.mesh?.stats.stationaryDetailSplats??0),budgetSplats:xr?undefined:this.adaptiveDetail.scale*this.adaptiveBaseBudget,holdRecovery:xr&&this.adaptiveRefresh.reduced});
   if(xr){
    const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=(this.adaptiveDetail.xrFocusReleased?minimumScale:focusScale)+1e-6;
    this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});

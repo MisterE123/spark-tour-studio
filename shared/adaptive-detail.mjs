@@ -29,8 +29,9 @@ export class AdaptiveDetailController {
  }
  /** `eligible` excludes hidden/loading/tracking loss. `paused` only holds a
   * short visible comfort fade; its intervals are not performance evidence.
-  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,focusScale?:number,paused?:boolean,shownSplats?:number,holdRecovery?:boolean}} sample */
- sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,focusScale=minimumScale,paused=false,shownSplats,holdRecovery=false}){
+  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,focusScale?:number,paused?:boolean,shownSplats?:number,budgetSplats?:number,holdRecovery?:boolean}} sample
+  * `budgetSplats` is the count the current scale allows; `shownSplats` may still be streaming toward it. */
+ sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,focusScale=minimumScale,paused=false,shownSplats,budgetSplats,holdRecovery=false}){
   if(context!==this.context){this.context=context;this.resetHistory();}
   const elapsed=this.lastTime===undefined?0:time-this.lastTime;this.lastTime=time;
   // A hidden/ineligible view, breakpoint-sized gap or invalid clock restarts
@@ -74,7 +75,7 @@ export class AdaptiveDetailController {
   const observed=Math.min(elapsed,1000);
   return immersive
    ?this.sampleImmersive(time,frameMs,observed,budget,floor,Math.max(floor,Math.min(1,focusScale)),holdRecovery)
-   :this.sampleDesktop(time,frameMs,observed,budget,shownSplats);
+   :this.sampleDesktop(time,frameMs,observed,budget,shownSplats,budgetSplats);
  }
  sampleImmersive(time,frameMs,observed,budget,floor,focusFloor,holdRecovery){
   const healthy=this.average<budget*1.02;
@@ -109,7 +110,7 @@ export class AdaptiveDetailController {
   if(next!==this.scale){const reduced=next<this.scale;this.scale=next;this.lastChange=time;this.slowMs=0;this.fastMs=0;if(reduced)this.settledSince=time;}
   return this.scale;
  }
- sampleDesktop(time,frameMs,observed,budget,shownSplats){
+ sampleDesktop(time,frameMs,observed,budget,shownSplats,budgetSplats){
   const trial=this.desktopTrial,rejected=this.rejectedDesktopTrial;
   const slow=this.average>budget*1.2,healthy=this.average<budget*1.05;
   const changed=!rejected||Math.abs(this.average-rejected.frameMs)>=Math.max(rejected.frameMs*.2,2)||
@@ -128,16 +129,21 @@ export class AdaptiveDetailController {
    // in, every window draws more than the last, and a cut graded then looks
    // useless however much it would save. Wait for a steady count.
    if(shownSplats!==undefined&&start!==undefined&&Math.abs(shownSplats-start)>Math.max(start*.05,1)){this.resetDesktopWindow();return this.scale;}
-   if(trial&&shownSplats!==undefined&&trial.shownSplats!==undefined&&shownSplats>trial.shownSplats*1.05){
+   // What a cut is measured against is the count drawn, where it is known,
+   // and otherwise the scale that asks for it.
+   const drawn=shownSplats??this.scale;
+   const removed=trial?(trial.drawn-drawn)/trial.drawn:0;
+   if(trial&&removed<-.05){
     // More is drawn than before the cut, so the scene grew underneath the
     // trial. Withdraw it without a verdict and try again from this count.
     this.cancelDesktopTrial();
     this.lastChange=time;
     this.settledSince=time;
    }else if(trial){
-    // A trial cut should buy at least 10% and 2 ms in delivered frame
-    // time. Wait for the reduced selection to settle before measuring it.
-    if(trial.frameMs-mean<Math.max(trial.frameMs*.1,2)){
+    // A cut of a quarter should buy at least 10% and 2 ms in delivered
+    // frame time, and a cut that removed less is asked for less.
+    const gained=trial.frameMs-mean;
+    if(gained<Math.max(trial.frameMs*Math.min(.1,.4*removed),2)){
      this.rejectedDesktopTrial=trial;
      this.desktopGain=undefined;
      this.cancelDesktopTrial();
@@ -145,18 +151,25 @@ export class AdaptiveDetailController {
      this.settledSince=time;
     }else{
      // An accepted cut measures what detail costs on this device: frame
-     // time gained per unit of scale given up.
-     this.desktopGain=(trial.frameMs-mean)/(trial.scale-this.scale);
+     // time gained for each splat no longer drawn.
+     this.desktopGain={perDrawn:gained/(trial.drawn-drawn),counted:shownSplats!==undefined};
      this.desktopTrial=undefined;
     }
    }else{
-    this.desktopTrial={scale:this.scale,frameMs:mean,shownSplats};
+    this.desktopTrial={scale:this.scale,frameMs:mean,shownSplats,drawn};
     this.rejectedDesktopTrial=undefined;
+    // A scene smaller than its budget, or still streaming toward it, draws
+    // less than the budget allows, and a cut that stays above what is drawn
+    // removes nothing. Cut from the drawn count instead. Selection always
+    // lands a little under its budget, which is not such a shortfall.
+    const filled=shownSplats!==undefined&&budgetSplats>0?shownSplats/budgetSplats:1;
+    const from=this.scale*(filled<.9?filled:1);
     // The first cut is a fixed step. Later cuts are sized from the measured
     // gain, so a device far from its target reaches a sustainable budget in
     // two decisions instead of spending most of a minute at a low frame rate.
-    const needed=this.desktopGain>0?(mean-budget*1.1)/this.desktopGain:0;
-    this.scale=Math.max(.25,Math.min(this.scale*.75,this.scale-needed));
+    const gain=this.desktopGain,known=gain&&gain.perDrawn>0&&gain.counted===(shownSplats!==undefined);
+    const needed=known?Math.min(1,Math.max(0,(mean-budget*1.1)/gain.perDrawn/drawn)):0;
+    this.scale=Math.max(.25,from*Math.min(.75,1-needed));
     this.lastChange=time;
     this.settledSince=time;
    }

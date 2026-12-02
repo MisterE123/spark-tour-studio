@@ -5,13 +5,15 @@ import type {TourRuntime} from './runtime';
 import {PerformanceSettingsSchema,ScenePerformanceSettingsSchema,scenePerformanceSettings,tourPerformanceSettings} from '../shared/performance.mjs';
 import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
 
-import {commonControls,radixControls,lodSelectionLabels,changeRadixPerformance,changeAutomaticDetail} from './performance-controls';
+import {removedSceneOverrideKeys,clearRemovedSceneOverrides} from '../shared/removed-performance-controls.mjs';
+import {commonControls,radixControls,changeRadixPerformance,changeAutomaticDetail} from './performance-controls';
+import type {ShownRadixKey} from './performance-controls';
 
 export function RadixPerformanceControls({value,onChange,lockedRadixKeys=[]}:{value:PerformanceSettings;onChange:(value:PerformanceSettings)=>void;lockedRadixKeys?:readonly (keyof RadixPerformanceSettings)[]}){
  const specific=radixPerformanceSettings(value);
  const publish=(next:PerformanceSettings)=>{const parsed=PerformanceSettingsSchema.safeParse(next);if(parsed.success)onChange(parsed.data);};
- const change=(patch:Partial<RadixPerformanceSettings>)=>publish(changeRadixPerformance(value,patch));
- const numeric=(keys:(keyof RadixPerformanceSettings)[])=>radixControls.filter(([key])=>keys.includes(key)).map(([key,label,min,max,step,help])=><label className="field" key={key}><span>{label}</span><input aria-label={label} title={help} type="number" disabled={lockedRadixKeys.includes(key)} min={min} max={max} step={step} value={specific[key] as number} onChange={event=>{if(!event.target.value)return;const n=Number(event.target.value);if(Number.isFinite(n)&&n>=min&&n<=max)change({[key]:n});}}/><small className="muted">{lockedRadixKeys.includes(key)?'Authored for this scene or viewpoint. ':''}{help}</small></label>);
+ const change=(patch:Partial<Pick<RadixPerformanceSettings,ShownRadixKey>>)=>publish(changeRadixPerformance(value,patch));
+ const numeric=(keys:ShownRadixKey[])=>radixControls.filter(([key])=>keys.includes(key)).map(([key,label,min,max,step,help])=><label className="field" key={key}><span>{label}</span><input aria-label={label} title={help} type="number" disabled={lockedRadixKeys.includes(key)} min={min} max={max} step={step} value={specific[key]} onChange={event=>{if(!event.target.value)return;const n=Number(event.target.value);if(Number.isFinite(n)&&n>=min&&n<=max)change({[key]:n});}}/><small className="muted">{lockedRadixKeys.includes(key)?'Authored for this scene or viewpoint. ':''}{help}</small></label>);
  const common=(keys:(keyof PerformanceSettings)[])=>commonControls.filter(([key])=>keys.includes(key)).map(([key,label,min,max,step,help])=><label className="field" key={key}><span>{label}</span><input aria-label={label} title={help} type="number" min={min} max={max} step={step} value={value[key] as number} onChange={event=>{if(!event.target.value)return;const n=Number(event.target.value);if(Number.isFinite(n)&&n>=min&&n<=max)publish({...value,[key]:n});}}/><small className="muted">{help}</small></label>);
  return <div className="performance-controls" data-renderer="radix">
   <InspectorSection title="Automatic adjustment" icon="tune" defaultOpen>
@@ -22,34 +24,8 @@ export function RadixPerformanceControls({value,onChange,lockedRadixKeys=[]}:{va
   <InspectorSection title="Resolution & color" icon="tune" defaultOpen>{common(['pixelRatio','maxSh'])}</InspectorSection>
   <InspectorSection title="Streamed detail" icon="tune" defaultOpen>
    <p className="muted">These controls apply to level-of-detail assets. A scene and splat background each receive this budget; the readout shows their totals. A single SOG file retains its full splat set.</p>
-   {numeric(['selectedSplatBudget','residentSplatBudget'])}
-   <label className="field">
-    <span>Detail priority</span>
-    <select aria-label="Detail priority" disabled={lockedRadixKeys.includes('lodSelection')} value={specific.lodSelection??''} onChange={event=>{
-     const choice=event.target.value as RadixPerformanceSettings['lodSelection']|'';
-     if(choice){change({lodSelection:choice});return;}
-     if(!value.radix)return;
-     const radix={...value.radix};
-     delete radix.lodSelection;
-     publish({...value,radix});
-    }}>
-     <option value="">Automatic</option>
-     <option value="view">{lodSelectionLabels.view}</option>
-     <option value="distance">{lodSelectionLabels.distance}</option>
-    </select>
-    <small className="muted">{lockedRadixKeys.includes('lodSelection')?'Authored for this scene or viewpoint. ':''}Automatic favors the camera view with automatic detail and uses distance with a fixed budget. In VR, camera view follows your head turns.</small>
-   </label>
-   <label className="field"><span>Detail budget behavior</span><select aria-label="Detail budget behavior" disabled={lockedRadixKeys.includes('lodBudgetMode')} value={specific.lodBudgetMode} onChange={event=>change({lodBudgetMode:event.target.value as RadixPerformanceSettings['lodBudgetMode']})}><option value="limit">Distance first · budget is a cap</option><option value="target">Fill budget · favor more detail</option></select><small className="muted">{lockedRadixKeys.includes('lodBudgetMode')?'Authored for this scene or viewpoint. ':''}Fill budget increases detail toward your selected limit. Source quality and available levels still apply.</small></label>
-   {numeric(['lodBaseDistance','lodMultiplier','lodRangeMin','lodRangeMax'])}
+   {numeric(['selectedSplatBudget','lodBaseDistance'])}
   </InspectorSection>
-  <InspectorSection title="Streaming behavior" icon="tune">{numeric(['lodBehindPenalty','lodUnderfill','lodUpdateDistance','lodUpdateAngle'])}</InspectorSection>
-  <InspectorSection title="Projection & sorting" icon="tune">
-   <label className="field"><span>Projection method</span><select aria-label="Projection method" value={specific.method} onChange={event=>change({method:event.target.value as RadixPerformanceSettings['method']})}><option value="ewa">EWA · standard Gaussian projection</option><option value="3dgut">3DGUT</option><option value="htgs">HTGS</option><option value="raygs">RayGS</option></select></label>
-   <label className="field"><span>Sorting</span><select aria-label="Sorting" value={specific.sortMode} onChange={event=>change({sortMode:event.target.value as RadixPerformanceSettings['sortMode']})}><option value="auto">Automatic · GPU when available</option><option value="gpu">GPU · WebGPU devices</option><option value="cpu">CPU worker</option><option value="xr-worker">VR · background sorting</option></select><small className="muted">{specific.sortMode==='xr-worker'?'In VR, each eye follows your head while a worker orders splats. New detail can take longer to appear. Outside VR, sorting stays automatic.':'WebGL2 fallback uses CPU sorting. The active renderer is shown above.'}</small></label>
-   <label className="field"><span>Sort precision</span><select aria-label="Sort precision" value={specific.sortBits} onChange={event=>change({sortBits:Number(event.target.value) as RadixPerformanceSettings['sortBits']})}><option value="16">16 bit</option><option value="24">24 bit</option><option value="32">32 bit</option></select></label>
-   {numeric(['autoSortDistance','autoSortAngle','sortGuard'])}
-  </InspectorSection>
-  <InspectorSection title="Splat visibility" icon="tune">{common(['minPixelRadius','maxPixelRadius','maxStdDev','minAlpha'])}{numeric(['minContribution','blurAmount','preBlurAmount'])}</InspectorSection>
   <InspectorSection title="VR rendering" icon="head_mounted_device">{common(['xrFoveation'])}{numeric(['xrResolutionScale'])}</InspectorSection>
  </div>;
 }
@@ -64,6 +40,7 @@ export function RadixPerformanceStats({runtime}:{runtime:TourRuntime|null}){
 }
 
 type SceneRadixSettings=NonNullable<ScenePerformanceSettings['radix']>;
+type ShownSceneKey=Extract<keyof SceneRadixSettings,ShownRadixKey>;
 /** Scene geometry policies inherit independently; device limits stay global. */
 export function SceneRadixPerformanceControls({project,scene,onChange}:{project:Project;scene:TourScene;onChange:(value:ScenePerformanceSettings|undefined)=>void}){
  return <RadixDetailPolicyControls defaults={tourPerformanceSettings(project.performance)} value={scene.performance} onChange={onChange} scope="scene"/>;
@@ -77,39 +54,21 @@ function RadixDetailPolicyControls({defaults,value,onChange,scope}:{defaults:Per
   const result=ScenePerformanceSettingsSchema.safeParse({radix:next});
   if(result.success)onChange(Object.keys(next).length?result.data:undefined);
  };
- const toggle=(key:keyof SceneRadixSettings,enabled:boolean)=>{
+ const toggle=(key:ShownSceneKey,enabled:boolean)=>{
   const next={...overrides};if(enabled)Object.assign(next,{[key]:specific[key]});else delete next[key];publish(next);
  };
- const change=(key:keyof SceneRadixSettings,value:number|string)=>{
-  const next={...overrides,[key]:value};
-  if(key==='lodRangeMin'&&Number(value)>specific.lodRangeMax)next.lodRangeMax=Number(value);
-  if(key==='lodRangeMax'&&Number(value)<specific.lodRangeMin)next.lodRangeMin=Number(value);
-  publish(next);
- };
- const numeric=(keys:(keyof SceneRadixSettings)[])=>radixControls.filter(([key])=>keys.includes(key as keyof SceneRadixSettings)).map(([key,label,min,max,step,help])=>{
-  const sceneKey=key as keyof SceneRadixSettings,enabled=overrides[sceneKey]!==undefined;
-  return <div key={key} className="scene-performance-field"><label className="check"><input type="checkbox" aria-label={`Override ${label} for this ${scope}`} checked={enabled} onChange={event=>toggle(sceneKey,event.target.checked)}/>{label}</label><label className="field"><span className="muted">{enabled?`${labelScope} override`:inherited}</span><input aria-label={`${labelScope} ${label}`} type="number" disabled={!enabled} title={help} min={min} max={max} step={step} value={specific[key] as number} onChange={event=>{if(!event.target.value)return;const value=Number(event.target.value);if(Number.isFinite(value)&&value>=min&&value<=max)change(sceneKey,value);}}/><small className="muted">{help}</small></label></div>;
+ // Spreading the stored overrides keeps those for settings that are no longer
+ // shown. Only the button below removes them.
+ const change=(key:ShownSceneKey,value:number)=>publish({...overrides,[key]:value});
+ const numeric=(keys:ShownSceneKey[])=>radixControls.filter(([key])=>keys.includes(key as ShownSceneKey)).map(([key,label,min,max,step,help])=>{
+  const sceneKey=key as ShownSceneKey,enabled=overrides[sceneKey]!==undefined;
+  return <div key={key} className="scene-performance-field"><label className="check"><input type="checkbox" aria-label={`Override ${label} for this ${scope}`} checked={enabled} onChange={event=>toggle(sceneKey,event.target.checked)}/>{label}</label><label className="field"><span className="muted">{enabled?`${labelScope} override`:inherited}</span><input aria-label={`${labelScope} ${label}`} type="number" disabled={!enabled} title={help} min={min} max={max} step={step} value={specific[key]} onChange={event=>{if(!event.target.value)return;const value=Number(event.target.value);if(Number.isFinite(value)&&value>=min&&value<=max)change(sceneKey,value);}}/><small className="muted">{help}</small></label></div>;
  });
- const budgetOverride=overrides.lodBudgetMode!==undefined;
- const inheritedSelection=radixPerformanceSettings(defaults).lodSelection;
+ const hidden=removedSceneOverrideKeys(value).length;
  return <InspectorSection title={`${labelScope} detail & distances`} icon="tune">
-  <p className="muted">{scope==='scene'?'Uses the tour’s performance defaults unless you override a control here. Set longer detail distances for aerial scenes and shorter distances for rooms.':'Uses the scene’s effective defaults unless you override a control here. These adjustments apply while this viewpoint is selected.'} Device memory budgets and resolution remain in Performance settings.</p>
+  <p className="muted">{scope==='scene'?'Uses the tour’s detail distance unless you override it here. Use a longer distance for aerial scenes and a shorter one for rooms.':'Uses the scene’s detail distance unless you override it here. The override applies while this viewpoint is selected.'} The detail budget and resolution remain in Performance settings.</p>
   <button disabled={!Object.keys(overrides).length} onClick={()=>onChange(undefined)}>{scope==='scene'?'Use tour defaults for this scene':'Use scene defaults for this viewpoint'}</button>
-  {numeric(['lodBaseDistance','lodMultiplier','lodRangeMin','lodRangeMax'])}
-  <label className="field">
-   <span>Detail priority</span>
-   <select aria-label={`${labelScope} detail priority`} value={overrides.lodSelection??''} onChange={event=>{
-    const choice=event.target.value as SceneRadixSettings['lodSelection']|'';
-    if(choice)change('lodSelection',choice);
-    else toggle('lodSelection',false);
-   }}>
-    <option value="">{inherited} · {inheritedSelection?lodSelectionLabels[inheritedSelection]:'Automatic'}</option>
-    <option value="view">{lodSelectionLabels.view}</option>
-    <option value="distance">{lodSelectionLabels.distance}</option>
-   </select>
-  </label>
-  <label className="check"><input type="checkbox" aria-label={`Override detail budget behavior for this ${scope}`} checked={budgetOverride} onChange={event=>toggle('lodBudgetMode',event.target.checked)}/>Detail budget behavior</label>
-  <label className="field"><span className="muted">{budgetOverride?`${labelScope} override`:inherited}</span><select aria-label={`${labelScope} detail budget behavior`} disabled={!budgetOverride} value={specific.lodBudgetMode} onChange={event=>change('lodBudgetMode',event.target.value)}><option value="limit">Distance first · budget is a cap</option><option value="target">Fill budget · favor more detail</option></select></label>
-  <details><summary>Streaming & sorting distances</summary>{numeric(['lodBehindPenalty','lodUnderfill','lodUpdateDistance','lodUpdateAngle','autoSortDistance','autoSortAngle'])}</details>
+  {numeric(['lodBaseDistance'])}
+  {hidden>0&&<><p className="muted">{hidden===1?`1 override of a setting that is no longer shown still applies to this ${scope}.`:`${hidden} overrides of settings that are no longer shown still apply to this ${scope}.`}</p><button onClick={()=>publish(clearRemovedSceneOverrides(value)?.radix??{})}>{`Clear hidden ${scope} overrides`}</button></>}
  </InspectorSection>;
 }

@@ -3,6 +3,7 @@ import type {TourRuntime} from './runtime';
 import {defaultPerformance} from '../shared/performance.mjs';
 import {radixPerformanceSettings} from '../shared/radix-performance.mjs';
 import {applyVisitorPerformance,applyVisitorPreset,changeAutomaticDetail,changeRadixPerformance,commonControls,lockedVisitorRadixKeys,radixControls,selectedVisitorPreset} from './performance-controls';
+import type {ShownRadixKey} from './performance-controls';
 import {liveDetailLabel,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 
 export interface WristSettingControl {
@@ -61,27 +62,21 @@ function choiceControl<T>(id:string,label:string,value:T,choices:readonly (reado
  };
 }
 
-type RadixKey=keyof RadixPerformanceSettings;
-
 export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
  const library=runtime.project?.performance??defaultPerformance();
  const current=runtime.performanceSettings;
  const radix=radixPerformanceSettings(current);
  const locked=lockedVisitorRadixKeys(runtime);
  const apply=(settings:PerformanceSettings)=>applyVisitorPerformance(runtime,settings);
- const writeRadix=(patch:Partial<RadixPerformanceSettings>)=>apply(changeRadixPerformance(runtime.performanceSettings,patch));
+ const writeRadix=(patch:Partial<Pick<RadixPerformanceSettings,ShownRadixKey>>)=>apply(changeRadixPerformance(runtime.performanceSettings,patch));
  const common=(key:keyof PerformanceSettings,label:string,detail?:string)=>{
   const [, ,min,max,step]=commonControls.find(([name])=>name===key)!;
   return numericControl(key,label,Number(current[key]),min,max,step,value=>apply({...runtime.performanceSettings,[key]:value}),detail);
  };
- const number=(key:RadixKey,label:string,detail?:string)=>{
+ const number=(key:ShownRadixKey,label:string,detail?:string)=>{
   const [, ,min,max,step]=radixControls.find(([name])=>name===key)!;
   const disabled=locked.includes(key);
-  return numericControl(key,label,Number(radix[key]),min,max,step,value=>writeRadix({[key]:value}),disabled?'Set by this scene or view':detail,disabled);
- };
- const choice=<Key extends RadixKey>(key:Key,label:string,choices:readonly (readonly [RadixPerformanceSettings[Key],string])[])=>{
-  const disabled=locked.includes(key);
-  return choiceControl(key,label,radix[key],choices,value=>writeRadix({[key]:value}),disabled?'Set by this scene or view':undefined,disabled);
+  return numericControl(key,label,radix[key],min,max,step,value=>writeRadix({[key]:value}),disabled?'Set by this scene or view':detail,disabled);
  };
  const toggle=(key:VisitorViewSetting,label:string,on:string,off:string):WristSettingControl=>({
   id:key,label,value:runtime[key]?on:off,activate:()=>setVisitorViewSetting(runtime,key,!runtime[key])
@@ -111,34 +106,10 @@ export function getWristSettingsPages(runtime:TourRuntime):WristSettingsPage[] {
    common('xrFoveation','XR compositor foveation'),number('xrResolutionScale','XR resolution scale','Applies when VR restarts'),
    common('maxSh','Color detail (SH degree)'),common('pixelRatio','Desktop resolution cap')
   ]},
-  {id:'budget',title:'Detail budgets',controls:[
-   number('selectedSplatBudget','Selected splats per asset'),number('residentSplatBudget','Resident splats per asset'),
-   choice('lodSelection','Detail priority',[[undefined,'Automatic'],['view','Camera view'],['distance','Distance']]),
-   choice('lodBudgetMode','Budget behavior',[['limit','Distance first'],['target','Fill budget']])
-  ]},
-  {id:'distance',title:'Detail distances',controls:[
-   number('lodBaseDistance','Detail distance','Meters'),number('lodMultiplier','Level distance multiplier'),
-   number('lodRangeMin','Finest allowed level'),number('lodRangeMax','Coarsest allowed level')
-  ]},
-  {id:'streaming',title:'Streaming behavior',controls:[
-   number('lodBehindPenalty','Behind-view distance factor'),number('lodUnderfill','Loading fallback levels'),
-   number('lodUpdateDistance','Detail update distance','Meters'),number('lodUpdateAngle','Detail update angle','Degrees')
-  ]},
-  {id:'projection',title:'Projection & sorting',controls:[
-   choice('method','Projection method',[['ewa','EWA'],['3dgut','3DGUT'],['htgs','HTGS'],['raygs','RayGS']]),
-   choice('sortMode','Sorting',[['auto','Automatic'],['gpu','GPU'],['cpu','CPU worker'],['xr-worker','VR background']]),
-   choice('sortBits','Sort precision',[[16,'16 bit'],[24,'24 bit'],[32,'32 bit']]),
-   number('sortGuard','CPU sort view margin')
-  ]},
-  {id:'sort-thresholds',title:'Sort thresholds',controls:[
-   number('autoSortDistance','Sort movement threshold','Meters'),number('autoSortAngle','Sort turning threshold','Degrees')
-  ]},
-  {id:'visibility',title:'Splat visibility',controls:[
-   common('minPixelRadius','Minimum splat radius','Pixels'),common('maxPixelRadius','Maximum splat radius','Pixels'),
-   common('maxStdDev','Gaussian extent'),common('minAlpha','Opacity cutoff')
-  ]},
-  {id:'filtering',title:'Splat filtering',controls:[
-   number('minContribution','Minimum visible contribution'),number('blurAmount','Antialiasing blur'),number('preBlurAmount','Additional pre-blur')
+  // Budget and distance share a page. A page for one control would cost a
+  // wrist-menu step for nothing.
+  {id:'budget',title:'Detail budget & distance',controls:[
+   number('selectedSplatBudget','Detail budget','Splats per asset'),number('lodBaseDistance','Detail distance','Meters')
   ]}
  ];
 }

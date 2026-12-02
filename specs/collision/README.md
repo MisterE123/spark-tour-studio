@@ -52,9 +52,23 @@ from some places and not others.
 
 ## Measured
 
-See `repros/voxel-spike/README.md`. North Graveyard at 5 cm: 31 s from start
-to file for 12.5 million selected Gaussians, of which 9.5 s is reading the SOG
-files.
+Spike: `repros/voxel-spike/README.md`. The Studio's own generator worker, run
+through the lab page (`node scripts/build-voxel-lab.mjs`) on a desktop GPU on
+December 2, 2026, with each scene's authored area and automatic detail:
+
+| Scene | Level 0 | Selected | Voxel | Read | Voxel step | Total | File |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| North Graveyard, 37 m | 15.0 M | 12.5 M | 5 cm | 7.5 s | 18.8 s | 26.3 s | 688 kB |
+| Hungars Aerial, 188 m | 14.0 M | 10.7 M | 20 cm | 10.5 s | 20.3 s | 30.8 s | 5.9 MB |
+
+The aerial scene at 10 cm produced 27.6 MB in 71 s, which is why automatic
+detail keeps the grid within about 1,500 voxels across. Reading only the
+leaves that meet the area cut the aerial read from 28 s to 10.5 s.
+
+The runtime core on the North Graveyard file: 23 of 23 random routes found
+(median 7 ms, worst 61 ms; an unreachable target costs about 100 ms), each
+walked to its end by the walker; 6,000 free-fly moves at 8 m/s never entered
+geometry.
 
 ## Stages
 
@@ -66,7 +80,5 @@ files.
 
 ## Speed work still open
 
-- Read only the SOG leaves whose bounds meet the authored area. Reading is a
-  third of the time and scales with the whole scene, not the area.
-- Voxelization of a large area is the largest step. Its cost follows the
-  number of selected Gaussians.
+- Voxelization is the largest step. Its cost follows the number of selected
+  Gaussians.

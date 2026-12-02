@@ -66,7 +66,7 @@ test('a ramp is walked up, and one too steep is not',()=>{
 test('a wall stops the walker a radius away, without lifting it, and it slides along',()=>{
  const collision=hall().box(4,FLOOR,0,4.05,3,4).build(),walker=standing(collision,2,1);
  let highest=0;walk(walker,3,{moveX:2},w=>{highest=Math.max(highest,w.position.y);});
- near(walker.position.x,4-.2,.002,'a radius from the wall');near(walker.velocity.x,0,.35,'no speed into the wall');
+ near(walker.position.x,4-.2,.002,'a radius from the wall');near(walker.velocity.x,0,.01,'no speed into the wall');
  // upstream's ground probe counts the rim ray that starts in the wall as ground and lifts the capsule 5 cm here
  near(highest,FLOOR,.002,'touching a wall does not lift the walker');assert.equal(walker.grounded,true);
  walk(walker,1.5,{moveX:2,moveZ:1});

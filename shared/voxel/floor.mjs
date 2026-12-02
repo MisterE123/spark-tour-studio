@@ -756,6 +756,11 @@ class Heap {
  * 20000. This bounds the time a click at an unreachable spot can take.
  * @property {number} [snap] How far, horizontally, an end of the path may be moved to reach a
  * place where a visitor can stand. Default 2.5 capsule radii.
+ * @property {number} [weight] How strongly the search prefers places nearer the destination, 1
+ * or more. At 1 (the default) the path found is a shortest one. Above 1 the search heads for
+ * the destination and widens only where something is in the way, which reaches a far place
+ * with a fraction of the work; the path may then be longer than the shortest by up to this
+ * factor, before the straightening that follows takes most of that back.
  */
 
 /**
@@ -784,6 +789,7 @@ export function findPath(collision, from, to, options = {}) {
     const k = Math.max(1, Math.round(numberOr(options.cell, capsule.radius * 0.5, false) / res));
     const maxNodes = options.maxNodes === Infinity ? Infinity : numberOr(options.maxNodes, 20000, true);
     const snap = numberOr(options.snap, capsule.radius * 2.5, true);
+    const weight = Math.max(1, numberOr(options.weight, 1, false));
     const lattice = new Lattice(collision, capsule, k, stepVoxels);
     const size = res * k;
 
@@ -796,11 +802,12 @@ export function findPath(collision, from, to, options = {}) {
     const startKey = lattice.key(start.ci, start.cj, start.fy);
     const goalKey = lattice.key(goal.ci, goal.cj, goal.fy);
     // Octile distance: the length of the shortest run of straight and diagonal moves, which
-    // never overestimates, so the first path to reach the goal is a shortest one.
+    // never overestimates, so with a weight of 1 the first path to reach the goal is a shortest
+    // one. A larger weight trades that for a search that goes straight at the goal.
     const estimate = (/** @type {number} */ ci, /** @type {number} */ cj) => {
         const di = Math.abs(ci - goal.ci);
         const dj = Math.abs(cj - goal.cj);
-        return size * (Math.max(di, dj) + (Math.SQRT2 - 1) * Math.min(di, dj));
+        return weight * size * (Math.max(di, dj) + (Math.SQRT2 - 1) * Math.min(di, dj));
     };
 
     /** @type {Map<number, {ci: number, cj: number, fy: number, cost: number, parent: number, done: boolean}>} */

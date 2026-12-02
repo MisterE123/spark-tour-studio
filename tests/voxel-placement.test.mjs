@@ -1,7 +1,9 @@
 // Placing a visitor, the teleport arc, and the surface shown to an author.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nearestStandable} from '../shared/voxel/placement.mjs';
+import {nearestStandable,findRoute,clickRoute} from '../shared/voxel/placement.mjs';
+import {findPath} from '../shared/voxel/floor.mjs';
+import {VoxelWalker} from '../shared/voxel/walker.mjs';
 import {traceTeleportArc,walkTeleportArc,flyTeleportArc,TELEPORT_ARC,TELEPORT_ARC_POINTS} from '../shared/voxel/teleport-arc.mjs';
 import {voxelSurface,voxelSurfaceSteps} from '../shared/voxel/surface.mjs';
 import {standable} from '../shared/voxel/floor.mjs';
@@ -29,6 +31,56 @@ test('a visitor is put on the floor under a point, or at the nearest place to st
  assert.equal(nearestStandable(c,{x:2.5,y:1.7,z:4},undefined,{accept:()=>false}),null);
  // every answer is a place where the walker can stand
  const rnd=random(9);for(let i=0;i<300;i++){const p={x:rnd()*12-1,y:rnd()*4,z:rnd()*10-1},feet=nearestStandable(c,p);if(feet)assert.deepEqual(standable(c,feet.x,feet.y,feet.z),feet,`point ${i}`);}
+});
+
+const length=path=>path.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-path[i].x,p.z-path[i].z),0);
+/** Walk a path the way the app does: head for the next point, slow down at the end. */
+function follow(collision,path,options){
+ const walker=new VoxelWalker(collision,options);walker.teleport(path[0].x,path[0].y,path[0].z);
+ let next=1,frames=0;const limit=Math.ceil((length(path)/2*1.5+3)*60);
+ for(;next<path.length&&frames<limit;frames++){
+  const dx=path[next].x-walker.position.x,dz=path[next].z-walker.position.z,distance=Math.hypot(dx,dz);
+  if(distance<.15){next++;continue;}
+  const speed=Math.min(2,distance*8);walker.update(1/60,{moveX:dx/distance*speed,moveZ:dz/distance*speed});
+ }
+ return {walker,arrived:next===path.length};
+}
+
+test('a click walks to the spot under the pointer, around what is in the way, or nowhere',()=>{
+ // a waist-high wall across the room with a gap at its far end, a table, and a closed room in the corner
+ const c=hall(12,4,10).box(6,FLOOR,0,6.2,1,8).box(2,FLOOR,2,2.3,.9,2.3).box(9,FLOOR,0,9.2,3,3).box(9,FLOOR,3,12,3,3.2).build();
+ const capsule={height:1.8,radius:.2,hover:.3},feet={x:3,y:FLOOR,z:5},eye={x:3,y:1.9,z:5},toward=(x,y,z)=>({x:x-eye.x,y:y-eye.y,z:z-eye.z});
+ // open floor: straight there
+ const open=clickRoute(c,eye,toward(4.5,FLOOR,7),feet,capsule);assert.ok(open.path);near(open.point.x,4.5,.06,'the spot clicked');near(open.point.y,FLOOR,1e-12,'on the floor');
+ assert.equal(open.path.length,2,'one straight leg');near(open.path.at(-1).x,open.point.x,1e-9,'the route ends at the spot');
+ // behind the wall: through the doorway, never through the wall
+ const behind=clickRoute(c,eye,toward(10,FLOOR,5),feet,capsule);
+ assert.ok(behind.path,'a route around the wall');near(behind.point.x,10,.06,'the spot behind the wall, seen over it');assert.ok(length(behind.path)>9,'by the gap: '+length(behind.path).toFixed(1)+' m');
+ for(const p of behind.path)assert.ok(p.x<5.8||p.x>6.4||p.z>8.2,'no point inside the wall');
+ const walked=follow(c,behind.path,capsule);assert.equal(walked.arrived,true,'the walker follows it');near(walked.walker.position.x,behind.point.x,.2,'to the spot');assert.equal(walked.walker.held,false);
+ // the face of the wall: the floor at its foot
+ const face=clickRoute(c,eye,toward(6,.7,5),feet,capsule);assert.ok(face.path);near(face.point.y,FLOOR,1e-12,'the floor');assert.ok(face.point.x<5.8&&face.point.x>5.5,'in front of the wall');
+ // the small table: the floor beside it
+ const table=clickRoute(c,eye,toward(2.15,.9,2.15),feet,capsule);assert.ok(table.path,'a route to beside the table');near(table.path.at(-1).y,FLOOR,1e-12,'ending on the floor');assert.ok(Math.hypot(table.path.at(-1).x-2.15,table.path.at(-1).z-2.15)<.8);
+ // inside the closed room: a place to stand, and no way to walk there
+ const sealed=clickRoute(c,{x:10.5,y:3.5,z:1.5},{x:0,y:-1,z:0},feet,capsule);assert.equal(sealed.path,null);assert.ok(sealed.point);near(sealed.point.x,10.5,1e-9,'the spot is still reported, to mark it');near(sealed.point.y,FLOOR,1e-12,'on its floor');
+ // the sky, and no direction at all
+ assert.deepEqual(clickRoute(c,eye,{x:0,y:1,z:0},feet,capsule),{point:null,path:null});assert.deepEqual(clickRoute(c,eye,{x:0,y:0,z:0},feet,capsule),{point:null,path:null});
+});
+
+test('a route is found near at its shortest and far at a bounded cost',()=>{
+ const rnd=random(7),big=voxelScene({size:[60,3,60]}).box(0,0,0,60,FLOOR,60);
+ for(let i=0;i<300;i++){const x=2+rnd()*56,z=2+rnd()*56;big.box(x,FLOOR,z,x+.4+rnd(),2.5,z+.4+rnd());}
+ // a closed room
+ big.box(40,FLOOR,40,46,2.5,40.2).box(40,FLOOR,46,46.2,2.5,46.2).box(40,FLOOR,40,40.2,2.5,46).box(46,FLOOR,40,46.2,2.5,46.2).carve(42,FLOOR,42,44,2.5,44);
+ const c=big.build(),capsule={height:1.8,radius:.2,hover:.3},start={x:3,y:FLOOR,z:3};
+ const near8=findRoute(c,start,{x:9,y:FLOOR,z:7},capsule),shortest=findPath(c,start,{x:9,y:FLOOR,z:7},{capsule,maxNodes:Infinity});
+ assert.ok(near8);near(length(near8),length(shortest),1e-9,'a near route is a shortest one');
+ const far=findRoute(c,start,{x:57,y:FLOOR,z:57},capsule),best=findPath(c,start,{x:57,y:FLOOR,z:57},{capsule,maxNodes:Infinity});
+ assert.ok(far,'76 m across a furnished hall');assert.ok(length(far)<length(best)*1.15,`not much longer than the shortest: ${length(far).toFixed(1)} against ${length(best).toFixed(1)} m`);
+ assert.equal(follow(c,far,capsule).arrived,true,'and the walker follows it');
+ let slowest=0;for(let i=0;i<3;i++){const started=performance.now();assert.equal(findRoute(c,start,{x:43,y:FLOOR,z:43},capsule),null,'the closed room');slowest=Math.max(slowest,performance.now()-started);}
+ assert.ok(slowest<400,'a click with no route is answered quickly: '+slowest.toFixed(0)+' ms');
 });
 
 test('the teleport arc reaches about 10 m of level ground and scales with the visitor',()=>{

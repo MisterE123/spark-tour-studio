@@ -1,8 +1,10 @@
 // Where to put a visitor who enters walking, or who is sent to a place that
 // is only roughly known: the nearest spot to stand, looking outward from the
-// point asked for. Coordinates are the voxel file's frame: metres, Y up.
+// point asked for. And where a click sends a walking visitor: the route to
+// the spot under the pointer. Coordinates are the voxel file's frame: metres,
+// Y up.
 
-import { standable } from './floor.mjs';
+import { standable, teleportTarget, findPath } from './floor.mjs';
 
 /** @typedef {import('./collision.mjs').VoxelCollision} VoxelCollision */
 /** @typedef {import('./floor.mjs').Capsule} Capsule */
@@ -59,4 +61,68 @@ export function nearestStandable(collision, point, capsule, options = {}) {
         }
     }
     return null;
+}
+
+/**
+ * The two searches a click may cost. The first finds a shortest path and gives up early; it
+ * settles a click within about 25 m in a furnished room. The second heads for the destination
+ * and reaches further with the same work, on a path a little less direct. Together they bound
+ * what a click on a spot with no route costs: about 8000 places, which is 50 ms on a desktop.
+ */
+const ROUTE_SEARCHES = [
+    { maxNodes: 3000, weight: 1 },
+    { maxNodes: 5000, weight: 3 }
+];
+
+/**
+ * A walkable path between two points within the time a click may take: `findPath`, first for a
+ * shortest path and then, if that search ran out, for any path found by heading for the goal.
+ *
+ * @param {VoxelCollision} collision - The scene's collision.
+ * @param {Point} from - Where the visitor's feet are.
+ * @param {Point} to - Where they should go; may be rough, as for findPath.
+ * @param {Capsule} [capsule] - The walking capsule. Its hover is the step height of the path.
+ * @returns {Point[] | null} Feet positions from `from` to the destination, or null with no route found.
+ */
+export function findRoute(collision, from, to, capsule) {
+    for (const search of ROUTE_SEARCHES) {
+        const path = findPath(collision, from, to, { capsule, ...search });
+        if (path) return path;
+    }
+    return null;
+}
+
+/**
+ * @typedef {object} ClickRoute
+ * @property {Point | null} point Where the click landed: the place to stand that it means, or the
+ * surface under the pointer where there is none; null if the pointer is on nothing.
+ * @property {Point[] | null} path The route there from the visitor's feet, or null: nothing under
+ * the pointer, nowhere to stand there, or no way to walk to it.
+ */
+
+/**
+ * Where a click in the view sends a walking visitor.
+ *
+ * The ray from the pointer stops at the first surface. What it means is decided as for a
+ * teleport (`teleportTarget`): ground is the spot itself, moved clear of a wall beside it, and
+ * the base of a wall is the floor at its foot. A surface that is neither, such as a table top
+ * too small to stand on, is handed to the path search as it is, which looks for floor beside it.
+ * The route then has to exist: unlike a teleport, a click never crosses a gap or a wall.
+ *
+ * @param {VoxelCollision} collision - The scene's collision.
+ * @param {Point} origin - Start of the pointer's ray: the camera.
+ * @param {Point} direction - Its direction; any length.
+ * @param {Point} feet - Where the visitor's feet are.
+ * @param {Capsule} [capsule] - The walking capsule.
+ * @param {number} [reach] - How far the ray reaches, in metres. Default 100.
+ * @returns {ClickRoute} The spot and the route to it.
+ */
+export function clickRoute(collision, origin, direction, feet, capsule, reach = 100) {
+    const length = Math.hypot(direction.x, direction.y, direction.z);
+    if (!(length > 0)) return { point: null, path: null };
+    const hit = collision.queryRay(origin.x, origin.y, origin.z, direction.x / length, direction.y / length, direction.z / length, reach);
+    if (!hit) return { point: null, path: null };
+    const place = teleportTarget(collision, origin, direction, reach, capsule);
+    const point = place.valid ? { x: place.x, y: place.y, z: place.z } : { x: hit.x, y: hit.y, z: hit.z };
+    return { point, path: findRoute(collision, feet, point, capsule) };
 }

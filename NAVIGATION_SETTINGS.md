@@ -29,11 +29,11 @@ The legacy `bubbles.distanceFade` strength field remains supported without chang
 
 | Field | Default | Meaning |
 |---|---:|---|
-| `navigation.baseSpeed` | 2 | Global Walk/Drone speed in tour meters per second; editor presets are Slow 1, Normal 2, Brisk 4, Fast 8, or a custom 0.1–100 value. |
+| `navigation.baseSpeed` | 2 | Global Walk/Free fly speed in tour meters per second; editor presets are Slow 1, Normal 2, Brisk 4, Fast 8, or a custom 0.1–100 value. |
 | `navigation.walkHeight` | 1.7 | Default desktop/mobile walking eye height, 1–2.4 meters. VR uses tracked headset height. |
-| `navigation.walkStepHeight` | 0.3 | The tallest step or kerb a visitor walks over, 0.1–0.5 meters. A value outside that range saved by an earlier version is brought into it. |
+| `navigation.walkStepHeight` | 0.3 | Default automatic step height, 0.1 to 0.5 meters. |
 | `scenes[].walkHeight` | Inherited | Optional scene walking eye-height override. |
-| `scenes[].walkStepHeight` | Inherited | Optional scene step-height override; 0 remains an explicit no-stepping choice. |
+| `scenes[].walkStepHeight` | Inherited | Optional scene step-height override, 0.1-0.5 meters. |
 | `scenes[].speedMultiplier` | 1 | Authored scene speed factor, 0.05–20. |
 | Visitor speed choice | 1 | Browser/VR session preference; exported viewer offers 0.25–4×. It does not overwrite authored settings. |
 | `scenes[].vrScale` | 1 | Scene VR world-size factor, 0.01–100. |
@@ -41,9 +41,11 @@ The legacy `bubbles.distanceFade` strength field remains supported without chang
 
 Movement speed = base speed × scene factor × visitor choice. It affects walking, flight, click-to-walk and mouse panning; authored Orbit/Slider animation speed is independent.
 
-Walking height and step height are authored meters, so they use overrides rather than scale multipliers. In Scene → Navigation & starts, check **Use tour walking height** or **Use tour step height** to restore inheritance; editing the visible value creates an override. Existing explicit scene values are preserved. Paged collision generation captures the effective step height for its walking tiles; changing an inherited default during generation prevents stale tiles being applied. Scene overrides remain independent of subsequent tour-default changes.
+Walking height and step height use tour defaults unless the scene overrides them. In **Scene → Navigation & starts**, check **Use tour walking height** or **Use tour step height** to restore inheritance. Editing the value creates an override. The viewer clamps stored step heights outside the supported range. The current step height is used for automatic stepping and to connect standable floor cells for click-to-walk; changing it does not require regenerating collision. Raising it does not give a higher jump.
 
-Effective VR size = scene VR scale × selected viewpoint VR scale. 2× makes the world feel twice as large: tracked headset/controller translation and eye separation occupy half as many tour units. Geometry, splat alignment, collision meshes, authored poses and desktop viewing retain their original scale. Physics and movement speeds remain in authored tour meters. Scale changes preserve the current head position; selecting an entry viewpoint then places its rig at that authored destination. UI panels and controller targets retain their physical reading size. Session exit restores desktop rig scale. Scene links preserve the renderer, canvas and XR session.
+Effective VR size = scene VR scale × selected viewpoint VR scale. 2× makes the world feel twice as large: tracked headset/controller translation and eye separation occupy half as many tour units. Geometry, splat alignment, voxel collision, authored poses and desktop viewing retain their original scale. Physics and movement speeds remain in authored tour meters. Scale changes preserve the current head position; selecting an entry viewpoint then places its rig at that authored destination. UI panels and controller targets retain their physical reading size. Session exit restores desktop rig scale. Scene links preserve the renderer, canvas and XR session.
+
+Walk needs a loaded voxel collider and a nearby floor with enough room to stand. See [navigation controls](README.md#navigation) for click-to-walk, collision in Free fly and VR teleport.
 
 ## Extended descriptions
 

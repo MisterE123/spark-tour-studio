@@ -252,11 +252,14 @@ export async function analyze(backend, anchor, { compactPrep = false } = {}) {
   };
 }
 
-function makeImageTarget(width, height) {
+// An sRGB target blends in linear light and encodes on write, like Studio's
+// intermediate XR path. THREE.NoColorSpace blends the splats' display-encoded
+// colours directly, like a direct draw into the XR projection texture.
+function makeImageTarget(width, height, colorSpace = THREE.SRGBColorSpace) {
   return new THREE.RenderTarget(width, height, {
     format: THREE.RGBAFormat,
     type: THREE.UnsignedByteType,
-    colorSpace: THREE.SRGBColorSpace,
+    colorSpace,
   });
 }
 
@@ -300,22 +303,22 @@ function imageRegion(raw, targetWidth, x, width, height) {
 
 // Render the stock stereo path into side-by-side native eye viewports. Keep
 // the recorded head as the shared origin for sorting and spherical harmonics.
-function stereoTarget(anchor) {
+function stereoTarget(anchor, colorSpace) {
   const camera = createAnchorCamera(anchor);
   const [left, right] = camera.cameras;
   const { z: width, w: height } = left.viewport;
   left.viewport.set(0, 0, width, height);
   right.viewport.set(width, 0, width, height);
-  return {camera,width,height,target:makeImageTarget(width * 2, height)};
+  return {camera,width,height,target:makeImageTarget(width * 2, height, colorSpace)};
 }
 
-export async function captureAnchorImages(backend, anchor) {
+export async function captureAnchorImages(backend, anchor, colorSpace) {
   const {renderer,node} = backend;
   if (renderer.xr.isPresenting)
     throw Error("Fixed-pose capture needs a non-XR render target");
   if (node.view.order?.collection !== node.collection || !node.view.order.visible)
     throw Error("Image capture needs the active collection's applied sort");
-  const {camera,width,height,target} = stereoTarget(anchor);
+  const {camera,width,height,target} = stereoTarget(anchor, colorSpace);
   const previousTarget = renderer.getRenderTarget();
   const previousVisible = node.visible;
   node.visible = true;

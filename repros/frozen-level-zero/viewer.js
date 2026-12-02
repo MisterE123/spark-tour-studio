@@ -5,7 +5,7 @@ import { compactInputs, digest } from "./compact.js";
 
 const query = new URL(location.href).searchParams;
 const name = query.get("scene") || "north";
-if (!["north", "aerial", "roman"].includes(name)) throw Error("Unknown benchmark scene");
+if (!/^[a-z0-9-]+$/.test(name)) throw Error("Unknown benchmark scene");
 const anchor = await fetch("./" + name + "/anchor.json").then((r) => r.json());
 const text = document.querySelector("#status"),
   button = document.querySelector("button");
@@ -25,6 +25,7 @@ function fail(err) {
   state.phase = "failed";
   state.errors.push(String(err?.message || err));
   info(state.errors.at(-1));
+  queueMicrotask(() => { try { report(); } catch {} });
 }
 addEventListener("unhandledrejection", (e) => fail(e.reason));
 const settings = { ...anchor.params, sortMode: "cpu" };
@@ -45,7 +46,24 @@ scene.add(node);
 renderer.xr.enabled = true;
 renderer.xr.cameraAutoUpdate = false;
 renderer.xr.setReferenceSpaceType("local-floor");
-renderer.xr.setFramebufferScaleFactor(1);
+renderer.xr.setFramebufferScaleFactor(Number(query.get("fb") ?? 1));
+// ?xrformat=rgba8unorm-srgb asks for an sRGB XR projection texture, so a direct
+// draw blends in linear light (as Studio's intermediate target does) and the GPU
+// encodes on write.
+const xrFormat = query.get("xrformat");
+if (xrFormat) {
+  const getBinding = renderer.xr.getWebGPUBinding.bind(renderer.xr), wrapped = new WeakSet();
+  renderer.xr.getWebGPUBinding = () => {
+    const binding = getBinding();
+    if (binding && !wrapped.has(binding)) {
+      const create = binding.createProjectionLayer.bind(binding);
+      binding.createProjectionLayer = (init) => create({ ...init, colorFormat: xrFormat });
+      binding.getPreferredColorFormat = () => xrFormat;
+      wrapped.add(binding);
+    }
+    return binding;
+  };
+}
 renderer.setClearColor(0x16212b);
 const deviceLimits = renderer.backend.device.limits;
 state.device = {storageBindingBytes: deviceLimits.maxStorageBufferBindingSize, bufferBytes: deviceLimits.maxBufferSize};
@@ -82,6 +100,56 @@ const expected = expectedLeaves + (anchor.environmentCount ?? 0);
 let activeCount = expected;
 const sweep = query.get("sweep")?.split(",") ?? [];
 let activate, trialIndex = 0, sortsBefore = 0;
+// Output-path comparison on one frozen input: ?variants=inter,direct,direct:std2.2
+// Each token runs blank / frozen / frozen. "inter" is Studio's XR path (Three's
+// linear frame-buffer target plus an output pass); "direct" draws straight into
+// the XR projection texture as stock Radix does. stdN overrides maxStdDev, maN
+// minAlpha (in 1/255 steps), prN maxPixelRadius, blurN blurAmount and fovN the
+// XR layer's fixedFoveation (0..1). ?fb=N sets the XR framebuffer scale.
+const outputDefaults = { colorSpace: renderer.outputColorSpace, toneMapping: renderer.toneMapping };
+const variants = (query.get("variants")?.split(",").filter(Boolean) ?? []).map((label) => {
+  const parts = label.split(":");
+  const value = (prefix, fallback, scale = 1) => {
+    const part = parts.find((item) => item.startsWith(prefix) && item.length > prefix.length && !isNaN(item.slice(prefix.length)));
+    return part ? Number(part.slice(prefix.length)) * scale : fallback;
+  };
+  return { label, direct: parts.includes("direct"),
+    maxStdDev: value("std", anchor.params.maxStdDev), minAlpha: value("ma", anchor.params.minAlpha, 1 / 255),
+    maxPixelRadius: value("pr", anchor.params.maxPixelRadius), blurAmount: value("blur", anchor.params.blurAmount),
+    foveation: value("fov", null) };
+});
+let variant;
+function applyVariant(v) {
+  variant = v;
+  renderer.outputColorSpace = v.direct ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+  renderer.toneMapping = v.direct ? THREE.NoToneMapping : outputDefaults.toneMapping;
+  node.params.maxStdDev = v.maxStdDev;
+  node.params.minAlpha = v.minAlpha;
+  node.objectParams.maxPixelRadius = v.maxPixelRadius;
+  node.objectParams.blurAmount = v.blurAmount;
+  if (v.foveation !== null) renderer.xr.setFoveation(v.foveation);
+}
+const outputState = () => ({
+  frameBufferTarget: renderer.needsFrameBufferTarget,
+  colorSpace: renderer.outputColorSpace,
+  bufferType: renderer._outputBufferType,
+  xrFormat: renderer.xr.getWebGPUBinding?.()?.getPreferredColorFormat?.() ?? null,
+  maxStdDev: node.params.maxStdDev,
+  minAlpha: node.params.minAlpha,
+  maxPixelRadius: node.objectParams.maxPixelRadius,
+  blurAmount: node.objectParams.blurAmount,
+  foveation: renderer.xr.getFoveation(),
+  layerFoveation: renderer.xr._glProjLayer?.fixedFoveation ?? null,
+});
+const stageMs = Number(query.get("stage") ?? 8) * 1000;
+// ?loose accepts a headset without positional tracking (a dark room) and ignores drift.
+// Use it for picture checks and rough timing, not for matched-pose comparisons.
+const loose = query.has("loose");
+const sink = query.get("sink"), runId = query.get("run") || String(Date.now());
+function report() {
+  if (!sink) return;
+  fetch(sink + "/" + name + "-" + runId + ".json", { method: "POST", body: JSON.stringify(state) }).catch(() => {});
+}
 function summary(xs) {
   const v = xs.slice().sort((a, b) => a - b);
   const p = (q) => v[Math.min(v.length - 1, Math.floor(v.length * q))];
@@ -211,7 +279,8 @@ async function sortAtAnchor() {
       submitted: order.collection.count,
     };
     // Blank / actual draw / blank / actual draw. No more selection, downloads or sorting.
-    stages.push("blank", "frozen", "blank", "frozen", "project only", "blank");
+    if (variants.length) for (const v of variants) stages.push({ kind: "blank", variant: v }, { kind: "frozen", variant: v }, { kind: "frozen", variant: v });
+    else stages.push("blank", "frozen", "blank", "frozen", "project only", "blank");
     startPhase();
   } catch (e) {
     fail(e);
@@ -244,11 +313,13 @@ function startPhase() {
     state.phase = "done";
     node.visible = false;
     info("Comparison complete.");
+    report();
     button.disabled = true;
     void renderer.xr.getSession()?.end().catch(fail);
     return;
   }
-  const kind = stages.shift();
+  const stage = stages.shift(), kind = stage.kind ?? stage;
+  if (stage.variant) applyVariant(stage.variant);
   current = {
     kind,
     visible: kind === "frozen",
@@ -258,6 +329,7 @@ function startPhase() {
     warm: 0,
     projections: projects,
     fenceSamples: [],
+    done: [],
     pose0: null,
     maxHeadTravel: 0,
     maxAnchorTranslationM: 0,
@@ -279,12 +351,12 @@ renderer.setAnimationLoop((time, frame) => {
     // Quest can initially report the head in a provisional reference space,
     // then relocate by meters when room tracking locks. Wait before aligning.
     const delta = stablePose && poseDelta(viewer.transform,stablePose);
-    if (!delta || delta.meters > .004 || delta.degrees > .6 || viewer.emulatedPosition) {
+    if (!loose && (!delta || delta.meters > .004 || delta.degrees > .6 || viewer.emulatedPosition)) {
       stablePose = viewer.transform;
       stableSince = time;
       stableFrames = 0;
     }
-    if (++stableFrames < 45 || time-stableSince < 1800) {
+    if (!loose && (++stableFrames < 45 || time-stableSince < 1800)) {
       backend.renderFrame(() => renderer.render(scene,camera));
       return;
     }
@@ -306,7 +378,8 @@ renderer.setAnimationLoop((time, frame) => {
     state.rigScale = scale;
   }
   const movement = poseDelta(viewer.transform, calibratedPose);
-  if (viewer.emulatedPosition || movement.meters > .01 || movement.degrees > 1) {
+  state.emulatedPosition = viewer.emulatedPosition;
+  if (!loose && (viewer.emulatedPosition || movement.meters > .01 || movement.degrees > 1)) {
     fail("Headset tracking moved away from the comparison anchor: " + JSON.stringify(movement));
     void session.end().catch(() => {});
     return;
@@ -357,7 +430,13 @@ renderer.setAnimationLoop((time, frame) => {
   if (c.warm++ > 3) {
     if (last > 0) c.intervals.push(time - last);
     c.draws += backend.completedDraw - draws;
-    if (c.intervals.length % 5 === 1 && !press) {
+    if (variants.length) {
+      renderer.backend.device.queue.onSubmittedWorkDone().then(() => {
+        const now = performance.now();
+        c.fenceSamples.push(now - begin);
+        c.done.push(now);
+      });
+    } else if (c.intervals.length % 5 === 1 && !press) {
       press = true;
       renderer.backend.device.queue.onSubmittedWorkDone().then(() => {
         c.fenceSamples.push(performance.now() - begin);
@@ -366,15 +445,26 @@ renderer.setAnimationLoop((time, frame) => {
     }
   }
   last = time;
-  if (
+  const elapsed = performance.now() - c.start;
+  // A blank variant stage also waits for the previous stage's GPU backlog to drain.
+  const drained = c.kind !== "blank" || (c.fenceSamples.length > 8 && c.fenceSamples.slice(-6).every((ms) => ms < 40));
+  if (variants.length ? (elapsed > stageMs && drained) || elapsed > stageMs * 4 :
     c.intervals.length >= 24 ||
-    (c.intervals.length >= 4 && performance.now() - c.start > 4500)
+    (c.intervals.length >= 4 && elapsed > 4500)
   ) {
+    const gaps = c.done.slice(1).map((t, i) => t - c.done[i]);
     state.runs.push({
       kind: c.kind,
       visible: c.visible,
+      variant: variant?.label ?? null,
+      output: outputState(),
       intervalMs: summary(c.intervals),
       fenceMs: summary(c.fenceSamples),
+      // Second half only: the backlog has formed by then.
+      gpuGapMs: gaps.length > 7 ? summary(gaps.slice(gaps.length >> 1)) : null,
+      fenceEndMs: c.fenceSamples.at(-1) ?? null,
+      seconds: elapsed / 1000,
+      gaps,
       intervals: c.intervals,
       draws: c.draws,
       projections: projects - c.projections,
@@ -390,11 +480,20 @@ renderer.setAnimationLoop((time, frame) => {
       maxAnchorRotationDeg: c.maxAnchorRotationDeg,
     });
     current = null;
+    report();
     startPhase();
   }
 });
 prepare()
   .then(async () => {
+    if (query.has("stills")) {
+      state.phase = "stills";
+      const { captureStills } = await import("./stills.js");
+      await captureStills({ backend, anchor, name, state, sink, runId,
+        values: query.get("stills").split(",").map(Number).filter((v) => v > 0) });
+      state.phase = "stills done";
+      report();
+    }
     if (new URL(location.href).searchParams.has("analysis")) {
       state.phase = "analysis";
       const { analyze } = await import("./contribution.js");

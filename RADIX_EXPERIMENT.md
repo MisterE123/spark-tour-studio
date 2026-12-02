@@ -891,7 +891,7 @@ To check a new export, enter South Graveyard in a normal Chrome window, enable a
 
 ### Camera view priority and measured automatic reductions
 
-For a laptop comparison, open **Advanced performance → Streamed detail → Detail priority** and compare **Distance** and **Camera view** at the same fixed selected splat budget. Camera view gives preferential detail to regions in front of the camera when the budget binds. It also updates the streaming priority while turning in place. The setting is available in Studio presets, visitor settings and scene/viewpoint overrides. Automatic selects this policy when automatic detail is on. Immersive sessions retain their headset-specific policy.
+The detail priority is no longer a control. Automatic detail gives preferential detail to regions in front of the camera on desktop when the budget binds, and updates the streaming priority while turning in place. Immersive sessions retain their headset-specific policy. A stored `lodSelection` value from an earlier tour or an imported preset still applies; the performance panel reports such values and can reset them.
 
 At a fixed two-million request across 30 South Graveyard poses, Distance and Camera view averaged 1,997,144 and 1,996,580 selected splats. Additional splats above coarse coverage in regions centered within 25 degrees of the camera rose from 121,572 to 491,057. The viewer accounts for a region's projected extent near the center because the center point of an entire region can sit well to one side of an object that fills the view.
 

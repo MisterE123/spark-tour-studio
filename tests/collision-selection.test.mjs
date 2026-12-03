@@ -87,3 +87,34 @@ test('face handles render in the overlay and follow transformed scene coordinate
  assert.equal(face.material.depthTest,false);assert.equal(face.material.transparent,true);assert.equal(face.children.length,1);assert.equal(face.children[0].material.depthTest,false);
  layer.clear();assert.equal(overlay.children[0].children.length,0);
 });
+
+
+test('area uses batched overlap rims, dashes, and clipped tilted geometry',()=>{
+ const layer=new CollisionSelectionLayer(),overlay=new Scene(),transform={position:[20,0,-30],rotation:[0,.3,0],scale:2};
+ layer.mountHandles(overlay);
+ const outer={...shape('outer'),position:[0,1,0],size:[14,4,10],rotation:[.42,.3,.24]};
+ const inside={...shape('inside'),position:[1,1,0],size:[1,4,1]};
+ const hole={...shape('hole','ball','remove',[-2,0,1]),size:[1,1,1]};
+ const scene={transform,walkStart:'eye',viewpoints:[{id:'eye',position:[0,.85,1]}]};
+ const capsule={height:1.7},volumes=[outer,inside,hole];
+ layer.rebuild(volumes,undefined,outer.id);layer.syncArea(scene,capsule,false,true);
+ const area=overlay.getObjectByName('collision-area-visuals');
+ assert.ok(area.visible&&area.children.length<=14);
+ const child=name=>area.getObjectByName(name);
+ const coords=(name,key)=>{const attr=child(name).geometry.getAttribute(key);return Array.from({length:attr.count},(_,i)=>new Vector3().fromBufferAttribute(attr,i));};
+ assert.ok(child('selectedCore')&&child('core')&&child('dashes'));
+ assert.ok(coords('selectedFrame','instanceStart').every(p=>p.y>=-1e-5));
+ assert.ok(coords('selectedFrame','instanceEnd').every(p=>p.y>=-1e-5));
+ assert.ok(coords('selectedCore','instanceStart').every(p=>Math.abs(p.y)<1e-5));
+ assert.ok(coords('selectedFence','position').every(p=>p.y>=-1e-5&&p.y<=1.2+1e-5));
+ const marker=coords('start','instanceEnd');
+ assert.equal(marker.length,49);assert.ok(Math.abs(marker.at(-1).y-1.7)<1e-5);
+ const before=child('selectedCore');layer.syncArea(scene,capsule,false,true);
+ assert.equal(child('selectedCore'),before,'an unchanged frame keeps the existing batch');
+ layer.syncArea(scene,capsule,true,true);assert.equal(child('frame'),undefined);assert.equal(child('fence'),undefined);
+ assert.ok(child('selectedFence')&&child('selectedFrame'));
+ layer.syncArea(scene,capsule,true,false);assert.equal(area.visible,false);
+ let remaining=area.children.length;
+ for(const mesh of area.children)mesh.geometry.addEventListener('dispose',()=>remaining--);
+ layer.clear();assert.equal(remaining,0);assert.equal(area.children.length,0);
+});

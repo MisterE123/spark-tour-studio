@@ -1498,7 +1498,9 @@ export class TourRuntime {
    if(!suspended)this.updateXRContentScroll(dt);
   }
   if(this.editing&&this.viewGeometry.group.visible)for(const handle of this.viewGeometry.handles()){const distance=handle.getWorldPosition(new THREE.Vector3()).distanceTo(cameraPosition);handle.scale.setScalar(Math.max(.6,distance*.12)/(this.active?.transform.scale||1));}
-  if(this.editing)this.collisionSelection.sizeHandles(this.camera,this.host.clientHeight);
+  if(this.active&&this.selectionRequest)this.collisionSelection.syncArea(this.active,this.walkCapsule(false),this.colliderVisible,
+   this.editing&&!xr&&this.selectionRequest?.sceneId===this.active.id);
+  if(this.editing&&!xr)this.collisionSelection.sizeHandles(this.camera,this.host.clientHeight);
   this.viewMarkers.visible=false;this.updateBubbleOcclusion(cameraPosition,time);
   for(const group of [this.bubbles,this.viewMarkers])for(const marker of group.children){const {appearance,distance}=this.updateBubbleVisibility(marker,cameraPosition);if(!marker.visible)continue;marker.lookAt(cameraPosition);marker.scale.setScalar((marker.userData.hotspot?appearance.size:1)*THREE.MathUtils.clamp(distance*.065,.38,1.4)*(marker===this.hovered?1.15:1)/(this.active?.transform.scale||1));for(const c of marker.children)if(c.userData.caption){const parentScale=marker.scale.x*(this.active?.transform.scale||1);const height=xr?distance*.07:2*Math.tan(THREE.MathUtils.degToRad(this.camera.fov)/2)*distance*46/Math.max(1,this.host.clientHeight);c.scale.setScalar(height/(.16*parentScale));c.position.y=-.2-.08*c.scale.y;c.visible=marker===this.hovered||(this.editing&&marker===this.selected);}}
   if(xr)this.updateXRIndicators(cameraPosition,time);

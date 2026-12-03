@@ -138,7 +138,7 @@ export class TourRuntime {
  set mode(mode:Mode){
   if(mode===this.movementMode)return;
   const changesDetailPriority=(mode==='jumps')!==(this.movementMode==='jumps');
-  this.movementMode=mode;this.clearBubbleOcclusion();
+  this.movementMode=mode;
   if(changesDetailPriority&&this.renderer?.xr.isPresenting)this.syncAdaptiveSettings(true,true);
  }
  // The room's forward direction is independent of the authored tour heading.
@@ -628,7 +628,7 @@ export class TourRuntime {
    // `colliderTransform` is no longer applied: voxel collision is in the world frame.
    this.syncCollisionFrame();
   }
-  if(this.sceneResourcesReady&&(this.editing||this.mode!=='jumps')&&(scene.collider||'')!==this.colliderSource)this.replaceCollider();
+  if(this.sceneResourcesReady&&(this.editing||this.mode!=='jumps'||this.collisionWanted)&&(scene.collider||'')!==this.colliderSource)this.replaceCollider();
  }
  /** The scene names other collision than the one loaded (the editor generated, imported or removed it): load that. */
  private replaceCollider(){
@@ -852,7 +852,9 @@ export class TourRuntime {
   * scene offers Walk or Free fly: the visitor who then chooses one moves at once, instead of waiting
   * for a download that starts with the click. It follows the first view so as not to delay it.
   */
- private fetchCollisionAhead(){if(!this.editing&&this.mode==='jumps'&&this.active?.modes.some(mode=>mode!=='jumps'))void this.loadCollision();}
+ private fetchCollisionAhead(){if(!this.editing&&this.mode==='jumps'&&this.collisionWanted)void this.loadCollision();}
+  /** The scene offers Walk or Free fly, or it has bubbles that hide behind its collision geometry (also in Viewpoints). */
+  private get collisionWanted(){const scene=this.active;return !!scene&&(scene.modes.some(mode=>mode!=='jumps')||(!!scene.collider&&scene.hotspots.length>0&&resolveBubbleSettings(this.project,scene).occlusion));}
  /** Enter a mode once the scene's collision has settled. */
  private async prepareColliderMode(mode:Mode,reset:boolean,walkingStart:boolean,loading:Promise<void>){
   const generation=this.generation,request=++this.modeRequest;this.setPreparing(mode);
@@ -1004,9 +1006,10 @@ export class TourRuntime {
  private pointerRay(e:PointerEvent){const b=this.renderer.domElement.getBoundingClientRect();this.ray.near=0;this.ray.far=Infinity;this.ray.setFromCamera(document.pointerLockElement===this.renderer.domElement?new THREE.Vector2():new THREE.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),this.camera);}
  private controllerRay(controller:THREE.Object3D){this.ray.set(controller.getWorldPosition(new THREE.Vector3()),new THREE.Vector3(0,0,-1).applyQuaternion(controller.getWorldQuaternion(new THREE.Quaternion())));this.ray.near=0;this.ray.far=30;}
  private clearBubbleOcclusion(){this.bubbleOcclusion=new WeakMap();this.occlusionCursor=0;}
- // Viewpoints may retain collision data after Walk or Free fly. Bubble visibility
- // should be the same whether the visitor entered Viewpoints directly or later.
- private get occlusionCollision(){return this.mode==='jumps'?undefined:this.voxels;}
+ // Every mode hides a bubble behind collision geometry, Viewpoints included: bubble
+ // visibility must not depend on the mode or on how the visitor got there. A scene that
+ // opened in Viewpoints fetches its collision behind the first view (`fetchCollisionAhead`).
+ private get occlusionCollision(){return this.voxels;}
  private updateBubbleVisibility(object:THREE.Object3D,cameraPosition:THREE.Vector3){
   const position=object.getWorldPosition(new THREE.Vector3()),distance=position.distanceTo(cameraPosition);
   const reveal=this.editing&&object===this.selected,settings=resolveBubbleSettings(this.project,this.active);

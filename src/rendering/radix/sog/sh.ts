@@ -111,7 +111,11 @@ function makeGenerator(layout: SplatLayout, sh: { codec: ShCodecName; degree: Sh
       If(inside.and(add), () => inAdd.assign(true));
       If(inside.and(add.not()), () => inRemove.assign(true));
     });
-    If(inAdd.and(inRemove.not()), () => out.get('rgb').assign(mix(out.get('rgb'), vec3(0.20, 0.92, 0.72), 0.65)));
+    If(selectionCount.greaterThan(0).and(inAdd.not().or(inRemove)), () => {
+      const rgb = out.get('rgb');
+      const luma = rgb.dot(vec3(0.2126, 0.7152, 0.0722));
+      rgb.assign(mix(vec3(luma), rgb, 0.2).mul(0.5).add(vec3(0.015, 0.03, 0.05)));
+    });
     return out;
   };
   return {

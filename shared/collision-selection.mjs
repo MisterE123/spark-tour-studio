@@ -33,7 +33,8 @@ export function orderMattered(volumes){
  }
  return ids;
 }
-export function selectionStatements(volumes,input,output){const float=value=>Number(value).toExponential(9),lines=[`${output} = ${input};`,`bool collision_in_add = false;`,`bool collision_in_remove = false;`];for(let i=0;i<volumes.length;i++){const volume=volumes[i],m=volumeMatrix(volume).invert().elements,point=`collision_point_${i}`;lines.push(`vec3 ${point} = (mat4(${m.map(float).join(',')}) * vec4(${input}.center, 1.0)).xyz;`,`if (${volume.type==='ball'?`dot(${point}, ${point}) <= 1.0000001`:`max(max(abs(${point}.x),abs(${point}.y)),abs(${point}.z)) <= 0.5000001`}) collision_in_${volume.operation==='add'?'add':'remove'} = true;`);}lines.push(`if (collision_in_add && !collision_in_remove) ${output}.rgba.rgb = mix(${input}.rgba.rgb, vec3(0.20,0.92,0.72), 0.65);`);return lines;}
+const dimOutside=(input,output,condition)=>`if (${condition}) { vec3 collision_rgb = ${input}.rgba.rgb; float collision_luma = dot(collision_rgb, vec3(0.2126, 0.7152, 0.0722)); ${output}.rgba.rgb = mix(vec3(collision_luma), collision_rgb, 0.2) * 0.5 + vec3(0.015, 0.03, 0.05); }`;
+export function selectionStatements(volumes,input,output){if(!volumes.length)return [`${output} = ${input};`];const float=value=>Number(value).toExponential(9),lines=[`${output} = ${input};`,`bool collision_in_add = false;`,`bool collision_in_remove = false;`];for(let i=0;i<volumes.length;i++){const volume=volumes[i],m=volumeMatrix(volume).invert().elements,point=`collision_point_${i}`;lines.push(`vec3 ${point} = (mat4(${m.map(float).join(',')}) * vec4(${input}.center, 1.0)).xyz;`,`if (${volume.type==='ball'?`dot(${point}, ${point}) <= 1.0000001`:`max(max(abs(${point}.x),abs(${point}.y)),abs(${point}.z)) <= 0.5000001`}) collision_in_${volume.operation==='add'?'add':'remove'} = true;`);}lines.push(dimOutside(input,output,"!collision_in_add || collision_in_remove"));return lines;}
 // One texture row per authored volume: four inverse-matrix columns and flags.
 // Keeping shape data out of shader source avoids compilation while dragging.
 export const SELECTION_TEXTURE_WIDTH=5,SELECTION_TEXTURE_HEIGHT=128;
@@ -50,5 +51,5 @@ export function selectionTextureStatements(input,output,texture,count){return [
  `  vec2 collision_flags = texelFetch(${texture},ivec2(4,collision_index),0).xy;`,
  `  bool collision_inside = collision_flags.x > 0.5 ? dot(collision_point,collision_point) <= 1.0000001 : max(max(abs(collision_point.x),abs(collision_point.y)),abs(collision_point.z)) <= 0.5000001;`,
  `  if (collision_inside) { if (collision_flags.y > 0.5) collision_in_add = true; else collision_in_remove = true; }`,`}`,
- `if (collision_in_add && !collision_in_remove) ${output}.rgba.rgb = mix(${input}.rgba.rgb,vec3(0.20,0.92,0.72),0.65);`
+ dimOutside(input,output,`${count} > 0 && (!collision_in_add || collision_in_remove)`)
  ];}

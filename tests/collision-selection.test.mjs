@@ -41,7 +41,14 @@ test('both generated GLSL paths combine independent add and remove flags',()=>{
  assert.deepEqual([...literal.matchAll(/collision_in_(add|remove) = true/g)].map(m=>m[1]),['add','remove','add']);
  const texture=selectionTextureStatements('input','output','shapeTex','count').join('\n');
  assert.match(texture,/if \(collision_inside\) \{ if \(collision_flags.y > 0.5\) collision_in_add = true; else collision_in_remove = true; \}/);
- for(const glsl of [literal,texture])assert.match(glsl,/if \(collision_in_add && !collision_in_remove\)/);
+ assert.match(literal,/if \(!collision_in_add \|\| collision_in_remove\)/);
+ assert.match(texture,/if \(count > 0 && \(!collision_in_add \|\| collision_in_remove\)\)/);
+ assert.deepEqual(selectionStatements([],'input','output'),['output = input;']);
+ for(const glsl of [literal,texture]){
+  assert.ok(glsl.includes('dot(collision_rgb, vec3(0.2126, 0.7152, 0.0722))'));
+  assert.ok(glsl.includes('output.rgba.rgb = mix(vec3(collision_luma), collision_rgb, 0.2) * 0.5 + vec3(0.015, 0.03, 0.05)'));
+  assert.doesNotMatch(glsl,/output\.rgba\.a\s*=/);
+ }
 });
 
 test('old order warning finds only later adds that may touch an earlier remove',()=>{

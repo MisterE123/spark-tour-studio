@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {registerHooks} from 'node:module';
+import test from 'node:test';
+import {fill, formatPublishDate, formatPublishSize, publishProblems, publishWording} from '../src/publish-wording.ts';
+
+// Node's native type stripping requires an extension. Keep the Vite-style
+// imports in the source and resolve only this fixture's known dependency.
+const hook = registerHooks({resolve(specifier, context, next) {
+  if (specifier === './publish-wording' && context.parentURL?.endsWith('/publish-bridge-standin.ts')) {
+    return next('./publish-wording.ts', context);
+  }
+  return next(specifier, context);
+}});
+const {createPublishStandIn} = await import('../src/publish-bridge-standin.ts');
+hook.deregister();
+
+const section = readFileSync(new URL('../specs/publishing/README.md', import.meta.url), 'utf8')
+  .split(/^## 6\. Wording/m)[1].split(/^## 7\./m)[0];
+const rows = section.split(/\r?\n/).filter(line => line.startsWith('| '))
+  .map(line => line.split('|').slice(1, -1).map(cell => cell.trim()));
+
+test('every ID and problem in the spec matches the wording table exactly', () => {
+  const strings = Object.fromEntries(rows.filter(row => /^[A-Z]\d+$/.test(row[0]))
+    .map(([id, , text]) => [id, text.replaceAll('**', '')]));
+  strings.gitMissingLinks = rows.find(row => row[0] === '`git-missing` links')[2];
+  strings.problemDetails = rows.find(row => row[0] === 'Section')[2];
+  assert.deepEqual(publishWording, strings);
+  const problems = Object.fromEntries(rows.filter(row => /^`[a-z-]+`$/.test(row[0]))
+    .map(([id, headline, sentence, buttons]) => [id.slice(1, -1), {
+      headline: headline.startsWith('(') ? '' : headline,
+      sentence,
+      buttons: buttons ? buttons.split(' · ') : [],
+    }]));
+  assert.deepEqual(publishProblems, problems);
+});
+
+test('plain wording keeps implementation terms within their documented exceptions', () => {
+  const messages = [
+    ...Object.entries(publishWording),
+    ...Object.entries(publishProblems).map(([code, {headline, sentence, buttons}]) => [code, [headline, sentence, ...buttons].join(' ')]),
+  ];
+  const gitAllowed = new Set(['L3', 'L4', 'L5', 'L22', 'M11', 'gitMissingLinks', 'git-missing', 'git-old', 'private-in-history']);
+  const repoAddress = new Set(['G25', 'M22', 'M23']);
+  for (const [id, message] of messages) {
+    assert.doesNotMatch(message, /\b(?:git clone|git pull|crontab|webhook|deploy key|ssh)\b/i, id);
+    if (id === 'G44') continue;
+    assert.doesNotMatch(message, /\b(?:branch|remote|push|commit|fetch(?:es|ing)?|merge|clone|untracked|assets?|splats?|URL)\b/i, id);
+    if (!gitAllowed.has(id)) assert.doesNotMatch(message, /\bgit\b/i, id);
+    if (!repoAddress.has(id)) assert.doesNotMatch(message, /\brepository\b/i, id);
+  }
+});
+
+test('formatting uses local clock, decimal sizes, and literal interpolation', () => {
+  const date = new Date(2026, 11, 2, 14, 10);
+  assert.equal(formatPublishDate(date, new Date(2026, 11, 2, 21, 10)), 'today at 14:10');
+  assert.equal(formatPublishDate(date, new Date(2026, 11, 3, 9, 1)), '2 Dec 2026, 14:10');
+  assert.equal(formatPublishDate('invalid'), '');
+  assert.equal(formatPublishSize(1424000000), '1.4 GB');
+  assert.equal(formatPublishSize(242480000), '242.5 MB');
+  assert.equal(fill('{file} {count} {place unchanged} {missing}', {file: '$& {count}', count: 0, 'place unchanged': null}), '$& {count} 0  {missing}');
+  assert.equal(fill('{constructor}', {}), '{constructor}');
+});
+
+const get = (bridge) => bridge.getPublishStatus({}, {}, {online: false});
+const destinations = ['local', 'github', 'cloudflare'];
+const states = ['never', 'in-sync', 'changes', 'earlier-published', 'problem', 'folder-missing',
+  'not-set-up-here', 'updated-elsewhere', 'sign-in-needed'];
+test('fixture can represent all destination, status, problem, web page and folder cases', async () => {
+  for (const current of destinations) {
+    for (const state of states) {
+      const fixture = createPublishStandIn({current, statuses: {[current]: {state}}});
+      assert.equal((await get(fixture)).state, state);
+    }
+    for (const code of Object.keys(publishProblems)) {
+      const fixture = createPublishStandIn({current, statuses: {[current]: {state: 'problem', problem: {code, values: {}}}}});
+      assert.equal((await get(fixture)).problem.code, code);
+    }
+  }
+  for (const state of ['off', 'on', 'behind', 'refused', 'failed']) {
+    assert.equal((await get(createPublishStandIn({current: 'github', statuses: {github: {webPage: {state}}}}))).webPage.state, state);
+  }
+  for (const tracked of ['plain', 'tracked', 'inside-larger-repository', 'tracked-no-git']) {
+    const fixture = createPublishStandIn({folderCheck: {state: 'empty', tracked}});
+    assert.equal((await fixture.checkPublishSetup('local', {folder: 'fixture', includeHosted: true})).tracked, tracked);
+  }
+});
+
+test('fixture supports choosing Cloudflare and keeps destination states independent', async () => {
+  assert.equal((await createPublishStandIn().showDestination('cloudflare')).current, null);
+  const fixture = createPublishStandIn({cloudflareAvailable: true, current: 'local', statuses: {local: {state: 'in-sync'}}});
+  assert.equal((await fixture.showDestination('cloudflare')).current, 'cloudflare');
+  const result = await fixture.publishNow({}, {}, {destination: 'cloudflare', setup: {name: 'test'}, confirm: []});
+  assert.equal(result.state, 'in-sync');
+  assert.equal(result.links[0].kind, 'web');
+  result.destinations.local.standing.state = 'changes';
+  assert.equal((await fixture.showDestination('local')).state, 'in-sync');
+  assert.equal((await get(fixture)).destinations.local.standing.state, 'in-sync');
+});
+
+test('stopping and declining confirmation do not create a version', async () => {
+  const request = {destination: 'github', setup: {name: 'demo', private: true, webPage: false}, confirm: []};
+  const fixture = createPublishStandIn({current: 'github', statuses: {github: {state: 'updated-elsewhere'}},
+    publishProblem: {code: 'folder-changed', values: {}, confirmation: 'replace-newer'}});
+  assert.equal((await fixture.publishNow({}, {}, request)).problem.confirmation, 'replace-newer');
+  assert.equal((await get(fixture)).state, 'updated-elsewhere');
+  const steps = [];
+  const stop = fixture.onPublishProgress(({step}) => {
+    steps.push(step);
+    if (step === 'building') void fixture.stopPublish();
+  });
+  const confirmed = {...request, confirm: ['replace-newer']};
+  assert.equal((await fixture.publishNow({}, {}, confirmed)).problem.code, 'upload-stopped');
+  assert.deepEqual(await fixture.listPublishedVersions(), []);
+  stop();
+  const published = await fixture.publishNow({}, {}, confirmed);
+  assert.equal(published.state, 'in-sync');
+  assert.equal(published.links.some(link => link.kind === 'web'), false);
+  assert.deepEqual(steps, ['checking', 'building']);
+  const first = published.last.id;
+  const reverted = await fixture.putBack(first);
+  assert.equal(reverted.state, 'earlier-published');
+  assert.notEqual(reverted.last.id, first);
+  assert.equal((await fixture.listPublishedVersions()).length, 2);
+});
+
+test('production sources do not import the in-memory fixture', () => {
+  const src = new URL('../src/', import.meta.url);
+  for (const entry of readdirSync(src, {withFileTypes: true, recursive: true})) {
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || entry.name === 'publish-bridge-standin.ts') continue;
+    const root = entry.parentPath ?? entry.path;
+    const source = readFileSync(root + '/' + entry.name, 'utf8');
+    assert.equal(source.includes('publish-bridge-standin'), false, entry.name);
+  }
+});

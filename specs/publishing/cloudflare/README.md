@@ -739,7 +739,7 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | Where | What | Notes |
 | --- | --- | --- |
 | Project, private: `.spark-tour-publish.json`, `places.cloudflare` | `siteId`, `accountId`, `accountName` (as last seen), `name`, `address`, `ownAddress` (as last seen), `usesStorage`, `last` {`revision`, `versionId`, `publishedAt`, `fingerprint`, `status`, `bytes`, `files`} | Travels with the project; never exported, served or uploaded, as today. No secret. An account ID is an identifier, not a credential |
-| This computer: `<userData>/cloudflare-credentials.bin` | The token, encrypted with `safeStorage`; beside it in clear, the account's name and the token's ID, for display | One Cloudflare connection per Windows user, used by all projects |
+| This computer: `<userData>/cloudflare-credentials.bin` | The token, encrypted with `safeStorage`; beside it in clear, the account's name and ID, the token's kind (user or account) and ID, and when the notice (K50) was acknowledged for this account | One Cloudflare connection per Windows user, used by all projects |
 | This computer: `<userData>/publish-cache/<siteId>.json` | Path → size, time, hash | Can be deleted at any time; the next publish reads every file once |
 | This computer: `<userData>/site-staging/` | Generated files of the publish in progress; the state of an unfinished multipart upload | Existing folder. Scene files are not copied into it |
 | Cloudflare: the Worker | Website files, versions, tags, the address | |

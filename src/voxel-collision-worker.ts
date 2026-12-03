@@ -45,6 +45,9 @@ export interface VoxelCollisionFiles {json:Uint8Array;bin:Uint8Array}
 const scope=self as unknown as {postMessage(message:unknown,transfer?:Transferable[]):void;location:{href:string};onmessage:((event:MessageEvent)=>void)|null};
 // The bundler emits webp.wasm beside this worker; splat-transform cannot find it on its own once bundled.
 WebPCodec.wasmUrl=new URL(webpWasm,scope.location.href).href;
+// splat-transform probes each file with Range: bytes=0-0 and then reads it whole. Chromium's HTTP cache joins the two, so a compressed JSON file from the Studio server (it gzips text bodies over 1 kB) arrived as one raw byte plus gzip data and failed to parse. Collision reads bypass the cache.
+const networkFetch=self.fetch.bind(self);
+self.fetch=((input:RequestInfo|URL,init?:RequestInit)=>networkFetch(input,{...init,cache:'no-store'})) as typeof fetch;
 
 let lastProgress=0,lastPhase='';
 function progress(phase:string,completed?:number,total?:number){

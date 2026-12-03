@@ -748,3 +748,9 @@ change the README's table in the same commit.
 
 **Checks.** The two scripts as above; `npm test`; the packaged build as
 `AGENTS.md` describes for local verification.
+
+## Open after T9
+
+- The 'Come closer to resize it' hint (README section 3) is not implemented: it needs a screen-size signal from the runtime. Left for the next release; nothing blocks on it.
+- authoring-movement-check, editor-warmup-check and xr-polish-check (and the paged-GLB parts of collision-editor-check) still use retired RAD or GLB fixtures; they need a harness rewrite, not a panel change.
+

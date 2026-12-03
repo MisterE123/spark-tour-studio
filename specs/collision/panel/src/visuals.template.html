@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collision area visuals: current and proposed</title>
+<style>
+:root{font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:13px;color:#f5f5f5;color-scheme:dark;--panel:rgba(0,0,0,.34);--control:rgba(255,255,255,.08);--border:rgba(255,255,255,.28);--muted:#dedede;--shine:inset 0 1px 0 rgba(255,255,255,.28);--blur:blur(20px) saturate(1.1)}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b151d}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--border);background:var(--control);border-radius:10px;padding:7px 11px;cursor:pointer;box-shadow:var(--shine);text-shadow:0 1px 3px #0009;font-size:11px}
+button:hover{background:rgba(255,255,255,.18);border-color:#ffffff70}button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true]{background:rgba(255,255,255,.26);border-color:#ffffffa0;color:#fff}
+.bar{position:absolute;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:9px 14px;background:var(--panel);backdrop-filter:var(--blur);border-bottom:1px solid var(--border);z-index:2}
+.bar label{font-size:9px;letter-spacing:1.6px;color:var(--muted);font-weight:600;text-transform:uppercase;margin-right:7px}
+.group{display:flex;align-items:center}.group button{border-radius:0;margin-left:-1px}.group button:first-of-type{border-radius:10px 0 0 10px;margin-left:0}.group button:last-of-type{border-radius:0 10px 10px 0}
+.side{position:absolute;left:14px;top:66px;width:216px;padding:12px;background:var(--panel);backdrop-filter:var(--blur);border:1px solid var(--border);border-radius:14px;z-index:1}
+.side h4{margin:10px 0 6px;font-size:9px;letter-spacing:1.6px;color:var(--muted);font-weight:600;text-transform:uppercase}.side h4:first-child{margin-top:0}
+.shape{width:100%;justify-content:flex-start;margin:3px 0;padding:7px 9px;background:transparent;border-color:transparent;box-shadow:none;text-align:left}
+.shape.selected{background:#ffffff26;border-color:#ffffff80}
+.shape i{width:9px;height:9px;border-radius:50%;background:#6eedc5;flex:none;box-shadow:0 0 0 1.5px #06140f}.shape i.remove{background:#f59c94}
+.row{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.row button{padding:5px 8px;font-size:10px}.row.group{gap:0}.row.group button{flex:1}
+.legend{position:absolute;left:14px;right:14px;bottom:12px;max-width:860px;padding:10px 13px;background:var(--panel);backdrop-filter:var(--blur);border:1px solid var(--border);border-radius:12px;font-size:11.5px;line-height:1.55;color:#f0f0f0;z-index:1}
+.legend code{font-size:10.5px}.legend small{display:block;color:var(--muted);margin-top:4px}
+.key{display:inline-block;width:26px;height:0;vertical-align:middle;margin-right:4px;border-top:3px solid #6eedc5;box-shadow:0 0 0 1.5px #06140f}
+.bare .bar,.bare .side,.bare .legend{display:none}
+.key.dash{border-top:2px dashed #6eedc5;box-shadow:none;opacity:.75}.key.start{border-top-color:#d9b67a}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar">
+ <div class="group" data-group="mode"><label>Visuals</label><button data-value="current">Current</button><button data-value="proposed">Proposed</button></div>
+ <div class="group" data-group="area"><label>Area</label><button data-value="small">Room · 5 m</button><button data-value="medium">Graveyard · 37 m</button><button data-value="large">Aerial · 188 m</button></div>
+ <div class="group" data-group="view"><label>Camera</label><button data-value="outside">Outside</button><button data-value="inside">Inside</button><button data-value="above">Above</button></div>
+ <div class="group" data-group="outsideLook" id="look"><label>Splats</label><button data-value="dim">Dim outside</button><button data-value="green">Green inside, 25 %</button><button data-value="none">Untouched</button></div>
+</div>
+<div class="side">
+ <div id="shapes"></div>
+ <div class="row group" data-group="tool" id="tool"><button data-value="translate">Move</button><button data-value="rotate">Rotate</button></div>
+ <div class="row"><button id="swap">Switch</button><button id="delete">Delete</button></div>
+ <div class="row"><button data-new="add-box">+ Walkable box</button><button data-new="add-ball">+ Walkable ball</button><button data-new="remove-box">+ Left-out box</button><button data-new="remove-ball">+ Left-out ball</button></div>
+</div>
+<div class="legend"><span id="legend"></span><small>Drag to orbit, wheel to zoom, right-drag to pan. Click a shape to select it; drag its handles, the arrows or, with Rotate, the rings. The ground and blocks stand in for a splat. As in the Studio, the scene never hides these overlays: splats write no depth.</small></div>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>

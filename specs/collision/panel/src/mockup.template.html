@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collision panel: proposed</title>
+<style>
+/* Colours, type, spacing and control styles are the Studio's own (src/style.css, src/icons.css). */
+:root{font-family:Inter,"Segoe UI",system-ui,sans-serif;font-synthesis:none;font-size:13px;color-scheme:dark;color:#f5f5f5;
+ --glass-strong:rgba(0,0,0,.26);--panel:rgba(0,0,0,.24);--control:rgba(255,255,255,.08);--border:rgba(255,255,255,.28);--muted:#dedede;
+ --shine:inset 0 1px 0 rgba(255,255,255,.28);--blur:blur(20px) saturate(1.1);--add:#6eedc5;--leave:#f59c94;--warn:#ffd08a;--bad:#ffb0a6;--start:#d9b67a}
+*{box-sizing:border-box}
+body{margin:0;background:#16191c;padding:18px 20px 40px}
+button,input,select{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--border);background:var(--control);border-radius:10px;padding:8px 12px;cursor:pointer;box-shadow:var(--shine);text-shadow:0 1px 3px #0009;transition:background .15s,border-color .15s}
+button:hover{background:rgba(255,255,255,.18);border-color:#ffffff70}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:rgba(255,255,255,.22);border-color:#ffffff80;color:#fff;font-weight:600}
+input,select{width:100%;min-width:0;border:1px solid var(--border);background:var(--control);border-radius:8px;padding:9px;box-shadow:var(--shine);text-shadow:0 1px 3px #0008}
+select option{background:#363636;color:#fff}
+input[type=checkbox]{width:auto;accent-color:#aebcc5;margin:0}
+input[type=range]{appearance:none;height:6px;padding:0;border:0;border-radius:6px;background:#ffffff30;margin:12px 0;box-shadow:inset 0 1px 2px #0003}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;background:#ddd;border:1px solid #fffc;box-shadow:0 2px 7px #0004}
+p{margin:0}
+.muted{color:var(--muted);line-height:1.5;font-size:12px}
+.eyebrow{font-size:9px;letter-spacing:1.8px;color:var(--muted);font-weight:600}
+.field{display:block;margin:12px 0}.field>span{display:block;font-size:11px;color:var(--muted);margin-bottom:7px}
+.vector{display:flex;gap:5px}.vector>label{display:flex;align-items:center;flex:1;min-width:0;background:var(--control);border:1px solid var(--border);border-radius:8px}
+.vector small{padding-left:7px;color:var(--muted)}.vector input{border:0;box-shadow:none;background:transparent;padding:7px 4px}
+.check{display:flex;align-items:center;gap:9px;margin:12px 0;font-size:12px}
+.icon{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.icon-button{min-width:30px;min-height:30px;padding:5px}
+
+/* the page around the mockup */
+.switcher{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px;max-width:1180px}
+.switcher>span{font-size:9px;letter-spacing:1.8px;color:var(--muted);font-weight:600;margin-right:6px}
+.switcher button{font-size:11px;padding:6px 10px}.switcher button[aria-pressed=true]{background:rgba(255,255,255,.26);border-color:#ffffffa0}
+.notes{max-width:1180px;margin-top:14px;font-size:12.5px;line-height:1.6;color:#e6e6e6}.notes b{color:#fff}.notes ul{margin:6px 0 0;padding-left:18px}.notes code{font-size:11.5px}
+
+/* a slice of the Studio: the scene under glass, the status bar and the inspector at its real width */
+.frame{position:relative;width:1180px;min-height:860px;border:1px solid #ffffff30;border-radius:6px;overflow:hidden;background:#0b151d center top/cover no-repeat;display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.stage{position:relative;min-height:860px}
+.canvas-badge{position:absolute;left:16px;top:16px;font-size:9px;letter-spacing:.6px;padding:6px 10px;border:1px solid var(--border);border-radius:20px;background:var(--glass-strong);backdrop-filter:var(--blur)}
+.canvas-hint{position:absolute;left:50%;top:64px;transform:translateX(-50%);font-size:12px;padding:8px 14px;border:1px solid #ffffff60;border-radius:20px;background:rgba(0,0,0,.5);backdrop-filter:var(--blur);white-space:nowrap}
+.editor-modes{position:absolute;left:16px;bottom:49px;display:flex;gap:5px}.editor-modes button{background:var(--glass-strong);backdrop-filter:var(--blur);font-size:10px;padding:7px 10px}.editor-modes .active{background:rgba(255,255,255,.22);border-color:#ffffff80}
+.statusbar{position:absolute;left:0;right:0;bottom:0;height:30px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:10px;border-top:1px solid var(--border);background:var(--panel);backdrop-filter:var(--blur);font-size:10px}
+.statusbar small{color:var(--muted);font-size:8px;letter-spacing:1px}.statusbar u{text-decoration:underline;cursor:pointer}
+.inspector{position:relative;background:var(--panel);backdrop-filter:var(--blur);border-left:1px solid var(--border);min-width:0}
+.inspector-tabs{display:flex;height:44px;align-items:stretch;border-bottom:1px solid var(--border);padding:0 6px}
+.inspector-tabs button{flex:1;border:0;background:none;border-radius:0;color:var(--muted);font-size:11px;box-shadow:none}
+.inspector-tabs .active{border-bottom:2px solid #fff9;color:#fff}.inspector-tabs .icon-button{flex:none}
+.inspector-body{padding:19px 17px 26px}
+.fold{position:absolute;left:-8px;right:0;top:896px;border-top:1px dashed #ffffff66;pointer-events:none}.fold span{position:absolute;right:100%;margin-right:8px;top:-7px;font-size:9px;color:#ffffffc0;letter-spacing:.4px;white-space:nowrap}
+
+/* ---- the collision panel ---- */
+.c-status{display:flex;gap:9px;align-items:flex-start;margin:12px 0 4px;padding:9px 11px;border:1px solid rgba(255,255,255,.2);border-radius:10px;background:rgba(0,0,0,.18)}
+.c-status strong{display:block;font-size:13px;font-weight:600}.c-status span{display:block;font-size:11.5px;line-height:1.45;color:var(--muted);margin-top:2px}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none;border:1.5px solid #dedede}
+.dot.ready{background:var(--add);border-color:var(--add)}.dot.changed{background:var(--warn);border-color:var(--warn)}.dot.bad{background:var(--bad);border-color:var(--bad)}.dot.busy{border-style:dashed}
+.step{display:flex;align-items:center;gap:9px;margin:22px 0 8px}
+.step i{width:19px;height:19px;border-radius:50%;border:1px solid #ffffff90;display:grid;place-items:center;font-style:normal;font-size:10.5px;font-weight:600;flex:none}
+.step.done i{background:#ffffffe0;color:#1b1f22;border-color:#fff}
+.step h3{margin:0;font-size:13px;font-weight:600}.step small{margin-left:auto;font-size:10.5px;color:var(--muted)}
+fieldset{border:0;padding:0;margin:0;min-width:0}fieldset:disabled{opacity:.55}
+.start-buttons{display:grid;gap:6px;margin-top:10px}.start-buttons button{justify-content:flex-start;font-size:12px}.start-buttons .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.plan{position:relative;margin:8px 0 4px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(0,0,0,.3);overflow:hidden}
+.plan>svg{display:block;width:100%;height:auto}.plan button{position:absolute;right:6px;top:6px;padding:4px 7px;font-size:10px;background:rgba(0,0,0,.35)}
+.plan text{font:9px Inter,"Segoe UI",system-ui,sans-serif;fill:#ffffffc8}
+.group-head{display:flex;align-items:center;gap:6px;margin:12px 0 4px}.group-head .eyebrow{margin-right:auto}
+.group-head button{padding:4px 8px;font-size:10.5px;gap:4px}.group-head .icon{width:13px;height:13px}
+.shape-row{display:flex;width:100%;align-items:center;gap:9px;padding:7px 8px;margin:2px 0;border:1px solid transparent;background:transparent;box-shadow:none;border-radius:10px;font-size:12px;text-align:left;justify-content:flex-start}
+.shape-row:hover{background:#ffffff12}.shape-row.selected{background:#ffffff26;border-color:#ffffff80}
+.shape-row .name{flex:1;min-width:0}.shape-row .tools{display:flex;gap:3px;margin:-4px -4px -4px 0}.shape-row .tools span{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;border:1px solid #ffffff40;background:rgba(0,0,0,.2)}
+.sw{width:11px;height:11px;flex:none;background:var(--add);box-shadow:0 0 0 1.5px #06140f;border-radius:2px}.sw.ball{border-radius:50%}.sw.leave{background:var(--leave)}
+.shape-edit{margin:10px 0 0;padding:10px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.045)}
+.segmented{display:flex;border:1px solid var(--border);border-radius:9px;padding:2px}.segmented button{flex:1;border:0;background:none;padding:5px 8px;font-size:11px;box-shadow:none;gap:6px}.segmented .active{background:#ffffff28}
+.shape-edit .segmented+.segmented{margin-top:6px}.shape-edit .segmented .icon{width:14px;height:14px}
+.note a{color:inherit;text-decoration:underline;cursor:pointer}
+.shape-edit .cap{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin:0 0 9px 1px}
+.shape-edit .muted{margin-top:8px;font-size:11.5px}
+details{margin-top:8px}details>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:5px 0;font-size:12px;font-weight:600}
+details>summary::-webkit-details-marker{display:none}details>summary::after{content:'›';margin-left:auto;opacity:.7;transition:transform .15s}details[open]>summary::after{transform:rotate(90deg)}
+details>summary small{font-weight:400;color:var(--muted);font-size:11px;margin-left:auto}details>summary small+*{margin-left:0}details>summary:has(small)::after{margin-left:8px}
+.note{display:flex;gap:7px;margin-top:8px;font-size:11.5px;line-height:1.45;color:var(--muted)}.note .icon{width:15px;height:15px;margin-top:1px}
+.note.warn{color:var(--warn)}.note.bad{color:var(--bad)}.note.ok .icon{color:var(--add)}
+.placing{margin-top:10px;padding:10px 11px;border:1px dashed #ffffffa0;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;line-height:1.5}
+.placing .row{display:flex;align-items:center;gap:8px;margin-top:8px}.placing button{font-size:11px;padding:6px 10px}
+.generate{width:100%;padding:11px 12px;margin-top:10px}
+.progress{display:grid;gap:8px;font-size:12px;margin:10px 0 2px}.progress progress{width:100%;height:5px;accent-color:#a1dbc9}
+.progress .row{display:flex;gap:8px;align-items:center}.progress .row button{font-size:11px;padding:6px 10px;margin-left:auto}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 2px}.chips span{font-size:11px;padding:4px 8px;border:1px solid rgba(255,255,255,.22);border-radius:20px;background:rgba(0,0,0,.18);font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:-4px 0 4px 22px;font-size:11px;color:var(--muted)}.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.wide{width:100%;margin-top:6px;font-size:12px}
+.help{font-size:11.5px;line-height:1.5;color:var(--muted)}.help dt{color:#f5f5f5;margin-top:8px}.help dd{margin:1px 0 0}
+</style>
+</head>
+<body>
+<div class="switcher" id="switcher"><span>STATE</span></div>
+<div class="frame" id="frame">
+ <div class="stage" id="stage"></div>
+ <aside class="inspector">
+  <div class="inspector-tabs"><button>Scene</button><button class="active">Collision</button><button>View</button><button>Bubble</button><button class="icon-button" aria-label="Hide inspector panel"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="inspector-body" id="panel"></div>
+  <div class="fold"><span>bottom of a 960 px window</span></div>
+ </aside>
+</div>
+<div class="notes" id="notes"></div>
+<script>
+const BACKDROPS={empty:'/*BACKDROP_EMPTY*/',area:'/*BACKDROP_AREA*/',leftout:'/*BACKDROP_LEFTOUT*/',rotate:'/*BACKDROP_ROTATE*/'};
+const I={
+ box:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
+ ball:'<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c2.2 2 14.8 2 17 0"/></svg>',
+ plus:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+ look:'<svg class="icon" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="3"/></svg>',
+ copy:'<svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h1"/></svg>',
+ trash:'<svg class="icon" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>',
+ walk:'<svg class="icon" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l2.5-6-2-2.5 1.5-5 3 1.5 1.5 3 3 1M15.5 21l-1.5-5"/></svg>',
+ warn:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.3v.2"/></svg>',
+ ok:'<svg class="icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+ above:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 3v9M8.5 8.5L12 12l3.5-3.5"/><path d="M4 16l8-3 8 3-8 3z"/></svg>',
+ move:'<svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg>',
+ rotate:'<svg class="icon" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M17.5 3v4.2h-4.2"/></svg>',
+ tune:'<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>'
+};
+// The medium area of visuals.html: a 37 × 25 m box turned 29°, a ball, and two left-out boxes, one of them tilted.
+// A box is named by its two longest sides, so the name holds however the box is turned.
+const SHAPES=[
+ {id:'a1',kind:'area',type:'box',name:'Box · 37 × 25 m',at:[0,-2],size:[37,25],turn:.5,position:[0,3.5,-2],rotation:[0,29,0],dims:[37,8,25]},
+ {id:'a2',kind:'area',type:'ball',name:'Ball · 14 m across',at:[-16,10],r:7,position:[-16,2,10]},
+ {id:'r1',kind:'leave',type:'box',name:'Box · 11 × 8 m',at:[7,-9],size:[8,11],turn:0,position:[7,3,-9],rotation:[0,0,0],dims:[8,7,11]},
+ {id:'r2',kind:'leave',type:'box',name:'Box · 5 × 4 m',at:[-9,6],size:[4.6,5.6],turn:.3,position:[-9,1.2,6],rotation:[24,17,14],dims:[4,3.2,5]}
+];
+function plan(selected,{start=[0,4],startBad=false,camera=[27,17]}={}){
+ const W=306,H=124,scale=2.7,cx=153+1.5*scale,cy=62+1.8*scale,px=([x,z])=>[(cx+x*scale).toFixed(1),(cy+z*scale).toFixed(1)];
+ const outline=s=>{if(s.type==='ball'){const [x,y]=px(s.at);return `<circle cx="${x}" cy="${y}" r="${(s.r*scale).toFixed(1)}"`;}
+  const c=Math.cos(s.turn),n=Math.sin(s.turn),points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const x=a*s.size[0]/2,z=b*s.size[1]/2;return px([s.at[0]+x*c+z*n,s.at[1]-x*n+z*c]).join(',');});return `<polygon points="${points.join(' ')}"`;};
+ const colour=s=>s.kind==='area'?'#6eedc5':'#f59c94';
+ let out=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The area seen from above">`;
+ out+=`<defs><clipPath id="in">${SHAPES.filter(s=>s.kind==='area').map(s=>outline(s)+'/>').join('')}</clipPath></defs>`;
+ out+=`<g clip-path="url(#in)"><rect width="${W}" height="${H}" fill="#6eedc5" opacity=".22"/>${SHAPES.filter(s=>s.kind==='leave').map(s=>outline(s)+' fill="#0c1512" opacity=".85"/>').join('')}</g>`;
+ for(const s of SHAPES){const on=s.id===selected;out+=outline(s)+` fill="none" stroke="#06140f" stroke-width="${on?5:3.5}" opacity=".7"/>`;if(on)out+=outline(s)+` fill="none" stroke="#fff" stroke-width="3.2"/>`;out+=outline(s)+` fill="none" stroke="${colour(s)}" stroke-width="${on?1.5:1.6}"/>`;}
+ const [sx,sy]=px(start);out+=`<circle cx="${sx}" cy="${sy}" r="4.2" fill="${startBad?'#ffd08a':'#d9b67a'}" stroke="#06140f" stroke-width="1.5"/>`;
+ const [vx,vy]=px(camera);out+=`<g transform="translate(${vx} ${vy}) rotate(33)"><path d="M0 0L-13 -7A15 15 0 0 0 -13 7z" fill="#fff" opacity=".35"/><circle r="3" fill="#fff" stroke="#06140f" stroke-width="1.2"/></g>`;
+ out+=`<path d="M10 ${H-10}h${(10*scale).toFixed(1)}" stroke="#fff" stroke-width="1.5"/><path d="M10 ${H-13}v6M${(10+10*scale).toFixed(1)} ${H-13}v6" stroke="#fff" stroke-width="1.2"/><text x="${(14+10*scale).toFixed(1)}" y="${H-7}">10 m</text>`;
+ return `<div class="plan">${out}</svg><button title="Look at the whole area from above">${I.above}From above</button></div>`;
+}
+const note=(kind,icon,text)=>`<p class="note ${kind}">${icon}<span>${text}</span></p>`;
+const status=(kind,title,text='',...warnings)=>`<div class="eyebrow">COLLISION</div><div class="c-status" role="status"><i class="dot ${kind}"></i><div><strong>${title}</strong>${text?`<span>${text}</span>`:''}</div></div>${warnings.map(w=>note('warn',I.warn,w)).join('')}`;
+const NAV='<a>Scene → Navigation &amp; starts</a>';
+const step=(n,title,done=false,aside='')=>`<div class="step${done?' done':''}"><i>${done?'✓':n}</i><h3>${title}</h3>${aside?`<small>${aside}</small>`:''}</div>`;
+const row=(s,selected)=>`<button class="shape-row${s.id===selected?' selected':''}"><i class="sw ${s.type==='ball'?'ball':''} ${s.kind==='leave'?'leave':''}"></i><span class="name">${s.name}</span>${s.id===selected?`<span class="tools"><span title="Look at this shape">${I.look}</span><span title="Duplicate">${I.copy}</span><span title="Delete">${I.trash}</span></span>`:''}</button>`;
+const vector=values=>`<div class="vector">${values.map((v,i)=>`<label><small>${'XYZ'[i]}</small><input value="${v}"></label>`).join('')}</div>`;
+const editor=(s,open=false,tool='move')=>{
+ const sw=kind=>`<i class="sw ${s.type==='ball'?'ball':''} ${kind==='leave'?'leave':''}"></i>`,box=s.type==='box';
+ const hint=!box?'Drag the arrows to move the ball, and the round handle to change its size.':tool==='rotate'?'Drag a ring to turn the box in any direction. The round handles still move its walls.':'Drag the arrows to move the box, and a round handle to move one wall.';
+ return `<div class="shape-edit"><div class="cap">${sw(s.kind)}${s.name}</div>
+ <div class="segmented" role="group" aria-label="Use this shape as"><button class="${s.kind==='area'?'active':''}">${sw('area')}Walkable area</button><button class="${s.kind==='leave'?'active':''}">${sw('leave')}Left out</button></div>
+ ${box?`<div class="segmented" role="group" aria-label="Handles in the scene"><button class="${tool==='move'?'active':''}">${I.move}Move</button><button class="${tool==='rotate'?'active':''}">${I.rotate}Rotate</button></div>`:''}
+ <p class="muted">${hint}</p>
+ <details${open?' open':''}><summary>Exact numbers</summary>
+  <label class="field"><span>Position</span>${vector(s.position)}</label>
+  ${box?`<label class="field"><span>Rotation · degrees</span>${vector(s.rotation)}</label><label class="field"><span>Size · meters</span>${vector(s.dims)}</label>`:`<label class="field"><span>Radius · meters</span><input value="${s.r}"></label>`}
+ </details></div>`;};
+const groups=(selected,{open=false,tool='move',leftOut=true,after=''}={})=>{
+ const head=(label,what)=>`<div class="group-head"><span class="eyebrow">${label}</span><button aria-label="Add a box ${what}">${I.plus}Box</button><button aria-label="Add a ball ${what}">${I.plus}Ball</button></div>`;
+ const list=kind=>SHAPES.filter(s=>s.kind===kind).map(s=>row(s,selected)).join(''),chosen=SHAPES.find(s=>s.id===selected);
+ return head('WALKABLE AREA','to the walkable area')+list('area')+head('LEFT OUT','to leave out')+(leftOut?list('leave'):'<p class="muted" style="margin:2px 8px">Nothing is left out.</p>')+(chosen?editor(chosen,open,tool):'')+after;
+};
+const options=(summary,open=false,detail='Automatic · 5 cm')=>`<details${open?' open':''}><summary>${I.tune}Options<small>${summary}</small></summary>
+ <label class="field"><span>Detail</span><select><option>${detail}</option></select></label><p class="muted">Automatic uses 5 cm voxels for areas up to 75 m across and larger voxels beyond that, so the collision file stays quick to download.</p>
+ <label class="field"><span>Scene type</span><select><option>Open (outdoor)</option></select></label><p class="muted">Everything below the ground becomes solid, and places without ground become walls.</p>
+ <label class="field"><span>Opacity threshold · 10%</span><input type="range" value="10"></label><p class="muted">How opaque the splats in a spot must be for it to block movement. Lower it if visitors pass through thin surfaces.</p></details>`;
+const checkBlock=({show=true,stale=''}={})=>`${stale?`<p class="muted">${stale}</p>`:''}
+ <label class="check" style="margin-top:6px"><input type="checkbox"${show?' checked':''}>Show collision</label>${show?'<div class="legend"><span><i style="background:#6dffac"></i>floor</span><span><i style="background:#6cc9ff"></i>walls</span><span><i style="background:#ffa860"></i>undersides</span><span>near the camera</span></div>':''}
+ <button class="wide">${I.walk}Walk from the walking start</button>
+ <details><summary>If something is wrong</summary><dl class="help"><dt>You walk through something solid</dt><dd>Lower the opacity threshold in Options and generate again.</dd><dt>Something that is not there blocks the way</dt><dd>Put a small left-out shape around it and generate again.</dd><dt>Part of the area cannot be reached</dt><dd>It is not connected to the walking start, or the way in is narrower than a visitor.</dd></dl></details>`;
+const stage=(backdrop,{hint='',bar='Scene ready.',walkMode=false}={})=>({backdrop,html:`<div class="canvas-badge">● Scene workspace · Streamed SOG / RADIX</div>${hint?`<div class="canvas-hint" role="status">${hint}</div>`:''}<div class="editor-modes"><button>Viewpoints</button>${walkMode?'<button>Walk</button>':''}<button class="active">Free fly</button></div><footer class="statusbar"><span>${bar}</span><small>Y-UP · METERS · RADIX PREVIEW</small></footer>`});
+
+const STATES={
+ empty:{label:'1 · No area yet',stage:stage('empty'),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.')+step(1,'Area')+
+   `<p class="muted">Visitors can walk and fly only inside the walkable area. Its edge becomes a wall.</p><div class="start-buttons"><button class="primary">${I.look}Use the whole scene</button><div class="pair"><button>${I.box}Draw a box</button><button>${I.ball}Draw a ball</button></div></div><p class="muted" style="margin-top:8px">The whole scene gets a box around all its splats, leaving out stray ones far away. You can adjust it afterwards.</p>`+
+   step(2,'Generate')+`<button class="primary generate" disabled>Generate collision</button><p class="muted" style="margin-top:8px">Add a walkable area first.</p>`+options('Automatic detail · Open scene')+
+   step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>A scene without an area.</b> The panel reads top to bottom: area, generate, check. Three ways to begin, the first is one click.<ul><li>“Use the whole scene” replaces the Coverage menu and “Estimate scene bounds”. It measures the scene and adds an ordinary area box, which the author can then resize like any other.</li><li>The walking start is not set here. It stays in Scene → Navigation &amp; starts; the scene shows where it is with a gold marker, and the panel says one line only when it lies outside the walkable area (state 9).</li><li>Options are closed; their summary says what will be used.</li></ul>`},
+ placing:{label:'2 · Placing a shape',stage:stage('empty',{hint:'Click the ground where the box should go · Esc cancels',bar:'Click the ground where the box should go.'}),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.')+step(1,'Area')+
+   `<p class="muted">Visitors can walk and fly only inside the walkable area. Its edge becomes a wall.</p><div class="placing" role="status">Click the ground where the box should go.<div class="row"><button>Cancel</button><span class="muted">Esc also cancels</span></div></div>`+
+   step(2,'Generate')+`<button class="primary generate" disabled>Generate collision</button><p class="muted" style="margin-top:8px">Add a walkable area first.</p>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>After “Draw a box” (or “+ Box” in a group).</b> The same hint appears over the scene, where the author is looking. The new shape stands on the ground where the click lands, a metre into it, and is sized to the view: about a third of the distance from the camera, between 2 m and 120 m. Today every new box is 4 × 3 × 4 m, centred on the click and half buried.`},
+ area:{label:'3 · Area drawn',stage:stage('area'),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.')+step(1,'Area',true,'39 m across')+plan('a1')+groups('a1')+
+   step(2,'Generate')+`<button class="primary generate">Generate collision</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across.</p>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>An area of four shapes, one selected.</b><ul><li>Two groups replace the numbered list and Earlier / Later. A place is in the area when it is inside any Walkable area shape and inside no Left out shape, so the order of shapes no longer matters.</li><li>Shapes are named by what they are and how big they are. Pointing at a row lights the shape up in the scene and in the plan; clicking selects it.</li><li>The selected row carries its own actions: look at it, duplicate, delete. Under the lists, for the selected shape: a switch between Walkable area and Left out, and Move / Rotate, which changes the handles in the scene. There is no Scale: the round wall handles resize in either mode.</li><li>The numbers (position, rotation on three axes, size) are under “Exact numbers”, closed.</li><li>The plan shows the area from above with the walking start (gold) and the camera (white).</li></ul>`},
+ rotate:{label:'4 · Rotating a box, numbers open',stage:stage('rotate'),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.')+step(1,'Area',true,'39 m across')+plan('r2')+groups('r2',{open:true,tool:'rotate'})+
+   step(2,'Generate')+`<button class="primary generate">Generate collision</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across.</p>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>A left-out box in Rotate, with “Exact numbers” open.</b> Rotate swaps the arrows for three rings, and a box can be turned in any direction, as today. The scene draws the tilted box truthfully: its ground line is where it really crosses the ground (here five sides), and the frame above follows the tilt. A ball has no Rotate. The three rotation fields stay, with position and size, in this closed section. Splats inside a left-out shape are ignored: a wide one closes the ground off, a small one clears something that is in the way (measured: see README).`},
+ generating:{label:'5 · Generating',stage:stage('area',{bar:'◌ <u>Graveyard · Voxelizing on the GPU… · View progress</u>'}),
+  panel:status('busy','Generating collision…','You can keep working in other scenes.')+step(1,'Area',true,'39 m across')+`<fieldset disabled>${plan('')+groups('')}</fieldset>`+
+   step(2,'Generate')+`<div class="progress" role="status"><span>Voxelizing on the GPU… · 3 / 8</span><progress max="8" value="3"></progress><div class="row"><button>Cancel</button></div></div>`+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>While the job runs.</b> The area is locked, as today. Progress and Cancel take the place of the Generate button, so they are where the author just clicked. The status-bar button is unchanged. Phase wording is the generator's own (<code>shared/voxel-generation.mjs</code>).`},
+ ready:{label:'6 · Ready, checking',stage:stage('area',{bar:'Collision ready · 5 cm voxels · 688 kB · 26 s',walkMode:true}),
+  panel:status('ready','Collision is ready','5 cm voxels (automatic) · 688 kB · 26 s')+step(1,'Area',true,'39 m across')+plan('')+groups('')+
+   step(2,'Generate',true)+`<button class="generate">Generate again</button><p class="muted" style="margin-top:8px">Nothing has changed since this collision was generated.</p>`+options('Automatic detail · Open scene')+
+   step(3,'Check')+checkBlock(),
+  notes:`<b>After generating.</b> “Show collision” moves from the top of the tab into the step where it is used, with a key to its colours. “Walk from the walking start” puts the author on the collision at once, whether or not Walk is on for visitors; while walking it reads “Stop walking”. The panel has no switch for what visitors may do: that stays with the mode checkboxes in the Scene tab, and the panel only warns, at the top, when the two do not fit (states 8, 9 and 12). The summary sits in the status box, where it is seen without scrolling; it drops the Gaussian count and keeps voxel size, file size and time.`},
+ changed:{label:'7 · Area changed since',stage:stage('leftout',{bar:'Scene ready.',walkMode:true}),
+  panel:status('changed','The area changed since collision was generated','Visitors get the earlier collision (5 cm voxels · 688 kB) until you generate again.')+step(1,'Area',true,'39 m across')+plan('r1')+groups('r1')+
+   step(2,'Generate')+`<button class="primary generate">Generate again</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across.</p>`+options('Automatic detail · Open scene')+
+   step(3,'Check')+checkBlock({stale:'These show the earlier collision.'}),
+  notes:`<b>Fix one spot and regenerate.</b> The collision file records the shapes, options, walking height and starting point it was made from. When any of them differs from the scene, the panel says so and Generate becomes the main button again. Today nothing tells the author that the area and the collision no longer match.`},
+ moved:{label:'8 · Scene moved, Walk on',stage:stage('area',{bar:'This scene has been moved, turned or scaled since its collision was generated. Generate collision again.',walkMode:true}),
+  panel:status('bad','Collision is not in use','This scene has been moved, turned or scaled since its collision was generated. Generate collision again.','Walk is on for visitors, but they cannot walk until collision is generated again. Generate it below, or turn Walk off in '+NAV+'.')+step(1,'Area',true,'39 m across')+plan('')+groups('')+
+   step(2,'Generate')+`<button class="primary generate">Generate again</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across.</p>`+options('Automatic detail · Open scene')+
+   step(3,'Check')+`<p class="muted">Nothing to check until collision is generated again.</p><label class="check" style="opacity:.45"><input type="checkbox" disabled>Show collision</label><button class="wide" disabled>${I.walk}Walk from the walking start</button>`,
+  notes:`<b>The scene transform changed, in a scene where Walk is on for visitors.</b> The runtime already knows the first part (<code>collisionState === 'stale'</code>) but only writes it to the status bar once; the panel now holds it for as long as it is true. Because visitors are offered Walk and cannot walk, a warning follows, with a link to where Walk is switched. With Walk off there would be no warning: Free fly without collision is the author's choice. The same place shows “made by an earlier version” and load failures.`},
+ outside:{label:'9 · Walking start outside, Walk on',stage:stage('area',{walkMode:true}),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.','The walking start “Gate” is outside the walkable area, so visitors cannot start walking there. Extend the area, or choose another walking start in '+NAV+'.')+step(1,'Area',true,'39 m across')+plan('',{start:[-21,-12],startBad:true})+groups('')+
+   step(2,'Generate')+`<button class="primary generate">Generate collision</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across. Collision will be worked out from “Starting view”, the first view inside the walkable area.</p>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>The walking start is not in the walkable area, and Walk is on for visitors.</b> Today the generator silently falls back to another view, and the author finds out when Walk reports “No valid walking position nearby or at the walking start.” The panel says it before generating, in one sentence under the status whose link opens Scene → Navigation &amp; starts, where the walking start is set. The panel has no walking-start control. The plan and the scene show the start in amber. With Walk off for visitors the warning is not shown; the line under the Generate button still names the view collision is worked out from.`},
+ failed:{label:'10 · Generation failed',stage:stage('area',{bar:'No walkable space was found inside the collision area. Check the area and the walking start.'}),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.')+step(1,'Area',true,'39 m across')+plan('')+groups('')+
+   step(2,'Generate')+note('bad',I.warn,'No walkable space was found inside the collision area. Check the area and the walking start.<br><span style="opacity:.8">Diagnostic log: .spark-tour-diagnostics/collision-2026-12-02.log</span>')+`<button class="primary generate">Generate collision</button>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>A failed or cancelled job.</b> The message stays above the button until the next run, in the generator's own words, with the log path it already reports.`},
+ warning:{label:'11 · Ready with a warning',stage:stage('area',{bar:'Collision ready · 10 cm voxels · 27.6 MB · 71 s',walkMode:true}),
+  panel:status('ready','Collision is ready','10 cm voxels · 27.6 MB · 71 s','The collision file is 27.6 MB, which visitors download whole. Choose a coarser detail or a smaller area.')+step(1,'Area',true,'188 m across')+`<div class="group-head"><span class="eyebrow">WALKABLE AREA</span><button>${I.plus}Box</button><button>${I.plus}Ball</button></div><button class="shape-row"><i class="sw ball"></i><span class="name">Ball · 186 m across</span></button><div class="group-head"><span class="eyebrow">LEFT OUT</span><button>${I.plus}Box</button><button>${I.plus}Ball</button></div><p class="muted" style="margin:2px 8px">Nothing is left out.</p>`+
+   step(2,'Generate',true)+`<button class="generate">Generate again</button>`+options('10 cm detail · Open scene',true,'10 cm')+
+   step(3,'Check')+checkBlock(),
+  notes:`<b>The aerial scene with detail set by hand.</b> Warnings sit under the status they qualify, at the top. Options are open here because a setting other than the default is in use; the summary line names it even when closed. (The plan is left out of this state only to keep the mockup short.)`},
+ walkon:{label:'12 · Walk on, no collision',stage:stage('area',{walkMode:true}),
+  panel:status('','No collision yet','Mark where visitors may go, then generate.','Walk is on for visitors, but they cannot walk until collision is generated. Generate it below, or turn Walk off in '+NAV+'.')+step(1,'Area',true,'39 m across')+plan('')+groups('')+
+   step(2,'Generate')+`<button class="primary generate">Generate collision</button><p class="muted" style="margin-top:8px">Automatic detail: 5 cm voxels for an area 39 m across.</p>`+options('Automatic detail · Open scene')+step(3,'Check')+`<p class="muted">After generating, look at the collision here and try walking.</p>`,
+  notes:`<b>Visitors are offered Walk in a scene that has no collision.</b> The panel does not set what visitors may do; it says when what is set cannot work. Warnings are kept to real problems: Walk on without usable collision; the walking start outside the walkable area, or with nowhere to stand; no view inside the area while Walk or Free fly is on; and what the last generation reported (a large file, no room at the starting point, a room that is not closed). Collision in a scene where Walk is off is not a problem: Free fly uses it too.`}
+};
+const switcher=document.getElementById('switcher'),frame=document.getElementById('frame');
+function show(key){
+ const s=STATES[key];document.getElementById('panel').innerHTML=s.panel;document.getElementById('stage').innerHTML=s.stage.html;frame.style.backgroundImage=`url(${BACKDROPS[s.stage.backdrop]})`;document.getElementById('notes').innerHTML=s.notes;
+ for(const button of switcher.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.state===key));location.hash=key;
+}
+for(const [key,s] of Object.entries(STATES)){const button=document.createElement('button');button.dataset.state=key;button.textContent=s.label;button.onclick=()=>show(key);switcher.append(button);}
+show(STATES[location.hash.slice(1)]?location.hash.slice(1):'area');
+</script>
+</body>
+</html>

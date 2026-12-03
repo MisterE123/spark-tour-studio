@@ -1,5 +1,6 @@
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const gitTools=require('./git.cjs'),github=require('./github.cjs'),{networkRunner,auditUpload,privatePath}=require('./git-network.cjs'),{pushCommit}=require('./git-batches.cjs'),{exportTour,atomicJson}=require('./export.cjs'),{estimateWebsite}=require('./tour-files.cjs'),{contained}=require('./server.cjs');
+const publishRecord=require('./publish-record.cjs');
 const marker='config/site-publication.json',preference='.spark-tour-publish.json';
 function preferences(value){
  const next={mode:'folder',destination:'',repository:'',branch:'gh-pages',pushToGithub:false,portable:false,omitSplats:false};if(!value||typeof value!=='object')return next;
@@ -56,7 +57,7 @@ function publisher({git,gh,cache,dist,launcher,client=github.client(gh),run=gitT
  const prepared=new Map(),net=networkRunner(git,{gh,run});
  const sourceCompatible=(site,branch)=>{if(site&&(site.build_type==='workflow'||site.source?.branch!==branch||site.source?.path!=='/'))throw Error('This repository already publishes Pages from a different source. Choose another repository or change its Pages source in GitHub settings.');};
  const discard=async id=>{const stage=prepared.get(id);if(stage){prepared.delete(id);await removeStage(cache,stage.path);}};
- const savePreferences=async(root,review,last)=>{if((await gitTools.gitState({root,git})).repository)await gitTools.ensureIgnore(root);await atomicJson(path.join(root,preference),{mode:review.mode,destination:review.destination,repository:review.repository,branch:review.branch,pushToGithub:review.pushToGithub,portable:review.portable,omitSplats:review.omitSplats,last});};
+ const savePreferences=async(root,review,last)=>{if((await gitTools.gitState({root,git})).repository)await gitTools.ensureIgnore(root);const record=await publishRecord.readRecord(root);if(review.mode==='folder'){if(Object.keys(record.places).length)return;await atomicJson(path.join(root,preference),{mode:review.mode,destination:review.destination,repository:review.repository,branch:review.branch,pushToGithub:review.pushToGithub,portable:review.portable,omitSplats:review.omitSplats,last});return;}const {name,place}=publishRecord.placeFromReview(review,record.places[review.mode==='local'&&!review.pushToGithub?'local':'github'],last);await publishRecord.writePlace(root,name,place,{publishedFrom:path.resolve(root)});};
  return {discard,dispose:async()=>{for(const id of [...prepared.keys()])await discard(id);},
   prepare:async({root,project,hosting,sources,destination,mode='github',repository='',branch=mode==='local'?'main':'gh-pages',pushToGithub=false,portable=false,omitSplats=false,progress=()=>{}})=>{
    if(!git)throw Error('Install or select Git first.');if(!['local','github'].includes(mode))throw Error('Choose a tracked publishing option.');if(typeof branch!=='string'||!branch||branch.length>100)throw Error('Choose a valid website branch.');if(mode==='github'&&['main','master'].includes(branch))throw Error('Choose a dedicated website branch, such as gh-pages.');await run(git.executable,null,['check-ref-format','--branch',branch]);

@@ -217,7 +217,6 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .touch-actions{position:absolute;z-index:11;right:max(16px,var(--sar));bottom:calc(max(10px,var(--sab)) + var(--dock-h) + 14px);display:flex;flex-direction:column;gap:7px}
 .viewer .touch-actions button{flex-direction:column;gap:1px;min-width:64px;min-height:46px;padding:4px 8px;border-radius:18px;font-size:10.5px;line-height:1.1;background:var(--glass-strong);backdrop-filter:var(--blur);opacity:.86}
 .landscape .touch-pad,.landscape .touch-actions{bottom:max(16px,var(--sab))}
-.landscape .touch-actions{flex-direction:row}
 
 /* --- the other things that open ------------------------------------------ */
 .story-open{position:absolute;z-index:23;right:max(var(--edge),var(--sar));top:calc(max(16px,var(--sat)) + 62px);border-radius:12px!important;padding:9px 13px!important;font-size:12px;background:var(--glass-strong)!important;backdrop-filter:var(--blur)}
@@ -292,18 +291,20 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 @media(prefers-reduced-motion:reduce){.viewer *,.viewer *::after{animation:none!important;transition:none!important}.viewer .mode-tabs button.pending{opacity:.7}}
 
 /* --- desktop widths (media queries in the real viewer) -------------------- */
+@container (max-width:1099px){
+ .viewer:not(.compact) .mouse-look-info{bottom:calc(16px + var(--dock-h) + 8px)}
+}
 @container (max-width:959px){
  .viewer:not(.compact) .cursor-controls .look span{display:none}
  .viewer:not(.compact) .cursor-controls .look{width:34px;padding:0}
  .viewer:not(.compact) .view-stepper .which .nm{max-width:96px}
- .viewer:not(.compact) .mouse-look-info{bottom:calc(16px + var(--dock-h) + 8px)}
 }
 @container (max-width:779px){
  .viewer:not(.compact) .mode-tabs button:not([aria-pressed=true]):not(.pending) span.t{display:none}
  .viewer:not(.compact) .view-stepper .which .nm{display:none}
 }
 /* --- phone widths --------------------------------------------------------- */
-@container (max-width:349px){
+@container (max-width:359px){
  .compact .view-stepper .step{display:none}
  .viewer.compact .mode-tabs button{min-width:48px;padding:4px 5px}
 }

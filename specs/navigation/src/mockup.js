@@ -159,7 +159,7 @@ function viewer(f){
   ${u.open==='scenes'?scenePanel(f,u):''}
   ${bars&&showDock?`<div class="tour-bottom">${caption}${u.reel&&s.views.length?reel(s,u):''}<nav class="tour-dock glass${hi('modes')}" aria-label="Movement and views">${modeTabs(s)}${viewStepper(s,u)}</nav></div>`:''}
   ${cursor}${helpCard}
-  ${u.captured?`<div class="mouse-look-info glass" role="status">${icon('center_focus_strong',16)}Mouse look is on<kbd>Esc</kbd>frees the cursor</div>`:''}
+  ${u.captured?`<div class="mouse-look-info glass" role="status">${icon('center_focus_strong',16)}Mouse look<kbd>Esc</kbd>to free the cursor</div>`:''}
   ${padHtml}${more}${settings}${page}
   ${u.open==='guide'?guide(f,u):''}
   ${u.toast?`<div class="toast" data-act="untoast">${esc(u.toast)}</div>`:''}

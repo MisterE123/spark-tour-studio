@@ -53,47 +53,66 @@ const audit=()=>page.evaluate(()=>{
  }
  return found;
 });
-const shot=async(name,only=frames)=>{
+// Which frames are kept as pictures for each state (d desktop, n narrow desktop, p portrait, s small phone, l landscape).
+const letters={d:'desktop',n:'narrow',p:'portrait',s:'small',l:'landscape'};
+const shot=async(name,only)=>{
  if(checkOnly)return;
- for(const key of only){const el=page.locator(`.mk-frame:has([data-frame="${key}"])`);await el.scrollIntoViewIfNeeded();await el.screenshot({path:path.join(out,`${name}-${key}.png`)});}
+ for(const letter of only){const key=letters[letter],el=page.locator(`.mk-frame:has([data-frame="${key}"])`);await el.scrollIntoViewIfNeeded();await el.screenshot({path:path.join(out,`${name}-${key}.jpg`),type:'jpeg',quality:78});}
 };
 const cases=[
- ['viewpoints',{state:'normal',count:3}],
- ['viewpoints-described',{state:'normal',count:3,view:1}],
- ['scenes-3',{state:'scenes',count:3}],
- ['scenes-2',{state:'scenes',count:2}],
- ['scenes-24',{state:'scenes',count:24}],
- ['scenes-40-some-missing',{state:'scenes',count:40,previews:'some',scene:12}],
- ['scenes-24-no-previews',{state:'scenes',count:24,previews:'none'}],
- ['one-scene',{state:'normal',count:1}],
- ['views-open',{state:'views',count:3,view:1}],
- ['walk',{state:'walk',count:3}],
- ['fly',{state:'fly',count:3,vr:true}],
- ['waiting',{state:'waiting',count:3}],
- ['walk-unavailable',{state:'unavailable',count:3}],
- ['moving',{state:'moving',count:3}],
- ['one-mode',{state:'normal',count:3,modes:'fly'}],
- ['viewpoints-only',{state:'normal',count:3,modes:'jumps'}],
- ['loading',{state:'loading',count:3}],
- ['error',{state:'error',count:3}],
- ['help',{state:'help',count:3}],
- ['help-walk',{state:'walk',count:3,_help:true}],
- ['guide',{state:'guide',count:3}],
- ['settings',{state:'settings',count:3}],
- ['page',{state:'page',count:3}],
- ['dark-glass-dusk',{state:'scenes',count:24,appearance:'dark',backdrop:'dusk'}],
- ['clear-glass-haze',{state:'views',count:3,appearance:'clear',backdrop:'haze'}],
- ['clear-glass-haze-scenes',{state:'scenes',count:24,appearance:'clear',backdrop:'haze'}],
- ['reduced-transparency',{state:'scenes',count:24,opaque:true}],
+ ['viewpoints','dnpsl',{state:'normal',count:3}],
+ ['viewpoints-described','dp',{state:'normal',count:3,view:1}],
+ ['scenes-3','dp',{state:'scenes',count:3}],
+ ['scenes-2','d',{state:'scenes',count:2}],
+ ['scenes-24','dnpsl',{state:'scenes',count:24}],
+ ['scenes-40-some-missing','dp',{state:'scenes',count:40,previews:'some',scene:12}],
+ ['scenes-24-no-previews','d',{state:'scenes',count:24,previews:'none'}],
+ ['one-scene','dp',{state:'normal',count:1}],
+ ['views-open','dpl',{state:'views',count:3,view:1}],
+ ['walk','dnpsl',{state:'walk',count:3}],
+ ['fly','dp',{state:'fly',count:3,vr:true}],
+ ['waiting','dps',{state:'waiting',count:3}],
+ ['walk-unavailable','dp',{state:'unavailable',count:3}],
+ ['moving','dpl',{state:'moving',count:3}],
+ ['one-mode','dp',{state:'normal',count:3,modes:'fly'}],
+ ['viewpoints-only','d',{state:'normal',count:3,modes:'jumps'}],
+ ['loading','dp',{state:'loading',count:3}],
+ ['error','dp',{state:'error',count:3}],
+ ['help','p',{state:'help',count:3}],
+ ['help-walk','d',{state:'walk',count:3,_help:true}],
+ ['guide','dpl',{state:'guide',count:3}],
+ ['settings','dp',{state:'settings',count:3}],
+ ['page','dp',{state:'page',count:3}],
+ ['dark-glass-dusk','dp',{state:'scenes',count:24,appearance:'dark',backdrop:'dusk'}],
+ ['clear-glass-haze','d',{state:'views',count:3,appearance:'clear',backdrop:'haze'}],
+ ['clear-glass-haze-scenes','dp',{state:'scenes',count:24,appearance:'clear',backdrop:'haze'}],
+ ['reduced-transparency','d',{state:'scenes',count:24,opaque:true}],
 ];
 const defaults={state:'normal',count:3,modes:'scene',previews:'all',appearance:'default',backdrop:'day',slow:true,vr:false,calm:true,opaque:false,frame:'all'};
-for(const [name,options] of cases){
+for(const [name,keep,options] of cases){
  await page.evaluate(o=>window.mockup.set(o),{...defaults,...options});
  if(options._help)await page.evaluate(()=>{for(const b of document.querySelectorAll('.cursor-controls .help'))b.click();});
  await page.waitForTimeout(60);
  for(const p of await audit())problems.push(name+' · '+p);
- await shot(name);
+ await shot(name,keep);
 }
+// Other window sizes: the same checks with the frames resized (the width rules are container queries).
+const resize=(key,w,h)=>page.evaluate(([key,w,h])=>{const frame=document.querySelector(`.mk-frame:has([data-slot="${key}"])`);frame.style.width=w+'px';frame.style.height=h+'px';},[key,w,h]);
+const sweeps=[
+ ['desktop',[[704,540],[740,560],[779,600],[780,600],[860,620],[959,700],[960,700],[1024,700],[1099,760],[1100,760],[1200,800],[1440,900],[1920,1080]]],
+ ['portrait',[[344,740],[360,640],[360,780],[375,667],[412,915],[430,932],[600,960],[768,1024]]],
+ ['small',[[320,480],[320,568],[359,600],[360,600]]],
+ ['landscape',[[568,320],[640,360],[667,375],[740,360],[915,412],[932,430],[1024,600]]],
+];
+for(const [key,sizes] of sweeps)for(const [w,h] of sizes){
+ await resize(key,w,h);
+ for(const options of [{state:'normal',view:1},{state:'walk',vr:true},{state:'fly',vr:true},{state:'waiting'},{state:'views',view:1},{state:'scenes',count:24},{state:'scenes',count:2},{state:'moving'},{state:'error'},{state:'help'},{state:'guide'},{state:'normal',modes:'fly',vr:true},{state:'normal',count:1,modes:'jumps'}]){
+  await page.evaluate(o=>window.mockup.set(o),{...defaults,...options});
+  await page.waitForTimeout(20);
+  for(const p of await audit())if(p.startsWith(key+':'))problems.push(`${w}×${h} · ${options.state}${options.count?' '+options.count:''}${options.modes?' '+options.modes:''} · ${p}`);
+ }
+}
+for(const f of [['desktop',1280,800],['portrait',390,844],['small',320,568],['landscape',844,390]])await resize(...f);
 // Clicking through: open the scenes, choose one, switch mode through the waiting state, step views, open the reel.
 await page.evaluate(o=>window.mockup.set(o),{...defaults,calm:false});
 const d=page.locator('[data-frame="desktop"]');
@@ -120,6 +139,6 @@ await p.getByRole('button',{name:/^Scenes\./}).click();
 await page.keyboard.press('Escape');
 if(await p.getByRole('dialog',{name:'Scenes'}).count())problems.push('click-through: Esc did not close the scenes sheet');
 if(requests.length)problems.push('network requests: '+requests.join(', '));
-console.log(problems.length?problems.join('\n'):'No problems: '+cases.length+' states × '+frames.length+' frames, click-through, no network requests.');
+console.log(problems.length?problems.join('\n'):'No problems: '+cases.length+' states × '+frames.length+' frames, '+sweeps.reduce((n,[,sizes])=>n+sizes.length,0)+' other window sizes × 13 states, click-through, no network requests.');
 await browser.close();
 process.exit(problems.length?1:0);

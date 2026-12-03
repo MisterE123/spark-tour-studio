@@ -1,0 +1,96 @@
+// Walk and Free fly on a slow host, with a real tour: the viewer on an exported
+// tour's files, the browser's download speed held down, and a visitor who
+// chooses Free fly as soon as the first view is up.
+//
+// It reports how long the scene's collision takes to arrive and confirms what a
+// visitor sees meanwhile: the download starts without a click; a click before
+// it ends marks the mode button as waiting and shows "Getting Free fly ready ·
+// N%"; the mode is entered when it ends; and a visitor who waits first enters
+// at once.
+//
+//   SPARK_TOUR_ROOT   an exported tour's folder (its config, colliders and scene
+//                     files are used; the viewer comes from `dist`, or from
+//                     SPARK_PACKAGE_DIR/resources/viewer). Required.
+//   SPARK_SLOW_KBPS   download speed in kB/s (default 500).
+//   SPARK_VOXEL_HARDWARE=1  use the machine's GPU instead of software rendering.
+//   SPARK_TEST_BROWSER_CHANNEL  msedge (default), chrome, or bundled.
+//
+// Run `npx vite build` first unless SPARK_PACKAGE_DIR is set. Private tour
+// names stay out of the report: scenes are numbered.
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {chromium} from '@playwright/test';
+
+const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs');
+const tour=process.env.SPARK_TOUR_ROOT&&path.resolve(process.env.SPARK_TOUR_ROOT);
+if(!tour||!fs.existsSync(path.join(tour,'config/tour.json')))throw Error('Set SPARK_TOUR_ROOT to an exported tour folder (the one that holds config/tour.json).');
+const viewer=process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve('dist');
+if(!fs.existsSync(path.join(viewer,'index.html')))throw Error('No viewer at '+viewer+'. Run `npx vite build`, or set SPARK_PACKAGE_DIR.');
+const kbps=Number(process.env.SPARK_SLOW_KBPS)||500,hardware=process.env.SPARK_VOXEL_HARDWARE==='1',channel=process.env.SPARK_TEST_BROWSER_CHANNEL;
+// The viewer's own files come from the build under test; everything else is the tour's.
+const {server,url}=await startServer({root:viewer,resolve:name=>fs.existsSync(path.join(viewer,name))?undefined:{root:tour,relative:name}});
+const browser=await chromium.launch({channel:channel==='bundled'?undefined:channel||'msedge',headless:true,args:hardware?['--enable-unsafe-webgpu','--ignore-gpu-blocklist']:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const report={kbps,hardware,runs:[]},errors=[];
+const seconds=since=>Math.round((Date.now()-since)/100)/10;
+
+/** Open the tour throttled and enter it. Resolves when the first view of the start scene is shown. */
+async function open(){
+ const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage();page.setDefaultTimeout(600000);
+ page.on('pageerror',error=>errors.push(error.message));
+ const collision={};page.on('request',request=>{if(/\.voxel\.(json|bin)(\?|$)/.test(request.url())&&!collision.requested)collision.requested=Date.now();});
+ page.on('requestfinished',async request=>{if(/\.voxel\.bin(\?|$)/.test(request.url())&&!collision.finished){collision.finished=Date.now();collision.bytes=(await request.sizes().catch(()=>({}))).responseBodySize;}});
+ const session=await context.newCDPSession(page);await session.send('Network.enable');
+ await session.send('Network.emulateNetworkConditions',{offline:false,latency:40,downloadThroughput:kbps*1000,uploadThroughput:kbps*1000});
+ await page.goto(url+'?diagnostics=1');
+ await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+ await page.waitForFunction(()=>window.tourRuntime?.ready);
+ return {context,page,collision,shown:Date.now()};
+}
+const state=page=>page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,collision:r.collisionState,modes:r.active?.modes,progress:r.collisionProgress};});
+
+try{
+ // --- A visitor who chooses Free fly the moment the first view is up ---
+ {
+  const {context,page,collision,shown}=await open(),run={},first=await state(page);
+  assert.equal(first.mode,'jumps','this check needs a start scene that opens in Viewpoints');
+  assert.ok(first.modes.includes('fly'),'this check needs a start scene that offers Free fly');
+  const dock=page.locator('.mode-tabs'),button=dock.getByRole('button',{name:'Free fly',exact:true}),notice=page.locator('.status');
+  // the download is asked for with no click
+  await page.waitForFunction(()=>window.tourRuntime.collisionState!=='none',null,{timeout:15000});
+  run.requestedAfterFirstView=collision.requested?Math.round((collision.requested-shown)/100)/10:null;
+  assert.ok(collision.requested,'the collision is requested once the first view is shown, without a click');
+  const before=await state(page);run.stateAtClick=before.collision;run.percentAtClick=Math.round((before.progress||0)*100);
+  const clicked=Date.now();await button.click();
+  if(before.collision==='loading'){
+   await dock.locator('button[aria-busy="true"]').waitFor({timeout:5000});
+   run.notice=(await notice.textContent()).trim();
+   assert.match(run.notice,/^Getting Free fly ready · \d+%$/,'the wait is shown');
+   assert.equal((await state(page)).mode,'jumps','still in Viewpoints while it waits');
+   // the percentage moves
+   const seen=new Set();for(let i=0;i<40&&(await state(page)).mode!=='fly';i++){const text=await notice.textContent().catch(()=>'');if(text)seen.add(text.trim());await page.waitForTimeout(500);}
+   run.noticesSeen=seen.size;
+  }
+  await page.waitForFunction(()=>window.tourRuntime.mode==='fly');
+  run.waitedSeconds=seconds(clicked);run.collisionSecondsAfterFirstView=collision.finished?Math.round((collision.finished-shown)/100)/10:null;run.collisionBytes=collision.bytes;
+  await dock.locator('button[aria-busy="true"]').waitFor({state:'detached',timeout:5000});
+  assert.equal(await button.getAttribute('aria-pressed'),'true');assert.equal(await notice.count(),0,'the notice goes when the mode is entered');
+  assert.equal((await state(page)).collision,'ready');
+  report.runs.push({visitor:'clicks at once',...run});await context.close();
+ }
+ // --- A visitor who looks around first ---
+ {
+  const {context,page,collision,shown}=await open(),run={};
+  await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready');
+  run.collisionSecondsAfterFirstView=seconds(shown);run.collisionBytes=collision.bytes;
+  const dock=page.locator('.mode-tabs'),clicked=Date.now();await dock.getByRole('button',{name:'Free fly',exact:true}).click();
+  await page.waitForFunction(()=>window.tourRuntime.mode==='fly',null,{timeout:5000});
+  run.waitedSeconds=seconds(clicked);assert.ok(run.waitedSeconds<2,'with the collision here the mode is entered at once: '+run.waitedSeconds+' s');
+  assert.equal(await page.locator('.status').count(),0);
+  report.runs.push({visitor:'waits first',...run});await context.close();
+ }
+ assert.deepEqual(errors,[]);
+ console.log('Slow host check passed.',JSON.stringify(report));
+}catch(error){console.error(JSON.stringify({report,errors}));throw error;}
+finally{await browser.close().catch(()=>{});await new Promise(resolve=>server.close(resolve));}

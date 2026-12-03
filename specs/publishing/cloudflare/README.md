@@ -6,11 +6,12 @@ Design for GitHub issue #2 ("Cloudflare"), raised to high priority. It replaces 
 | --- | --- |
 | `README.md` | This document: findings, the design, wording, decisions |
 | `plan.md` | Build tasks, replacing CF1 to CF4 |
-| `trial.md` | The ninety-minute trial on the owner's account, with what each result decides |
-| `trial/cf-trial.mjs` | The script the trial runs. Not part of Studio; not run against Cloudflare by its author |
+| `trial.md` | The ninety-minute trial on the owner's account, with what each result decides. The small upload script it needs is printed inside it; it is not part of Studio |
 | `mockup.html` | The Cloudflare states of the Publish panel. Open it in a browser; no network |
 
-All Cloudflare pages were read on **3 December 2026**. Section 13 lists each page with its own "last updated" date. `[S12]` in the text points into that list. "Wrangler source" means the `main` branch of `cloudflare/workers-sdk` as read on the same day (Wrangler 4.170.0).
+All Cloudflare pages were read on **3 December 2026**. Section 13 lists each page with its own "last updated" date. `[S12]` in the text points into that list. "Wrangler source" means the `main` branch of `cloudflare/workers-sdk` as read on the same day (Wrangler 4.170.0). "API schema" means Cloudflare's published OpenAPI file (`cloudflare/api-schemas`, `openapi.json`, `main`, read the same day) [S59]: it names every endpoint and the token permissions each accepts, but says little about behaviour.
+
+**Second review, 3 December 2026.** A second engineer checked this document against the owner's seven requirements, re-read the pages the architecture rests on, and corrected what had changed or was wrong. Section 12.3 lists every correction.
 
 ## Contents
 
@@ -41,12 +42,20 @@ All Cloudflare pages were read on **3 December 2026**. Section 13 lists each pag
 
 1. Have a Cloudflare account (free).
 2. Create an access token for Studio. Studio opens the Cloudflare page with the permissions already filled in; you press two buttons there, copy the token and paste it into Studio.
-3. Read a three-sentence notice and press **I understand**: you are setting this up on your own Cloudflare account, and checking the setup, what it makes public and what it costs is yours to do.
+3. Read a short notice and press **I understand** (once per Cloudflare account connected; it stays under Details afterwards). Its wording is K50 in section 6.3; it restates the MIT licence in plain words and adds nothing to it.
 4. Only if a tour contains a file larger than 25 MB (a single `.sog` scene or object archive): switch on Cloudflare's storage (R2) in your account, which is a checkout even though there is a free allowance.
 
-**What it costs.** A tour made of streamed scenes, which is what your present tour is, costs nothing at any number of visits, as far as Cloudflare's published prices go. A tour with more than 20,000 files, or more than 100 tours on one account, needs Cloudflare's paid plan at $5 a month. A tour with `.sog` archives uses storage, free up to 10 GB across the account. Paying buys room, not speed. Section 10 has free and paid side by side.
+**Which setup Studio recommends.** Studio measures the tour and asks at most two questions, then shows one card (5.5):
 
-**Would storage (R2) be faster?** No. Files that fit as website files are served from the Cloudflare location nearest the visitor on every plan. Storage sits in one region and reaches that same edge only with a Cloudflare-managed domain and a cache rule, and never for files over 512 MB. Storage is for what cannot be a website file. Section 2.9 has the evidence; the trial measures both on your real tour, because the documentation cannot give timings.
+| Tour | Recommended | A month |
+| --- | --- | --- |
+| One small or medium tour (up to 20,000 files, nothing over 25 MB) | **Free**: the tour on Cloudflare's own address | $0 |
+| Many tours on one account | **Free** while each tour stays under 20,000 files and there are fewer than 100 Studio tours and other Workers together; one tour per Worker, so each can be updated, put back or deleted alone | $0 |
+| A large tour (over 20,000 files, or `.sog` archives over 25 MB), or more than 100 tours | **Paid**: Cloudflare's Workers plan, plus storage for the archives | $5, plus storage beyond 10 GB at $0.015 a GB |
+
+**What it costs.** A tour made of streamed scenes, which is what your present tour is, costs nothing at any number of visits, as far as Cloudflare's published prices go. A tour with more than 20,000 files, or more than 100 tours on one account, needs Cloudflare's paid plan at $5 a month. A tour with `.sog` archives uses storage, free up to 10 GB across the account. Paying buys room, not speed: no plan below Enterprise makes a website file arrive faster. Section 10 has free and paid side by side for three example tours.
+
+**Would storage (R2) be faster?** No. Files that fit as website files are served from the Cloudflare location nearest the visitor on every plan. Cloudflare documents that a website file is fetched from its store on the first request at a location, kept there, and fetched from a nearby location's copy by other locations (tiered caching) [S58]. Storage sits in one region; without a domain on Cloudflare a file in storage is read from that region on every request, and no plan below Enterprise caches a file over 512 MB anywhere. Storage is for what cannot be a website file. Section 2.9 has the evidence; the trial measures both on your real tour, because the documentation cannot give timings.
 
 **What it does for speed.** Visitors fetch every file from a Cloudflare location near them instead of from one server. Text files (the viewer's code, the tour's data, scene manifests) are compressed in transit; scene images are already compressed and are sent as they are. Files that never change under their name are marked so that a returning visitor's browser does not ask for them again. Whether first-visit time actually improves, and by how much, is the main thing the trial measures against the present host.
 
@@ -66,14 +75,14 @@ The eight questions of the brief, each with its answer, its sources, and what is
 | --- | --- | --- |
 | Cloudflare's own direction | New projects should start with Workers; new work goes into Workers; Pages stays supported [S4]. The Pages upload page itself now sends new static sites to Workers [S6] | Supported, no end date published |
 | Limit per file | 25 MiB [S2] | 25 MiB [S5] |
-| Files per site | 20,000 free, 100,000 paid [S2] | 20,000 free, 100,000 paid with a setting [S5]; the Pages upload page still says 20,000 for Wrangler [S6] (the two Pages pages disagree) |
+| Files per site | 20,000 free, 100,000 paid (Wrangler 4.34 or later) [S2] | 20,000 free; 100,000 on "paid plans (Pro, Business, Enterprise)" with the project setting `PAGES_WRANGLER_MAJOR_VERSION=4` [S5]. The page does not say whether Workers Paid counts as such a plan; the Pages upload page still says 20,000 [S6] |
 | Total size | No limit stated [S2] | No limit stated [S5] |
 | Upload without Wrangler | A written guide with three calls [S1] | Endpoints appear in the API reference (upload token, check missing, upload, create deployment) with almost no description [S7]; the product page documents only Wrangler and drag and drop [S6] |
-| Versions and rollback | Each upload is a version; the newest 100 are always kept, others for 30 days; rollback is a new deployment of an old version [S2] [S36] | Deployments, the newest 100 kept [S5]; rollback endpoint [S7] |
+| Versions and rollback | Each upload is a version; the newest 100 and any deployed version are kept, others for 30 days; only the newest 100 can be deployed [S2] [S36]. A version can be deleted through the API (API schema: Delete Worker Version, Workers Scripts Write) [S59] | Deployments, the newest 100 kept [S5]; rollback endpoint [S7] |
 | Preview addresses | Yes [S3] | Yes [S3] |
 | Headers and redirects files | `_headers`, `_redirects`, same limits [S2] [S34] | The same [S5] |
 | Default address | `<name>.<account subdomain>.workers.dev` [S33] | `<project>.pages.dev` |
-| Own address | Only a hostname of a domain that is a zone on Cloudflare [S3] [S31] | Also a subdomain of a domain whose DNS is elsewhere, with one CNAME record at that provider; the apex still needs Cloudflare's nameservers [S46] |
+| Own address | Only a hostname of an active zone on Cloudflare; a hostname that already has a CNAME record is refused [S31] | Also a subdomain of a domain whose DNS is elsewhere: add it to the project first, then one CNAME record at that provider; the record alone gives error 522; the apex still needs Cloudflare's nameservers [S46]. 100 own addresses a project on Free, 250 Pro [S5] |
 | Files over 25 MiB | An R2 bucket bound to the same Worker, served from the same address [S29] | R2 with a public bucket [S5], or a Pages Function |
 | Other | Workers Logs, gradual deployments, serving under a path [S3] | Early Hints without extra work [S3] |
 
@@ -100,7 +109,7 @@ Observed in Wrangler's source, not documented [S45]:
 - For some accounts the session token switches Wrangler to a newer path that sends one file per request as raw bytes (`POST …/assets/upload/{hash}`, up to 50 at once). It is not in the guide. Studio uses the documented bucket path only.
 - The guide states no bucket size. Wrangler's comments speak of about 50 MiB a bucket.
 
-The guide has small faults that an implementer should know of: its sample hashes are 26 characters long although the text says 32, and its code example passes the files in a different shape from the multipart form the text describes [S1].
+The guide has faults that an implementer should know of (re-read 3 December): its curl samples use 26-character hashes although the text says 32; one JSON sample is missing a colon; the prose names no hash function, so SHA-256 appears only as the example's own choice; the prose does not name the multipart field names (the example implies the hash); every example includes a code module, and nothing addresses a Worker with website files only; and the prose ends with the single `PUT` of the script while the code example makes a version and then a deployment as two calls [S1]. Both final routes exist in the API schema [S59]; Studio uses the two-call route (make the version, then deploy it), because it lets "Putting it online" be a separate, fast step after everything is verified as uploaded, and is the same call as put back.
 
 Rate limits: 1,200 API calls in five minutes for one user, counted across tokens, and exceeding it blocks all calls for five minutes; the answer carries `retry-after` [S17]. Bucket uploads are few (a 3 GB tour is in the order of a hundred calls), so the limit is far away on this path. It would not be on any path that makes one call per file.
 
@@ -138,12 +147,12 @@ Wrangler is the supported path for people at a terminal. For a program, the HTTP
 
 **Recommendation: an API token the user creates from a pre-filled Cloudflare page and pastes into Studio once.**
 
-- **Template links.** A dashboard address can carry the permissions and a name, so the form opens already filled in; the person still presses the buttons. The page describes this as a way to share token requirements with users [S15]. Keys exist for exactly what Studio needs: `workers_scripts`, `workers_r2`, `account_settings`.
+- **Template links.** A dashboard address can carry the permissions and a name, so the form opens already filled in; the person still presses the buttons [S15]. Keys exist for exactly what Studio needs: `workers_scripts`, `workers_r2`, `account_settings`. There are two forms: a **user token** link (`dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=…&accountId=*&zoneId=all&name=…`), and an **account token** link (`dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=…&name=…`), which asks the person to choose an account when they have several, and which shows a notice naming any permission it could not apply where the user form drops it silently [S15]. An account token belongs to the account and keeps working if the person who made it leaves the account [S23]. **Studio opens the account token link**: it settles "which account" in Cloudflare's own page, and a missing permission is visible there. It accepts a user token too (the "by hand" path), and tells the two apart by which verify call succeeds (`GET /user/tokens/verify` or `GET /accounts/{a}/tokens/verify`, both in the API schema [S59]). Whether a person who is not an administrator of the account may create an account token was not found; trial step 3 records it.
 - **Permissions Studio asks for**, all at account level: **Workers Scripts: Edit** (create and deploy the tour; attach an own address, per the endpoint's own list [S32]), **Workers R2 Storage: Edit** (buckets and objects), **Account Settings: Read** (find the account). The permissions page shows the same permissions as "Edit" in one table and "Write" in another [S13]; the dashboard's wording is checked in the trial. No zone permission and no user permission is asked for. Cloudflare's own "Edit Cloudflare Workers" template asks for more: Workers KV, Workers Tail, Workers Routes on zones, user details and memberships [S14].
 - **Creating it by hand** (if the link fails): My Profile → API Tokens → Create Token → start from scratch → add the three permissions → Continue to summary → Create Token; the secret is shown once [S16]. New tokens start with `cfut_` so that scanners can recognise them [S16].
 - **Checking a token**: `GET /user/tokens/verify` [S16]. **Finding the account**: listing the accounts the token can see; the account details call names Account Settings Read among the permissions it accepts [S44].
-- **S3 credentials for R2** come from the same token: the access key ID is the token's ID and the secret is the SHA-256 of the token's value [S23]. The page describes this for tokens with R2 permissions; that a token made from the template link behaves the same is an inference, checked in trial step 9.
-- **OAuth.** Since 3 June 2026 anyone can register an OAuth client: private clients work for members of the registering account, public ones for everyone after the client's web domain is verified with a DNS record and a name, logo and address are supplied; desktop clients use the authorization-code flow with PKCE and no secret; scopes carry the names of token permissions [S12]. This would give the "your browser opens, Studio never sees a password" sign-in that the present wording (K1) promises. Three things stand in the way today: the pages read do not say whether a redirect to a local port is allowed; an OAuth sign-in yields no token ID and secret from which to derive S3 credentials, so large files would have no documented upload path; and a public client needs a web domain and upkeep by whoever distributes Studio. OAuth is the better experience later; the token is what can be built and relied on now. Decision 3.
+- **S3 credentials for R2** come from the same token: the access key ID is the token's ID and the secret is the SHA-256 of the token's value [S23]. The page introduces this with "when you create a token via the API"; that a token made from the template link in the dashboard behaves the same is an inference, checked in trial step 9.
+- **OAuth.** Since 3 June 2026 anyone can register an OAuth client: private clients work for members of the registering account, public ones for everyone after the client's web domain is verified with a DNS record and a name, logo and address are supplied; desktop clients use the authorization-code flow with PKCE and no secret; scopes carry the names of token permissions [S12]. This would give the "your browser opens, Studio never sees a password" sign-in that the present wording (K1) promises. Re-read on 3 December: clients can be registered by an account's Super Administrator or Administrator, are private (members of that account only) until made public, which is permanent and needs a name, logo, address, scopes and a TXT record proving the client's web domain; desktop clients use PKCE with no secret; device-code sign-in is not supported [S12]. Three things stand in the way today: the pages read still do not say whether a redirect to a local port or a custom scheme is allowed; an OAuth sign-in yields no token ID and secret from which to derive S3 credentials, so large files would have no documented upload path; and a public client needs a web domain and upkeep by whoever distributes Studio. OAuth is the better experience later; the token is what can be built and relied on now. Decision 3.
 - **Where the secret is kept.** Electron `safeStorage`, in a file under the Studio profile of this Windows user. Never in the project, the publishing record, the published site, a log or an error message. Section 8.
 - **What only the owner can do in the dashboard** is in section 5.1.
 
@@ -165,6 +174,9 @@ The options, best first for the owner's situation:
 | 2 | **A second domain kept at Cloudflare for tours** | `https://harbour.example-tours.com/` | Registers a domain in Cloudflare's dashboard (Register domains → search → Purchase → contact details → payment → Complete purchase; needs a verified e-mail address and a payment method; such a domain always uses Cloudflare's nameservers) [S47], or points a spare domain's nameservers at Cloudflare. Once | Attaches `<tour>.<domain>` to each tour; Cloudflare creates the DNS record and certificate [S31] [S32]. No DNS work per tour | Everything, including a bucket on its own address with edge caching (4.3) | The domain's yearly price, set by the ending and shown at purchase (the pricing page was not read) |
 | 3 | **A subdomain of the present domain, one CNAME record** | `https://tour.example.com/` | Adds one CNAME record at the present DNS provider, for each tour | Would create the Pages project and add the domain to it (`POST …/pages/projects/{project}/domains` [S7]) | Website files. Large files only through a Pages Function reading the bucket; a bucket address of its own is not possible | Free. **Needs Pages, which this design does not build** (2.1) |
 | 4 | **A link or redirect from the present site** | The present address, then the Cloudflare one | Whatever their site allows | Nothing; outside Studio | — | — |
+| 5 | **A subdomain of the present domain through Cloudflare for SaaS** | `https://tour.example.com/` | Needs option 2's domain on Cloudflare anyway (the "SaaS zone"), switches on Cloudflare for SaaS there, then one CNAME at the present provider per address | Would add each hostname as a custom hostname and route `*/*` on the SaaS zone to one Worker that picks the tour by hostname [S61] | Everything, but every request then runs that Worker, so website files stop being free requests | 100 hostnames free on Free, Pro and Business zones, then $0.10 each a month [S60]; Worker requests as in 10. **Out**: option 2 with a step more, and it turns free requests into paid ones |
+| 6 | **The present domain as a partial (CNAME) zone** | `https://tour.example.com/` | Moves nothing, but needs the Business plan or above [S42] | As option 2 | Everything | A Business zone plan. **Out** for this purpose |
+| 7 | **The bucket's own `r2.dev` address, or signed storage links** | `https://pub-….r2.dev/…` | Nothing | Could switch it on | Storage only | `r2.dev` is rate-limited, uncached and documented as for development only [S20]; signed links expire (at most seven days in the S3 interface). **Out** for production |
 
 Details of option 1, the Cloudflare-provided address:
 
@@ -173,7 +185,16 @@ Details of option 1, the Cloudflare-provided address:
 - Cloudflare describes `workers.dev` as meant for personal and non-critical sites and recommends an own domain for production; its Browser Integrity Check cannot be switched off there, which turns away some scripted clients before they reach the tour [S33]. For a person with a browser it is an ordinary HTTPS address.
 - A Pages project's address would be `<project>.pages.dev`, one name, no account part [S46].
 
-**Can scene files in storage be served in production without a zone at all?** Only through code that reads the bucket: the tour's Worker on its `workers.dev` address, or a Pages Function on `pages.dev`. The bucket's own `r2.dev` address is documented as not for production [S20]. Through a Worker every file is a Worker request: 100,000 a day on the free plan, then errors until midnight UTC; on the paid plan 10 million a month included, $0.30 a million after [S2] [S19]. The pages read do not say that a Worker on `workers.dev` can use the edge cache (they say so for custom domains and for Pages on `pages.dev`) [S41], so each request may travel to the bucket's region. This is why the design keeps scene files as website files and uses storage only for the few files that cannot be.
+**Can scene files in storage be served in production without a zone at all?** Only through code that reads the bucket. The routes, compared:
+
+| Route | Address | Per request | Edge cache | Verdict |
+| --- | --- | --- | --- | --- |
+| **The tour's own Worker with an R2 binding**, answering `/_big/…` | The tour's `workers.dev` address (or an own address later) | One Worker request and one storage read (Class B). Free plan: 100,000 Worker requests a day for the account, then error 1027 until midnight UTC; paid: 10 million a month included, then $0.30 a million [S2] [S19]. Reads: 10 million a month free, then $0.36 a million [S18] | None by default: each request goes to the bucket's region | **Recommended**, for the few files over 25 MiB only. Same origin as the tour, so no CORS; answers range requests [S29] |
+| The same Worker with **Workers Cache** switched on | As above | Every request to the Worker becomes a billed request, **including website files, which are otherwise free**; cache hits use no CPU [S41] | Yes, tiered, keyed by path and version, also on `workers.dev`; at launch every account gets the Free plan's size limit, 512 MB [S41] [S62] [S38] | **Not used**: it makes every scene file a charged request, and does not cache a 1.5 GB archive anyway |
+| A **Pages Function** reading the bucket | `<project>.pages.dev`, or a CNAME subdomain (option 3) | Counts against the Workers request allowance like a Worker [S5] | As for a Worker | Only with the Pages host (decision 2) |
+| `r2.dev` or signed links | Option 7 | — | No | **Out** |
+
+So in the recommended design storage carries only what cannot be a website file, and scene folders stay website files, which are free and edge-cached (2.9).
 
 **What the browser needs.** In the recommended design everything is on one origin, so there is no CORS, no preflight and no exposed-header question. The viewer already supports another origin for scene files through `config/hosting.json` (`sceneUrl`, `colliderUrl`, `sceneUrls`, `collisionBaseUrl` in `shared/project.mjs`; an absolute `objectSog` per page), which is what a bucket on its own address would use.
 
@@ -211,8 +232,8 @@ Each is a step of `trial.md`:
 
 | Route | Where the file comes from | Edge cache | Limits on that cache | Protocol and compression | Needs |
 | --- | --- | --- | --- | --- | --- |
-| **Website file** on the Cloudflare address or an own address | Cloudflare's edge. Answers carry a cache status of hit or miss [S34]; where a miss is filled from is not documented | Yes, Cloudflare's own, no setting | 25 MiB a file is the product's limit | Compression by content type [S39]. HTTP/3 is a switch of a zone, on every plan [S40]; for the Cloudflare address nothing is stated | Nothing. Free plan |
-| **Storage through the tour's Worker**, Cloudflare address | The bucket, which lives in one region, on every request | None documented on `workers.dev` [S41] | — | As above | Nothing, but each request is a Worker request |
+| **Website file** on the Cloudflare address or an own address | The first request at a location is fetched from Cloudflare's asset store and kept at that location; a location that lacks it can take it from a nearby location's copy through tiered caching instead of the store [S58]. Answers carry a cache status of hit or miss, which Cloudflare calls approximate [S34]. Where the store itself is, is not documented | Yes, Cloudflare's own, tiered, no setting, any plan | 25 MiB a file is the product's limit | Compression by content type [S39]. HTTP/3 is a switch of a zone, on every plan [S40]; for the Cloudflare address nothing is stated (trial step 8) | Nothing. Free plan |
+| **Storage through the tour's Worker**, Cloudflare address | The bucket's region, on every request | None, unless Workers Cache is switched on, which makes every request to the Worker billed, website files included [S41] | 512 MB under Workers Cache [S62] | As above | Nothing, but each request is a Worker request |
 | **Storage through the tour's Worker**, own address | The bucket, unless the Worker stores answers in the edge cache, which works on custom domains; that cache is per location, not shared between locations, and holds nothing over 512 MB [S41] [S2] | Possible, per location | 512 MB | As above; HTTP/3 by the zone's switch | A domain on Cloudflare |
 | **Bucket on its own address** | The edge cache when the file is in it; otherwise the bucket's region | Yes, for some endings by default: `.webp`, `.bin`, `.mp3` are cached; `.json`, `.sog` and HTML are not, until a cache rule says so [S20] [S38] | 512 MB on Free, Pro and Business; 5 GB on Enterprise [S38] | Zone features apply | A domain on Cloudflare; a cache rule; a CORS policy |
 
@@ -224,6 +245,8 @@ What this means:
 - **Time to full detail** is several hundred scene files. As website files they are edge-served. From a bucket they are equally fast once cached at the visitor's location and slower on the first request there, most of all for a visitor far from the bucket's region.
 - **A 1.5 GB archive** is over 512 MB, so no plan below Enterprise caches it anywhere: it always comes from the bucket's region. Storage is the only place it can be, not a faster place.
 - **Paying** changes none of this. The $5 plan raises limits; a paid zone plan changes the default compression method [S39] and nothing this design depends on.
+
+**The presentation pattern for "would storage be faster?"**: the setup's comparison (5.5) gives the answer as one plain line per route ("Served from the Cloudflare location near the visitor" / "Read from one storage region on each visit") and never asks the author to choose a delivery method; the answer above is behind **Why?**.
 
 The documentation gives no timings and does not say how quickly a website file's first request is answered at a location that has not served it before. Trial steps 8 and 10 measure a cold and a warm fetch of the same scene by both routes.
 
@@ -246,7 +269,9 @@ Limits that bite:
 | Storage allowance | 10 GB, 1 million writes, 10 million reads a month [S18] | All tours and anything else the account keeps in R2 |
 | Buckets | 100,000 by default [S21]; 100 own addresses a bucket [S21] | — |
 | API calls | 1,200 in five minutes for the user [S17] | The dashboard and every other tool |
-| Deploys | No limit on deploys was found in the pages read | |
+| Deploys | No limit on deploys, uploads or versions per day is listed [S2]. Versions: the newest 100 and the deployed one are kept, others for 30 days [S2] | |
+| Pages projects (only if decision 2 adds Pages) | 100 an account, "not routinely increased"; 500 Git builds a month on Free (direct uploads are not builds) [S5] | Everything else on Pages |
+| A domain on Cloudflare (option 2) | 100 own addresses on Workers per zone [S2] | Other Workers on the zone |
 
 **How Studio knows what is its own.** Three marks, and the rule that all that apply must agree before Studio lists a thing as a tour or changes it:
 
@@ -256,7 +281,11 @@ Limits that bite:
 
 A Worker without the tags is never listed, never offered, never changed. A bucket is touched only when its name is the one recorded for the tour and its marker agrees. Nothing is recognised by name alone.
 
-**A second computer, or Studio installed again.** Connecting the account is enough: Studio lists the Workers that carry its tag (**Your tours on Cloudflare**, 5.5). A project that has a publishing record finds its tour by `siteId`. A project without one is offered the list to connect to, with a pasted link as the other way in.
+Listing by mark is one call: the API schema gives List Worker Scripts a `tags` filter (`tags=3dgs-studio:yes`) [S59]; Studio then checks marks 2 and 3 for each result before showing it. A name that is already taken by a Worker without the tags is reported as "used for something else" and never offered.
+
+**An account that already hosts other sites.** Nothing in this design lists, changes or counts as its own anything without the marks. Its effects on the rest of the account are the shared limits above (Workers per account, the free plan's daily Worker requests, the storage allowance, API calls) and the account's `workers.dev` name, which Studio creates only if the account has none and never changes. The management view (5.6) states the shared limits as "{n} of 100 Workers in this account are used, {m} of them by Studio tours".
+
+**A second computer, or Studio installed again.** Connecting the account is enough: Studio lists the Workers that carry its tag (**Your tours on Cloudflare**, 5.6). A project that has a publishing record finds its tour by `siteId`. A project without one is offered the list to connect to, with a pasted link as the other way in.
 
 ### 2.11 Free and paid, each as a first choice
 
@@ -268,35 +297,44 @@ A Worker without the tags is never listed, never offered, never changed. A bucke
 | **An own name, and the zone's features** | A domain at Cloudflare, yearly | The tour's address on a domain of the user's; the zone's HTTP/3 switch; Smart Tiered Cache; edge caching of large files up to 512 MB from a bucket address (4.3) | Attaches an address to each tour | Register domains → Purchase [S47] |
 | Not needed | A paid zone plan (Pro, Business) | A different default compression method [S39]; usage e-mails [S50]. Nothing this design uses | — | — |
 | No use here | Cache Reserve | Passed over for bucket addresses [S49] | — | — |
+| No use here | Workers Cache | Edge caching of what a Worker returns, at the price of making every request billed, website files included [S41] | — | — |
+| No use here | Argo, Pro or Business zone plans "for speed" | They act on traffic between Cloudflare and an origin server or on zone settings; a website file has no origin server. Not read in detail, so stated as an inference | — | — |
 
-Useful to someone who wants to stay free, and all in Cloudflare's dashboard, not in Studio: budget alerts by e-mail, and a spending limit for Workers that blocks further requests when reached [S50].
+Useful to someone who wants to stay free or capped, and all in Cloudflare's dashboard (Billing → Spend Management), not in Studio: budget alerts by e-mail, and a spending limit for Workers (not R2) that blocks the product's operations until the next period when reached; Cloudflare says blocking is not instant and does not guarantee a maximum invoice [S50]. The management view links there from **Stop paying…**.
 
 ### 2.12 What the API can report about use and cost
 
+Studio's token has three permissions: Workers Scripts Edit, Workers R2 Storage Edit, Account Settings Read. What that allows, from the API schema [S59] unless another source is given:
+
 | Studio wants to show | Available with the three permissions? |
 | --- | --- |
-| Which tours exist, their addresses, versions, last publish | Yes: Workers, their tags, versions, deployments and attached addresses |
-| Files and bytes at the web address | Not from the API; no call was found that totals a Worker's files. Studio reads them from the version file it wrote into each tour |
-| Bytes in storage | Yes: from Studio's index in the bucket, and from listing the bucket |
-| Requests and visits | No. Request figures are in the analytics interface, which needs a further read permission (Account Analytics); whether free website-file requests are counted there at all was not found |
-| What the account is charged | No. Usage and billing calls exist but are marked alpha, one of them restricted [S51], and would need billing permission. Studio does not ask for it |
-| Which plan the account is on | No, for the same reason. Studio learns "the paid plan is needed" from its own count and "the paid plan is missing" from Cloudflare refusing |
-| Cancelling a subscription | Subscription calls exist in the reference [S51]; the billing pages describe cancelling only in the dashboard: Billing → Subscriptions → Cancel, effective at the end of the period, no refund [S52]. Studio does not cancel anything; it sends the user there |
+| Which tours exist, their addresses, versions, last publish | **Yes**: List Worker Scripts with the `tags` filter; versions, deployments, attached own addresses (List Worker Domains) |
+| Files and bytes at the web address | **Not from the API**; no call totals a Worker's website files. Studio reads them from the version file it wrote into each tour (`config/site-publication.json` lists every file and size) |
+| Bytes and objects in storage | **Yes**: per bucket from Studio's index and by listing the bucket (listing is a Class A operation [S18], so Studio lists only when the author opens the view); for the whole account, Get Account-Level Metrics, which "may not immediately reflect the latest data" |
+| Requests and visits | **No.** Request figures are in the analytics (GraphQL) interface, which needs Account Analytics Read. Not asked for in the first build; whether free website-file requests are counted there at all was not found |
+| What the account is charged, which plan it is on | **No.** The Billable Usage API (live for self-serve accounts since August 2026) returns usage and cost per product and period, and List Subscriptions returns the plans; both need **Billing Read** [S65] [S59]. Its figures are for the whole account, per product, not per Worker, so they could not be split between tours anyway. Studio does not ask for billing permissions in the first build: a publishing tool should not see an account's payments by default. Studio learns "the paid plan is needed" from its own count and "the paid plan is missing" from Cloudflare refusing. Decision 8 asks whether to offer Billing Read as an optional extra that shows Cloudflare's own month-to-date figure in the view |
+| Cancelling a subscription | **Not with Studio's token.** The API schema has Delete Subscription with Billing Write; Cloudflare's billing guide describes cancelling only in the dashboard (Billing → Subscriptions → Cancel; some products must first be switched off, some are cancelled by moving to the Free plan; effective at the end of the period, no refund) [S52]. Which subscriptions the API call accepts is not documented. Studio sends the author to the dashboard for every cancellation |
+| Deleting an earlier version | **Yes**: Delete Worker Version (Workers Scripts Write). Whether it frees anything that is charged: no, website files are not charged; it only shortens the list |
+| Deleting a tour, its storage | **Yes**: Delete Worker; Delete Objects and Delete Bucket (free operations [S18]) |
+| Taking a tour down without deleting | **Yes**: switch its `workers.dev` address off (Update Worker Script Subdomain) and detach its own addresses (Detach Worker Domain) |
 
-So the estimate Studio shows is built from what it knows (bytes stored, file counts, which tours need the paid plan), states what it cannot know (visits; anything else on the account), and links to Cloudflare's own billable-usage page for the real figure [S50].
+So the estimate Studio shows is built from what it knows (bytes stored, file counts, which tours need the paid plan), states what it cannot know (visits; anything else on the account), and links to Cloudflare's billing pages for the real figure (Billing → Billable usage, Billing → Subscriptions [S50] [S52]).
 
 ### 2.13 Other things an author may want
 
-| Wish | Facts | Verdict |
-| --- | --- | --- |
-| **A password or e-mail gate on a tour** | Cloudflare Access can protect one Worker on all its addresses, switched on from the Worker's Access tab or by one API call; the account must have Zero Trust enabled; policies can admit named e-mail addresses or a whole e-mail domain [S53]. The free plan's seat allowance was not read | **Later.** A real wish with a short path. It needs a further token permission and a design for who is let in. The panel keeps a Details row free for "Who can open it" |
-| **A domain bought through Cloudflare** | 2.5, option 2. A registrar API exists in beta since April 2026 (seen in search results, not read) | **First build**, as an address the user brings: Studio attaches, the user buys. Buying from inside Studio: out, a purchase belongs in Cloudflare's own checkout |
-| **Analytics: visits per tour** | Web Analytics counts page loads and load times; it needs a script tag in the page, placed by hand for a site that is not behind a zone, and automatically for zones and Pages projects [S54]. Nothing was found for Workers' website files | **Later.** It means adding a script to the published viewer and a privacy statement for visitors, which is the owner's decision, not a default |
-| **Image or bandwidth features for large files** | Cloudflare's image products resize pictures; scene textures must arrive byte for byte. Bandwidth is not charged [S18] | **Out.** Nothing here helps a tour |
-| **Region of the bucket** | A location can be suggested when the bucket is made, and jurisdictions (EU, FedRAMP) restrict where data lives [S23] [S28] | **Later**, and only as an automatic hint taken from where the author is. A jurisdiction choice is out until someone needs it |
-| **Protection against hotlinking or scraping** | The zone features for this need a zone; on the Cloudflare address there is only the fixed Browser Integrity Check [S33]. A tour's files are public to anyone who has the link, by the nature of a public tour | **Out.** A gate (Access) is the honest answer for a tour that must not be copied |
-| **Taking a tour offline on a date** | Nothing native was found; Studio is not running on that date | **Out** of the first build. **Take down** in the manage view is the manual form |
-| **Moving a tour here from GitHub or an own server** | Nothing to move: publishing to Cloudflare from the project makes the tour there. The other place keeps what it has until the author stops or removes it. Section 5.12 of the main design already lets a project use several destinations | **First build**, with no extra code. One sentence in the guide when another destination is in use |
+**A password or e-mail gate on a tour. Later.** Cloudflare Access can put a sign-in in front of one Worker on all its addresses, switched on from the Worker's settings or through the API; the account must have Zero Trust switched on, and a policy can admit named e-mail addresses or a whole e-mail domain, with a one-time code sent by e-mail [S53]. Zero Trust's Free plan covers 50 users; beyond that it is $7 a user a month [S63]. Creating the protection needs a further token permission (Access: Apps and Policies Write in the API schema [S59]) and a design for who is let in and how they are told. It is a real wish with a short path, so the management view keeps a row free for "Who can open it", but the first build ships without it.
+
+**A domain bought through Cloudflare. First build, as an address the author brings.** Registering takes a verified e-mail address, contact details and payment in Cloudflare's checkout; every domain registered there uses Cloudflare's nameservers, so it is a zone on Cloudflare from the start and option 2 of 2.5 applies [S47]. The API schema has registrar calls, including creating a registration [S59], but a purchase belongs in Cloudflare's own checkout: Studio links to **Register domains** and, once the domain is in the account, attaches tour addresses on it. Buying from inside Studio: **out**.
+
+**Visit counts. Later.** Web Analytics counts page views and load times. For a site that is not behind a zone it needs a small script in each page, copied from the dashboard [S54]; the API schema has calls to create a Web Analytics site (Account Settings Write) [S59], so Studio could do it, at the cost of a broader token and of adding a third-party script to every published tour, which visitors' privacy notices would have to mention. That is the owner's choice, not a default; the first build links to Cloudflare's own pages instead.
+
+**Where storage lives. Later, as an automatic hint only.** A bucket can be given a location hint when it is made (`wnam`, `enam`, `weur`, `eeur`, `apac`, `oc`), honoured on a best-effort basis and only at first creation of that name; a jurisdiction (`eu`, `us`, `fedramp`) guarantees where data stays and can never be changed afterwards [S64]. In this design storage holds only files over 25 MiB, so its location affects only those. The first build leaves the location to Cloudflare; a later build may pass the hint nearest the author. A jurisdiction choice is **out** until someone needs it.
+
+**Protection against hotlinking or scraping of scene files. Out.** The zone features for this need a zone; on the Cloudflare address there is only the fixed Browser Integrity Check [S33]. A Worker could check the `Referer` of scene requests, but every scene file would then run the Worker and become a charged request (2.5), and a `Referer` is easy to fake. A public tour's files are public to anyone with the link; a gate (Access, above) is the honest answer for a tour that must not be copied.
+
+**Taking a tour offline on a date. Later.** Nothing in Cloudflare does this by itself, and Studio is not running on that date. It can be built: the tour's Worker gets a few lines that answer the start page with "This tour is no longer available" after a date, with `run_worker_first` limited to the start page so only that one request per visit runs the Worker [S35]. Scene files would remain fetchable by anyone who kept their addresses until the tour is deleted. The first build offers **Take down** in the management view, by hand.
+
+**Moving a tour here from GitHub hosting or from one's own server. First build, no extra code.** There is nothing to move: publishing the project to Cloudflare makes the tour there, and the other place keeps what it has until the author stops or removes it. Section 5.12 of the main design already lets a project use several destinations. The guided setup adds one sentence when another destination is in use: "Your tour stays where it is now. When you are happy with the Cloudflare address, change your links." Studio says nothing about the author's own server.
 
 ### 2.14 How to present the choices: the pattern chosen
 
@@ -305,7 +343,7 @@ Sources: progressive disclosure shows the few options most people need first and
 The pattern chosen is **recommend one, with its reason and its price; alternatives one click away**:
 
 1. Studio answers what it can itself (how big the tour is, whether any file is too large) and shows those as facts, not questions.
-2. It asks only what it cannot know, one question at a time, each with the consequence written beside each answer. There are at most two such questions (5.2).
+2. It asks only what it cannot know, one question at a time, each with the consequence written beside each answer. There are at most two such questions (5.5).
 3. It ends on one card: the setup, why, what it costs a month, and what the user still has to do in Cloudflare, if anything.
 4. **Compare the other ways** opens a small table of the alternatives, each with cost and consequence, and choosing one replaces the card.
 
@@ -358,7 +396,7 @@ The published `config/hosting.json` and `config/tour.json` differ from the proje
 | Building the website | The site listing: every published path with its source file on disk; generated files (configuration, pages, version file, `_headers` text) written to a small staging folder. Scene files are not copied. Hashes computed for files whose size or time changed since the cache | none |
 | Sending large files to Cloudflare's storage (only if any) | For each: `HeadObject`; if absent, multipart upload in 32 MiB parts, four at a time, `Content-MD5` per part, completed with `If-None-Match: *` | S3: `HeadObject`, `CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`; resume with `ListParts` |
 | Sending to Cloudflare | Upload session with the full manifest; upload the buckets that come back, three at a time | `POST …/assets-upload-session`; `POST …/workers/assets/upload?base64=true` |
-| Putting it online | One call makes the version and deploys it: completion token, asset settings with the `_headers` text, tags `3dgs-studio` and `site-<siteId>`, a message with the revision; with storage, also the script and the bucket binding. First publish only: switch the `workers.dev` address on and preview addresses off | `PUT /accounts/{a}/workers/scripts/{name}`; first time `POST …/scripts/{name}/subdomain` |
+| Putting it online | The version carries the completion token, asset settings with the `_headers` text, tags `3dgs-studio` and `site-<siteId>`, a message with the revision; with storage, also the script and the bucket binding. First publish: one call creates the Worker with this version and deploys it, then the `workers.dev` address is switched on and preview addresses off. Later publishes: the version is made, then deployed, as two calls (2.2) | First time `PUT /accounts/{a}/workers/scripts/{name}` and `POST …/scripts/{name}/subdomain`; afterwards `POST …/scripts/{name}/versions` then `POST …/scripts/{name}/deployments` |
 | Checking the live tour | 3.5 | `GET` on the tour's address only |
 
 Until "Putting it online" nothing a visitor sees has changed. Stopping or losing the connection before it leaves the live tour as it was; what was already uploaded is kept by Cloudflare and is not sent again.
@@ -415,7 +453,8 @@ The project's publishing record names the account, the Worker and the address. O
 | `versions`, `rollback` | Always; native |
 | `attach(address)` | From the tour's link |
 | `forget(record)` | Forgets the link; changes nothing on Cloudflare |
-| `remove(record)` (new, optional in the contract) | Takes the tour offline: deletes the Worker and the bucket (decision 5) |
+| `remove(record, {how})` (new, optional in the contract) | `how`: `take-down` (address off), `delete-versions`, `delete` (Worker and bucket). Each only after its confirmation (5.6; decision 5) |
+| `inventory()` (new, optional) | The management view's list: every Worker carrying Studio's marks, with the figures of 5.6 |
 
 Not used by this destination: the shared "website folder kept as a Git repository" part, the folder lookup of 5.11, Move, Find and Download again.
 
@@ -483,11 +522,13 @@ What Studio cannot do for the owner, with the clicks as the documentation gives 
    - Token lacks a permission → K12, naming what is missing [`connect-lacks`].
    - Several accounts → K13, one list.
    - No internet → the existing `no-answer`.
-3. **Name** [`setup`]. Connected line K14. Field K2, checked as typed (K15: free / holds this tour → **Connect to that tour** / holds something else / not allowed) [`setup-taken`, `setup-other`]. Only on an account without a Cloudflare address: field K16 [`setup-first-address`]. One line saying what goes where: K3a when everything is a website file, K3b when some files go to storage [`setup-storage`]. The public notice K17. **Publish · About {size}** and the existing line G19.
-4. **Publishing** [`progress`]. Steps K4; beside **Stop**, K18. If Cloudflare asks Studio to wait, the line K19 appears under the active step and the upload continues by itself.
-5. **Finished** [`synced`]. K5: headline, sentence, the link with **Copy link**, **Open tour**.
+3. **The notice** [`notice`], once per account connection (5.7). Nothing has been created on Cloudflare yet; connecting only read the account.
+4. **The guided setup** [`guide`, `guide-domain`, `guide-paid`, `compare`], 5.5. Ends on one recommendation card; **Use this setup** goes to the name.
+5. **Name** [`setup`]. Connected line K14. Field K2, checked as typed (K15: free / holds this tour → **Connect to that tour** / holds something else / not allowed) [`setup-taken`, `setup-other`]. Only on an account without a Cloudflare address: field K16 [`setup-first-address`]. One line saying what goes where: K3a when everything is a website file, K3b when some files go to storage [`setup-storage`]. The public notice K17. **Publish · About {size}** and the existing line G19.
+6. **Publishing** [`progress`]. Steps K4; beside **Stop**, K18. If Cloudflare asks Studio to wait, the line K19 appears under the active step and the upload continues by itself.
+7. **Finished** [`synced`]. K5: headline, sentence, the link with **Copy link**, **Open tour**.
 
-Three actions for a returning author with a token: choose the tile, check the name, **Publish**.
+Three actions for a returning author with a token: choose the tile, check the name, **Publish**. The notice and the guided setup are not shown again for a second tour on the same account; the recommendation card is, in one line, when the new tour needs something the first did not (storage, or the paid plan).
 
 ### 5.3 Afterwards
 
@@ -502,7 +543,7 @@ Three actions for a returning author with a token: choose the tile, check the na
 | Own address [`own-address`, `own-waiting`] | K28 dialog; afterwards the own address is the link row and K25 shows until Cloudflare has set it up | **Use this address** |
 | Details [`details`] | K6 | |
 | Stop publishing [`forget`] | K30 | **Stop publishing** |
-| Take offline [`offline`] | K29, with the name typed to confirm | **Take it offline** |
+| Everything on the account | Details → **Your tours on Cloudflare…** opens 5.6 | |
 
 ### 5.4 Failures
 
@@ -519,6 +560,7 @@ Every failure the research shows is likely. Codes without a K number are existin
 | A file over 25 MB | Not a failure: it goes to storage | — | K3b | — |
 | More files than the plan allows | Preflight (count over 20,000), or Cloudflare refusing the manifest | `too-many-files` | K33 [`fail-count`] | **See Cloudflare's plans ↗** · **Check again** · Publish somewhere else… |
 | More than 100,000 files | Preflight | `too-many-files` | K34 | Publish somewhere else… |
+| No room for another Worker on the account (100 free, 500 paid, shared with everything else on the account) | Preflight on first publish, by counting; or Cloudflare refusing the create | `too-many-workers` | K29 [`fail-workers`] | **Your tours on Cloudflare…** · See Cloudflare's plans ↗ · Publish somewhere else… |
 | Upload interrupted | Network error after retries | `upload-interrupted` | Existing wording [`fail-upload`] | **Continue upload** · Not now |
 | Stopped by the author | Stop | `upload-stopped` | Existing wording | **Continue upload** · Not now |
 | Rate limited | 429 with `retry-after` | — while Studio waits (K19); `rate-limited` if the wait would exceed five minutes | K35 [`fail-rate`] | **Continue now** · Not now. Continues by itself at the time shown |
@@ -531,6 +573,80 @@ Every failure the research shows is likely. Codes without a K number are existin
 | Anything else | | `unexpected` | Existing, with `service-says` carrying Cloudflare's message | **Try again** |
 
 Not applicable to Cloudflare, and so absent from its column of the state table: folder missing or moved, folder changed by hand, a file in the way, a needed tool missing, not enough disk space for a website folder.
+
+### 5.5 The guided setup
+
+The pattern is 2.14's: Studio states what it has measured, asks only what it cannot know, and ends on one recommendation with its reason, its monthly cost and what the author still has to do in Cloudflare. Alternatives are one click away in a small comparison. It appears after connecting, before anything is created.
+
+**What Studio works out itself and shows as facts** (K41): the tour's size, its number of files, how many files are over 25 MB, and whether the account already has Studio tours. These answer "what are you publishing" and "how big".
+
+**At most two questions**, each shown only when its answer changes the recommendation:
+
+| # | Question (wording K42, K43) | Shown when | Answers, each with its consequence beside it |
+| --- | --- | --- | --- |
+| 1 | **Where should visitors open the tour?** | Always, once per account | **At an address Cloudflare provides** (free, works at once; the address ends in `workers.dev`) — starts selected · **At an address on a domain I already have on Cloudflare** (Studio adds the address; nothing to do at your domain's provider) · **At an address on a domain kept somewhere else** (shows K44: the tour starts on Cloudflare's address; how to get your own name on it is under Compare) |
+| 2 | **This tour is larger than Cloudflare's free plan takes.** Keep it free, or use the paid plan? | Only when the tour has more than 20,000 files | **Use Cloudflare's paid plan, $5 a month** — starts selected · **Keep it free**: K45 explains that on Cloudflare this tour cannot be free; it can be published free to GitHub or a folder, or made smaller |
+
+"Stay free" is never asked for a tour that fits the free plan: it is free, and the card says so.
+
+**The recommendation card** (K46), one of five:
+
+| Situation | Recommended setup | Why (shown) | A month | What only the author does in Cloudflare |
+| --- | --- | --- | --- | --- |
+| Up to 20,000 files, nothing over 25 MB | Free plan, Cloudflare's address | Every file is served from the Cloudflare location nearest the visitor, with no charge for visits | $0 | Nothing |
+| Up to 20,000 files, some over 25 MB | Free plan, Cloudflare's address, the large files in Cloudflare's storage | Large files cannot be website files; storage is free up to 10 GB for the account | $0 up to 10 GB, then $0.015 a GB | Switch on storage once (K31's path) |
+| 20,001 to 100,000 files | Workers Paid plan | The free plan takes 20,000 files a tour | $5, plus storage beyond 10 GB | Choose the paid plan (K47's path) |
+| Over 100,000 files | Not on Cloudflare (K34) | Cloudflare takes 100,000 files a tour | — | — |
+| Any of the above, answer "a domain on Cloudflare" to question 1 | The same, at an own address | Studio adds the address after the first publish | The same; the domain's own yearly price is separate | Nothing more, if the domain is in this account |
+
+**Compare other ways** (K48) opens a table of at most four rows: the recommended setup, and the others that apply to this tour, each with "Where visitors open it", "Speed", "A month" and "What you do in Cloudflare". The "Speed" column says the same for every row that uses website files: "Served from the Cloudflare location nearest the visitor". The large-file row says "Read from one storage region on each visit". Under the table, **Why not put everything in Cloudflare's storage?** opens the three-line answer of section 1. Choosing a row replaces the card. The rows:
+
+| Row | Shown when |
+| --- | --- |
+| Free plan, Cloudflare's address | The tour fits |
+| Paid plan, $5 a month: what it buys (100,000 files a tour, 500 Workers on the account, no daily limit on large-file fetches); "Not faster" | Always |
+| Your own address on a domain at Cloudflare: register one in Cloudflare (yearly price shown there) or add one you have; then Studio gives every tour an address on it | Question 1 answered "kept somewhere else" or "on Cloudflare" |
+| Your own address on a domain kept somewhere else: "Studio cannot set this up yet. It needs a different Cloudflare product, or your domain's DNS moved to Cloudflare." | Question 1 answered "kept somewhere else", and only until decision 2 is taken |
+
+**Why this pattern, for non-specialists.** People who do not know Cloudflare's products cannot weigh a plan table; they can answer a question about their own situation. One recommendation with its reason and price gives a safe default and a reason to trust it, and the comparison is there for the person who wants to check, without making everyone read it. Two questions is the fewest that cover the owner's requirements: the domain question cannot be answered by Studio (it would need a zone permission the token does not have), and the paid question has a cost the author must accept. Everything else is measured.
+
+### 5.6 Your tours on Cloudflare (the management view)
+
+Opened from Details (**Your tours on Cloudflare…**) and from the connected line in setup. It replaces the panel's body, with **Back** to the tour. It lists only Workers that carry Studio's marks (2.10), loaded when opened.
+
+**Per tour** (K49): title (from the tour's version file), address with **Copy** and **Open**, "{size} at the web address, {files} files" (from the version file), "{size} in Cloudflare's storage" (from the bucket, only if there is one), "{n} earlier versions kept", "last published {date}", "about ${x} a month" (below). A tour whose project is open here is marked "This project".
+
+**For the account** (K51): "{n} of {limit} Workers in this account are used, {m} by Studio tours" · "{size} of 10 GB free storage used" · "{k} tours need the paid plan" · "Estimated: about ${total} a month for what Studio published" and the assumptions line: "Based on what is stored and how many files each tour has. Cloudflare does not tell Studio about visits; visits to website files are free, and each fetch of a file over 25 MB counts as a request. Anything else on your account is not included." · **See what Cloudflare charges ↗** (Billing → Billable usage).
+
+**The estimate**, per tour: $0, plus the tour's share of storage beyond the free 10 GB at $0.015 a GB-month, plus, if any tour needs the paid plan, $5 once for the account (shown on the account line, not split between tours). Request charges are shown as "plus requests for large files beyond 10 million a month" only when a tour has storage, because Studio cannot see visits.
+
+**Actions per tour**, each with an in-panel confirmation that names what happens and what stays:
+
+| Action | What Studio does through the API | Confirmation (wording) | What remains afterwards |
+| --- | --- | --- | --- |
+| **Take down…** | Switches the `workers.dev` address off and detaches the tour's own addresses | K52 | The Worker with all its versions, its storage (which still counts towards the 10 GB and is still charged beyond it), the publishing record. **Put it back online** reverses it |
+| **Delete earlier versions…** | Deletes every Worker version except the live one, then deletes storage objects that only those versions used | K53 | The live version. Put back is no longer offered for the deleted ones |
+| **Delete completely…** | Deletes the Worker (address, website files, every version), then every object in its bucket and the bucket. Only for a tour that carries all three marks | K54, with the tour's name typed to confirm | Nothing on Cloudflare except an own address's certificate, which Cloudflare keeps until removed by hand [S31], and the account's `workers.dev` name. The project on this computer is not touched |
+
+**Stop paying…** (account action, K55), a guided sequence of three short screens:
+
+1. **What costs money now.** From what Studio can see: the paid plan, if any Studio tour has more than 20,000 files or Studio tours and other Workers exceed 100; storage beyond 10 GB, with the size per tour; "Domains you registered at Cloudflare renew every year; Studio cannot see them." Studio cannot see whether the account actually is on the paid plan; the line says "needed by" rather than "you pay for".
+2. **What Studio can reduce.** Ticked suggestions, each with what it saves: delete earlier versions' storage files of tour X (frees N GB); take down or delete the tours that need the paid plan (list). **Do these** runs them with one confirmation that lists everything. The screen ends with "What Studio published now fits Cloudflare's free plan" or says what still does not.
+3. **What only you can do in Cloudflare** (K56): cancel the paid Workers plan (Billing → Subscriptions → Workers Paid → Cancel; it ends at the end of the period, with no refund for the rest of it [S52]); turn off automatic renewal of domains you no longer want (Domain Registration → Manage domains); storage has no monthly fee within the allowance, so there is nothing to cancel for it. **Open Cloudflare billing ↗**, then **I have done this** returns to the list. Studio does not cancel anything itself: its token has no billing permission (2.12).
+
+What the view cannot do, and says so where it matters: show visits or the real bill; see other things on the account; see the account's plan; cancel a subscription.
+
+### 5.7 The notice
+
+Shown before anything is created on Cloudflare (after the token is accepted, before the guided setup) and available afterwards from Details ("About this setup"). It is acknowledged once per account connection: Studio stores the acknowledgement beside the token, with the account's ID; connecting another account, or the same one again after **Disconnect**, shows it again. It is not a new legal text: **it restates, in plain words, what the MIT licence already says, and adds nothing to it.**
+
+Wording K50:
+
+> **Before Studio sets anything up**
+> This is your own Cloudflare account. It is up to you to check that it is set up the way you want, what it makes public and what it costs. Studio is provided as is, without warranty, under the MIT License. *Read the licence*
+> **I understand** · Cancel
+
+*Read the licence* opens the `LICENSE` file shipped with the application (it is in `package.json`'s `build.files`), in the system's text viewer. Studio's Help (About & licenses) already states the MIT licence; nothing there changes.
 
 ---
 
@@ -555,7 +671,7 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | K3b | What goes where, some files over 25 MB | {n} files in this tour are larger than 25 MB ({size} in all), too large for the web address itself. Studio puts them in Cloudflare's storage and serves them from the same link. Cloudflare may charge for storage beyond its free allowance. |
 | K4 | Steps | Checking the tour · Building the website · Sending large files to Cloudflare's storage · {sent} of {total} · Sending to Cloudflare · {sent} of {total} · Putting it online · Checking the live tour |
 | K5 | Finished | Online and up to date — Published {when}. Cloudflare is showing the same tour you have here. — {address} · Copy link · Open tour |
-| K6 | Details rows | Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — Publish somewhere else… · Stop publishing to Cloudflare… · Take the tour offline… |
+| K6 | Details rows | Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare… |
 | K7 | Button | Open Cloudflare to create a token ↗ |
 | K8 | Field | Paste the token here |
 | K9 | Button | Connect |
@@ -578,8 +694,8 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | K26 | Own address, domain not on Cloudflare | {domain} is not in this Cloudflare account. An address of your own has to belong to a domain that Cloudflare manages. Add the domain in Cloudflare ↗, or leave this empty and keep the link you have. |
 | K27 | Own address in use | {hostname} is already used for something else in Cloudflare. Choose a different address, or remove the other use in Cloudflare first. |
 | K28 | Own address dialog | Use your own address — For example tour.example.com. The domain has to be managed by Cloudflare in this account. — Address — Use this address · Cancel |
-| K29 | Take offline | Take the tour offline? — {address} will stop working. Cloudflare deletes the published tour, its earlier versions and its files in storage. Your project is not changed. This can't be undone; publishing again makes a new copy. — Type the tour's name to confirm — Take it offline · Cancel |
-| K30 | Stop publishing | Stop publishing to Cloudflare from this project? — The tour stays online. Studio just forgets the link. You can connect again later. — Stop publishing · Cancel — To remove it from the internet, use Take the tour offline… |
+| K29 | Too many Workers on the account | This Cloudflare account has no room for another tour — It already has {count} Workers, and Cloudflare's {plan} plan allows {limit}. Studio tours use {mine} of them. Nothing was sent. — Your tours on Cloudflare… · See Cloudflare's plans ↗ · Publish somewhere else… |
+| K30 | Stop publishing | Stop publishing to Cloudflare from this project? — The tour stays online. Studio just forgets the link. You can connect again later. — Stop publishing · Cancel — To take it off the internet, use Your tours on Cloudflare… |
 | K31 | `storage-off` | Cloudflare's storage is not switched on for this account — {n} files in this tour are larger than 25 MB and have to go into Cloudflare's storage (R2). It has a free allowance, but Cloudflare asks you to switch it on once. Nothing was sent. — Switch on storage in Cloudflare ↗ · Check again — In Cloudflare: Storage & databases → R2 → Overview, then follow the steps there. |
 | K32 | `no-permission` | This Cloudflare token can't change the tour — It is not allowed to {publish websites / use storage}. Create a new token; the Cloudflare page has the right permissions chosen. — Connect again · Publish somewhere else… |
 | K33 | `too-many-files`, free plan | This tour has too many files for Cloudflare's free plan — It has {count} files. Cloudflare's free plan takes 20,000; its paid plan ($5 a month) takes 100,000. Nothing was sent. — See Cloudflare's plans ↗ · Check again · Publish somewhere else… |
@@ -590,6 +706,27 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | K38 | Disconnect | Disconnect from Cloudflare on this computer? — Studio forgets the token. Published tours stay online. To stop the token working anywhere, also delete it in Cloudflare ↗. — Disconnect · Cancel |
 | K39 | Connect existing | Connect to a tour that is already on Cloudflare — Use this when the tour was published before, from another computer or another copy of the project. — The tour's link · Find it |
 | K40 | Technical details | Worker: {name} — Account ID — Version ID — Storage bucket — Open in Cloudflare ↗ |
+
+### 6.3 Guided setup, management view, notice
+
+| ID | Where | Text |
+| --- | --- | --- |
+| K41 | Setup, facts | This tour: {size}, {files} files. / None is larger than 25 MB. / {n} files are larger than 25 MB ({size} in all). |
+| K42 | Question 1 | Where should visitors open the tour? — At an address Cloudflare provides · Free, and it works at once. It looks like {example}. / At an address on a domain I already have on Cloudflare · Studio adds the address for you. / At an address on a domain kept somewhere else · |
+| K43 | Question 2 | This tour has more files than Cloudflare's free plan takes — It has {files} files; the free plan takes 20,000 for each tour. — Use Cloudflare's paid plan · $5 a month for the whole account. Up to 100,000 files a tour. / Keep it free |
+| K44 | Domain elsewhere | Your tour starts at an address Cloudflare provides. Cloudflare can only put a tour on your own domain when that domain is managed by Cloudflare. Compare other ways shows what that takes. |
+| K45 | Keep it free, too large | On Cloudflare this tour cannot be free. You can publish it free to GitHub or to a folder, or remove scenes to bring it under 20,000 files. |
+| K46 | Recommendation card | Recommended: {setup} — {why} — About ${cost} a month. / What you do in Cloudflare: {nothing / switch on storage once / choose the paid plan}. — Use this setup · Compare other ways |
+| K47 | Paid plan path | In Cloudflare: Workers & Pages → Plans, then choose the paid plan and add a payment method. Then come back here and press Check again. |
+| K48 | Comparison | Compare other ways — Where visitors open it · Speed · A month · What you do in Cloudflare — Served from the Cloudflare location nearest the visitor. / Read from one storage region on each visit. / Not faster; more room. — Why not put everything in Cloudflare's storage? — Choose |
+| K49 | Management, per tour | {title} · This project — {address} · Copy · Open — {size} at the web address, {files} files · {size} in Cloudflare's storage — {n} earlier versions kept · last published {date} — About ${cost} a month — Take down… · Delete earlier versions… · Delete completely… / Taken down · Put it back online |
+| K50 | The notice | Before Studio sets anything up — This is your own Cloudflare account. It is up to you to check that it is set up the way you want, what it makes public and what it costs. Studio is provided as is, without warranty, under the MIT License. — Read the licence — I understand · Cancel |
+| K51 | Management, account | Your tours on Cloudflare — Account {account} — {n} of {limit} Workers used, {m} by tours from Studio · {size} of 10 GB free storage used · {k} tours need the paid plan — Estimated: about ${total} a month for what Studio published. — Based on what is stored and how many files each tour has. Cloudflare does not tell Studio about visits: visits to website files are free, and each fetch of a file over 25 MB counts as a request. Anything else on your account is not included. — See what Cloudflare charges ↗ · Stop paying… · Back |
+| K52 | Take down | Take "{title}" off the internet? — {address} stops working. The tour, its earlier versions and its files in storage stay on Cloudflare, so you can put it back online. Storage beyond the free 10 GB is still charged. — Take it down · Cancel |
+| K53 | Delete earlier versions | Delete the {n} earlier versions of "{title}"? — The tour online stays as it is. You will no longer be able to put those versions back. {size} of files in storage that only they used are deleted. This can't be undone. — Delete earlier versions · Cancel |
+| K54 | Delete completely | Delete "{title}" from Cloudflare? — This deletes: the tour at {address}, its {n} earlier versions, and {size} of files in Cloudflare's storage. It can't be undone. Your project on this computer is not changed; publishing again makes a new copy. — Type {name} to confirm — Delete completely · Cancel |
+| K55 | Stop paying, steps | What costs money now — {lines} / What Studio can reduce — {ticked suggestions, each with what it saves} — Do these · Not now / What Studio published now fits Cloudflare's free plan. / Still over the free plan: {what} |
+| K56 | Stop paying, in Cloudflare | What only you can do in Cloudflare — Cancel the paid Workers plan: Billing → Subscriptions → Workers Paid → Cancel. It ends at the end of the billing period; the rest of the period is not refunded. — Domains you registered at Cloudflare renew every year: Domain Registration → Manage domains. — Storage has no monthly fee within the free allowance; there is nothing to cancel for it. — Open Cloudflare billing ↗ · I have done this |
 
 ---
 
@@ -634,7 +771,8 @@ Not used: `<userData>/publish-folders.json` (there is no folder).
 | --- | --- | --- |
 | **Publish changes** after removing something | The new version no longer has it | The earlier versions still do; they are not reachable without a put-back. A removed large file stays fetchable at its old address for at least seven days |
 | **Stop publishing to Cloudflare…** | Studio forgets the link | Everything; the tour stays online |
-| **Take the tour offline…** | Deletes the Worker (address, website files, all versions), then empties and deletes the bucket | An own address's certificate, which Cloudflare does not delete with it [S31]; the token; the account's address name |
+| **Take down…** (5.6) | Switches the address off | Everything on Cloudflare, ready to put back online; storage still counts |
+| **Delete completely…** (5.6) | Deletes the Worker (address, website files, all versions), then empties and deletes the bucket | An own address's certificate, which Cloudflare does not delete with it [S31]; the token; the account's address name |
 | **Disconnect** | Studio forgets the token | Everything online |
 
 **What Studio refuses.**
@@ -693,15 +831,29 @@ Prices as published on 3 December 2026 [S18] [S19] [S35]:
 - R2: 10 GB stored, 1 million writes and 10 million reads a month free; then $0.015 a GB-month, $4.50 a million writes, $0.36 a million reads. Sending data to visitors is not charged. Deleting is free.
 - More than 20,000 files needs the paid plan.
 
-Assumptions: a visit loads the viewer (about 50 requests) and looks at two scenes (about 400 scene files); in tour C a visit opens one of the two 1.5 GB archives on average. The published prices do not charge for volume; nothing read sets a cap on it either, and at the right-hand column's volumes that silence should not be taken as a promise.
+**Free and paid side by side, per month** (the recommended design; the setup Studio would recommend is in bold):
 
-**Recommended design, per month:**
+| Tour | Plan | 100 visits | 10,000 visits | 1,000,000 visits | Cloudflare products it uses |
+| --- | --- | --- | --- | --- | --- |
+| A: 0.5 GB, 2,000 files, none over 25 MiB | **Free** | **$0** | **$0** | **$0** | Workers Free (static assets) |
+| | Paid | $5 | $5 | $5 | Workers Paid. Buys nothing this tour needs |
+| B: 3 GB, 9,000 files, none over 25 MiB | **Free** | **$0** | **$0** | **$0** | Workers Free (static assets) |
+| | Paid | $5 | $5 | $5 | Workers Paid. Buys nothing this tour needs |
+| C: 20 GB, 60,000 files, two 1.5 GB `.sog` archives | Free | Not possible: 60,000 files is over the 20,000 a tour of the free plan | — | — | — |
+| | **Paid** | **$5** | **$5** | **$5** | Workers Paid (for the file count); R2 for the two archives (3 GB, inside the free 10 GB); 100 / 10,000 / 1,000,000 archive fetches are as many Worker requests and storage reads, inside the 10 million of each included |
 
-| Tour | 100 visits | 10,000 visits | 1,000,000 visits | Needs |
-| --- | --- | --- | --- | --- |
-| A: 0.5 GB, 2,000 files, none over 25 MiB | $0 | $0 | $0 | Free plan. No storage |
-| B: 3 GB, 9,000 files, none over 25 MiB | $0 | $0 | $0 | Free plan. No storage |
-| C: 20 GB, 60,000 files, two 1.5 GB archives | $5 | $5 | $5 | Paid plan, for the file count. Storage holds 3 GB (free). 1 million archive fetches are 1 million Worker requests and 1 million reads, inside what is included |
+Assumptions: a visit loads the viewer and the tour's data (about 50 files) and two scenes (about 400 files); in tour C a visit also opens one of the two archives. Website-file requests are free and unlimited [S35] [S19]; the free plan's daily limit of 100,000 Worker requests applies only to the Worker's own code, which in the recommended design runs only for files in storage (an inference: no page says in one sentence that website-file requests do not count towards it). Publishing writes (about 50 storage writes for each new 1.5 GB archive) are far inside the free million. Nothing is charged for data sent to visitors [S18] [S19]; at the right-hand column tour C sends about 1.5 PB a month, and nothing read sets a cap on volume, but that silence should not be taken as a promise (12.2). A domain of one's own adds its yearly price, shown in Cloudflare's checkout (not read).
+
+**What paying buys, exactly**:
+
+| Need | Product and plan | Cost | Buys |
+| --- | --- | --- | --- |
+| A tour over 20,000 files | Workers Paid | $5 a month for the account | Up to 100,000 files a tour |
+| More than 100 Workers on the account (Studio tours and anything else) | Workers Paid | The same $5 | Up to 500 |
+| More than about 100,000 fetches a day of files over 25 MiB, across the account | Workers Paid | The same $5, then $0.30 a million beyond 10 million a month | No daily limit |
+| More than 10 GB of files over 25 MiB in total | R2 Standard | $0.015 a GB-month beyond 10 GB | Room |
+| An own name | A domain on Cloudflare | Its yearly price | The address, and the zone's settings |
+| Speed | — | — | Nothing on sale changes how a website file reaches a visitor below Enterprise (2.9) |
 
 **For comparison, tour B with scene files in storage (4.3):**
 
@@ -722,7 +874,7 @@ Assumptions: a visit loads the viewer (about 50 requests) and looks at two scene
 | 1 million storage writes a month | Each part of a multipart upload is a write [S18]: a 1.5 GB archive is about 50. Not reachable by publishing |
 | 512 MB | Cloudflare's cache does not hold larger files [S38]; a 1.5 GB archive is read from storage on every visit, which costs one read |
 
-The headline: **the owner's present kind of tour costs nothing; the most a tour in this design costs is $5 a month until it is fetched millions of times.**
+The headline: **tours A and B cost nothing at any of the three visit counts on the free plan; tour C needs the $5 paid plan and costs $5 a month at all three, because the only per-visit charges (archive fetches and reads) stay inside what the plan includes.** Tour C cannot be free on Cloudflare in this design; the only free shape (scene files in storage through the Worker, 4.3) would stop serving scenes at about 250 visits a day (400 scene requests each against 100,000 a day).
 
 ---
 
@@ -743,8 +895,8 @@ When this design is accepted, `specs/publishing/README.md`, `plan.md` and `mocku
 | 5.11 | Title and first line: GitHub only |
 | 5.13 | Cloudflare column as in 3.8. `describe()`: account only. A new optional call `remove(record)`. "Shared by all destinations": keeping a website folder as a Git repository is shared by GitHub and tracked local folders, not by Cloudflare |
 | 6.1 | C5 changes; C6 goes when built |
-| 6.5 | New codes: `storage-off`, `too-many-files`, `rate-limited`, `not-showing`. `{place unchanged}` for Cloudflare is already defined |
-| 6.7 | K1 to K6 replaced by K1 to K40 of 6.2 here |
+| 6.5 | New codes: `storage-off`, `too-many-files`, `too-many-workers`, `rate-limited`, `not-showing`. `{place unchanged}` for Cloudflare is already defined |
+| 6.7 | K1 to K6 replaced by K1 to K56 of 6.2 and 6.3 here |
 | 7.1 | `places.cloudflare` fields as in section 7 here; two new rows for this computer; `publish-folders.json` is not used by Cloudflare |
 | 8.1, 8.2 | The "Cloudflare is specified, not built" row and the "Cloudflare. Nothing was tried." item point here |
 
@@ -753,11 +905,11 @@ When this design is accepted, `specs/publishing/README.md`, `plan.md` and `mocku
 | Place | Change |
 | --- | --- |
 | Diagram under "Order and risk" | The Cloudflare line becomes the diagram of `cloudflare/plan.md`; it needs A, B, C, D's orchestrator and site listing, G; it does not need F's Git part |
-| Task A | The contract gains `connectService`, `disconnectService`, `setOwnAddress`, `removePublished`; `checkPublishSetup` for Cloudflare; `confirm` gains `take-offline`; the stand-in gains Cloudflare's states. Wording keys K1 to K40 |
+| Task A | The contract gains `connectService`, `disconnectService`, `setOwnAddress`, `removePublished`; `checkPublishSetup` for Cloudflare; `listCloudflareTours`, `acknowledgeNotice`; `confirm` gains `take-down`, `delete-versions`, `delete-tour`, `notice`; the stand-in gains Cloudflare's states. Wording keys K1 to K56 |
 | Task B | `places.cloudflare` as in section 7 |
 | Task C | `readSiteVersion` accepts the recorded `workers.dev` address and listed own addresses |
 | Task D | The orchestrator must offer the built site as a **listing** (published path, source file, size, time) without copying scene files, and must not assume a website folder or Git for every destination |
-| "Later, under issue #2: Cloudflare" | Replaced by `cloudflare/plan.md` |
+| "Later, under issue #2: Cloudflare" | Replaced by `cloudflare/plan.md` (tasks CF1 to CF14) |
 
 **`specs/publishing/mockup.html`**: the states `cf-setup` and `cf-synced` are replaced by those of `cloudflare/mockup.html`; the tile loses "Coming later".
 
@@ -780,7 +932,7 @@ Nothing was run against Cloudflare. By kind:
 - Requests for website files do not count against the free plan's daily Worker requests. The pages say "free and unlimited"; none mentions the daily limit in the same breath.
 - Compression and HTTP/3 apply to website files on `workers.dev`.
 - A token made from the template link yields working S3 credentials.
-- The three permissions suffice for everything, including creating the account's address name and attaching an own address.
+- The three permissions suffice for everything. The API schema lists Workers Scripts Write among the permissions accepted by Create a Workers Subdomain, Update Worker Script Subdomain, Attach Worker Domain, the version calls and Delete Worker Version [S59]; whether attaching an own address also needs a permission on the zone (it creates a DNS record there [S31]) is not said.
 - Files uploaded but not yet deployed cannot be fetched by anyone.
 - A Worker's `tags` and a version's message can be written through the upload call and read back.
 - The redaction pattern for tokens: only the `cfut_` prefix is documented.
@@ -788,6 +940,8 @@ Nothing was run against Cloudflare. By kind:
 **Not read at all:** Cloudflare's terms of service on what may be served; the `aws4fetch` page (seen in search results only); the OAuth integration page, which would say whether a local redirect is allowed.
 
 **Windows**: `safeStorage` behaviour for a portable build, long paths, and antivirus locks while hashing were not exercised.
+
+**Not settled by any page, and not measurable in one sitting:** whether website-file requests count towards the free plan's 100,000 Worker requests a day; whether Cloudflare accepts a petabyte a month of free egress without comment; what happens to a Worker with more than 20,000 files when the paid plan is cancelled.
 
 ### 12.2 Awkward
 
@@ -801,8 +955,31 @@ Nothing was run against Cloudflare. By kind:
 - **Switching on storage** is a checkout in the dashboard that Studio can only link to.
 - **Put back means two different things**: on GitHub a new version on top; on Cloudflare a switch. The wording hides this; the version lists differ slightly after a put-back.
 - **Clean-up deletes remote data** automatically. It is conservative, but it is the one place this destination deletes without being asked (decision 4).
-- **Taking a tour offline does not remove everything**: the token, the account's address name and an own address's certificate remain.
+- **Deleting a tour completely does not remove everything**: the token, the account's address name and an own address's certificate remain.
 - **Cloudflare keeps every published byte** for up to 100 versions as website files, at no charge today. A change in that policy would land here.
+
+### 12.3 What the second review corrected
+
+| Where | The first draft said | Corrected to | Source |
+| --- | --- | --- | --- |
+| 1, 2.9 | Where a website file's first request is filled from is not documented | Documented: from Cloudflare's asset store, then kept at that location; tiered caching serves other locations from a nearby copy | [S58] |
+| 2.5, 2.9, 2.11 | No edge cache is documented for a Worker on `workers.dev` | Workers Cache (November 2026) caches a Worker's answers in a tiered cache, also on `workers.dev`, but makes every request to that Worker billed, website files included, and caches at most 512 MB for every account at launch. Not used, for those reasons | [S41] [S62] |
+| 2.1, 2.10, 2.12, 3.6 | Versions could not be removed | The API has Delete Worker Version; the management view uses it | [S59] |
+| 2.10 | Studio finds its tours by listing every Worker | List Worker Scripts takes a `tags` filter | [S59] |
+| 2.12, 5.6 | The API cannot cancel subscriptions | It can (Delete Subscription, Billing Write); Studio does not ask for billing permissions and sends the author to the dashboard | [S59] [S52] |
+| 2.12 | Storage use only by listing | Also an account-level metrics call, which may lag | [S59] |
+| 2.1 | Pages: 100,000 files "paid with a setting" | On "paid plans (Pro, Business, Enterprise)" with `PAGES_WRANGLER_MAJOR_VERSION=4`; whether Workers Paid counts is not said. A CNAME record without first adding the domain gives error 522 | [S5] [S46] |
+| 2.2, 3.3 | The guide's faults: hash length and file shape | Also: no hash function named in prose, no field names, a malformed JSON sample, and two different final routes (single `PUT`, or version then deployment). Studio uses the two-call route after the first publish | [S1] |
+| 2.4 | User token template link | Account token template link preferred: it asks which account and shows permissions it could not apply | [S15] [S23] |
+| 2.4 | OAuth: "anyone can register" | Registering needs an Administrator role on the registering account; making a client public is permanent and needs a verified domain; device-code sign-in is not supported | [S12] |
+| 2.5 | Three ways to an address | Seven, with Cloudflare for SaaS, a partial zone and `r2.dev`/signed links ranked and rejected | [S42] [S60] [S61] |
+| 2.13 | Access: free allowance not read | Zero Trust Free covers 50 users | [S63] |
+| 2.13 | Location of storage, briefly | Location hints, honoured only at first creation; jurisdictions fixed for ever | [S64] |
+| 5, 6 | "Take the tour offline" deleted everything; no management view, no guided setup, no notice | Take down (reversible) and Delete completely in a management view (5.6); guided setup (5.5); the notice (5.7) | Owner's requirements |
+| 10 | One cost table | Free and paid side by side for the three example tours, and what paying buys | [S18] [S19] |
+| Header | A trial script in `trial/` | The script is printed in `trial.md`; no code file is part of this design | — |
+
+Facts the architecture rests on, re-read and unchanged: 25 MiB a website file and 20,000 / 100,000 files a version; 100 / 500 Workers an account; 100,000 Worker requests a day free; website-file requests free and unlimited; Workers custom domains need an active zone; R2 custom domains need a zone in the same account, and a domain elsewhere needs a partial setup, which is Business or Enterprise only; Pages custom domains accept a subdomain by CNAME; `workers.dev` is meant for non-critical sites, its Browser Integrity Check cannot be switched off; R2 prices; 512 MB largest cached file below Enterprise; `.json` not cached by default, `.webp`, `.bin`, `.mp3` cached; `image/webp` and `application/octet-stream` not compressed; Zstandard on Free, Brotli on Pro and Business; S3 keys from the token's ID and the SHA-256 of its value; the template link's keys; range requests to website files answered with the whole file and status 200.
 
 ---
 
@@ -857,7 +1034,28 @@ All read on 3 December 2026. "Updated" is the page's own date; "undated" means t
 | S44 | [API: account details](https://developers.cloudflare.com/api/resources/accounts/methods/get/) | undated |
 | S45 | Wrangler source, `cloudflare/workers-sdk`, branch `main`: `packages/wrangler/package.json`, `packages/wrangler/src/cli.ts`, `packages/wrangler/src/r2/constants.ts`, `packages/wrangler/src/pages/upload.ts`, `packages/deploy-helpers/src/deploy/helpers/assets.ts`, `…/create-worker-upload-form.ts`, `packages/deploy-helpers/src/triggers/subdomain.ts`, `packages/workers-utils/src/asset-hash.ts` | read 3 Dec 2026 |
 
-Checked against the facts given in the brief: all hold. One addition matters: a domain that is not on Cloudflare can be given a partial setup only on the Business and Enterprise plans [S42], so "a domain not on Cloudflare needs a partial setup" means, in practice, "move its DNS to Cloudflare or do without an own address".
+| S46 | [Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/) | 28 Nov 2026 |
+| S47 | [Registrar: register a domain](https://developers.cloudflare.com/registrar/get-started/register-domain/) | 24 Apr 2026 |
+| S48 | [Smart Tiered Cache](https://developers.cloudflare.com/cache/how-to/tiered-cache/) (cited by the first draft; not re-read) | — |
+| S49 | [Cache Reserve](https://developers.cloudflare.com/cache/advanced-configuration/cache-reserve/) (cited by the first draft; not re-read) | — |
+| S50 | [Spend management](https://developers.cloudflare.com/billing/manage/spend-management/) (13 Nov 2026); [billable usage](https://developers.cloudflare.com/billing/manage/billable-usage/) and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-alerts/) (seen in search results, not read) | as given |
+| S51 | Billing API: see S59 (Subscriptions) and S65 | — |
+| S52 | [Cancel a subscription](https://developers.cloudflare.com/billing/cancel-subscription/) | 29 May 2026 |
+| S53 | [Workers: Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) (cited by the first draft; not re-read) | — |
+| S54 | [Web Analytics: get started](https://developers.cloudflare.com/web-analytics/get-started/) | 17 Apr 2026 |
+| S55 | [Nielsen Norman Group: progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/) | undated |
+| S56 | [GOV.UK design notes: one thing per page](https://designnotes.blog.gov.uk/2015/07/03/one-thing-per-page/) | 3 Jul 2015 |
+| S57 | [Nielsen Norman Group: ten usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/) | undated |
+| S58 | [Workers static assets overview](https://developers.cloudflare.com/workers/static-assets/) | 30 Nov 2026 |
+| S59 | Cloudflare API schema, [`cloudflare/api-schemas` `openapi.json`](https://github.com/cloudflare/api-schemas), branch `main`: List Worker Scripts (`tags`), Delete Worker Version, Workers Subdomain, Worker Domains, Deployments, Account-Level Metrics (R2), Subscriptions, Registrar, Web Analytics (`rum/site_info`), Access apps; with each endpoint's accepted token permissions | read 3 Dec 2026 |
+| S60 | [Cloudflare for SaaS plans](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/plans/) | 14 Aug 2026 |
+| S61 | [Cloudflare for SaaS: Workers as your fallback origin](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/start/advanced-settings/worker-as-origin/) | 8 Nov 2026 |
+| S62 | [Workers Cache limitations](https://developers.cloudflare.com/workers/cache/limitations/) | 18 Nov 2026 |
+| S63 | [Zero Trust plans](https://www.cloudflare.com/plans/sase-zero-trust.md) | undated |
+| S64 | [R2 data location](https://developers.cloudflare.com/r2/reference/data-location/) | 19 Aug 2026 |
+| S65 | [Blog: the Billable Usage API](https://blog.cloudflare.com/billable-usage-api/) | 3 Aug 2026 |
+
+Re-read on 3 December 2026 by the second review, with the dates above where they differ from the first: S1, S2, S5, S12, S15, S18, S19, S20, S23, S25, S31, S33, S34, S35, S38, S39, S41, S42, S46, S47, S52, S54. Where two pages disagree, the text says so where it uses them: the Pages files limit (S5, S6), Edit and Write in permission names (S13), module required or not and the hash function (S1, S9, Wrangler source).
 
 ---
 
@@ -866,9 +1064,10 @@ Checked against the facts given in the brief: all hold. One addition matters: a 
 | # | Decision | Recommendation | The alternative |
 | --- | --- | --- | --- |
 | 1 | What the tour is on Cloudflare | **One Worker with website files; storage only for files over 25 MB.** Free for the present kind of tour, one address, no CORS | Scene files always in storage (the split of issue #2's research). More moving parts, and either a per-request charge or a domain on Cloudflare (4.3). Taken only if the trial says website files cannot carry the tour |
-| 2 | Workers or Pages | **Workers.** Where Cloudflare is going; documented upload; one address for large files | Pages, which alone allows an own address when the domain's DNS stays elsewhere. Worth it only if an own address matters and the DNS will not move |
+| 2 | Workers or Pages | **Workers.** Where Cloudflare is going; documented upload; one address for large files | Pages, which alone allows an own address on a domain whose DNS stays elsewhere (one CNAME per tour). Worth it only if that address matters; trial step 12 lets the owner see it working before deciding. If chosen, it is one more host behind CF5's seam (plan task CF12b) |
 | 3 | How Studio connects to the account | **A token, created from a pre-filled Cloudflare page and pasted once.** Can be built and relied on now | OAuth sign-in in the browser, no paste. Possible since June 2026, but someone must register and maintain a public client, and large files have no upload path with it yet. A good second step |
 | 4 | Old large files in storage | **Studio removes those that none of the newest ten versions uses, after seven days.** Storage does not grow without bound | Never delete; show the size and a **Remove unused files…** button. Safer, one more control, and storage grows with every re-import of a large scene |
-| 5 | Removing a tour from the internet | **Studio offers Take the tour offline…**, with the name typed to confirm. A public site needs a quick way down | As with GitHub: Studio deletes nothing and links to Cloudflare. Consistent, but two dashboards and several clicks at the moment someone wants it gone |
+| 5 | Removing a tour from the internet | **The management view offers Take down (reversible) and Delete completely (name typed to confirm)**, as the owner's requirement 6 asks. A public site needs a quick way down, and a forgotten one should not keep costing | As with GitHub: Studio deletes nothing and links to Cloudflare. Consistent, but two dashboards and several clicks at the moment someone wants it gone |
 | 6 | The first build's limit | **Up to 100,000 files; beyond that "too many files for Cloudflare".** Covers a tour of about eighty streamed scenes | Build scene-files-in-storage as well, for tours beyond that. Not needed by any tour described so far |
 | 7 | The address | **Start with the Cloudflare link; add an own address when the domain is on Cloudflare.** Nothing to decide before the trial's first step shows where the domain's DNS is | Move the domain's DNS to Cloudflare first, so the tour is at an own address from the start |
+| 8 | Cloudflare's own cost figures in the management view | **Not in the first build.** Studio's estimate, with its assumptions, and a link to Cloudflare's billing page. The token stays without billing permissions | An optional **Show Cloudflare's figures** that asks for a second token with Billing Read and shows the account's month-to-date total per product [S65]. Exact, but account-wide and one more secret |

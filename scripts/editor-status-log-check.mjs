@@ -33,6 +33,9 @@ try{
  await expect(showEditor).toBeVisible();
  await page.getByRole('button',{name:'Open project',exact:true}).click();
  await expect(page.locator('.statusbar').getByRole('status')).toContainText('Project ready.');
+ const statusBox=await page.locator('.statusbar').getByRole('status').boundingBox();
+ const historyBox=await showEditor.boundingBox();
+ assert.ok(historyBox && statusBox && historyBox.x+historyBox.width<=statusBox.x+1,'editor history button comes before the status text');
  await showEditor.click();
  const editor=page.getByRole('dialog',{name:'Editor status log',exact:true}),editorRows=editor.getByLabel('Log entries');
  await expect(editorRows).toContainText('Create or open a project to begin.');
@@ -51,6 +54,10 @@ try{
  const queue=page.getByRole('dialog',{name:'Import queue',exact:true});
  const showImport=queue.getByRole('button',{name:'Show import history for seascape.ply',exact:true});
  await expect(showImport).toBeVisible();
+ const importStatus=queue.locator('.import-job').first().getByRole('status');
+ const importBox=await importStatus.boundingBox();
+ const importHistory=await showImport.boundingBox();
+ assert.ok(importHistory && importBox && importHistory.x+importHistory.width<=importBox.x+1,'import history button comes before the progress text');
  await showImport.click();
  const job=page.getByRole('dialog',{name:'seascape.ply log',exact:true}),rows=job.getByLabel('Log entries');
  for(const line of ['Waiting','Starting.','Compress · 1 / 400','Compress · 400 / 400'])await expect(rows).toContainText(line);

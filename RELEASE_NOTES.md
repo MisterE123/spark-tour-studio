@@ -1,3 +1,21 @@
+# 1.25.0
+
+- Replace collision, walking and navigation with a voxel system. Studio generates one voxel octree per scene on the GPU from the authored collision area: 5 cm voxels for ordinary scenes, coarser automatically for very large areas, in under a minute per scene on a desktop GPU. The options are detail, scene type (open or room) and opacity threshold.
+- Walk uses a capsule with gravity, steps, crouch and jump. Free fly collides with a sphere. Click to walk finds a route around obstacles and marks a spot it cannot reach. VR teleport aims with an arc and shows green or red at the landing.
+- In VR, the wrist hamburger and the left controller's menu button open and close the tour menu, as grip does. With hand tracking, pinch with the left hand over empty space and drag sideways to turn; the scene follows the hand.
+- Rename Drone to Free fly. Scene bubbles can be selected with the VR pointer from wherever they are shown.
+- Show only the performance settings that automatic tuning leaves to authors: automatic detail and target frame rate, resolution cap, color detail, detail budget, detail distance, and VR foveation and resolution scale. Values stored for the removed settings still apply; the performance panel counts them and can reset them.
+- Rendering: update Radix. Surfaces that stay in view keep their detail through a snap turn. A slow desktop reaches a workable budget and carries it to the next scene. A headset gives up and takes back detail by steps, and a teleport no longer costs it detail. A still 2D view no longer flickers between two levels of detail at a tight budget.
+- Remove Rapier, Recast and the Pyodide mesh engine. The built viewer and editor files shrink from about 58 MB to about 4 MB.
+
+Upgrading a tour:
+
+- Generate collision again in every scene with **Tools → Generate collider**. Colliders from earlier versions (`.collision.json` and `.glb`) are ignored, and Walk stays off in a scene until its collision is generated again. A scene whose position, rotation or scale changes afterwards needs it generated once more.
+- The walking step height now means the gap kept under the visitor's body, so anything lower is walked over. The default is 0.3 m and the range is 0.1 to 0.5 m. A step height tuned for the old system (its default was 0.53 m) lets visitors step up onto half-metre obstacles; reset it unless that is wanted.
+
+Verification: the full Windows CI suite passes on the release commit. Collision was generated in Studio on a desktop GPU for all seven scenes of a real tour (5 to 18 million Gaussians selected per scene, 16 to 56 seconds each), and the exported tour was walked and flown on desktop. On a Quest 3 the owner confirmed teleport, collision, the hamburger toggle, the pinch turn and the detail fixes. The left menu-button binding and the reversed pinch direction were added after that session and are covered by emulated-headset checks only. Some detail churn remains in the Quest's 2D browser window.
+
+
 # 1.24.0
 
 - Make Radix the Studio preview and exported viewer renderer, with WebGPU and WebGL2 support.

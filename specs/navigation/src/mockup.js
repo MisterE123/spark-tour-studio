@@ -50,7 +50,7 @@ const S={count:3,scene:0,mode:'jumps',pref:'',view:0,atView:true,modes:'scene',p
 const APPEARANCE={clear:{shade:0,logo:false,name:false},default:{shade:.26,logo:false,name:true},dark:{shade:.7,logo:true,name:true}};
 const FRAMES=[
  {key:'desktop',title:'Desktop',w:1280,h:800},
- {key:'narrow',title:'Desktop, narrow window',w:820,h:600},
+ {key:'narrow',title:'Desktop, narrow window',w:820,h:640},
  {key:'portrait',title:'Phone, portrait',w:390,h:844,compact:true,safe:[47,0,34,0]},
  {key:'landscape',title:'Phone, landscape',w:844,h:390,compact:true,landscape:true,safe:[0,0,21,47]},
  {key:'small',title:'Small phone',w:320,h:568,compact:true,safe:[20,0,0,0]},
@@ -180,7 +180,7 @@ function viewer(f){
 /* ---- drawing the frames -------------------------------------------------- */
 const stage=document.getElementById('stage');
 function buildFrames(){
- const wrap=f=>`<section class="mk-wrap" data-wrap="${f.key}"><h2>${f.title} · ${f.w} × ${f.h} <small>${f.compact?'(the phone layout: also used for tablets and short or narrow windows)':'(the desktop layout)'}</small></h2><div class="mk-frame ${f.compact?'phone':''} ${f.landscape?'landscape':f.compact?'portrait':''}" style="width:${f.w}px;height:${f.h}px"><div class="mk-slot" data-slot="${f.key}"></div>${f.compact&&f.safe&&(f.safe[0]>30||f.safe[3]>30)?'<div class="mk-notch"></div>':''}${f.compact&&f.safe&&f.safe[2]?'<div class="mk-homebar"></div>':''}</div></section>`;
+ const wrap=f=>`<section class="mk-wrap" data-wrap="${f.key}"><h2>${f.title} · ${f.w} × ${f.h} <small>${f.compact?'(the phone layout: also used for tablets, and for windows under 700 px wide or under 1100 × 600)':'(the desktop layout)'}</small></h2><div class="mk-frame ${f.compact?'phone':''} ${f.landscape?'landscape':f.compact?'portrait':''}" style="width:${f.w}px;height:${f.h}px"><div class="mk-slot" data-slot="${f.key}"></div>${f.compact&&f.safe&&(f.safe[0]>30||f.safe[3]>30)?'<div class="mk-notch"></div>':''}${f.compact&&f.safe&&f.safe[2]?'<div class="mk-homebar"></div>':''}</div></section>`;
  stage.innerHTML=wrap(FRAMES[0])+wrap(FRAMES[1])+`<div class="mk-row">${wrap(FRAMES[2])}${wrap(FRAMES[4])}</div>`+wrap(FRAMES[3]);
 }
 function render(focus){

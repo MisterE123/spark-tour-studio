@@ -57,6 +57,7 @@ Checked in the code; details and call orders are in `current/code-map.md`.
 | Enter VR is offered only after a scene load has begun: both buttons are in the `started` branch of `Viewer` | `src/viewer.tsx`: `IconButton label="Enter VR"` in `.viewer-tools`, `onXR` of `MobileTourControls` |
 | Whether it is offered at all: `isSessionSupported('immersive-vr')` | `useImmersiveVR` → `supportsVR` |
 | The session: `requiredFeatures ['webgpu','local-floor']` on the WebGPU backend, only optional features on WebGL2; `hand-tracking` optional in both | `enterXR` in `src/runtime.ts` |
+| Which renderer a headset gets: on a browser that reports immersive VR and has no `XRGPUBinding`, `auto` becomes `webgpu-gl` (three's WebGPU renderer over WebGL2), with multiview asked for. Three then draws both eyes in one pass with `OVR_multiview2` when the browser has the WebXR layers binding and the extension. This is the expected path on a Quest; not confirmed on one | `createRadixBackend` in `src/rendering/radix/index.ts` (`multiview: options.multiview ?? true`); `XRManager` `_useMultiview` in three 0.186.1 |
 | `enterXR` does not need a scene. With none it would show the clear colour and a grid | `enterXR`, `empty-grid` |
 | The session survives scene changes: nothing in `selectScene`, `clearScene` or `unload` ends it | `exitXR` is the only caller of `session.end()` outside error paths |
 | A VR start error is shown only when `started` | the `.status.error` alert in `viewer.tsx` |
@@ -496,7 +497,7 @@ heading row and "1 / 7" in the pager say how much there is.
 | Change page | the pager buttons, or thumbstick left/right with the ray on the cards | the pager buttons |
 | Turn the surroundings | right stick (left if sticks are swapped) | pinch with the left hand away from any control and drag, as in scenes |
 | Bring the panel in front | grip, or the left controller's menu button, or the wrist button | the wrist button, pinched with the other hand |
-| One controller only | everything above with that controller | |
+| One controller or one hand only | everything above with that controller; the wrist dock is then 0.65 m ahead, low and to one side, as today (`positionWristDock`) | everything above with that hand; the dock is where it is for one controller, and is pinched there |
 
 The wrist dock at home is the dock's bar with the tour's title where the
 modes are and one button (home icon, "Bring the menu here"). No modes, no
@@ -525,22 +526,27 @@ one-scene card (25°, about 630 Quest 3 pixels).
 
 ### Showing it
 
-A card with a stereo preview has two image planes in the same place, both
-using the one texture: the left-eye plane shows the left half
-(`uv.x` 0 to 0.5) and is on Three's layer 1, the right-eye plane shows the
-right half and is on layer 2. Three's XR cameras already see layer 1 with the
-left eye only and layer 2 with the right only (`XRManager`:
-`cameraL.layers.mask`, `cameraR.layers.mask`), and both of the viewer's
-backends test each object against each eye's camera
-(`object.layers.test(subCamera.layers)` in `WebGPUBackend.js` and
-`WebGLBackend.js`, three 0.186.1). No shader and no WebXR layer is needed,
-and the material is the `MeshBasicMaterial` every panel uses. The card's hit
-plane stays on layer 0, which is the only layer the pointer's raycaster
-tests.
+A card with a stereo preview is one image plane with one texture, the whole
+side-by-side picture. Its material takes the left half (`uv.x` 0 to 0.5)
+when drawing the left eye and the right half when drawing the right eye. The
+eye being drawn is known in the shader: three's own camera nodes already pick
+each eye's matrices by `builtin('gl_ViewID_OVR')` when the XR camera is a
+multiview camera and by the `cameraIndex` uniform otherwise
+(`nodes/accessors/Camera.js`, three 0.186.1). The card's material does the
+same, in the vertex stage, and passes the half's offset on to the fragment
+stage. It is a node version of the `MeshBasicMaterial` every panel uses; no
+WebXR layer is needed. The plane is also the card's hit plane.
 
-If per-eye layers turn out not to work on the headset (plan T13 checks it
-first, with a picture that says L and R), the fallback is one plane with a
-node material that picks the half by `cameraIndex`.
+Two planes on three's per-eye layers (1 for the left eye, 2 for the right)
+would need no shader at all, and the first draft of this design chose them.
+They do not work on the path a Quest is expected to take: with multiview,
+both eyes are drawn in one pass and `WebGLBackend` tests an object against
+each eye's camera only when `isMultiViewCamera === false`, so both planes
+would reach both eyes. They are kept only as a way to cross-check the
+non-multiview path.
+
+Plan T13 begins with a picture that says L and R on the Quest, on the
+default path and with multiview off, before anything else is built on it.
 
 The halves are sampled half a texel inside their edge so that the other
 eye's picture never bleeds in at the middle.
@@ -665,8 +671,13 @@ or a splat would visibly swing.
 In code terms it is a shell: the gradient sphere and disc drawn in the
 overlay, after the scene and before the panels, centred on the head. The
 arriving scene loads underneath as today. If the splat asset can be kept from
-drawing until it is ready without delaying it, it should be (plan T3 checks);
+drawing until it is ready without delaying it, it should be (plan T3b checks);
 the shell hides it either way.
+
+The waiting place needs the home's shell, so it comes after the home (plan
+T3b). The card's anchoring, which is what fixes #22, does not: it is built
+first and alone (plan T3), and a tour whose visitors never see the home
+already gains from it, because #22 happens today between any two scenes.
 
 ### Where the card is
 
@@ -803,7 +814,7 @@ construction. The head-turn rule covers what the visitor does themselves.
 | Enter VR from inside a scene in the page | That scene in VR, as today |
 | Enter VR while a scene is loading in the page | The waiting place and the loading card |
 | Home chosen in the wrist menu | The home, in VR. Enter tour reads "Back to {scene}" and that scene's card is marked "You were here" |
-| WebGL2 instead of WebGPU | The same. The home has no splats, so nothing depends on the backend except the splat kind |
+| WebGL2 instead of WebGPU, with or without multiview | The same. The home has no splats, so nothing depends on the backend except the splat kind and the way a stereo card finds which eye it is drawing (section 6), which has one path for each case |
 
 ## 9. Wording
 
@@ -958,9 +969,15 @@ Not verified:
 - Frame rate at home. Expected at the display's rate because no splats are
   drawn; the repository's one number without splats is 85 on a 90 Hz display.
 - The room-anchor rule's feel: the 30° / 0.3 s / 0.4 s numbers.
-- Per-eye layers on the headset, on both backends, with this viewer's own
-  frame output path (`xr-frame-output.ts`) and `rigidXRViews`. Read in
-  three's source, not run.
+- Which renderer path the Quest takes (`webgpu-gl` with multiview is what
+  the code suggests), and that a material can choose its half of the stereo
+  picture by `gl_ViewID_OVR` under multiview and by `cameraIndex` without it,
+  with this viewer's own frame output path and `rigidXRViews`. Read in
+  three's source, not run. The emulated headset never uses multiview (its
+  shims remove `XRWebGLBinding`), so it cannot show this; only a Quest can.
+- Whether taking the headset off ends the session on a Quest or only hides
+  it (`visibilitychange`). Section 8 describes both outcomes as today's code
+  handles them; which one happens was not observed.
 - Stereo comfort: the one-thirtieth rule on cards of these sizes; that the
   depth-from-rays measurement is good enough to put the nearest thing at the
   window; how a fitted base looks for very large scenes.
@@ -987,8 +1004,11 @@ Not verified:
    If 24 mrad is not comfortable, every size in section 5 scales with it.
 3. The panel's size and height: is 46° × 42° too much; is the footer too low?
 4. Pointing: controllers and hands on 0.10 m controls at 1.6 m.
-5. Then, with T3: the loading card's follow rule, by turning and walking
-   during a throttled load.
+5. Then, with T3 (which needs only a scene, not the home): the loading
+   card's follow rule, by changing scenes, turning and walking during a
+   throttled load.
+6. Before any stereo card is drawn (T13): the L and R test picture, to see
+   that each eye gets its own half on the Quest's real renderer path.
 
 ## 13. Awkward
 
@@ -1027,5 +1047,14 @@ Things in the present code or platform that the design has to work around.
 - **Home keeps the scene ready** in the page today. In VR that is only free
   if a hidden scene costs nothing per frame; if it does, Home must unload it
   and "Back to {scene}" becomes a reload.
+- **Multiview hides per-eye layers.** The obvious way to give each eye its
+  own picture, three's layers 1 and 2, is skipped when both eyes are drawn in
+  one pass, which is the path a Quest is expected to take. Stereo cards need
+  a small node material instead, and the emulated headset cannot test the
+  multiview half of it.
+- **The emulated headset has controllers only**: no hands, no multiview, and
+  it hands a session to the renderer directly instead of through
+  `requestSession`. Plan "Working in this repository" says what that means
+  for each task.
 - **The view description label** (`descriptionLabel`) is copied to the head
   every frame: the opposite fault to #22. Out of scope, same family.

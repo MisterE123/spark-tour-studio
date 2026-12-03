@@ -66,7 +66,7 @@ async function usedFiles(options){const {projectRoot,project,hosting={},sources=
 // files by published path and size. No folder outside the project, no times. With `hashes`, content hashes are
 // added (reused through the cache while size and time match); by default no file is read.
 async function fingerprint(options){
- const {project,hosting={},hashes=null}=options,inventory=await usedFiles(options);
+ const {project,hosting={},hashes=null,inventory:knownInventory}=options,inventory=knownInventory||await usedFiles(options);
  const files=inventory.files.map(file=>({path:file.path,bytes:file.bytes,source:file.source})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
  const list=[];for(const file of files)list.push(hashes?[file.path,file.bytes,await hashes.hash(file.source)]:[file.path,file.bytes]);
  const value=crypto.createHash('sha256').update(stable({tour:project,hosting,files:list,missing:inventory.missing.length?inventory.missing.map(name=>name.split(':')[0]).sort():undefined})).digest('hex');

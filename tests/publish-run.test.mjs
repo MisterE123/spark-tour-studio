@@ -36,7 +36,8 @@ async function fixture(t) {
  };
  const publisher=websites.publisher({git,cache:path.join(base,'cache'),dist,client,run,estimate:async()=>({missing:[]})});
  const controller=publishing.createPublishRun({git,client,publisher,userData,run});
- return {base,root,project,hosting,controller,creations,remoteHead,url,raw,bare};
+ const seedRemote=async hidden=>{exists=true;privateRepo=hidden;await raw(null,['init','--bare',bare]);};
+ return {base,root,project,hosting,controller,creations,remoteHead,url,raw,bare,seedRemote};
 }
 
 for(const visibility of ['private','public'])test('one-step creates '+visibility+' GitHub destination without Pages, then reuses it',async t=>{
@@ -117,4 +118,52 @@ test('Stop after the local save leaves a complete website and permits resume',as
  assert.equal(resumed.state,'in-sync',JSON.stringify(resumed));
  assert.equal(resumed.commit,localHead);
  assert.equal(await f.remoteHead(),localHead);
+});
+
+for(const visibility of ['private','public'])test('uses an existing empty '+visibility+' repository without changing its visibility',async t=>{
+ const f=await fixture(t);
+ await f.seedRemote(visibility==='private');
+ const result=await f.controller.now({root:f.root,project:f.project,hosting:f.hosting,sources:{}},{destination:'github',setup:{name:'demo',private:visibility!=='private'}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ assert.equal((await records.readRecord(f.root)).places.github.private,visibility==='private');
+ assert.deepEqual(f.creations,[]);
+ assert.equal(await f.remoteHead(),result.commit);
+});
+test('refuses a non-tour GitHub repository before creating a working website',async t=>{
+ const f=await fixture(t),foreign=path.join(f.base,'unrelated');
+ await f.seedRemote(false);
+ await fs.mkdir(foreign);
+ await f.raw(foreign,['init','-b','main']);
+ await f.raw(foreign,['config','user.name','Test']);
+ await f.raw(foreign,['config','user.email','test@example.invalid']);
+ await fs.writeFile(path.join(foreign,'README.md'),'A different project');
+ await f.raw(foreign,['add','README.md']);await f.raw(foreign,['commit','-m','Unrelated']);
+ await f.raw(foreign,['push',f.bare,'main']);
+ const head=await f.remoteHead();
+ const result=await f.controller.now({root:f.root,project:f.project,hosting:f.hosting,sources:{}},{destination:'github',setup:{name:'demo'}});
+ assert.equal(result.state,'failed');
+ assert.equal(result.problems[0].code,'file-in-the-way');
+ assert.equal(await f.remoteHead(),head);
+ await assert.rejects(fs.access(path.join(f.base,'Tour website')));
+});
+test('a migrated include-hosted preference downloads the RAD graph for the repository',async t=>{
+ const f=await fixture(t);
+ await f.seedRemote(true);
+ const {createServer}=await import('node:http'),{radFixture}=await import('./fixtures.mjs'),sample=radFixture('part.radc');
+ const server=createServer((request,response)=>{
+  if(request.url==='/scene.rad')return response.end(sample.rad);
+  if(request.url==='/part.radc')return response.end(sample.chunk);
+  response.writeHead(404).end();
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ f.project.scenes[0].source='http://127.0.0.1:'+server.address().port+'/scene.rad';
+ const legacy={mode:'local',repository:'tour-author/demo',branch:'main',pushToGithub:true,portable:true};
+ await fs.writeFile(path.join(f.root,'.spark-tour-publish.json'),JSON.stringify(legacy));
+ const result=await f.controller.now({root:f.root,project:f.project,hosting:f.hosting,sources:{}},{destination:'github',setup:{}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const published=JSON.parse(await fs.readFile(path.join(result.folder,'config','tour.json'),'utf8'));
+ assert.match(published.scenes[0].source,/^imports\/remote-\d+\/asset\.rad$/);
+ assert.deepEqual(await fs.readFile(path.join(result.folder,path.dirname(published.scenes[0].source),'part.radc')),sample.chunk);
+ assert.equal((await records.readRecord(f.root)).places.github.includeHosted,true);
 });

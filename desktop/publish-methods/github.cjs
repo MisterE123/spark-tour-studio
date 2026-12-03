@@ -58,10 +58,8 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   const {collectTourFiles,fingerprint}=require('../tour-files.cjs');
   const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
   const problems=[];
-  const [assets, target]=await Promise.all([
-   collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;}),
-   fingerprint(options).catch(()=>{signal?.throwIfAborted();return null;}),
-  ]);
+  const assets=await collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;});
+  const target=assets?await fingerprint({...options,inventory:assets}).catch(()=>{signal?.throwIfAborted();return null;}):null;
   if(assets){
    if(assets.missing.length)problems.push(problem('files-missing',null,{files:assets.missing}));
    const large=assets.files.filter(file=>file.bytes>104857600).map(({path:asset,bytes})=>{

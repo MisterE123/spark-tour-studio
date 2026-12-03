@@ -194,7 +194,7 @@ async function isCopy({projectRoot,record}){
 
 // Today's publish settings (the `review` of site-publish) as a version 2 entry.
 function placeFromReview(review,existing,last){
- const base={siteId:existing?.siteId||'',includeHosted:review.portable===true,last:cleanLast(last)};
+ const base={siteId:existing?.siteId||safeId(review.siteId),includeHosted:review.portable===true,last:cleanLast({...(isObject(last)?last:{}),...(isObject(review.publication)?review.publication:{})})};
  if(review.mode==='local'&&review.pushToGithub!==true)return {name:'local',place:{...(existing||{}),...base,folder:safePath(review.destination)}};
  const webPage=review.mode==='github';
  return {name:'github',place:{...(existing||{}),...base,repository:safeRepository(review.repository),branch:safeBranch(review.branch,'main'),private:existing?.private??null,webPage,webAddress:webPage?cleanLast(last).url:existing?.webAddress||'',destination:safePath(review.destination)}};

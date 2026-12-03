@@ -136,3 +136,28 @@ test('Git-only publishing still blocks oversized historical blobs and deleted se
   await fs.writeFile(path.join(f.destination,'.env'),'SECRET=value');await gitTools.runGit(git.executable,f.destination,['add','-f','.env']);await gitTools.runGit(git.executable,f.destination,['commit','-m','Accidental private file']);await gitTools.runGit(git.executable,f.destination,['rm','.env']);await gitTools.runGit(git.executable,f.destination,['commit','-m','Remove from working tree']);const saved=(await gitTools.runGit(git.executable,f.destination,['rev-parse','HEAD'])).output.trim();await assert.rejects(service.prepare(settings),/already in Git history/);assert.equal((await gitTools.runGit(git.executable,f.destination,['rev-parse','HEAD'])).output.trim(),saved);await assert.rejects(gitTools.runGit(git.executable,f.bare,['rev-parse','main']));assert.equal((await fs.readdir(f.cache)).length,0);
  }finally{await service.dispose();await oversized?.dispose();await fs.rm(f.base,{recursive:true,force:true});}
 });
+
+test('the version file identifies the website, republishing unchanged makes no version, a change makes one, old readers still accept it and it holds no private data',async()=>{
+ const f=await fixture(),service=publisher(f);
+ try{
+  const settings={...f,mode:'local',branch:'main',pushToGithub:false},marker=()=>fs.readFile(path.join(f.destination,'config/site-publication.json'),'utf8');
+  const first=await service.prepare(settings);await service.publish(first.id);
+  const one=JSON.parse(await marker());
+  assert.equal(one.format,'spark-tour-site');assert.equal(one.version,1);assert.match(one.siteId,/^[0-9a-f-]{36}$/);assert.ok(one.revision);assert.ok(Date.parse(one.publishedAt)>0);assert.equal(one.title,'Published tour');assert.match(one.source.fingerprint,/^[a-f0-9]{64}$/);
+  const recorded=(await require('../desktop/publish-record.cjs').readRecord(f.root)).places.local;assert.equal(recorded.siteId,one.siteId);assert.equal(recorded.last.revision,one.revision);assert.equal(recorded.last.fingerprint,one.source.fingerprint);
+  // Nothing changed: the same revision, so the same website version.
+  const again=await service.prepare(settings);assert.equal(again.commit,first.commit);await service.publish(again.id);
+  const two=JSON.parse(await marker());assert.equal(two.revision,one.revision);assert.equal(two.siteId,one.siteId);
+  const head=async()=>(await gitTools.runGit(git.executable,f.destination,['rev-list','--count','HEAD'])).output.trim();assert.equal(await head(),'1');
+  // One change: a new revision and a new version, the same ID.
+  const changed=await service.prepare({...settings,project:{...f.project,title:'Changed title'}});assert.notEqual(changed.commit,first.commit);await service.publish(changed.id);
+  const three=JSON.parse(await marker());assert.notEqual(three.revision,one.revision);assert.equal(three.siteId,one.siteId);assert.equal(three.title,'Changed title');assert.notEqual(three.source.fingerprint,one.source.fingerprint);assert.equal(await head(),'2');
+  // Old readers: today's manifest reader and destination check accept the new file.
+  const {siteManifest,destinationState}=require('../desktop/site-publish.cjs');assert.ok(siteManifest(three).includes('config/site-publication.json'));
+  const state=await destinationState({root:f.root,destination:f.destination,git,branch:'main'});assert.ok(state.files.length>0);
+  const old=(()=>{let source;try{source=require('node:child_process').execFileSync('git',['show','284a45b:desktop/site-publish.cjs'],{cwd:path.resolve(import.meta.dirname,'..'),encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:1<<26});}catch{return null;}const start=source.indexOf('function sitePath('),end=source.indexOf('async function removeStage');return new Function('path','privatePath',source.slice(start,end)+'\nreturn {siteManifest,sitePath};')(path,network.privatePath);})();
+  if(old)assert.deepEqual(old.siteManifest(three),siteManifest(three));
+  // Private data: no folder path, computer name or account name.
+  const text=await marker();for(const secret of [f.base,f.root,f.destination,os.hostname(),os.userInfo().username,'tour-author',path.basename(f.base)])assert.equal(text.includes(secret),false,'version file holds '+secret);
+ }finally{await service.dispose?.();}
+});

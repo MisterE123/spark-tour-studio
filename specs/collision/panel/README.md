@@ -690,3 +690,19 @@ Not verified:
 | 5 | The plan in the panel | (a) Include. (b) Leave out; keep only "From above" | (a). It is the last task and can be dropped without touching the rest |
 | 6 | Walk for visitors | (a) A checkbox in Check. (b) Switch Walk on automatically after the first successful generation | (a). Free fly uses collision too, and the aerial scene may not want walkers |
 | 7 | Tilted boxes | (a) One Turn field; old tilted boxes offer "Stand upright". (b) Keep three rotation fields | (a) |
+
+## Owner review
+
+Decisions made by the owner after seeing the mockups. They override the text
+above where the two differ, and the plan's tasks are to be read with them.
+
+- **December 2, 2026: the walking start is not set in the Collision panel.**
+  It is a navigation setting and stays where it is, in Scene → Navigation &
+  starts. The panel has no walking-start menu and does not write
+  `scene.walkStart`. What remains: the generator keeps using the walking
+  start as the place to search from when it is inside the area (and falls
+  back as it does today when it is not); the 3D view keeps the walking-start
+  marker while the panel is open, because it shows where that search begins;
+  and when the walking start lies outside the area the panel says so in one
+  line with a link that opens Scene → Navigation & starts. "Walk from the
+  walking start" in Check stays: it is a test, not a setting.

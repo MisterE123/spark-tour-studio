@@ -167,7 +167,6 @@ function createS3(options = {}) {
       if (payload) signed['content-length'] = String(payload.length);
       const { authorization } = signV4({ method, path, query, headers: signed, payloadHash, accessKeyId, secretAccessKey, amzDate });
       const sendHeaders = { ...signed, authorization };
-      delete sendHeaders.host;
       return send(url, { method, headers: sendHeaders, body: payload, signal, timeoutMs, network: options.network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets });
     }, { sleep, now, signal, onWait: options.onWait, log, label: what, secrets });
     log(`${what} -> ${response.status}`);

@@ -147,7 +147,8 @@ function send(url, { method, headers, body, signal, timeoutMs, network, agent, m
       port: target?.port ?? 443,
       path: url.pathname + url.search,
       method,
-      headers: { 'user-agent': USER_AGENT, ...headers },
+      // Host is always the real host name (what S3 signs), never the test port.
+      headers: { 'user-agent': USER_AGENT, ...headers, host: url.host },
       agent,
       rejectUnauthorized: true,
     };

@@ -1076,3 +1076,38 @@ Re-read on 3 December 2026 by the second review, with the dates above where they
 | 6 | The first build's limit | **Up to 100,000 files; beyond that "too many files for Cloudflare".** Covers a tour of about eighty streamed scenes | Build scene-files-in-storage as well, for tours beyond that. Not needed by any tour described so far |
 | 7 | The address | **Start with the Cloudflare link; add an own address when the domain is on Cloudflare.** Nothing to decide before the trial's first step shows where the domain's DNS is | Move the domain's DNS to Cloudflare first, so the tour is at an own address from the start |
 | 8 | Cloudflare's own cost figures in the management view | **Not in the first build.** Studio's estimate, with its assumptions, and a link to Cloudflare's billing page. The token stays without billing permissions | An optional **Show Cloudflare's figures** that asks for a second token with Billing Read and shows the account's month-to-date total per product [S65]. Exact, but account-wide and one more secret |
+
+## 15. Owner review (3 December 2026)
+
+The owner approved the design and the recommendations in section 14, and
+approved building it on an experimental branch (`experimental/cloudflare`)
+before the hands-on trial. Where this section differs from the text above,
+this section wins.
+
+1. **Token expiry.** If the pre-filled token link can set an expiry, it sets
+   the end of the same day, and Studio forgets its stored copy then. If the
+   link cannot set an expiry, the token has none ("never is fine: this is a
+   static site"). Either way the panel has **Disconnect**, which forgets the
+   token at once. Whether the link can set the expiry is a question for the
+   trial (add it to step 9's notes).
+2. **Say what the token can reach.** The connect screen states plainly that
+   the token can change every Workers site and every R2 bucket in the
+   account, not only what Studio creates. (To verify against Cloudflare's
+   documentation when CF2 is built: the R2 permission is account-wide by
+   default, and whether a token that must create one bucket per tour can be
+   narrowed to named buckets. Record the answer here.)
+3. **A separate account for tours.** When the guided setup learns that the
+   account already hosts other sites or data, it recommends a separate, free
+   Cloudflare account for tours, with the reason: complete isolation from
+   the user's other sites and stored files, and no extra work in Studio.
+   This is a recommendation with a "Use this account anyway" path, not a
+   block.
+4. **The notice** keeps the wording of K50.
+5. **A project moved to another computer, and an expired token,** behave as
+   sections 3.7 and 5 describe: the project carries no token; "Connect to
+   Cloudflare" restores publishing, and the tour, its address and its
+   versions are untouched.
+
+The trial (CF1) still waits for the owner to be present. Everything else is
+built against the stand-in for Cloudflare's APIs, and nothing in the build
+touches a real account until the trial and the release gate.

@@ -110,3 +110,4 @@ details{border:1px solid var(--border);padding:11px;border-radius:10px;margin:12
 
 .xr-resume{position:absolute;z-index:35;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--glass,rgba(28,30,32,.88));backdrop-filter:blur(14px)}
 .xr-resume button{white-space:nowrap}
+.title-xr-alert{z-index:40;top:24px}

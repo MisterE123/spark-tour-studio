@@ -7,6 +7,12 @@ import type {SceneBackground,Hosting} from './model';
 import type {SplatAssetGroup,SplatAssetOptions} from './rendering/backend';
 /** A clear colour for the direct output path: the target receives these values unconverted. */
 export const displayColor=(value:THREE.ColorRepresentation)=>new THREE.Color(value).convertLinearToSRGB();
+/** The hemisphere blend of a solid background with two colours, blended in linear space over the horizon. */
+export function hemisphereMaterial(top:THREE.ColorRepresentation,bottom:THREE.ColorRepresentation){
+ const material=new MeshBasicNodeMaterial({side:THREE.BackSide,depthTest:false,depthWrite:false,toneMapped:false});
+ material.colorNode=mix(color(new THREE.Color(bottom)),color(new THREE.Color(top)),smoothstep(-.25,.25,normalize(positionGeometry).y));
+ return material;
+}
 export type BackgroundAssetFactory=(url:string,options:SplatAssetOptions)=>SplatAssetGroup;
 export class BackgroundLayer {
  mesh?:SplatAssetGroup;texture?:THREE.Texture;hemisphere?:THREE.Mesh<THREE.SphereGeometry,MeshBasicNodeMaterial>;private version=0;private key='';private pending:Promise<void>=Promise.resolve();
@@ -17,8 +23,7 @@ export class BackgroundLayer {
   if(top.toLowerCase()===bottom.toLowerCase())return;
   // A camera-centered shell gives each XR eye the same world-up horizon. Colors
   // blend in linear space; no downloaded sky image or extra streaming is needed.
-  const material=new MeshBasicNodeMaterial({side:THREE.BackSide,depthTest:false,depthWrite:false,toneMapped:false});
-  material.colorNode=mix(color(new THREE.Color(bottom)),color(new THREE.Color(top)),smoothstep(-.25,.25,normalize(positionGeometry).y));
+  const material=hemisphereMaterial(top,bottom);
   const shell=new THREE.Mesh(new THREE.SphereGeometry(10,32,16),material);shell.name='hemisphere-background';shell.frustumCulled=false;shell.renderOrder=-10000;
   shell.onBeforeRender=(_renderer,_scene,camera)=>{camera.getWorldPosition(shell.position);shell.updateMatrixWorld(true);};this.hemisphere=shell;this.scene.add(shell);
  }

@@ -1,4 +1,76 @@
-.collision-editor fieldset{padding:0;border:0;min-width:0;margin:0 0 12px}.collision-editor h3{margin:8px 0}.collision-editor .muted{font-size:12px;line-height:1.5}.collision-operation,.collision-gizmos{display:flex;gap:5px;margin:12px 0}.collision-operation button,.collision-gizmos button{flex:1}.collision-editor button[aria-pressed=true]{background:rgba(118,218,198,.18);border-color:rgba(165,241,225,.5)}.collision-volumes{max-height:190px;overflow:auto;margin:12px 0}.collision-volume{display:flex;align-items:center;gap:3px;margin:4px 0}.collision-volume>button:first-child{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left}.volume-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:#6eedc5}.volume-dot.remove{background:#f59c94}.collision-progress{display:grid;gap:8px;font-size:12px;margin:12px 0}.collision-progress progress{width:100%;height:5px;accent-color:#a1dbc9}.collision-result{font-size:12px;line-height:1.5;overflow-wrap:anywhere}.collision-editor .actions{flex-wrap:wrap}
-.statusbar .collision-job-status{padding:0;border:0;background:none;box-shadow:none;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.statusbar .collision-job-status:hover{text-decoration:underline;background:none}
-.collision-editor .collision-warning{margin:6px 0;font-size:12px;line-height:1.5;color:#ffd08a}
+/* The collision panel. Colours, type and control styles are the Studio's own; this adds what the panel needs. */
+.collision-editor{--add:#6eedc5;--leave:#f59c94;--warn:#ffd08a;--bad:#ffb0a6}
+.collision-editor fieldset{border:0;padding:0;margin:0;min-width:0}
+.collision-editor fieldset:disabled{opacity:.55}
+.collision-editor .break{overflow-wrap:anywhere}
+.collision-editor .hint{margin-top:8px}
+.c-status{display:flex;gap:9px;align-items:flex-start;margin:12px 0 4px;padding:9px 11px;border:1px solid rgba(255,255,255,.2);border-radius:10px;background:rgba(0,0,0,.18)}
+.c-status strong{display:block;font-size:13px;font-weight:600}
+.c-status span{display:block;font-size:11.5px;line-height:1.45;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.collision-editor .dot{width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none;border:1.5px solid #dedede}
+.collision-editor .dot.ready{background:var(--add);border-color:var(--add)}
+.collision-editor .dot.changed{background:var(--warn);border-color:var(--warn)}
+.collision-editor .dot.bad{background:var(--bad);border-color:var(--bad)}
+.collision-editor .dot.busy{border-style:dashed}
+.collision-editor .step{display:flex;align-items:center;gap:9px;margin:22px 0 8px}
+.collision-editor .step i{width:19px;height:19px;border-radius:50%;border:1px solid #ffffff90;display:grid;place-items:center;font-style:normal;font-size:10.5px;font-weight:600;flex:none}
+.collision-editor .step.done i{background:#ffffffe0;color:#1b1f22;border-color:#fff}
+.collision-editor .step h3{margin:0;font-size:13px;font-weight:600}
+.collision-editor .step small{margin-left:auto;font-size:10.5px;color:var(--muted)}
+.collision-editor .icon{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.collision-editor .start-buttons{display:grid;gap:6px;margin-top:10px}
+.collision-editor .start-buttons button{justify-content:flex-start;font-size:12px}
+.collision-editor .start-buttons .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.collision-editor .group-head{display:flex;align-items:center;gap:6px;margin:12px 0 4px}
+.collision-editor .group-head .eyebrow{margin-right:auto}
+.collision-editor .group-head button{padding:4px 8px;font-size:10.5px;gap:4px}
+.collision-editor .group-head .icon{width:13px;height:13px}
+.collision-editor .shape-list{max-height:220px;overflow:auto}
+.collision-editor .shape-row{display:flex;width:100%;align-items:center;gap:6px;padding:0 4px 0 0;margin:2px 0;border:1px solid transparent;border-radius:10px;font-size:12px}
+.collision-editor .shape-row:hover{background:#ffffff12}
+.collision-editor .shape-row.selected{background:#ffffff26;border-color:#ffffff80}
+.collision-editor .shape-row .row-main{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:7px 8px;border:0;background:transparent;box-shadow:none;text-align:left;font-size:12px}
+.collision-editor .shape-row .name{flex:1;min-width:0}
+.collision-editor .shape-row .tools{display:flex;gap:3px}
+.collision-editor .shape-row .tools .icon-button{min-width:26px;min-height:26px;width:26px;height:26px;padding:0;border-radius:7px;background:rgba(0,0,0,.2)}
+.collision-editor .shape-row .tools .icon{width:15px;height:15px}
+.collision-editor .empty-group{margin:2px 8px}
+.collision-editor .sw{width:11px;height:11px;flex:none;background:var(--add);box-shadow:0 0 0 1.5px #06140f;border-radius:2px;display:inline-block}
+.collision-editor .sw.ball{border-radius:50%}
+.collision-editor .sw.leave{background:var(--leave)}
+.collision-editor .shape-edit{margin:10px 0 0;padding:10px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.045)}
+.collision-editor .shape-edit .cap{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin:0 0 9px 1px}
+.collision-editor .shape-edit .muted{margin-top:8px;font-size:11.5px}
+.collision-editor .segmented{display:flex;border:1px solid var(--border);border-radius:9px;padding:2px}
+.collision-editor .segmented button{flex:1;border:0;background:none;padding:5px 8px;font-size:11px;box-shadow:none;gap:6px}
+.collision-editor .segmented button[aria-pressed=true]{background:#ffffff28}
+.collision-editor .segmented+.segmented{margin-top:6px}
+.collision-editor .segmented .icon{width:14px;height:14px}
+.collision-editor details{margin-top:8px}
+.collision-editor details>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:5px 0;font-size:12px;font-weight:600}
+.collision-editor details>summary::-webkit-details-marker{display:none}
+.collision-editor details>summary::after{content:'›';margin-left:auto;opacity:.7;transition:transform .15s}
+.collision-editor details[open]>summary::after{transform:rotate(90deg)}
+.collision-editor details>summary small{font-weight:400;color:var(--muted);font-size:11px;margin-left:auto}
+.collision-editor details>summary:has(small)::after{margin-left:8px}
+.collision-editor .note{display:flex;gap:7px;margin-top:8px;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.collision-editor .note .icon{width:15px;height:15px;margin-top:1px}
+.collision-editor .note.warn{color:var(--warn)}
+.collision-editor .note.bad{color:var(--bad)}
+.collision-editor .link{display:inline;padding:0;border:0;background:none;box-shadow:none;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
+.collision-editor .placing{margin-top:10px;padding:10px 11px;border:1px dashed #ffffffa0;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px;line-height:1.5}
+.collision-editor .placing .row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.collision-editor .placing button{font-size:11px;padding:6px 10px}
+.collision-editor>button.primary,.collision-editor>button:not(.wide):not(.link){width:100%;padding:11px 12px;margin-top:10px}
+.collision-editor .progress{display:grid;gap:8px;font-size:12px;margin:10px 0 2px}
+.collision-editor .progress progress{width:100%;height:5px;accent-color:#a1dbc9}
+.collision-editor .progress .row{display:flex}
+.collision-editor .progress .row button{font-size:11px;padding:6px 10px;margin-left:auto}
+.collision-editor .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:-4px 0 4px 22px;font-size:11px;color:var(--muted)}
+.collision-editor .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.collision-editor .wide{width:100%;margin-top:6px;font-size:12px}
+.collision-editor .help{font-size:11.5px;line-height:1.5;color:var(--muted)}
+.collision-editor .help dt{color:#f5f5f5;margin-top:8px}
+.collision-editor .help dd{margin:1px 0 0}
+/* what the scene says while a shape is being placed */
+.collision-hint{position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:5;font-size:12px;padding:8px 14px;border:1px solid #ffffff60;border-radius:20px;background:rgba(0,0,0,.5);backdrop-filter:blur(20px) saturate(1.1);white-space:nowrap;pointer-events:none}

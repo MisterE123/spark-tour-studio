@@ -31,7 +31,7 @@ export class CollisionJob {
  start=(sceneId:string,kind:'generate'|'estimate'='generate')=>{
   if(this.running)return;const context=this.environment?.context(sceneId),studio=window.studio;if(!context||!studio)return;
   const running:Running={cancelled:false,pending:new Set()};this.running=running;
-  this.update({working:true,cancelling:false,cancellable:true,sceneId,sceneName:context.scene.name,kind,progress:{phase:kind==='estimate'?'Estimating scene bounds…':'Starting collision generation…'},result:'',warnings:[],seconds:null});
+  this.update({working:true,cancelling:false,cancellable:true,sceneId,sceneName:context.scene.name,kind,progress:{phase:kind==='estimate'?'Measuring the scene…':'Starting collision generation…'},result:'',warnings:[],seconds:null});
   void this.execute(running,context,studio,kind).catch(error=>{if(this.running!==running)return;this.running=undefined;const result=error instanceof Error?error.message:String(error);this.update({working:false,cancelling:false,cancellable:false,progress:null,result});this.status(result);});
  };
  private async execute(running:Running,context:Context,studio:EditorBridge,kind:'generate'|'estimate'){
@@ -41,7 +41,7 @@ export class CollisionJob {
   const report=(progress:CollisionProgress)=>{if(running.cancelled)return;this.update({progress});this.status(progress.total?`${progress.phase} · ${progress.completed} / ${progress.total}`:progress.phase);if(diagnostics&&performance.now()-lastLog>=1000){lastLog=performance.now();void studio.appendCollisionDiagnostics(diagnostics.id,{type:'phase',phase:progress.phase,completed:progress.completed,total:progress.total}).catch(()=>{});}};
   const persist=<T,>(fn:()=>Promise<T>)=>{const promise=fn();running.pending.add(promise);void promise.then(()=>running.pending.delete(promise),()=>running.pending.delete(promise));return promise;};
   try{
-   if(kind==='estimate'){const worker=estimateSceneBounds({url,transform,authoring},report);running.worker=worker;const bounds=await worker.promise;check();this.update({cancellable:false});this.environment!.bounds(context.scene.id,bounds);result='Scene bounds estimated. Review the box before generating collision.';}
+   if(kind==='estimate'){const worker=estimateSceneBounds({url,transform,authoring},report);running.worker=worker;const bounds=await worker.promise;check();this.update({cancellable:false});this.environment!.bounds(context.scene.id,bounds);result='A box now surrounds the scene. Check it, then generate.';}
    else{
     try{diagnostics=await studio.beginCollisionDiagnostics({sceneId:context.scene.id,source:url,format:'voxel',scope:authoring.scope||'selected',volumeCount:authoring.volumes.length,hasBounds:!!authoring.bounds,options:{...authoring.options}});}catch{}
     check();

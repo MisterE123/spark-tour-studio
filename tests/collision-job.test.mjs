@@ -149,7 +149,7 @@ test('bounds estimation survives inspector remount and selection changes',async 
  const f=fixture(t);f.job.start('north','estimate');assert.equal(f.workers.length,1);assert.equal(f.workers[0].messages[0].type,'estimate');assert.equal(f.workers[0].messages[0].request.url,'https://editor.test/tour/north/lod-meta.json');
  const off=f.job.subscribe(()=>{});off();f.state.selected='south';
  const bounds={id:'scene-bounds',type:'box',operation:'add',position:[0,2,0],rotation:[0,0,0],size:[20,8,12]};f.workers[0].emit({type:'bounds',bounds});await until(()=>!f.job.getSnapshot().working);
- assert.deepEqual(f.calls.bounds,[{id:'north',bounds}]);assert.equal(f.calls.complete.length,0);assert.equal(f.calls.save.length,0);assert.match(f.job.getSnapshot().result,/Scene bounds estimated/);
+ assert.deepEqual(f.calls.bounds,[{id:'north',bounds}]);assert.equal(f.calls.complete.length,0);assert.equal(f.calls.save.length,0);assert.match(f.job.getSnapshot().result,/A box now surrounds the scene/);
 });
 
 for(const overridden of [false,true])test(`project walking height changes ${overridden?'preserve explicit scene generation':'prevent stale inherited generation'}`,async t=>{

@@ -545,8 +545,6 @@ export class TourRuntime {
  private setCollisionState(state:CollisionState,message=''){
   if(state===this.collisionState&&message===this.collisionMessage)return;
   this.collisionState=state;this.collisionMessage=message;this.onCollisionState(state,message);
-  // The collision panel shows the state; until it does, an author at least reads why walking stopped working.
-  if(state==='stale'&&this.editing)this.onStatus(message,false);
  }
  /** Put a collision into use, or take the one in use away. Everything that queries collision reads `voxels`. */
  private useCollision(collision?:VoxelCollision){

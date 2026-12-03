@@ -43,9 +43,10 @@ try{
  const menu=async(group,label)=>{await page.getByRole('button',{name:group,exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();};
  await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({filePaths:[folder],canceled:false});},folder);
  await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready,undefined,{timeout:120000});
- await menu('Tools','Generate collider');
+ await menu('Tools','Set up collision');
 
  stage('Options of an older project');
+ const optionsOpen=async()=>{if(!await page.getByLabel('Collision detail',{exact:true}).isVisible())await page.locator('.collision-editor details > summary').filter({hasText:'Options'}).click();};await optionsOpen();
  const detail=page.getByLabel('Collision detail',{exact:true}),sceneType=page.getByLabel('Scene type',{exact:true}),generate=page.getByRole('button',{name:'Generate collision',exact:true});
  assert.equal(await detail.inputValue(),'auto','the retired detail does not carry over');
  // The area is 3 m across, so Automatic resolves to 5 cm and says so.
@@ -53,29 +54,39 @@ try{
  assert.equal(await sceneType.inputValue(),'open');assert.deepEqual(await sceneType.locator('option').allInnerTexts(),['Open (outdoor)','Room (enclosed)']);
  assert.equal(await page.getByLabel('Collision opacity threshold',{exact:true}).inputValue(),'0.1');
  for(const retired of ['Collision format','Page edge length · meters','Mesh smoothing','Additional headroom','Collision opacity cutoff'])assert.equal(await page.getByLabel(retired,{exact:true}).count(),0,retired+' is gone');
- assert.equal(await page.locator('.collision-volume').count(),1);await generate.waitFor();assert.equal(await generate.isEnabled(),true);
+ assert.equal(await page.locator('.collision-editor .shape-row').count(),1);await generate.waitFor();assert.equal(await generate.isEnabled(),true);
 
  stage('Estimating scene bounds');
- await page.getByLabel('Collision coverage',{exact:true}).selectOption('entire');assert.equal(await generate.isEnabled(),false,'the entire scene needs its box first');
- await page.getByRole('button',{name:'Estimate scene bounds',exact:true}).click();
- await page.getByText('Scene bounds estimated. Review the box before generating collision.',{exact:true}).first().waitFor({timeout:120000});
- const bounds=await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring.bounds);
- assert.equal(bounds.type,'box');assert.ok(new Vector3(...bounds.position).distanceTo(new Vector3(CENTRE[0],CENTRE[1]+.8,CENTRE[2]).applyMatrix4(toLocal))<.5,'the estimated box is centred on the scene');
- await page.getByLabel('Collision coverage',{exact:true}).selectOption('selected');
+ // The area is emptied, then 'Use the whole scene' measures the scene and adds an ordinary box; undoing both restores the area.
+ const areaBefore=await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring.volumes);
+ await page.getByRole('button',{name:'Delete',exact:true}).click();assert.equal(await generate.isEnabled(),false,'with no area there is nothing to generate');
+ await page.getByRole('button',{name:'Use the whole scene',exact:true}).click();
+ await page.getByText('A box now surrounds the scene. Check it, then generate.',{exact:true}).first().waitFor({timeout:120000});
+ const bounds=await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring);
+ assert.equal(bounds.volumes.length,1);assert.equal(bounds.volumes[0].type,'box');assert.equal(bounds.volumes[0].operation,'add');assert.equal(bounds.scope,'selected');assert.equal('bounds' in bounds,false,'no bounds key is written');
+ assert.ok(new Vector3(...bounds.volumes[0].position).distanceTo(new Vector3(CENTRE[0],CENTRE[1]+.8,CENTRE[2]).applyMatrix4(toLocal))<.5,'the estimated box is centred on the scene');
+ assert.equal(await generate.isEnabled(),true,'the measured box is a walkable area');
+ for(let step=0;step<2;step++)await menu('Edit','Undo');
+ assert.deepEqual(await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring.volumes),areaBefore,'undo restores the area');
+ await optionsOpen();
  await detail.selectOption('0.2');
 
  stage('Cancelling');
- await generate.click();await page.locator('.collision-progress').waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await generate.click();
+ // Cancel is one element from the first progress message to the click: hold its handle, let progress run, then click it.
+ const cancel=await page.locator('.collision-progress .cancel').elementHandle();assert.ok(cancel,'the progress block is there');
+ await page.waitForFunction(()=>/\S/.test(document.querySelector('.collision-progress .phase')?.textContent||''),undefined,{timeout:60000});
+ assert.equal(await cancel.evaluate(element=>element.isConnected),true,'Cancel is still the same element after progress messages');await cancel.click();
  await page.getByText(/^Collision generation cancelled\./).first().waitFor();
  assert.equal(await fs.stat(path.join(folder,'colliders')).then(()=>true,()=>false),false,'a cancelled job writes nothing');
  assert.equal(await page.evaluate(()=>window.tourRuntime.active.collider),'');
 
  stage('Generating ('+(hardware?'hardware':'software')+' WebGPU)');
  await generate.click();
- const result=page.locator('.collision-result');await result.filter({hasText:/voxels/}).waitFor({timeout:300000});
+ const result=page.locator('.c-status span').filter({hasText:/voxels/});await result.waitFor({timeout:300000});
  const summary=await result.innerText();
  assert.match(summary,/^20 cm voxels · \d+ kB · \d+ s$/,'the summary names voxel size, file size and time');
- assert.equal(await page.locator('.collision-warning').count(),0,'no warnings for a small file');
+ assert.equal(await page.locator('.collision-editor [role=alert]').count(),0,'no warnings for a small file');
  const ref=await page.evaluate(()=>window.tourRuntime.active.collider);
  assert.match(ref,/^colliders\/[0-9a-f-]{36}\/scene\.voxel\.json$/);
  assert.deepEqual(await page.evaluate(()=>window.tourRuntime.active.colliderTransform),{position:[0,0,0],rotation:[0,0,0],scale:1});
@@ -118,7 +129,7 @@ try{
 // Walk can be tested here although the scene offers only Free fly and Viewpoints; the scene's modes stay as they are.
 const tested=await page.evaluate(async()=>{const r=window.tourRuntime,modes=[...r.active.modes],before=r.mode,entered=await r.walkTest(),walk={mode:r.mode,feet:r.walker.feet?.toArray?.()};r.stopWalkTest();return {modes,after:[...r.active.modes],before,entered,walk,restored:r.mode,stand:r.canStandAtWalkingStart()};});
 assert.equal(tested.entered,true);assert.equal(tested.walk.mode,'explore');assert.equal(tested.restored,tested.before,'stopping the test returns to the earlier mode');assert.deepEqual(tested.after,tested.modes,'the scene modes are unchanged');assert.deepEqual(tested.modes,['fly','jumps']);assert.equal(tested.stand,true);
- await menu('Tools','Generate collider');
+ await menu('Tools','Set up collision');await optionsOpen();
  assert.equal(await page.getByLabel('Collision detail',{exact:true}).inputValue(),'0.2');assert.equal(await page.evaluate(()=>window.tourRuntime.active.collider),ref);
  assert.deepEqual(errors,[]);
  await fs.writeFile(path.join(root,'result.json'),JSON.stringify({summary,ref,hardware,grid:metadata.gridBounds,bytes:{json:json.byteLength,bin:bin.byteLength},runtime:{activated,reopened}},null,2));

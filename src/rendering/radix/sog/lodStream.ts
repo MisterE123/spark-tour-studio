@@ -379,7 +379,13 @@ export class SogLodStream {
       const continuous = inPlace && (s.viewPriority ? !turned : cameras?.length === 2 && !!this.livePlan);
       if (continuous) this.previousDesired.set(this.desired);
       // A new scene, preset, lens or viewpoint shows its own selection at once.
-      const settle = cameras?.length === 2 && inPlace && !(s.viewPriority && turned);
+      // A headset's levels always settle in place. A single view settles only
+      // when nothing about the view changed and the selection ran again
+      // because visibility was measured afresh: at a binding budget each
+      // measurement ranks the regions at the margin a little differently,
+      // and showing every answer made those regions flicker between two
+      // levels while the camera stood still.
+      const settle = inPlace && !(s.viewPriority && turned) && (cameras?.length === 2 || !changedView);
       this.selectedAt = now;
       this.dirty = false;
       this.lastEye.copy(this.eye);

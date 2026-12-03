@@ -30,13 +30,14 @@ test('bubble settings describe when collision geometry can hide bubbles',()=>{
  const render=scene=>renderToStaticMarkup(React.createElement(SceneBubbleSettingsEditor,{project,scene,onChange(){}}));
  const tour=renderToStaticMarkup(React.createElement(ProjectBubbleSettings,{project,change(){}}));
  assert.match(tour,/Hide bubbles behind collision geometry/);
- assert.match(tour,/Available in Walk or Free fly/);
- assert.match(render({modes:['jumps'],collider:'wall.glb'}),/This scene uses Viewpoints only/);
+ assert.match(tour,/Applies in every mode, Viewpoints included/);
+ assert.match(render({modes:['jumps'],collider:'wall.glb'}),/Applies in every mode, Viewpoints included/,'a Viewpoints-only scene with collision hides bubbles too');
+ assert.doesNotMatch(render({modes:['jumps'],collider:'wall.glb'}),/Viewpoints only/);
  assert.match(render({modes:['jumps','fly'],collider:''}),/This scene has no collision geometry/);
- assert.match(render({modes:['explore','fly'],collider:'wall.glb'}),/Available in Walk or Free fly/);
+ assert.match(render({modes:['explore','fly'],collider:'wall.glb'}),/Applies in every mode, Viewpoints included/);
 });
 
-test('bubble visibility uses the scene\'s voxel collision only in Walk or Free fly',()=>{
+test('bubble visibility uses the scene\'s voxel collision in every mode, Viewpoints included',()=>{
  // A wall 10 cm thick across z = -5, between the eye at the origin and a bubble at z = -10.
  const collision=voxelScene({size:[4,4,12],origin:[-2,-2,-11]}).box(-2,-2,-5.1,2,2,-5).build();
  const originalRay=collision.queryRay.bind(collision);
@@ -45,40 +46,39 @@ test('bubble visibility uses the scene\'s voxel collision only in Walk or Free f
  const bubbles=new THREE.Group(),bubble=new THREE.Mesh(new THREE.CircleGeometry(.2),new THREE.MeshBasicMaterial()),eye=new THREE.Vector3();
  bubble.position.z=-10;bubbles.add(bubble);
  const runtime=Object.assign(Object.create(TourRuntime.prototype),{
-  bubbles,camera:new THREE.PerspectiveCamera(),voxels:collision,
+  bubbles,camera:new THREE.PerspectiveCamera(),voxels:collision,bubbleOcclusion:new WeakMap(),occlusionCursor:0,
   project:{bubbles:{occlusion:true}},active:{collider:'colliders/a/scene.voxel.json'},mesh:{raycast(){splatRays++;}}
  });
  runtime.mode='jumps';
  const visibility=()=>runtime.updateBubbleVisibility(bubble,eye).appearance;
  const probe=time=>runtime.updateBubbleOcclusion(eye,time);
  try{
-  probe(200);probe(400);
-  assert.equal(collisionRays,0,'Viewpoints makes no occlusion probes even with collision loaded');
-  assert.equal(visibility().interactive,true);
-
-  runtime.mode='fly';probe(600);
+  probe(200);
   assert.equal(visibility().interactive,true,'one blocked check does not hide the bubble');
-  probe(800);
-  assert.equal(visibility().interactive,false);
+  probe(400);
+  assert.equal(visibility().interactive,false,'Viewpoints: the wall hides the bubble after two checks');
   assert.equal(bubble.visible,false);
   assert.equal(collisionRays,8,'the voxel wall blocks center and rim rays twice');
-  probe(810);
+  probe(410);
   assert.equal(collisionRays,8,'stationary results stay cached between checks');
+  runtime.mode='fly';probe(450);
+  assert.equal(visibility().interactive,false,'Free fly agrees with Viewpoints');
+  assert.equal(collisionRays,8,'and the evidence carries over with the same eye');
   runtime.editing=true;runtime.selected=bubble;
   assert.equal(visibility().interactive,true,'the selected authoring bubble stays visible');
   runtime.editing=false;runtime.selected=undefined;
 
-  runtime.mode='jumps';probe(1000);
-  assert.equal(visibility().interactive,true,'switching to Viewpoints immediately reveals the bubble');
-  assert.equal(collisionRays,8);
-  runtime.mode='explore';probe(1200);
-  assert.equal(visibility().interactive,true,'Walk starts with fresh evidence');
-  probe(1400);assert.equal(visibility().interactive,false);
+  runtime.mode='jumps';probe(460);
+  assert.equal(visibility().interactive,false,'switching to Viewpoints keeps the bubble hidden');
+  runtime.mode='explore';probe(470);
+  assert.equal(visibility().interactive,false,'Walk agrees');
+  assert.equal(collisionRays,8,'no probes are repeated by a mode change');
+  runtime.mode='jumps';
 
   // Collision that is loading, stale, failed or absent is not in use: `voxels` is unset.
   runtime.voxels=undefined;probe(1600);
   assert.equal(visibility().interactive,true,'a scene whose collision is not in use cannot hide a bubble');
-  assert.equal(collisionRays,16);
+  assert.equal(collisionRays,8,'nothing is probed without collision in use');
   // Collision coming into use again starts from fresh evidence, as the runtime clears it then.
   runtime.voxels=collision;runtime.clearBubbleOcclusion();probe(1800);
   assert.equal(visibility().interactive,true);probe(2000);assert.equal(visibility().interactive,false,'and hides it again after two checks');

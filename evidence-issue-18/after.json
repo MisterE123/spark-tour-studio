@@ -1,0 +1,9 @@
+{
+  "mode": "jumps",
+  "collisionLoaded": true,
+  "state": "ready",
+  "visible": {
+    "hidden": false,
+    "seen": true
+  }
+}

@@ -30,8 +30,10 @@ const broken=tourScene('broken','Broken collider');broken.collider=await writeCo
 // A scene that opens in Walk, with an old collider: there is nothing to walk on.
 const walkOnly=tourScene('walk-only','Walk first',{modes:['explore','jumps']});walkOnly.collider=old.collider;
 // The arena again, for a download that the check holds half way.
+// The arena's wall and bubbles in a scene that offers Viewpoints only: its collision is fetched for the bubbles alone.
+const viewpointsOnly=tourScene('vp-only','Viewpoints only',{modes:['jumps']});viewpointsOnly.collider=main.collider;viewpointsOnly.hotspots=structuredClone(main.hotspots);
 const slow=tourScene('slow','Slow download');slow.collider=await writeCollider(root,'slow',arena(),identity());
-await writeTour(root,[main,moved,old,bare,broken,walkOnly,slow],project=>{project.bubbles={occlusion:true};});
+await writeTour(root,[main,moved,old,bare,broken,walkOnly,slow,viewpointsOnly],project=>{project.bubbles={occlusion:true};});
 
 const viewer=await openViewer(root),{page}=viewer,report={};
 const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${label}: ${actual} should be within ${tolerance} of ${expected}`);
@@ -104,10 +106,10 @@ try{
   const r=window.tourRuntime,shown=()=>Object.fromEntries(r.bubbles.children.map(bubble=>[bubble.userData.id,bubble.visible])),out={};
   r.setMode('explore',true);tourSteps.stand(0,0,0);tourSteps.face(-1,0);tourSteps.run(1);out.walk=shown();
   r.setMode('fly');tourSteps.run(1);out.fly=shown();
-  r.setMode('jumps');tourSteps.run(.2);out.jumps=shown();
+  r.setMode('jumps');tourSteps.run(5,()=>!r.flight);r.rig.position.set(0,1.7,0);tourSteps.face(-1,0);tourSteps.run(1);out.jumps=shown();
   return out;
  });
- assert.deepEqual(bubbles.walk,{hidden:false,seen:true},'Walk: the wall hides the bubble behind it');assert.deepEqual(bubbles.fly,{hidden:false,seen:true},'Free fly too');assert.deepEqual(bubbles.jumps,{hidden:true,seen:true},'Viewpoints shows both');
+ assert.deepEqual(bubbles.walk,{hidden:false,seen:true},'Walk: the wall hides the bubble behind it');assert.deepEqual(bubbles.fly,{hidden:false,seen:true},'Free fly too');assert.deepEqual(bubbles.jumps,{hidden:false,seen:true},'Viewpoints: the wall hides the bubble behind it too');
  // a visit to the hidden bubble stands the visitor where it can be seen: not straight in front of it, where the wall is
  const visit=await page.evaluate(async()=>{
   const r=window.tourRuntime;r.setMode('explore',true);tourSteps.stand(0,0,2);tourSteps.run(.2);
@@ -290,6 +292,12 @@ try{
 
  // a scene that opens in Walk without collision to walk on falls back to the mode it has left
  scenes.walkOnly=await select('walk-only');assert.equal(scenes.walkOnly.mode,'jumps','Viewpoints, since Walk has nothing to stand on');assert.equal(scenes.walkOnly.status,'');
+
+ // a scene that offers Viewpoints only still loads its collision (behind the first view) so geometry hides its bubbles
+ scenes.viewpointsOnly=await select('vp-only');
+ assert.deepEqual([scenes.viewpointsOnly.mode,scenes.viewpointsOnly.state,scenes.viewpointsOnly.collision,scenes.viewpointsOnly.status,scenes.viewpointsOnly.blocked],['jumps','ready',true,'',false],'a Viewpoints-only scene fetches its collision for bubble occlusion and is held up by nothing');
+ scenes.viewpointsOnly.bubbles=await page.evaluate(()=>{const r=window.tourRuntime;r.rig.position.set(0,0,0);tourSteps.face(-1,0);tourSteps.run(1);return Object.fromEntries(r.bubbles.children.map(bubble=>[bubble.userData.id,bubble.visible]));});
+ assert.deepEqual(scenes.viewpointsOnly.bubbles,{hidden:false,seen:true},'Viewpoints only: the wall hides a bubble, the doorway shows one');
 
  // back to the good scene in Walk: loaded with the scene, and unloaded with it
  await page.evaluate(()=>{window.tourRuntime.preferredMode='explore';});

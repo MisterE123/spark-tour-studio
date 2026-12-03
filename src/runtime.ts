@@ -29,7 +29,7 @@ import type {VoxelCollision} from '../shared/voxel/collision.mjs';
 import {isVoxelCollision} from '../shared/voxel-collision-files.mjs';
 import {voxelCollisionUrls,loadVoxelCollision,sceneTransformMatches,STALE_COLLISION_MESSAGE,OLD_COLLISION_MESSAGE} from '../shared/voxel-collision-load.mjs';
 import {VoxelCollisionView} from './voxel-collision-view';
-import {xrMotion,stick} from '../shared/xr-controls.mjs';
+import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
@@ -152,6 +152,7 @@ export class TourRuntime {
  onXRInterrupted=()=>{};
  private xrArrivalOffset=0;
  private pendingXRHeading?:number;
+ private leftPinchTurn?:{controller:THREE.XRTargetRaySpace;cos:number;sin:number;anchor:number};
  private readonly unarmedSticks=new WeakSet<XRInputSource>();
  private menuRecenterFrames=0;private menuOpen=false;private readonly wristNavigation=new WristNavigation();
  private menuReturnPage?:Page;private wristSelection=0;
@@ -251,12 +252,12 @@ export class TourRuntime {
   on(window,'pointermove',((e:PointerEvent)=>{if(this.inspection.active)return;if(document.pointerLockElement===this.renderer.domElement){if(this.blocked||this.renderer.xr.isPresenting||this.editing)return;this.pointerRay(e);this.highlight(this.hitUI());if(e.buttons&2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-e.movementX,e.movementY,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(e.movementX,e.movementY);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,e.movementX,e.movementY,true);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}return;}if(e.target===this.renderer.domElement&&!this.renderer.xr.isPresenting){this.pointerRay(e);this.highlight(this.hitUI());}if(!down||e.pointerId!==dragPointer||this.blocked||this.renderer.xr.isPresenting||this.gizmo.dragging)return;if(!(e.buttons&(dragButton===2?2:1))){endDrag();return;}const dx=e.clientX-start.x,dy=e.clientY-start.y;dragDistance+=Math.hypot(dx,dy);if(dragDistance>2){moved=true;if(!(this.mode==='jumps'&&!this.editing&&this.navigator))this.stopFlight();}start={x:e.clientX,y:e.clientY};if(this.mode==='jumps'&&!this.editing&&this.navigator){this.steerView(this.navigator.drag(dx,dy));return;}if(dragButton===2){const scale=2*this.speed/Math.max(1,this.host.clientHeight);this.pointerMove.add(new THREE.Vector3(-dx,dy,0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).multiplyScalar(scale));}else{if(this.mode==='explore')this.routes.look(dx,dy);const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,dx,dy,false);this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;}}) as EventListener);
   on(window,'pointerup',((e:PointerEvent)=>{if(!down||e.pointerId!==dragPointer||e.button!==dragButton)return;if(dragButton===0&&!moved&&!this.gizmoDragged&&!this.gizmo.dragging&&e.target===this.renderer.domElement)this.click(e);endDrag();}) as EventListener);
   const wheel=(e:WheelEvent)=>{e.preventDefault();if(this.blocked||this.gizmo.dragging||this.renderer.xr.isPresenting)return;this.audio.unlock();this.navigator?.takeControl();if(this.mode==='jumps'&&!this.editing)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?this.host.clientHeight:1);this.pointerMove.add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-THREE.MathUtils.clamp(pixels,-300,300)*this.speed*.002));};this.renderer.domElement.addEventListener('wheel',wheel,{passive:false});this.cleanup.push(()=>this.renderer.domElement.removeEventListener('wheel',wheel));
-  for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
-  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.uncrouch();/* The rig's origin is the headset's floor: the walker's feet when walking. */if(this.mode==='explore'&&this.voxels)this.rig.position.y=this.walker.position.y;else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
+  for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);controller.addEventListener('disconnected',()=>{if(this.leftPinchTurn?.controller===controller)this.leftPinchTurn=undefined;});const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
+  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.leftPinchTurn=undefined;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.uncrouch();/* The rig's origin is the headset's floor: the walker's feet when walking. */if(this.mode==='explore'&&this.voxels)this.rig.position.y=this.walker.position.y;else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
   let enteredXR=false;
   // A partially initialized session can end before entering immersive mode.
   // Three restores rendering in that case, and the tour keeps its 2D pose.
-  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.stopFlight();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();/* Back on the desktop the eye is over the feet again: stand where the head was, at walking height. */if(this.mode==='explore'&&this.voxels){const feetY=this.walker.position.y;this.placeFeet(this.standingPlace({x:pos.x,y:feetY+.5,z:pos.z},1.5,1)||new THREE.Vector3(pos.x,feetY,pos.z));}else this.syncWalker();});
+  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.leftPinchTurn=undefined;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.stopFlight();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();/* Back on the desktop the eye is over the feet again: stand where the head was, at walking height. */if(this.mode==='explore'&&this.voxels){const feetY=this.walker.position.y;this.placeFeet(this.standingPlace({x:pos.x,y:feetY+.5,z:pos.z},1.5,1)||new THREE.Vector3(pos.x,feetY,pos.z));}else this.syncWalker();});
   this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.dismissXRSessionIssue();this.resetAdaptivePerformance(true,true);});
   this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;enteredXR=false;this.dismissXRSessionIssue();this.resetAdaptivePerformance(false);if(!this.dead&&!this.requestedXRExit)this.onXRInterrupted();});
   this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
@@ -967,15 +968,32 @@ export class TourRuntime {
   // a spot with nowhere to stand, or no way to it, is marked so that the click is seen to have been heard
   else if(click.point)this.routes.refuse(click.point,this.last);
  }
- private canPointXR(controller:THREE.XRTargetRaySpace){return controller.visible&&(this.hudMount!=='hand'||controller.userData.handedness==='right');}
+ private isLeftTrackedHand(controller:THREE.XRTargetRaySpace){return controller.userData.handedness==='left'&&!!(controller.userData.inputSource as XRInputSource|undefined)?.hand;}
+ private canPointXR(controller:THREE.XRTargetRaySpace){return controller.visible&&(this.hudMount!=='hand'||controller.userData.handedness==='right'||this.isLeftTrackedHand(controller));}
+ private stepLeftPinchTurn(){
+  const drag=this.leftPinchTurn;if(!drag)return 0;
+  if(!drag.controller.visible||this.teleportController||this.menuOpen||this.currentPage){this.leftPinchTurn=undefined;return 0;}
+  const {x,z}=drag.controller.position,result=xrPinchTurn(drag.cos*x-drag.sin*z-drag.anchor,this.snap);
+  if(result.angle){drag.anchor+=result.consumed;this.turnXR(result.angle);}
+  return result.angle;
+ }
  private triggerStart(controller:THREE.XRTargetRaySpace){
   if(this.xrInputSuspended)return;
   this.positionHud();this.positionWristDock();if(!this.canPointXR(controller))return;
   this.audio.unlock();this.navigator?.takeControl();this.controllerRay(controller);
-  const hit=this.hitUI(controller);this.held.set(controller,{target:hit||null,ray:this.ray.ray.clone()});
+  const hit=this.hitUI(controller);
+  if(this.isLeftTrackedHand(controller)&&!hit){
+   if(!this.menuOpen&&!this.currentPage&&!this.loading&&!this.status&&!this.blocked&&!this.preparingMode&&!this.collisionMovementBlocked&&!this.teleportController){
+    const yaw=this.xrLocalYaw??0,cos=Math.cos(yaw),sin=Math.sin(yaw),{x,z}=controller.position;
+    this.leftPinchTurn={controller,cos,sin,anchor:cos*x-sin*z};
+   }
+   return;
+  }
+  this.held.set(controller,{target:hit||null,ray:this.ray.ray.clone()});
   if(!hit&&!this.menuOpen&&this.mode!=='jumps'&&!this.loading&&!this.status&&!this.blocked&&!this.collisionMovementBlocked){if(this.teleportController&&this.teleportController!==controller)this.cancelTeleport();this.teleportController=controller;this.comfortShield.reset();this.updateTeleport();}
  }
  private triggerEnd(controller:THREE.XRTargetRaySpace){
+  if(this.leftPinchTurn?.controller===controller)this.leftPinchTurn=undefined;
   this.positionHud();this.positionWristDock();
   const press=this.held.get(controller);this.held.delete(controller);
   if(!this.xrInputSuspended&&this.canPointXR(controller)&&press){
@@ -1090,7 +1108,7 @@ export class TourRuntime {
    if(gpu&&!('XRGPUBinding' in globalThis))throw new Error('This browser does not expose XRGPUBinding for the WebGPU renderer.');
    this.renderer.xr.setFramebufferScaleFactor(radixPerformanceSettings(this.performanceSettings).xrResolutionScale);
    phase='request';
-   const session=await xr.requestSession('immersive-vr',gpu?{requiredFeatures:['webgpu','local-floor']}:{optionalFeatures:['local-floor']});
+   const session=await xr.requestSession('immersive-vr',gpu?{requiredFeatures:['webgpu','local-floor'],optionalFeatures:['hand-tracking']}:{optionalFeatures:['local-floor','hand-tracking']});
    if(this.dead){await session.end().catch(()=>{});return false;}
    phase='initialize';
    try{await this.renderer.xr.setSession(session);}
@@ -1120,7 +1138,7 @@ export class TourRuntime {
   const page=this.currentPage,resume=page||this.menuReturnPage;
   this.resetWristNavigation();this.menuReturnPage=resume;
   if(page){this.stopObjectInspection();this.xrContent.detach();this.currentPage=null;}
-  this.menuOpen=true;this.held.clear();this.cancelTeleport();this.routes.cancel();this.refreshHud(true);
+  this.menuOpen=true;this.leftPinchTurn=undefined;this.held.clear();this.cancelTeleport();this.routes.cancel();this.refreshHud(true);
  }
  closeContent(id?:string){if(id&&this.currentPage?.id!==id)return;this.stopObjectInspection();this.currentPage=null;this.dismissWristMenu();}
  private selectWristView(id:string){
@@ -1313,11 +1331,12 @@ export class TourRuntime {
   if(!Number.isFinite(time)){this.interruptFrameObservation();return;}
   if(this.homeVisible&&!this.renderer.xr.isPresenting){this.last=time;return;}
   const sampleMs=time-this.last;
-  const dt=Math.min(.05,(time-this.last)/1000||.016);this.frameMs=this.frameMs*.9+Math.max(1,time-this.last)*.1;this.last=time;const xr=this.renderer.xr.isPresenting,suspended=this.xrInputSuspended;if(suspended){this.resetHeadSafety();this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;this.held.clear();this.routes.cancel();this.stopFlight();this.cancelTeleport();}
+  const dt=Math.min(.05,(time-this.last)/1000||.016);this.frameMs=this.frameMs*.9+Math.max(1,time-this.last)*.1;this.last=time;const xr=this.renderer.xr.isPresenting,suspended=this.xrInputSuspended;if(suspended){this.leftPinchTurn=undefined;this.resetHeadSafety();this.keys.clear();this.pointerMove.set(0,0,0);this.jumpRequested=false;this.held.clear();this.routes.cancel();this.stopFlight();this.cancelTeleport();}
   if(xr&&xrFrame){
    const space=this.renderer.xr.getReferenceSpace();
    const pose=space?xrFrame.getViewerPose(space):null;
    if(space&&!pose){
+    this.leftPinchTurn=undefined;
     this.comfortShield.reset();
     this.suspendXRSticks();
     this.interruptFrameObservation();
@@ -1351,9 +1370,10 @@ export class TourRuntime {
   if(!suspended&&!this.blocked&&!this.firstDisplay&&!this.loading&&!this.preparingMode&&!this.collisionMovementBlocked&&!this.gizmo.dragging&&!(xr&&this.menuOpen)){
    const keyboard=keyboardMotion(this.keys,this.mode);x+=keyboard.x;z+=keyboard.z;y+=keyboard.lift;
    if(xr){
+    const handRotation=this.stepLeftPinchTurn();if(measureComfortMotion&&!this.snap)comfortAngularSpeed=Math.abs(handRotation/dt);
     const motion=xrMotion(activeSticks,this.mode,this.swapSticks);x+=motion.strafe;z+=motion.forward;y+=motion.lift;turn=motion.turn;
     if(this.snap){if(Math.abs(turn)>.6&&this.turnReady){this.turnXR(-Math.sign(turn)*Math.PI/6);this.turnReady=false;}if(Math.abs(turn)<.2)this.turnReady=true;}
-    else{const rate=-turn*1.5;this.turnXR(rate*dt);if(measureComfortMotion)comfortAngularSpeed=Math.abs(rate);}
+    else{const rate=-turn*1.5;this.turnXR(rate*dt);if(measureComfortMotion)comfortAngularSpeed=Math.max(comfortAngularSpeed,Math.abs(rate));}
    }
    if(this.mode==='jumps'&&!this.editing&&this.navigator){
     if(Math.abs(x)+Math.abs(z)+Math.abs(y)>.01){

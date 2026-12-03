@@ -353,7 +353,11 @@ try {
     wrist.click('wrist opener', wrist.left);
   });
   assert.equal((await state()).mount, 'fallback');
-  await page.evaluate(() => wrist.click('Close menu', wrist.left));
+  await page.evaluate(() => {
+    wrist.left.userData.inputSource = {hand: new Map()};
+    wrist.click('Close menu', wrist.left);
+    delete wrist.left.userData.inputSource;
+  });
   assert.equal((await state()).open, false);
 
   await page.evaluate(async () => {

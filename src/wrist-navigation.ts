@@ -103,7 +103,8 @@ export class WristNavigation {
     {label:'Point and select',detail:'Aim the ray and press the trigger.'},
     rt.mode==='jumps'?{label:'Explore a viewpoint',detail:hand+' stick moves within the authored view.'}:{label:'Teleport',detail:'Hold the trigger to aim. Release to move.'},
     {label:modeName[rt.mode]+' controls',detail:rt.mode==='fly'?hand+' stick moves. '+other+' lifts and turns.':rt.mode==='explore'?hand+' stick walks. '+other+' turns.':other+' stick turns in place.'},
-    {label:'Wrist menu',detail:'Press grip or select the menu button on your wrist to open or close it.'}
+    {label:'Wrist menu',detail:'Press grip or select the menu button on your wrist to open or close it.'},
+    {label:'Hand turning',detail:'Pinch with your left hand away from a control, then move it left or right to turn.'}
    ];
   }
   model.footer=footer;

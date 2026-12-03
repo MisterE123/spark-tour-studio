@@ -18,13 +18,13 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
   if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
   signal?.throwIfAborted();
-  const auth=await client.authState();
+  const auth=await client.authState({signal});
   if(!auth.authenticated)throw blocked('no-permission','Sign in to GitHub before publishing.');
   const name=String(setup.name||place.repository||'').trim();
   const repository=githubRepository(name.includes('/')?name:auth.login+'/'+name);
   const same=place.repository?.toLowerCase()===repository.toLowerCase(),branch=same?place.branch||'main':'main';
   let info;
-  try{info=await client.repository(repository);}
+  try{info=await client.repository(repository,{signal});}
   catch(error){
    if(error.status===404){
     if(same)throw blocked('place-gone','GitHub cannot find '+repository+'.');
@@ -39,7 +39,7 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   if(!head)throw blocked('file-in-the-way','The existing GitHub repository contains a different website or project.');
   let marker;
   try{
-   const data=await client.api('repos/'+info.name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head));
+   const data=await client.api('repos/'+info.name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head),{signal});
    marker=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
    siteManifest(marker);
   }catch(error){
@@ -56,11 +56,11 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
  }
  async function preflight(tour, { setup, place, signal }={}) {
   const {collectTourFiles,fingerprint}=require('../tour-files.cjs');
-  const options={projectRoot:tour.root,...tour,resolveHosting:true};
+  const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
   const problems=[];
   const [assets, target]=await Promise.all([
-   collectTourFiles(options).catch(error=>{problems.push(problem('files-missing',error));return null;}),
-   fingerprint(options).catch(()=>null),
+   collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;}),
+   fingerprint(options).catch(()=>{signal?.throwIfAborted();return null;}),
   ]);
   if(assets){
    if(assets.missing.length)problems.push(problem('files-missing',null,{files:assets.missing}));

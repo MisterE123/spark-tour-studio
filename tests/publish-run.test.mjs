@@ -71,3 +71,33 @@ test('Stop during preflight prevents build or upload',async t=>{
  assert.deepEqual(f.creations,[]);
  assert.equal(f.controller.stop(),false);
 });
+test('preflight reports missing and oversized files at once, without creating the repository',async t=>{
+ const f=await fixture(t),file=path.join(f.root,'big.webp');
+ const fd=await fs.open(file,'w');try{await fd.truncate(150*1024*1024);}finally{await fd.close();}
+ f.project.cover='big.webp';
+ f.project.scenes[0].source='missing.sog';
+ const result=await f.controller.now({root:f.root,project:f.project,hosting:f.hosting,sources:{}},{destination:'github',setup:{name:'demo'}});
+ assert.equal(result.state,'failed',JSON.stringify(result));
+ assert.deepEqual(result.problems.map(p=>p.code).sort(),['file-too-large','files-missing']);
+ assert.deepEqual(f.creations,[]);
+ await assert.rejects(fs.access(path.join(f.base,'Tour website')));
+});
+test('Stop during assembly removes the build and leaves no published revision',async t=>{
+ const f=await fixture(t),tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ const result=await f.controller.now(tour,{destination:'github',setup:{name:'demo'},progress:update=>{
+  if(update.step==='building'&&update.text.startsWith('Preparing website'))assert.equal(f.controller.stop(),true);
+ }});
+ assert.equal(result.state,'stopped',JSON.stringify(result));
+ assert.deepEqual((await fs.readdir(path.join(f.base,'cache'))).filter(n=>n.startsWith('publish-')),[]);
+ assert.deepEqual(await fs.readdir(path.join(f.base,'Tour website')),[]);
+ await assert.rejects(f.remoteHead);
+});
+test('Stop after the final ref begins is no longer offered',async t=>{
+ const f=await fixture(t),tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ let checks=0;
+ const result=await f.controller.now(tour,{destination:'github',setup:{name:'demo'},progress:update=>{
+  if(update.step==='confirming'){checks++;assert.equal(update.canStop,false);assert.equal(f.controller.stop(),false);}
+ }});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));assert.ok(checks>0);
+ assert.equal(await f.remoteHead(),result.commit);
+});

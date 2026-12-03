@@ -31,8 +31,11 @@ async function textureReuse({ cache, site, target, branch, signal }) {
     signal?.throwIfAborted();
     const name = getName(dst);
     if (!/\.(?:webp|radc)$/i.test(name)) throw Error('Only verified splat payloads can be retained.');
-    sources.set(name, source);
-    if (!canUse || !tracked.has(name)) return;
+    return retainPayload(source,name,false);
+  }
+  async function retainPayload(source,name,launcher) {
+    signal?.throwIfAborted();sources.set(name, source);
+    if (!canUse || !launcher&&!tracked.has(name)) return;
     const live = path.join(target.path, name);
     await safeParents(target.path, live);
     const prior = Object.hasOwn(old, name) ? old[name] : undefined;
@@ -62,6 +65,6 @@ async function textureReuse({ cache, site, target, branch, signal }) {
     }
     await atomicJson(file, { version: 1, commit, files });
   }
-  return { retained, retain, check, remember, names: () => [...retained.keys()].map(getName) };
+  return { retained, retain, retainLauncher:source=>retainPayload(source,'Launch Tour.exe',true), check, remember, names: () => [...retained.keys()].map(getName) };
 }
 module.exports = { textureReuse };

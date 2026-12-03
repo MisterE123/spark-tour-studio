@@ -11,10 +11,12 @@ test('repeat RAD publishing retains companion blobs and copies only the changed 
  const fixture=radFixture('part-0.radc'),original=path.join(projectRoot,'part-0.radc');
  await Promise.all([fs.writeFile(path.join(projectRoot,'scene.rad'),fixture.rad),fs.writeFile(original,fixture.chunk),fs.writeFile(path.join(dist,'index.html'),'fixture')]);
  const project=blankProject();project.scenes=[newScene('one','One','scene.rad')];project.startScene='one';
- const results=[];
- const service=publisher({git:{executable:'git'},cache:path.join(root,'cache'),dist,client:{},estimate:async()=>({missing:[]}),exporter:async options=>{
+ const results=[],launcher=path.join(root,'fixture-launcher.exe'),launcherCopies=[];
+ await fs.writeFile(launcher,'disposable local launcher');
+ const service=publisher({git:{executable:'git'},cache:path.join(root,'cache'),dist,launcher,client:{},estimate:async()=>({missing:[]}),exporter:async options=>{
   await exportTour(options);
   results.push([...options.publishTextures.retained.keys()].map(file=>path.basename(file)));
+  launcherCopies.push(options.includeLauncher);
  }});
  const publish=async()=>{
   const prepared=await service.prepare({root:projectRoot,project,hosting:{assetBaseUrl:'./',sceneUrls:{}},sources:{},destination,mode:'local',incremental:true});
@@ -33,4 +35,8 @@ test('repeat RAD publishing retains companion blobs and copies only the changed 
  assert.notEqual(changed.commit,text.commit);
  assert.deepEqual(await fs.readFile(path.join(destination,'part-0.radc')),replacement);
  assert.deepEqual(results,[[],['part-0.radc'],['part-0.radc'],[]]);
+ assert.deepEqual(launcherCopies,[true,false,false,false]);
+ assert.equal(await fs.readFile(path.join(destination,'Launch Tour.exe'),'utf8'),'disposable local launcher');
+ const {runGit}=require('../desktop/git.cjs');
+ assert.doesNotMatch((await runGit('git',destination,['ls-tree','-r','--name-only','HEAD'])).output,/Launch Tour\.exe/);
 });

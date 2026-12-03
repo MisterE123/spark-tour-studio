@@ -12,8 +12,9 @@ WebPCodec.wasmUrl=new URL('./webp.wasm',import.meta.url).href;
 WorkerQueue.workerUrl=new URL('./worker.mjs',import.meta.url).href;
 WorkerQueue.maxWorkers=2;
 let lastProgress=0;
-const progress=text=>console.log(text);
-logger.setRenderer({handle(event){if(event.kind==='scopeStart'||event.kind==='barStart')progress(event.name);else if(event.kind==='barTick'&&Date.now()-lastProgress>150){lastProgress=Date.now();progress(`${event.name} ${event.current} / ${event.total}`);}else if(event.kind==='message'&&['warn','error'].includes(event.level))progress(event.text);}});
+const T0=Date.now(),TIMING=!!process.env.SOGS_TIMING,stamp=()=>'[+'+((Date.now()-T0)/1000).toFixed(2)+'s] ';
+const progress=text=>console.log(TIMING?stamp()+text:text);
+logger.setRenderer({handle(event){if(TIMING&&event.kind!=='barTick')console.log(stamp()+'EVT '+event.kind+' '+(event.name||event.text||''));if(event.kind==='scopeStart'||event.kind==='barStart')progress(event.name);else if(event.kind==='barTick'&&Date.now()-lastProgress>150){lastProgress=Date.now();progress(`${event.name} ${event.current} / ${event.total}`);}else if(event.kind==='message'&&['warn','error'].includes(event.level))progress(event.text);}});
 const readFs=new NodeReadFileSystem(),writeFs=new NodeFileSystem();
 let pool,device;const held=new Set();
 async function open(filename,maxSh){

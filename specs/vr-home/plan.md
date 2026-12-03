@@ -8,7 +8,7 @@ it before anything else is built on its numbers.
 - Every string: README section 9.
 - Every size: README sections 5 to 7 (metres, degrees, mrad).
 - The intended result, flattened to one eye: `mockup.html` and `shots/`.
-- Decisions the owner has to make: README section 11. Until he answers, build
+- Decisions the owner has to make: README section 11. Until the owner answers, build
   to the recommended option; the tasks below say where a decision bites.
 
 ## Base
@@ -29,8 +29,9 @@ Two engineers:
 | --- | --- | --- | --- | --- |
 | T1 | Enter VR on the welcome screen; gradient home; title panel | A | | emulated, then **Quest** |
 | T2 | The room anchor rule, pure, with tests | B | | unit tests |
-| T3 | #22: the loading card that stays with the visitor; the waiting place; Cancel | A | T1, T2 | emulated, then **Quest** |
-| T4 | The failure card | B | T3 | emulated |
+| T3 | #22, a bug today: the loading card anchored to the room, built once, turning to stay in front. Needs no home and can ship alone | A | T2 | emulated, then **Quest** |
+| T3b | The waiting place (gradient while loading) and Cancel | A | T1, T3 | emulated, then **Quest** |
+| T4 | The failure card | B | T3b | emulated |
 | T5 | Scene cards, pages and layouts; the home panel on the room anchor | B | T1, T2 | emulated; Quest in T15 |
 | T6 | Home from a scene stays in VR; "Back to {scene}" | B | T5 | emulated |
 | T7 | Settings, Help and Exit VR at home; the wrist dock at home | B | T5 | emulated |
@@ -44,26 +45,33 @@ Two engineers:
 | T15 | The whole flow on the Quest | A | all | **Quest** |
 
 ```
-A:  T1 ───────► T3 ─────► T9 ──► T11 ───► T13 ───────────► T15
+A:  T1 ──► T3 ──► T3b ──► T9 ──► T11 ───► T13 ───────────► T15
 B:  T2 ► T8 ► T10 ► T12 ► T4 ► T5 ► T6 ► T7 ───────► T14
-         (no runtime)     (after T3) (after T1)
+    (T2 first: T3 needs it)  (after T3b) (after T1)
 ```
 
-B's first four tasks do not touch `src/runtime.ts`, so B is never waiting
-for A.
+T2 is small and B does it first, so that A can start T3 as soon as T1 is
+on the Quest. T1 and T3 do not depend on each other: if T1's Quest session
+is delayed, A does T3 first. **T3 can be merged and released on its own**:
+it fixes #22 for every existing tour, including those whose visitors enter
+VR from inside a scene and never see the home.
+
+B's first four tasks do not touch `src/runtime.ts` (T12 touches only its
+own identifiers there), so B is never waiting for A.
 
 ### What can run in parallel without touching the same files
 
 | At the same time | Why it is safe |
 | --- | --- |
 | T1 (A) and T2, T8, T10 (B) | T2 and T10 are new files in `shared/` and `tests/`. T8 is `shared/project.mjs`, `shared/background.mjs`, `src/editor.tsx`, `src/background-editor.tsx`, none of which T1 touches |
-| T3 (A) and T12 (B) | T12's runtime part is `thumbnail` and the `thumbnailPending` lines in `frame`; T3 owns other identifiers (table below) |
+| T1 and T3, if two people take them | different identifiers (table below), different new files. Both add one call to `frame`; whoever merges second rebases that one line |
+| T3, T3b (A) and T12 (B) | T12's runtime part is `thumbnail` and the `thumbnailPending` lines in `frame`; T3 and T3b own other identifiers (table below) |
 | T9, T11 (A) and T4 to T7 (B) | T9 and T11 are `src/background.ts`, `src/xr-shell.ts` and the home-environment lines; T4 to T7 are the cards and menus |
 | T13 (A) and T7, T14 (B) | T13 is the image part of a card in `src/xr-home.ts` and `src/xr-loading-card.ts`; T7 is `src/wrist-navigation.ts`, `src/wrist-shortcuts.ts`, `src/wrist-dock.ts` |
 
-Not in parallel: T1 then T3 (both add to `frame`, `hitUI` and the first
-`sessionstart` listener); T3 then T4 (same card class); T5 then T6 then T7
-(same panel model); T5 then T13 (same card).
+Not in parallel: T1 and T3 before T3b (T3b changes the shell of T1 and the
+card of T3, and adds to `hitUI`); T3b then T4 (same card class); T5 then T6
+then T7 (same panel model); T5 then T13 (same card).
 
 `src/runtime.ts` holds whole functions on single lines. Two people can edit
 it at once only by keeping to different identifiers:
@@ -71,7 +79,8 @@ it at once only by keeping to different identifiers:
 | Task | Owns in `src/runtime.ts` |
 | --- | --- |
 | T1 | new `setTour`, `atXRHome`, `xrHome`, `xrShell`; `setHomeVisible`; the first `sessionstart` listener; the `empty-grid` lines; one call each in `frame`, `hitUI`, `highlight`, `positionWristDock` |
-| T3 | `setLoading`; the loading branch of `refreshHud`; the `loading` mount in `positionHud`; the two lines in `selectScene` that attach the mesh and set `firstDisplay`; new `loadingCard`, `cancelLoading`; one call in `frame`; the `hud.visible` line |
+| T3 | `setLoading`; the loading branch of `refreshHud`; the `loading` mount in `positionHud`; the `hud.visible` line; new `loadingCard`; one call in `frame` |
+| T3b | the two lines in `selectScene` that attach the mesh and set `firstDisplay`; new `cancelLoading`; the shell's on and off beside `fadeUntil`; one call in `hitUI` for the card |
 | T4 | the error branch of `report`; `retryScene` in `showWristNavigation` |
 | T5 | `gripMenu`, `pollMenuButton`, `toggleMenu` (their behaviour at home only); one call in `frame` beside `updateXRContentScroll`; the `reset` listener in `watchHeadSafetyTracking` |
 | T6 | `exit` in `showWristNavigation`; new `leaveXRHome`; the lines that hide and show `content` |
@@ -89,7 +98,7 @@ calls, not bodies:
 | `shared/xr-home.mjs` | the home panel's model as plain data: lines, cards, pages, tags | T5 |
 | `shared/xr-follow.mjs` | the room anchor rule | T2 |
 | `src/xr-attached.ts` | places a group from a room anchor through the rig | T3 |
-| `src/xr-loading-card.ts` | the loading and failure cards | T3, T4 |
+| `src/xr-loading-card.ts` | the loading and failure cards | T3, T3b, T4 |
 | `shared/stereo-preview.mjs` | stereo base, depth range, side-by-side checks | T10 |
 | `scripts/xr-home-check.mjs` | the emulated-headset check for all of this | T1, extended by every task |
 
@@ -100,24 +109,51 @@ calls, not bodies:
   `cut -c` or a short script. **Do not reformat a line you do not change**,
   and do not run a formatter over a file: the diff becomes unreadable and
   collides with everyone else's.
-- Types: `npx tsc --noEmit`. Bundle: `npx vite build`. Unit tests:
-  `node --test tests/*.test.mjs`.
-- **The emulated headset.** `scripts/voxel-runtime-harness.mjs` gives
-  `openViewer(root, {xr: true})` and `startHeadset(page, head)`: a synthetic
-  WebXR session handed to the real runtime, with `window.xr` to drive it
-  (`xr.head`, `xr.orientation`, `xr.point(hand, origin, direction)`,
-  `xr.trigger(hand, down)`, `xr.stick(hand, x, y)`, `xr.frames(n)`). It needs
-  `npx vite build` first and a Chromium (`SPARK_TEST_BROWSER_CHANNEL`:
-  `msedge` by default, `chrome`, or `bundled`). The two checks that must keep
-  passing throughout are built on it or on the same idea:
-  `node scripts/voxel-xr-teleport-check.mjs` and
-  `node scripts/radix-xr-check.mjs`. So is `npm run check:xr-wrist-menu`.
-- `openViewer` clicks **Enter tour** today. T1 gives it an option to stay on
-  the welcome screen; `startHeadset` already works without a scene because it
-  hands the session to `renderer.xr.setSession` directly.
-- The emulated headset proves wiring: what exists, where it is, what a
-  trigger does. It proves nothing about legibility, comfort, depth or frame
-  rate. Acceptance below is marked **[emulated]** or **[Quest]**.
+- **Standard checks**, run before every commit of every task, whether or
+  not the task touches the runtime:
+  1. `npx tsc --noEmit`
+  2. `npx vite build`
+  3. `node --test tests/*.test.mjs`
+  4. `node scripts/voxel-xr-teleport-check.mjs`
+  5. `node scripts/radix-xr-check.mjs`
+  6. `node scripts/xr-home-check.mjs`, once T1 has made it.
+  Each task's **Checks** line names only what it adds to these.
+- **The emulated headset.** There are two, and the two XR checks above use
+  one each:
+  - `scripts/voxel-runtime-harness.mjs`, used by
+    `voxel-xr-teleport-check.mjs` and to be used by `xr-home-check.mjs`:
+    `openViewer(root, {xr: true})` opens the built viewer (`dist/`, so
+    `npx vite build` first) in a Chromium on SwiftShader with
+    `?diagnostics=1&radixBackend=webgpu-gl`, and `startHeadset(page, head)`
+    hands a synthetic session to `renderer.xr.setSession`, with `window.xr`
+    to drive it (`xr.head`, `xr.orientation`,
+    `xr.point(hand, origin, direction)`, `xr.trigger(hand, down)`,
+    `xr.stick(hand, x, y)`, `xr.frames(n)`, `xr.session.referenceSpace`, an
+    `EventTarget` on which a check can dispatch `reset`). Browser:
+    `SPARK_TEST_BROWSER_CHANNEL` (`msedge` by default, `chrome`, or
+    `bundled`).
+  - `scripts/radix-xr-check.mjs` builds its own page around `TourRuntime`
+    with esbuild, without `viewer.tsx`, and reads each eye's half of the
+    headset's framebuffer (`readPixels`). That per-eye read is what T13
+    reuses.
+  - `npm run check:xr-wrist-menu` is a third check on the same idea and
+    must keep passing too.
+- **What the emulated headset cannot show.** Its two input sources are
+  controllers with gamepads (`targetRayMode: 'tracked-pointer'`): there are
+  no hands until a task adds them (T7 does). Both shims set
+  `XRWebGLBinding` to `undefined`, so three never uses multiview there: the
+  Quest's expected path is not exercised (this matters for T13).
+  `startHeadset` bypasses `enterXR` and `requestSession`: a check can show
+  that the Enter VR button calls `rt.enterXR`, not that the browser starts a
+  session. And it proves nothing about legibility, comfort, depth or frame
+  rate.
+- `openViewer` clicks **Enter tour** and waits for a ready scene today. T1
+  gives it `{enter: false}` to stay on the welcome screen; `startHeadset`
+  already works without a scene. `window.tourRuntime` exists only with
+  `?diagnostics`, which the harness always sets.
+- Acceptance below is marked **[emulated]** (passes on the harness above,
+  on this kind of machine) or **[Quest]** (needs a real Quest 3; record
+  the result in `TEST_RESULTS.md`).
 - `scripts/xr-polish-check.mjs`, `authoring-movement-check.mjs` and
   `editor-warmup-check.mjs` are retired (`TEST_RESULTS.md`). Do not repair
   them here. Before relying on any other existing script named in a task,
@@ -208,8 +244,16 @@ anchor (T2, T5).
   its size. It is for the Quest judgement below and is removed in T5.
 
 **Acceptance.**
-- **[emulated]** With `navigator.xr.isSessionSupported` answering true the
-  title screen has a button named "Enter VR"; answering false, none.
+- **[emulated]** With an init script that gives `navigator.xr` an
+  `isSessionSupported` answering true, the title screen has a button named
+  "Enter VR"; answering false, none. Pressing it calls `rt.enterXR` once
+  (a spy on the runtime): the harness cannot follow it into a real
+  `requestSession`, so the session for the rest of the check comes from
+  `startHeadset`. Note that answering true also turns the renderer into
+  `webgpu-gl` (`createRadixBackend`), which is what the harness asks for
+  anyway.
+- **[emulated]** A `requestSession` that rejects: the existing sentence of
+  `reportXRSessionError` and Retry VR are shown on the title screen.
 - **[emulated]** `startHeadset` on the welcome screen: `rt.active === null`,
   the session is presenting, `empty-grid` is not visible, the shell is, the
   panel has meshes labelled "Enter tour" and "Exit VR", and the panel's
@@ -233,10 +277,8 @@ anchor (T2, T5).
   is not the answer, correct the sizes in README section 5 in the same
   commit, before T5 starts.**
 
-**Checks.** `npx tsc --noEmit`; `npx vite build`;
-`node --test tests/*.test.mjs`; `node scripts/xr-home-check.mjs`;
-`node scripts/voxel-xr-teleport-check.mjs`; `node scripts/radix-xr-check.mjs`;
-`npm run check:xr-wrist-menu`; the Quest.
+**Checks.** The standard checks (this task makes
+`scripts/xr-home-check.mjs`); `npm run check:xr-wrist-menu`; the Quest.
 
 ---
 
@@ -269,54 +311,116 @@ moves nothing; a 45° turn held moves after 0.3 s and is within 2° after a
 further 0.6 s; a 170° turn never exceeds 120°/s and never overshoots; a turn
 across ±180° takes the short way; `followYaw: false` never turns but still
 follows a 0.5 m step and a 0.3 m height change held 0.5 s; a height change
-held 0.3 s moves nothing; `reset`; `frozen`; a single `dt` of 2 s.
+held 0.3 s moves nothing; `reset`; `frozen`; a single `dt` of 2 s. No
+headset needed: these are plain unit tests.
 
-**Checks.** `node --test tests/*.test.mjs`; `npx tsc --noEmit`.
+**Checks.** The standard checks (the two XR checks must still pass; this
+task cannot affect them, so a failure there means `main` was already
+failing: see "Working in this repository").
 
 ---
 
-## T3 · #22: the loading card that stays with the visitor, the waiting place, Cancel
+## T3 · #22: the loading card stays with the visitor
 
-Engineer A. After T1 and T2.
+Engineer A. After T2 only. **A bug fix for every tour as it is today**: it
+needs no home, and it can be merged and released before anything else in
+this plan.
 
-**Objective.** While a scene loads in VR the visitor is in the plain
-gradient with a loading card that is anchored to their room, turns to stay
-in front, is updated in place and has Cancel. The fault of #22 cannot occur.
+**Objective.** While a scene loads in VR the loading card is anchored to
+the visitor's room, turns to stay in front, and is updated in place, so
+that the fault of #22 cannot occur: not when the viewer moves the visitor to
+the new scene's entry view, not when they turn or walk during a long load.
 
 **Files in scope.**
 - New `src/xr-attached.ts`, `src/xr-loading-card.ts`.
-- `src/runtime.ts`: T3's identifiers.
-- `src/xr-shell.ts` (shown while loading).
-- `scripts/xr-home-check.mjs`; `scripts/xr-wrist-menu-check.mjs` where it
-  expects the loading panel among `hud`'s children.
+- `src/runtime.ts`: T3's identifiers (table above).
+- `src/wrist-panel.ts`: only if T1 has not yet made `addSurface`, `button`,
+  `text`, `rounded` take a size; then this task makes that change, exactly
+  as T1 describes it, and T1 rebases on it.
+- `scripts/xr-wrist-menu-check.mjs` where it expects the loading panel among
+  `hud`'s children; a new check for this task, `scripts/xr-loading-check.mjs`,
+  which T3b folds into `scripts/xr-home-check.mjs`.
 
-**Out of scope.** The failure card (T4): a failure still opens the wrist
-menu after this task. Real percentages (#24) and retries (#26): the card
-reads what `loading` already holds. The 2D `SceneLoading`. Stereo in the
-card's preview (T13).
+**Out of scope.** The waiting place, hiding the arriving scene and Cancel
+(T3b): after this task the visitor still sees the clear colour and the first
+splats around the card, as today, and still has no way out during a load.
+The failure card (T4): a failure still opens the wrist menu. Real
+percentages (#24) and retries (#26): the card reads what `loading` already
+holds. The 2D `SceneLoading`. Stereo in the card's preview (T13).
 
 **Details.**
 - **`src/xr-attached.ts`**: given a group, an anchor from T2, and each frame
   the viewer pose in the reference space (the `pose.transform` that
-  `sampleXRHeading` already reads) and the rig, it sets the group's world
-  position, heading and scale to `rig.matrixWorld × anchor pose`. The group
-  stays in `overlay`. It freezes the anchor while `xrInputSuspended` or
-  there is no pose.
+  `sampleXRHeading` already reads, or the camera's local transform under
+  the rig) and the rig, it sets the group's world position, heading and
+  scale to `rig.matrixWorld × anchor pose`. The group stays in `overlay`.
+  It freezes the anchor while `xrInputSuspended` or there is no pose.
+  Because the rig carries `xrUnit`, the card keeps its apparent size across
+  a `vrScale` change without code of its own.
 - **`src/xr-loading-card.ts`**: `show(state, base)` builds the card once
   (README section 7: 1.04 × 0.48 m, preview 0.36 × 0.20 m, eyebrow, name,
-  phase, bar, percentage slot, slow line, Cancel); `update(state)` changes
-  the bar's scale and redraws the phase canvas only; `hide()` releases it.
-  The preview is `state.cover || state.fallbackCover`, loaded once. The
-  percentage slot takes an optional `state.fraction` and `state.percent`
-  (absent today; #24 supplies them) and otherwise shows
-  `completed / total` on the bar and no number. The slow line appears 10 s
-  after `show`.
+  phase, bar, percentage slot, slow line; the Cancel button is laid out
+  but not drawn until T3b); `update(state)` changes the bar's scale and
+  redraws the phase canvas only; `hide()` releases it. The preview is
+  `state.cover || state.fallbackCover`, loaded once. The percentage slot
+  takes an optional `state.fraction` and `state.percent` (absent today; #24
+  supplies them) and otherwise shows `completed / total` on the bar and no
+  number. The slow line appears 10 s after `show`.
 - Anchor options for the card: `distance` 1.5, `drop` 0.264, `followYaw`
-  true.
+  true. `reset` when the card is shown, from the head pose of that frame.
 - `setLoading` in a session calls `show` / `update` / `hide` and no longer
   calls `refreshHud` for loading. `refreshHud` loses its loading branch;
   `positionHud` loses the `loading` mount; `hud.visible` no longer depends
   on `loading`.
+- While loading, the wrist dock stays hidden and the menu closed, as today.
+
+**Acceptance.**
+- **[emulated]** Two scenes whose entry views are 30 m apart and face
+  opposite ways; VR entered from inside scene one, as today. `selectScene`
+  of scene two with its files held back: in every frame from the first, the
+  card's centre is 1.5 m (± 2 cm) from the head and within 31° of its
+  forward direction. (On `main` this fails: write the assertion first, see
+  it fail, and say so in the commit.)
+- **[emulated]** Head turned 90° and held: after 0.3 s the card moves, and
+  1 s later it is within 5° of forward. Head turned 20° and held: the card
+  does not move. Head moved 1 m: the card's distance returns to 1.5 m. Head
+  lowered 0.5 m and held: the card's height follows.
+- **[emulated]** Scene two with `vrScale` 2: the card's apparent size (its
+  world width divided by `xrUnit`) is 1.04 m before and after the jump.
+- **[emulated]** Ten `setLoading` calls with new phases: the card's meshes
+  are the same objects, `renderer.info.memory.geometries` is unchanged, and
+  no image request is made after the first.
+- **[emulated]** When the scene is ready: the card is gone, `rt.ready` is
+  true, the wrist dock is back.
+- **[Quest]** With the connection throttled so a load takes 20 s or more,
+  between two scenes of an existing tour: turn away, walk two steps, sit
+  down, look up. The card is never lost, never shakes while read, and its
+  swing is not unpleasant. If the 30°, 0.3 s or 0.12 s numbers need
+  changing, change the defaults in T2's module and README section 7
+  together.
+
+**Checks.** The standard checks; `node scripts/xr-loading-check.mjs`;
+`npm run check:xr-wrist-menu`; the Quest.
+
+---
+
+## T3b · The waiting place and Cancel
+
+Engineer A. After T1 and T3.
+
+**Objective.** While a scene loads in VR the visitor is in the plain
+gradient, the arriving scene is not seen until its first view is ready, and
+the loading card has Cancel, which goes to the home.
+
+**Files in scope.** `src/runtime.ts` (T3b's identifiers); `src/xr-shell.ts`
+(shown while loading); `src/xr-loading-card.ts` (Cancel drawn and
+actionable); `scripts/xr-home-check.mjs` (takes in T3's
+`xr-loading-check.mjs`, which is then removed).
+
+**Out of scope.** The failure card (T4). Keeping the home's photo or splat
+while loading (decision 2, option b).
+
+**Details.**
 - **Waiting place.** The shell of T1 is visible while `loading` is set in a
   session, and at home. It is switched on in the frame the fade goes black
   (`fadeUntil`, which `jump` already sets on arrival in VR) and off when
@@ -324,49 +428,36 @@ card's preview (T13).
 - **The arriving scene.** Find out whether a Radix asset still initialises
   when `mesh.visible` is false. If it does, keep it invisible until the line
   that sets `firstDisplay`, so the waiting place costs nothing. If it does
-  not, leave it visible: the shell covers it. Say which in the commit.
+  not, leave it visible: the shell covers it. Say which in the commit and
+  in README section 7.
 - **Cancel** → `cancelLoading()`: advance `generation`, `unload()`, set
   `homeVisible`, call `onWristHome` (the page goes to its welcome state).
-  The session goes on; the visitor is at the home.
-- While loading, the wrist dock stays hidden and the menu closed, as today.
-  Both controllers and both hands can point at Cancel.
+  The session goes on; the visitor is at the home. `hitUI` tests the card
+  while it is shown; both controllers can point at Cancel.
+- A load started by Enter VR while a scene was already loading in the page
+  (README section 8) shows the waiting place and the card at once.
 
 **Acceptance.**
-- **[emulated]** Two scenes whose entry views are 30 m apart and face
-  opposite ways. In scene one, `selectScene` of scene two with its files held
-  back: in every frame from the first, the card's centre is 1.5 m (± 2 cm)
-  from the head and within 31° of its forward direction. (On `main` this
-  fails: write the assertion first and see it fail.)
-- **[emulated]** Head turned 90° and held: after 0.3 s the card moves, and
-  1 s later it is within 5° of forward. Head moved 1 m: the card's distance
-  returns to 1.5 m. Head lowered 0.5 m: the card's height follows.
-- **[emulated]** A scene with `vrScale` 2: the card's apparent size (its
-  world width divided by `xrUnit`) is 1.04 m before and after the jump.
-- **[emulated]** Ten `setLoading` calls with new phases: the card's meshes
-  are the same objects, `renderer.info.memory.geometries` is unchanged, and
-  no image request is made after the first.
 - **[emulated]** While loading, a ray from the head in any direction hits
   either the card or the shell, and no splat of the arriving scene is
-  drawn in front of the shell (read a pixel beside the card: it is the
-  gradient's colour).
+  drawn in front of the shell (read a pixel beside the card in each eye:
+  it is the gradient's colour).
 - **[emulated]** Cancel: `rt.active === null`, the home panel is visible,
   the session is presenting, the page shows the title screen.
 - **[emulated]** When the scene is ready: card and shell are gone and
-  `rt.ready` is true. `voxel-xr-teleport-check`, `radix-xr-check` pass.
-- **[Quest]** With the connection throttled so a load takes 20 s or more:
-  turn away, walk two steps, sit down, look up. The card is never lost,
-  never shakes while read, and its swing is not unpleasant. At arrival
-  nothing around the visitor is seen to move before the fade. If the 30°,
-  0.3 s or 0.12 s numbers need changing, change the defaults in T2's module
-  and the README together.
+  `rt.ready` is true; the head's position relative to the scene is the
+  entry view's.
+- **[Quest]** At arrival nothing around the visitor is seen to move before
+  the fade; a load of 20 s in the gradient is not unpleasant; Cancel can be
+  selected with a controller and with a hand.
 
-**Checks.** As T1.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`; the Quest.
 
 ---
 
 ## T4 · The failure card
 
-Engineer B. After T3.
+Engineer B. After T3b.
 
 **Objective.** A scene that fails to load in VR shows the failure card in
 the loading card's place: Try again, Back to home.
@@ -398,7 +489,7 @@ and the console.
   button.
 - **[emulated]** The 2D page's status line shows the same error as today.
 
-**Checks.** As T1, plus `node scripts/radix-invalid-scenes-check.mjs`.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`; `node scripts/radix-invalid-scenes-check.mjs`.
 
 ---
 
@@ -449,7 +540,8 @@ supports them, nothing sets them yet. Views or bubbles in the home
   is on a card, pushed beyond 0.6 sideways, re-armed below 0.2 (the
   `turnReady` pattern). That push does not turn the view.
 - **Anchor**: `createAnchor({distance: 1.6, drop: 0.225, followYaw: false,
-  stepLimit: 0.6})` through `src/xr-attached.ts`. `reset` it: two frames
+  stepLimit: 0.6, heightDelay: 1})` (README section 5: 0.6 m of steps, or
+  0.25 m of eye height held for a second) through `src/xr-attached.ts`. `reset` it: two frames
   after session start; on the reference space's `reset` event; on grip, on
   the left controller's menu button (`gripMenu`, `pollMenuButton`, which at
   home do this and nothing else).
@@ -473,7 +565,7 @@ supports them, nothing sets them yet. Views or bubbles in the home
 - **[emulated]** Head turned 120°: the panel has not moved. Grip: it is in
   front again within one frame. Head moved 0.7 m: it re-places itself.
 
-**Checks.** As T1.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`.
 
 ---
 
@@ -519,7 +611,7 @@ model for `home`); `src/runtime.ts` (T6's identifiers); `src/viewer.tsx`
 - **[emulated]** `npm run check:xr-wrist-menu` passes with its Home case
   rewritten.
 
-**Checks.** As T1.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`.
 
 ---
 
@@ -534,7 +626,11 @@ title and one button.
 **Files in scope.** `src/wrist-navigation.ts` (`model`: a home variant),
 `src/wrist-shortcuts.ts`, `src/wrist-dock.ts` (an icon for the one button),
 `src/runtime.ts` (`showWristNavigation`, `positionWristDock`),
-`src/xr-home.ts`, `scripts/xr-home-check.mjs`.
+`src/xr-home.ts`, `scripts/xr-home-check.mjs`;
+`scripts/voxel-runtime-harness.mjs`: `startHeadset(page, head, {hands:
+true})` gives input sources with `hand` set and no `gamepad`, as a browser
+reports tracked hands (the harness has controllers only today). Keep the
+default as it is so that the existing checks do not change.
 
 **Out of scope.** Any change to the settings themselves
 (`getWristSettingsPages`). The menu inside scenes, apart from what T6 did.
@@ -562,11 +658,11 @@ title and one button.
 - **[emulated]** Help: five rows with the texts of the wording table.
 - **[emulated]** Exit VR → the question → Stay in VR returns; Exit VR ends
   the session.
-- **[emulated]** With hands (input sources with `hand` set, no gamepad): the
+- **[emulated]** With hands (`startHeadset(..., {hands: true})`): the
   dock is visible at home, has one actionable mesh labelled "Bring the menu
   here", and selecting it puts the panel in front of the head.
 
-**Checks.** As T1.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`.
 
 ---
 
@@ -602,7 +698,9 @@ that offers it is off until T11. A scene's own Background section.
   with the default colours while the field is absent. The field is written
   only when the author changes something.
 
-**Acceptance.**
+**Acceptance.** No headset, emulated or real, is involved: unit tests
+and the Studio on software rendering.
+
 - Unit tests: a project with each `vrHome` type parses; the two validation
   sentences; `allReferences` contains the file; a project without the field
   is unchanged by parse and save; `ProjectSchema.parse` of a project with an
@@ -614,8 +712,7 @@ that offers it is off until T11. A scene's own Background section.
   Gaussian splat entry.
 - The scene tab's Background section looks and behaves as before.
 
-**Checks.** `node --test tests/*.test.mjs`; `npx tsc --noEmit`;
-`npx vite build`; `xvfb-run -a node scripts/background-check.mjs`.
+**Checks.** The standard checks; `xvfb-run -a node scripts/background-check.mjs`.
 
 ---
 
@@ -670,7 +767,7 @@ low-priority fetch); `scripts/xr-home-check.mjs`;
   straight up and straight down. Record in `TEST_RESULTS.md`, and correct
   the size advice in README sections 4 and 9 if 8192 is not safe.
 
-**Checks.** As T1, plus `node scripts/hemisphere-background-check.mjs` and
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`; `node scripts/hemisphere-background-check.mjs` and
 `node scripts/panorama-loading-check.mjs`.
 
 ---
@@ -701,7 +798,8 @@ reference, optional; in `allReferences`); `shared/viewpoints.mjs`
 | `eyeCrops(width, height)` | the two source rectangles, each 16:9 about the middle of its half |
 | `STEREO_SIZE` | `{width: 1280, height: 360}` |
 
-**Acceptance.** Unit tests: `near` 1.15 m, `far` infinite, `hfov` 79.3° →
+**Acceptance.** No headset, emulated or real, is involved: unit tests
+and the Studio on software rendering. Unit tests: `near` 1.15 m, `far` infinite, `hfov` 79.3° →
 0.0635 m (± 1 mm); `near` 10 m → 0.552 m; `disparity(near)` is 0 and
 `disparity(Infinity)` equals the budget; `near` 2 m and `far` 2.1 m → the
 cap `0.4 m`; percentiles on a known list; 20 hits of 35 gives an infinite
@@ -710,7 +808,7 @@ two 1920 × 1080 halves; a 1920 × 1080 image is refused; a 2560 × 800
 image is accepted and each half cropped to 1280 × 720. Schema: a scene with
 and without the field parses; `allReferences` lists the file.
 
-**Checks.** `node --test tests/*.test.mjs`; `npx tsc --noEmit`.
+**Checks.** The standard checks.
 
 ---
 
@@ -755,7 +853,7 @@ method, sizes, both refresh rates and the worst second. Either the splat
 type is offered with a measured limit in its hint, or README section 4 says
 why it is not.
 
-**Checks.** The Quest. If the menu changed: `node --test tests/*.test.mjs`,
+**Checks.** The Quest. If the menu changed: the standard checks and
 `xvfb-run -a node scripts/background-check.mjs`.
 
 ---
@@ -805,7 +903,9 @@ views other than a scene's starting view. Changing the 320 × 180 thumbnail.
 - Only under decision 6 (b): Tools → "Capture 3D previews for all scenes",
   which visits each scene's starting view in turn and waits for the capture.
 
-**Acceptance.**
+**Acceptance.** No headset, emulated or real, is involved: unit tests
+and the Studio on software rendering.
+
 - Studio check, with a fixture of two coloured groups of splats at 2 m and
   at 12 m: after arriving at the starting view the scene has
   `stereoThumbnail`; the file exists, is a 1280 × 360 JPEG under 300 kB;
@@ -820,8 +920,7 @@ views other than a scene's starting view. Changing the 320 × 180 thumbnail.
 - Export contains the preview file; `config/tour.json` names it.
 - The 320 × 180 thumbnail is byte-for-byte what it was for the same view.
 
-**Checks.** `node --test tests/*.test.mjs`; `npx tsc --noEmit`;
-`npx vite build`; `xvfb-run -a node scripts/stereo-preview-check.mjs`;
+**Checks.** The standard checks; `xvfb-run -a node scripts/stereo-preview-check.mjs`;
 `xvfb-run -a node scripts/viewpoints-check.mjs`.
 
 ---
@@ -841,37 +940,51 @@ image in the check's fixtures.
 setting.
 
 **Details.**
-- **First, on the Quest, before the rest**: one plane in the home showing a
-  side-by-side test picture, a red "L" left and a blue "R" right, as two
-  planes on layers 1 and 2 with the texture's `repeat.x` at 0.5 and
-  `offset.x` at 0 and 0.5. Check each eye sees its letter, on WebGPU and
-  with `?radixBackend=webgpu-gl`. If not, do the same with one plane and a
-  node material choosing the half by `cameraIndex`, and use whichever
-  works for the rest of the task.
+- **The eye-aware material** (README section 6). A node material for a
+  plane that shows one half of a side-by-side texture per eye: in the
+  vertex stage, `view = camera.isMultiViewCamera ? builtin('gl_ViewID_OVR')
+  : cameraIndex` (the choice three's own `nodes/accessors/Camera.js` makes),
+  the UV's x becomes `uv.x * 0.5 + view * 0.5`, inset half a texel at each
+  half's edges, and passed to the fragment stage as a varying. Outside a
+  session (`cameraIndex` 0) it shows the left half, which is a correct
+  mono picture. Per-eye layers (1 and 2) are **not** used: under multiview
+  `WebGLBackend` draws both eyes in one pass and skips its per-eye layer
+  test, so both planes would reach both eyes.
+- **First, on the Quest, before the rest**: one plane in the home with this
+  material and a test picture, a red "L" on the left half and a blue "R" on
+  the right. Check, closing one eye and then the other, that each eye sees
+  its letter, on the default path. Record which path that was: with
+  `?diagnostics`, `tourRuntime.backend.stats.backend` and
+  `tourRuntime.renderer.xr._useMultiview`, read once from a remote console
+  during the session. If the browser has
+  `XRGPUBinding`, repeat with `?radixBackend=webgpu`. If the letters are
+  wrong or the same in both eyes, stop and report: nothing else in this
+  task is worth building until they are right.
 - A card with `sceneStereoThumbnail(scene)`: show the mono thumbnail at
   once; fetch the pair (only for cards on the current page, and the next
   page when idle); when it has decoded and its ratio is between 2.6 and 4,
-  replace the mono plane by the two eye planes with a 0.15 s cross-fade.
-  One image, one upload: the two textures share their source
-  (`texture.clone()`).
-- Sample each half half a texel inside its edges.
-- The eye planes take no part in ray casting; the card's hit plane does.
+  swap the card's image to the pair with the eye-aware material, with a
+  0.15 s cross-fade. One image, one texture, one plane, which is also the
+  card's hit plane.
 - The hero card and the loading card's preview do the same.
 - A failed or wrong-shaped file leaves the mono thumbnail and logs once to
   the console.
 
 **Acceptance.**
 - **[emulated]** A tour whose first scene has a pair that is plain red on
-  the left and plain blue on the right: after loading, the card has two
-  image meshes with layer masks 2 and 4; reading the emulated headset's two
-  eye rectangles at the card's centre gives red in the left and blue in the
-  right (the pixel read that `radix-xr-check.mjs` already does per eye).
-- **[emulated]** The same card's hit plane is still what a controller ray
-  returns.
+  the left and plain blue on the right: after loading, reading the emulated
+  headset's two eye rectangles at the card's centre gives red in the left
+  and blue in the right (the per-eye read that `radix-xr-check.mjs` does).
+  This proves the `cameraIndex` path only: the emulated headset never uses
+  multiview.
+- **[emulated]** The card's plane is still what a controller ray returns,
+  and in the flat page (no session) the same material shows red.
 - **[emulated]** A pair answering 404, and a 16:9 image in its place: the
   mono thumbnail stays; no error reaches the page.
 - **[emulated]** A page of six stereo cards requests six pair files, and
   none for other pages until the page is idle.
+- **[Quest]** The L and R picture above, on the default path (multiview
+  expected). This is the only proof of the multiview path.
 - **[Quest]** With real captures from T12 if they exist, else drawn pairs
   with layers at known depths: eyes not swapped; the picture reads as
   behind the card's surface; looking from card to card for a minute is
@@ -879,7 +992,7 @@ setting.
   unchanged. If the depth is too strong or too weak, change `budget` in
   T10's module and README section 6 together.
 
-**Checks.** As T1.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`.
 
 ---
 
@@ -918,10 +1031,7 @@ other than 1; taking the headset off at home and during a load.
 rendering in under five minutes. No document or help text says that a scene
 must be entered before VR, or that Home leaves VR.
 
-**Checks.** `npx tsc --noEmit`; `npx vite build`;
-`node --test tests/*.test.mjs`; `node scripts/xr-home-check.mjs`;
-`node scripts/voxel-xr-teleport-check.mjs`; `node scripts/radix-xr-check.mjs`;
-`npm run check:xr-wrist-menu`.
+**Checks.** The standard checks; `npm run check:xr-wrist-menu`.
 
 ---
 
@@ -949,4 +1059,4 @@ description and a picture or recording. Frame rate at home (gradient,
 photosphere, and splat if enabled) and in the waiting place is stated with
 its method. Anything that does not hold is listed for the owner.
 
-**Checks.** The Quest; `node scripts/xr-home-check.mjs` after any fix.
+**Checks.** The Quest; the standard checks after any fix.

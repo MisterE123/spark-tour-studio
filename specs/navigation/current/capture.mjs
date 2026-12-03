@@ -36,7 +36,7 @@ async function thumbnails(count){
 const thumbs=await thumbnails(16);
 const names=['Harbour square','Lighthouse stair','Boat shed','Old quay','Fish market','Signal tower'];
 function tour(sceneCount=3){
- const project=blankProject();project.title='Saltmarsh Point walk';project.description='An invented tour used for screenshots.';project.branding={name:'Tidewater Tours'};
+ const project=blankProject();project.title='Saltmarsh Point walk';project.description='An invented tour used for screenshots.';project.branding={name:'Marram Coast Trust'};
  project.scenes=Array.from({length:sceneCount},(_,s)=>{
   const scene=newScene('s'+s,names[s%names.length]+(s>=names.length?' '+(Math.floor(s/names.length)+1):''),'scan/lod-meta.json');
   scene.viewpoints=Array.from({length:s?3:9},(_,i)=>({...scene.viewpoints[0],id:i?'view-'+i:'start',name:['Arrival','From the water','Under the arch','Rooftops','North side','The bell','Courtyard','Steps','Far end'][i],position:[i*.1,1.7,3],thumbnail:thumbs[(s*3+i)%thumbs.length],...(i===1?{description:'A short line about this view, written by the author.'}:{})}));

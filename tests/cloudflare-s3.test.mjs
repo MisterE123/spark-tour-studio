@@ -201,7 +201,6 @@ test('listParts and listV2 follow pages', async () => {
 
   const uploadId = await s3.createMultipart(bucket, 'big/many');
   for (let n = 1; n <= 3; n += 1) await s3.uploadPart(bucket, 'big/many', uploadId, n, Buffer.alloc(16, n));
-  standIn.inject({ method: 'GET', path: `/${bucket}/big/many` }, { delayMs: 0 }); // no change; proves matching by path
   const parts = await s3.listParts(bucket, 'big/many', uploadId);
   assert.deepEqual(parts.map((p) => p.partNumber), [1, 2, 3]);
 });

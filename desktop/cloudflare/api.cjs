@@ -421,13 +421,13 @@ function createClient(options = {}) {
     const serviceCodes = errors.map((e) => e?.code).filter((c) => c !== undefined);
     const message = errors.map((e) => e?.message).filter(Boolean).join('; ');
     if (response.status >= 400 || json?.success === false) {
-      return Promise.reject(answerError(callSecrets, {
+      throw answerError(callSecrets, {
         label,
         status: response.status,
         serviceCodes,
         message: message || (json ? '' : text.slice(0, 300)),
         extra: serviceText(response),
-      }));
+      });
     }
     if (text.trim() && json === undefined) {
       throw fail(callSecrets, { code: 'unexpected', message: 'Cloudflare sent an answer Studio could not read.', status: response.status, technical: `${label} -> ${response.status}, not JSON`, reason: 'unreadable' });

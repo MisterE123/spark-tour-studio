@@ -429,8 +429,7 @@ for (const [label, value] of [
   });
 }
 
-test('every problem code of the plan\'s list is produced by this module', async () => {
-  // A summary of the mapping tests above, so a reviewer can check the list by name.
+test('the module declares every problem code that the mapping tests above produce', async () => {
   const { CODES } = require('../desktop/cloudflare/api.cjs');
   for (const code of ['no-permission', 'place-gone', 'too-many-files', 'too-many-workers', 'storage-off', 'no-answer', 'unexpected', 'rate-limited', 'sign-in-needed', 'stopped']) {
     assert.ok(CODES.includes(code), code);

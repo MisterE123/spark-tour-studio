@@ -9,9 +9,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {_electron as electron} from '@playwright/test';
 import {Vector3} from 'three';
-import {blankProject,newScene} from '../shared/project.mjs';
+import {blankProject,newScene,ProjectSchema,HostingSchema} from '../shared/project.mjs';
+import {parseRecovery} from '../shared/recovery.mjs';
 import {sceneMatrix} from '../shared/collision-selection.mjs';
 import {parseVoxelMetadata,voxelBinReference} from '../shared/voxel-collision-files.mjs';
 import {courtyardGaussians,voxelSolidTest,worldAlignedBox,writeSogScene} from '../tests/voxel-fixtures.mjs';
@@ -19,6 +21,24 @@ import {courtyardGaussians,voxelSolidTest,worldAlignedBox,writeSogScene} from '.
 const root=path.resolve('test-output','voxel-collision-editor-'+Date.now()),folder=path.join(root,'project');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});
 const stage=text=>console.log(text);
+const diagnoseRecovery=async()=>{
+ const read=async relative=>{
+  const file=path.join(folder,relative),[data,stat]=await Promise.all([fs.readFile(file,'utf8'),fs.stat(file)]);
+  return {data:JSON.parse(data),modifiedMs:stat.mtimeMs};
+ };
+ const autosave=await read('autosave.json').catch(error=>error.code==='ENOENT'?null:Promise.reject(error));
+ if(!autosave)return {filePresent:false};
+ const p=await read('config/tour.json'),h=await read('config/hosting.json');
+ const project=ProjectSchema.parse(p.data),hosting=HostingSchema.parse(h.data),recovery=parseRecovery(autosave.data,hosting);
+ const previous=project.scenes[0],restored=recovery?.project.scenes[0];
+ return {
+  filePresent:true,saveProjectMs:p.modifiedMs,saveHostingMs:h.modifiedMs,autosaveMs:autosave.modifiedMs,
+  projectMatches:isDeepStrictEqual(project,recovery?.project),hostingMatches:isDeepStrictEqual(hosting,recovery?.hosting),
+  colliderMatches:previous?.collider===restored?.collider,
+  authoringMatches:isDeepStrictEqual(previous?.collisionAuthoring,restored?.collisionAuthoring),
+  thumbnailMatches:isDeepStrictEqual(previous?.viewpoints.map(v=>v.thumbnail),restored?.viewpoints.map(v=>v.thumbnail))
+ };
+};
 
 // The courtyard of the browser check, in a scene that is flipped, turned, scaled and moved.
 const CENTRE=[20,5,-10],transform={position:[12,-3,7],rotation:[Math.PI,.6,0],scale:2},toLocal=sceneMatrix(transform).invert();
@@ -122,7 +142,15 @@ try{
  await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready',undefined,{timeout:30000});
  const activated=await live();inUse(activated,'after generating');
  await page.screenshot({path:path.join(root,'generated.png')});
- await page.reload();await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready,undefined,{timeout:120000});
+ const afterSaveRecovery=await diagnoseRecovery();
+ await page.reload();await menu('File','Open project');
+ await page.waitForFunction(()=>window.tourRuntime?.ready||[...document.querySelectorAll('.modal-shade h2')].some(heading=>heading.textContent==='Recover unsaved changes?'),undefined,{timeout:120000});
+ const recoveryPrompt=await page.getByRole('heading',{name:'Recover unsaved changes?',exact:true}).isVisible();
+ if(recoveryPrompt){
+  const evidence={afterSaveRecovery,afterReopeningRecovery:await diagnoseRecovery()};
+  await fs.writeFile(path.join(root,'unexpected-recovery.json'),JSON.stringify(evidence,null,2));
+  assert.fail('Reopening prompted for recovery: '+JSON.stringify(evidence));
+ }
  // Reopened, the scene loads the saved pair again.
  await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready',undefined,{timeout:30000});
  const reopened=await live();inUse(reopened,'after reopening');

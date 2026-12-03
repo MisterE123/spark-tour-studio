@@ -1,0 +1,10 @@
+.status-history-trigger.icon-button{flex:none;padding:3px;min-width:26px;min-height:24px}
+.status-history-trigger.icon-button svg{width:16px;height:16px}
+.statusbar .status-history-summary,.import-job .status-history-summary{min-width:0;display:flex;align-items:center;gap:7px}
+.statusbar .status-history-summary{flex:1}
+.statusbar .status-history-summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.import-job .status-history-summary>.import-progress{flex:1;min-width:0}
+dialog.status-history-dialog{position:fixed;margin:auto;box-sizing:border-box;width:min(48rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;color:var(--text);background:var(--panel)}
+dialog.status-history-dialog::backdrop{background:#0009}
+.status-history-dialog h2{overflow-wrap:anywhere}
+.status-history-content{box-sizing:border-box;min-height:6rem;height:min(22rem,53dvh);overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:.9rem 0;padding:.8rem;border:1px solid var(--border);border-radius:8px;background:var(--control);font:12px/1.5 ui-monospace,Consolas,monospace}

@@ -253,11 +253,19 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .guide footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .viewer .guide footer .skip{background:transparent;border-color:transparent;box-shadow:none;color:var(--muted);font-size:12px;padding:7px 0}
 .viewer .guide footer .next{background:rgba(255,255,255,.22);border-color:#ffffff80;font-weight:600}
+.guide footer .nav{display:flex;gap:6px;align-items:center}
+.viewer .guide footer .prev{width:36px;padding:0;align-self:stretch}
+.viewer.compact .guide footer .prev{width:44px;min-height:44px}
+.viewer.compact .guide footer .next{min-height:44px}
 /* phone: the guide sits above the bottom row, so both rows stay visible */
 .compact .guide{left:max(10px,var(--sal));right:max(10px,var(--sar));width:auto;max-width:none;top:auto;bottom:calc(max(10px,var(--sab)) + var(--dock-h) + 12px);padding:14px 16px}
 .compact .guide h2{font-size:19px;margin:2px 0 6px}
 .compact .guide p{font-size:13px;line-height:1.5}
 .compact.landscape .guide{left:auto;width:min(380px,calc(100% - 24px));top:calc(max(10px,var(--sat)) + 52px);bottom:auto}
+/* a short landscape window: the guide scrolls rather than reach the bottom row */
+.compact.landscape .guide{max-height:calc(100% - max(10px,var(--sat)) - 52px - max(8px,var(--sab)) - var(--dock-h) - 14px);overflow:auto;padding:12px 14px}
+.compact.landscape .guide h2{font-size:17px;margin:0 0 4px}
+.compact.landscape .guide p{font-size:12.5px;line-height:1.45;margin-bottom:6px}
 .guide-highlight{outline:2px solid #fff9!important;outline-offset:5px}
 .page-shade{position:absolute;inset:0;z-index:60;background:#0004;display:flex;align-items:center;justify-content:center;padding:16px}
 .page{position:relative;z-index:61;width:min(520px,100%);max-height:82%;overflow:auto}

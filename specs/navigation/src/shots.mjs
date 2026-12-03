@@ -37,8 +37,8 @@ const audit=()=>page.evaluate(()=>{
   for(const el of v.querySelectorAll('.tour-dock,.cursor-controls,.tour-tools')){if(visible(el)&&el.scrollWidth>el.clientWidth+1)found.push(`${key}: ${el.className} is wider than its box (${el.scrollWidth} > ${el.clientWidth})`);}
   // 3. the persistent pieces do not sit on each other
   const pick=s=>[...v.querySelectorAll(s)].filter(visible);
-  const groups={top:pick('.scene-button,.tour-tools,.more-button'),dock:pick('.tour-dock'),cursor:pick('.cursor-controls'),info:pick('.mouse-look-info'),pads:pick('.touch-pad,.touch-actions'),reel:pick('.view-reel'),caption:pick('.view-caption'),status:pick('.status'),story:pick('.story-open'),help:pick('.help-card')};
-  const pairs=[['dock','cursor'],['dock','info'],['dock','pads'],['top','status'],['top','story'],['status','story'],['pads','caption'],['pads','reel'],['cursor','info'],['help','dock'],['top','help'],['top','reel'],['top','caption'],['status','caption'],['status','reel']];
+  const groups={top:pick('.scene-button,.tour-tools,.more-button'),dock:pick('.tour-dock'),cursor:pick('.cursor-controls'),info:pick('.mouse-look-info'),pads:pick('.touch-pad,.touch-actions'),reel:pick('.view-reel'),caption:pick('.view-caption'),status:pick('.status'),story:pick('.story-open'),help:pick('.help-card'),guide:pick('.guide')};
+  const pairs=[['dock','cursor'],['dock','info'],['dock','pads'],['top','status'],['top','story'],['status','story'],['pads','caption'],['pads','reel'],['cursor','info'],['help','dock'],['top','help'],['top','reel'],['top','caption'],['status','caption'],['status','reel'],['guide','caption'],['guide','dock'],['guide','top'],['guide','status']];
   for(const [a,b] of pairs)for(const x of groups[a])for(const y of groups[b])if(hit(r(x),r(y),.5))found.push(`${key}: ${x.className.split(' ')[0]} overlaps ${y.className.split(' ')[0]}`);
   const tops=groups.top;for(let i=0;i<tops.length;i++)for(let j=i+1;j<tops.length;j++)if(hit(r(tops[i]),r(tops[j]),.5))found.push(`${key}: top row pieces overlap`);
   // 4. touch targets on the phone layout are at least 40 px in both directions (44 for the persistent ones)

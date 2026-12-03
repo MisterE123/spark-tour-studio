@@ -264,11 +264,19 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .guide footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .viewer .guide footer .skip{background:transparent;border-color:transparent;box-shadow:none;color:var(--muted);font-size:12px;padding:7px 0}
 .viewer .guide footer .next{background:rgba(255,255,255,.22);border-color:#ffffff80;font-weight:600}
+.guide footer .nav{display:flex;gap:6px;align-items:center}
+.viewer .guide footer .prev{width:36px;padding:0;align-self:stretch}
+.viewer.compact .guide footer .prev{width:44px;min-height:44px}
+.viewer.compact .guide footer .next{min-height:44px}
 /* phone: the guide sits above the bottom row, so both rows stay visible */
 .compact .guide{left:max(10px,var(--sal));right:max(10px,var(--sar));width:auto;max-width:none;top:auto;bottom:calc(max(10px,var(--sab)) + var(--dock-h) + 12px);padding:14px 16px}
 .compact .guide h2{font-size:19px;margin:2px 0 6px}
 .compact .guide p{font-size:13px;line-height:1.5}
 .compact.landscape .guide{left:auto;width:min(380px,calc(100% - 24px));top:calc(max(10px,var(--sat)) + 52px);bottom:auto}
+/* a short landscape window: the guide scrolls rather than reach the bottom row */
+.compact.landscape .guide{max-height:calc(100% - max(10px,var(--sat)) - 52px - max(8px,var(--sab)) - var(--dock-h) - 14px);overflow:auto;padding:12px 14px}
+.compact.landscape .guide h2{font-size:17px;margin:0 0 4px}
+.compact.landscape .guide p{font-size:12.5px;line-height:1.45;margin-bottom:6px}
 .guide-highlight{outline:2px solid #fff9!important;outline-offset:5px}
 .page-shade{position:absolute;inset:0;z-index:60;background:#0004;display:flex;align-items:center;justify-content:center;padding:16px}
 .page{position:relative;z-index:61;width:min(520px,100%);max-height:82%;overflow:auto}
@@ -462,30 +470,41 @@ function reel(s,u){
  return `<div class="view-reel glass${u.enter==='reel'?' enter':''}" role="group" aria-label="All views">${s.views.map((name,i)=>`<button class="card" data-act="view" data-arg="${i}" data-fid="view-${i}" aria-pressed="${S.atView&&S.view===i}" aria-label="Go to view: ${esc(name)}"><span class="pic">${art(s.i,i)}</span><span class="scrim"><span class="name">${esc(name)}</span></span></button>`).join('')}</div>`;
 }
 const HINTS={
- jumps:(t)=>[['visibility','Look around',t?'Drag':'Drag','Drag the scene to look.'],['photo','Change your view','','Use the arrows beside the view’s name, or open Views to see them all.'],['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
- explore:(t)=>[['visibility','Look around',t?'Drag':'Drag','Drag the scene to look.'],...(t?[]:[['center_focus_strong','Mouse look','Esc','Mouse look lets the mouse turn your view. Esc frees the cursor.']]),['directions_walk','Walk',t?'Movement pad':'W A S D',(t?'Tap':'Click')+' the ground to walk there.'],['swap_vert','Jump and crouch',t?'':'Space · Shift',t?'Use the two buttons on the right.':'Space or E jumps. Hold Shift or Q to crouch.'],['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
- fly:(t)=>[['visibility','Look around',t?'Drag':'Drag','Drag the scene to look.'],...(t?[]:[['center_focus_strong','Mouse look','Esc','Mouse look lets the mouse turn your view. Esc frees the cursor.']]),['drone','Fly',t?'Movement pad':'W A S D','Let go to stop.'],['swap_vert','Up and down',t?'':'Space · Shift',t?'Use the two buttons on the right.':'Space or E rises. Shift or Q descends.'],['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
+ jumps:(t)=>[['visibility','Look around','Drag','Drag the scene to look.'],['photo','Change your view','','Use the arrows beside the view’s name, or open Views to see them all.'],['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
+ explore:(t)=>[['visibility','Look around','Drag','Drag the scene to look.'],...(t?[]:[['center_focus_strong','Mouse look','Esc','Mouse look lets the mouse turn your view. Esc frees the cursor.']]),['directions_walk','Walk',t?'Movement pad':'W A S D / ↑ ← ↓ →',(t?'Tap':'Click')+' the ground to walk there.'],['swap_vert','Jump and crouch',t?'':'Space · Shift',t?'Use the two buttons on the right.':'Space or E jumps. Hold Shift or Q to crouch.'],...(t?[]:[['open_with','Pan','Right drag','Slide the view sideways or up and down.']]),['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
+ fly:(t)=>[['visibility','Look around','Drag','Drag the scene to look.'],...(t?[]:[['center_focus_strong','Mouse look','Esc','Mouse look lets the mouse turn your view. Esc frees the cursor.']]),['drone','Fly',t?'Movement pad':'W A S D / ↑ ← ↓ →','Let go to stop.'],['swap_vert','Up and down',t?'':'Space · Shift',t?'Use the two buttons on the right.':'Space or E rises. Shift or Q descends.'],...(t?[]:[['open_with','Pan','Right drag','Slide the view sideways or up and down.']]),['chat_info','Open a story','',(t?'Tap':'Click')+' a bubble.']],
 };
 function hints(touch){return `<ul class="hints">${HINTS[S.mode](touch).map(([ic,t,k,d])=>`<li>${icon(ic,20)}<strong>${t}${k?` <kbd>${k}</kbd>`:''}</strong><span>${d}</span></li>`).join('')}</ul>`;}
-const GUIDE=[
- {t:'Make yourself at home',b:'There is no rush. Look around, open the floating stories, or choose another scene whenever you like.',g:'modes'},
- {t:'Choose how to move',b:'The buttons at the bottom switch between Viewpoints, Walk and Free fly. A scene shows only the ways it offers.',g:'modes'},
- {t:'Find your next stop',b:'The scene’s name at the top left opens every scene in the tour, each with a picture. Views lists the best spots in this scene.',g:'scenes'},
-];
-function guide(f,u){const g=GUIDE[u.guide];return `<aside class="floating glass guide" role="region" aria-label="Tour guide"><header><small>${icon('help',16)} A little help · ${u.guide+1} of ${GUIDE.length}</small><button data-act="close" aria-label="Skip guide">${icon('close',16)}</button></header><h2>${g.t}</h2><p>${g.b}</p><div class="prog">${GUIDE.map((_,i)=>`<span class="${i<=u.guide?'on':''}"></span>`).join('')}</div><footer><button class="skip" data-act="close">Skip guide</button><button class="next" data-act="guide-next">${u.guide===GUIDE.length-1?'Ready to explore':'Next'}${icon(u.guide===GUIDE.length-1?'check_circle':'chevron_right',18)}</button></footer></aside>`;}
+/* The guide keeps its seven steps (shared/onboarding.mjs, guideSteps). Only the sentences that name a control
+   that moved are new; the others are today's text. */
+const MOVE={jumps:['Choose a view','Use the arrows beside the view’s name below, or open Views to pick one, and glide there. Drag the scene to look around. Some views let you orbit a point or slide along a surface.'],fly:['Fly at your own pace','Use W A S D or the arrow keys to move. Space or E rises; Shift or Q descends. Right-drag pans. Release the keys to stop.'],explore:['Choose where to walk','Click the ground to walk there, or move with W A S D / arrow keys. Space or E jumps; Shift or Q crouches. Move the mouse to take over looking along a walking path.']};
+function guideSteps(mode,t){
+ const [mt,mb]=MOVE[mode];
+ return [
+  {t:'Make yourself at home',b:'There is no rush. Explore from saved views, open the floating stories, or choose another scene whenever you like.',g:'modes'},
+  {t:t?'A touch is all it takes':'Looking around',b:t?'Drag an empty part of the scene to look around. Tap a bubble to open its story. Your finger stays in control.':mode==='jumps'?'Drag the scene as if holding a photograph to explore this view. In Walk or Free fly, Mouse look also lets the mouse turn your view continuously. Escape frees the cursor again.':'With the cursor free, drag the scene as if holding a photograph. Right-drag pans. For continuous mouse look, choose Mouse look at the bottom left. Press Escape at any time to free the cursor again.',g:'mouse'},
+  {t:mt,b:t&&mode==='jumps'?'Drag the scene to explore this view. Use the view arrows, or tap Views to see them all. Some views let you orbit a point or slide along a surface.':t?(mode==='fly'?'Use the left pad to move and the up/down buttons to change height. Drag the scene to look. Lift your finger to stop.':'Tap the ground to walk there. The left pad also moves you; use Jump and Crouch on the right. Drag the scene to take over looking.'):mb,g:'modes'},
+  {t:'Discover the stories',b:t?'Tap a floating bubble to open text, photographs or links. Swipe inside the story to scroll. Close it to return to the same place.':'Select a floating bubble to open text, photographs or links. Scroll inside the story to see everything. Close it to return to the same place.',g:'scene'},
+  {t:'Find your next stop',b:t?'Tap the scene’s name at the top to see every scene, each with a picture. Views, at the bottom, lists this scene’s saved views. Home is under More.':'The scene’s name at the top left opens every scene in the tour, each with a picture. Views, at the bottom, lists this scene’s saved views. Home returns to the searchable overview.',g:'scenes'},
+  {t:'Explore in a headset',b:'Choose Enter VR in a compatible headset browser. (The rest of this step is unchanged.)',g:'settings'},
+  {t:'Make the tour comfortable',b:t?'Open More for Settings, display quality, audio, touch controls and Enter VR. Help there reopens this guide.':'Settings includes movement speed, display quality, audio and touch controls. Enter VR opens the same tour in a compatible headset. You can reopen this guide from Help (?) at the bottom left at any time.',g:'settings'},
+ ];
+}
+let GUIDE=guideSteps('jumps',false);
+function guide(f,u){GUIDE=guideSteps(S.mode,!!f.compact);const g=GUIDE[u.guide];return `<aside class="floating glass guide" role="region" aria-label="Tour guide"><header><small>${icon('help',16)} A little help · ${u.guide+1} of ${GUIDE.length}</small><button data-act="close" aria-label="Skip guide">${icon('close',16)}</button></header><h2>${g.t}</h2><p>${g.b}</p><div class="prog">${GUIDE.map((_,i)=>`<span class="${i<=u.guide?'on':''}"></span>`).join('')}</div><footer><button class="skip" data-act="close">Skip guide</button><span class="nav">${u.guide>0?`<button class="prev" data-act="guide-prev" aria-label="Previous guide step">${icon('chevron_left',18)}</button>`:''}<button class="next" data-act="guide-next">${u.guide===GUIDE.length-1?'Ready to explore':'Next'}${icon(u.guide===GUIDE.length-1?'check_circle':'chevron_right',18)}</button></span></footer></aside>`;}
 
 function viewer(f){
  const u=UI[f.key],s=cur(),ap=APPEARANCE[S.appearance],list=scenes(),compact=!!f.compact,touch=compact;
  f_icon=compact?22:20;
  const target=S.loading!=null?list[S.loading]:s,one=list.length<2;
  const bars=!(compact&&u.open==='page');
- const guideTarget=u.open==='guide'?GUIDE[u.guide].g:'';
+ const guideTarget=u.open==='guide'?guideSteps(S.mode,compact)[u.guide].g:'';
  const hi=name=>guideTarget===name?' guide-highlight':'';
  const who=`${ap.logo?LOGO:icon('image_arrow_up',compact?20:22)}<span class="who"><small>${esc(ap.name?BRAND:TOUR)}</small><strong>${esc(target.name)}</strong></span>`;
  const sceneButton=one?`<div class="scene-button" data-guide="scenes">${who}</div>`
   :`<button class="scene-button${hi('scenes')}" data-act="scenes" data-fid="scenes" data-guide="scenes" aria-haspopup="dialog" aria-expanded="${u.open==='scenes'}" aria-label="Scenes. You are in ${esc(target.name)}, ${target.i+1} of ${list.length}">${who}${icon('expand_more',18).replace('class="i"','class="i chev"')}</button>`;
- const tools=compact?`<button class="more-button" data-act="more" data-fid="more" aria-label="More" aria-haspopup="dialog" aria-expanded="${u.open==='more'}">${icon('more_horiz',22)}</button>`
-  :`<nav class="tour-tools glass" aria-label="Tour tools"><button data-act="home" aria-label="Home" title="Home">${icon('home')}</button><button data-act="settings" data-fid="settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-expanded="${u.open==='settings'}">${icon('settings')}</button>${S.vr?`<button class="label" data-act="vr">${icon('head_mounted_device')}Enter VR</button>`:''}</nav>`;
+ const tools=compact?`<button class="more-button${hi('settings')}" data-guide="settings" data-act="more" data-fid="more" aria-label="More" aria-haspopup="dialog" aria-expanded="${u.open==='more'}">${icon('more_horiz',22)}</button>`
+  :`<nav class="tour-tools glass${hi('settings')}" aria-label="Tour tools" data-guide="settings"><button data-act="home" aria-label="Home" title="Home">${icon('home')}</button><button data-act="settings" data-fid="settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-expanded="${u.open==='settings'}">${icon('settings')}</button>${S.vr?`<button class="label" data-act="vr">${icon('head_mounted_device')}Enter VR</button>`:''}</nav>`;
  let status='';
  if(S.loading==null){
   if(S.error)status=`<div class="status glass error" role="alert">${icon('error')}<span>Couldn’t open ${esc(s.name)}.</span><button data-act="retry">${icon('refresh',16)}Try again</button></div>`;
@@ -494,7 +513,7 @@ function viewer(f){
  }
  const showDock=S.loading==null&&!S.error;
  const hasStory=showDock&&S.atView&&S.view===1&&s.views.length>1;
- const caption=showDock&&S.atView&&s.views.length&&(compact||S.view===1)&&!(u.reel&&compact&&f.landscape)
+ const caption=showDock&&S.atView&&s.views.length&&(compact||S.view===1)&&!(u.reel&&compact&&f.landscape)&&!(compact&&u.open==='guide')
   ?`<div class="view-caption glass">${compact?`<strong>${esc(s.views[S.view])}</strong>`:''}${S.view===1?(compact?' · ':'')+'A short line about this view, written by the author.':''}</div>`:'';
  const pads=compact&&showDock&&S.mode!=='jumps'&&!u.reel&&!u.open;
  const padHtml=pads?`<div class="touch-pad" data-pad aria-label="Touch movement pad"></div><div class="touch-actions">${S.mode==='explore'
@@ -505,7 +524,7 @@ function viewer(f){
  const more=u.open==='more'?`<div class="shade${u.enter==='more'?' enter':''}" data-act="close"></div><section class="more-sheet glass${u.enter==='more'?' enter':''}" role="dialog" aria-modal="true" aria-label="More"><header><div><small>${esc(ap.name?BRAND:'')}</small><strong>${esc(TOUR)}</strong></div><button data-act="close" data-fid="close-more" aria-label="Close">${icon('close',20)}</button></header><div class="more-list"><button data-act="home">${icon('home',22)}Home</button><button data-act="guide">${icon('help',22)}Help</button><button data-act="settings">${icon('settings',22)}Settings</button>${S.vr?`<button data-act="vr">${icon('head_mounted_device',22)}Enter VR</button>`:''}</div><footer>© ${esc(BRAND)} · made with the Studio</footer></section>`:'';
  const settings=u.open==='settings'?`${compact?'<div class="shade" data-act="close"></div>':''}<section class="floating glass settings" role="dialog" aria-label="Viewing settings"><header><h2>${icon('settings',18)} Viewing settings</h2><button data-act="close" aria-label="Close settings">${icon('close',16)}</button></header>
    <div class="gone">The Viewpoints / Walk / Free fly buttons that used to be repeated here are gone: they are always on screen now.</div>
-   <div class="row"><span>Movement speed</span><span>1×</span></div><div class="row"><span>Touch controls</span><span>Automatic</span></div><div class="row"><span>Display</span><span>unchanged</span></div><div class="row"><span>Audio</span><span>unchanged</span></div><div class="row"><span>Controls help</span><span>unchanged</span></div></section>`:'';
+   <div class="row"><span>Movement speed</span><span>1×</span></div><div class="row"><span>Mobile controls</span><span>Automatic</span></div><div class="row"><span>Display</span><span>unchanged</span></div><div class="row"><span>Audio</span><span>unchanged</span></div><div class="row"><span>Controls help</span><span>unchanged</span></div></section>`:'';
  const page=u.open==='page'?`<div class="page-shade" data-act="close"><section class="floating glass page" role="dialog" aria-label="Story" style="position:relative"><header><h2>The harbour bell</h2><button data-act="close" aria-label="Close content">${icon('close',16)}</button></header><div class="ph">${art(s.i,5)}</div><p>A bubble’s page, as it opens today. Nothing about it changes. On a phone the top and bottom rows are hidden while it is open; on desktop they stay behind the shade.</p></section></div>`:'';
  const loading=S.loading!=null?`<section class="loading" aria-label="Loading ${esc(target.name)}" aria-busy="true"><div class="cover">${target.preview?art(target.i,0):''}</div><div class="lcard glass"><div class="eyebrow">NEXT DESTINATION</div><h2>${esc(target.name)}</h2><p>Loading the scene…</p><div class="ltrack"><span></span></div></div></section>`:'';
  const cls=['viewer',compact?'compact':'',f.landscape?'landscape':'',u.captured?'captured':'',u.moving?'moving':'',S.calm?'calm':'',S.opaque?'opaque':''].join(' ');
@@ -592,6 +611,7 @@ stage.addEventListener('click',e=>{
   case 'view':goView(+arg,key,'view-'+arg);break;
   case 'help':u.help=!u.help;u.enter='help';render([key,'help']);break;
   case 'guide':closeAll(u);u.open='guide';u.guide=0;render();break;
+  case 'guide-prev':if(u.guide>0)u.guide--;render();break;
   case 'guide-next':if(u.guide>=GUIDE.length-1){u.open='';}else u.guide++;render();break;
   case 'more':closeAll(u);u.open='more';u.enter='more';render([key,'close-more']);break;
   case 'settings':closeAll(u);u.open='settings';render();break;
@@ -634,7 +654,7 @@ function applyState(name){
   case 'loading':S.loading=(S.scene+1)%S.count;break;
   case 'error':S.error=true;break;
   case 'help':each(deskKeys,u=>u.help=true);each(compactKeys,u=>u.open='more');break;
-  case 'guide':each(Object.keys(UI),u=>{u.open='guide';u.guide=2;});break;
+  case 'guide':each(Object.keys(UI),u=>{u.open='guide';u.guide=4;});break;
   case 'settings':each(Object.keys(UI),u=>u.open='settings');break;
   case 'page':each(Object.keys(UI),u=>u.open='page');break;
   case 'moving':want(s.modes.includes('explore')?'explore':'fly');S.collision[S.scene]=true;each(deskKeys,u=>u.captured=S.mode!=='jumps');each(compactKeys,u=>u.moving=S.mode!=='jumps');break;

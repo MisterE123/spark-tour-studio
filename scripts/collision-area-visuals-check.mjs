@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {_electron as electron} from '@playwright/test';
 import {blankProject,newScene} from '../shared/project.mjs';
+import {Euler,Quaternion,Vector3} from 'three';
 import {floorOutline} from '../shared/collision-outline.mjs';
 import {courtyardGaussians,writeSogScene} from '../tests/voxel-fixtures.mjs';
 
@@ -20,7 +21,8 @@ const tilted=box('tilted',[0,3,-2],[37,8,25],'add',[.42,.3,.24]);
 const hole=box('hole',[3,2,2],[5,6,4],'remove');
 const hidden=box('overlap',[-5,3,3],[3,8,3]);
 const outer=box('outer',[-20,3,3],[8,8,8]);
-const shapes=[tilted,hole,hidden,outer];
+const sphere={id:'ball',type:'ball',operation:'add',position:[-4,0,2],rotation:[0,0,0],size:[5,5,5]};
+const shapes=[tilted,hole,hidden,outer,sphere];
 const project=blankProject(),scene=newScene('scene','Collision area, 37 m','scene/lod-meta.json');
 project.scenes=[scene];project.startScene=scene.id;scene.transform=transform;
 scene.viewpoints[0].position=[0,1.7,4];scene.walkStart=scene.viewpoints[0].id;
@@ -37,6 +39,7 @@ const app=await electron.launch({
 });
 try{
  const page=await app.firstWindow(),errors=[];
+ page.setDefaultTimeout(20000);
  page.on('pageerror',error=>errors.push(error.message));
  page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
  await page.waitForSelector('.studio');await page.goto(page.url()+'?diagnostics=1&radixBackend='+backend);
@@ -121,6 +124,108 @@ try{
  });
  assert.ok(conditions.hidden&&!conditions.collisionNames.includes('frame')&&!conditions.collisionNames.includes('fence'));
  assert.ok(conditions.collisionNames.includes('selectedFrame'));
+
+ if(process.env.SPARK_AREA_INTERACTION==='1'){
+  const selectedShape=()=>page.evaluate(()=>structuredClone(window.tourRuntime.getSelectedCollisionVolume()));
+  const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  const clickAt=async ([x,y])=>{await page.mouse.move(x,y);await page.mouse.click(x,y);await settle();};
+  const resize=async({axis=0,sign=1,ball=false,delta=1.2}={})=>{
+   const data=await page.evaluate(({axis,sign,ball,delta})=>{
+    const r=window.tourRuntime,l=r.collisionSelection;
+    r.scene.updateMatrixWorld(true);l.syncHandles();
+    const h=l.wallHandles().find(o=>{const f=o.userData.collisionFace;return f.axis===axis&&f.sign===sign&&f.ball===ball&&o.visible;});
+    if(!h)throw Error('No visible handle '+JSON.stringify({axis,sign,ball}));
+    const start=h.getWorldPosition(r.rig.position.clone()),a=r.rig.position.clone().set(0,0,0).setComponent(axis,1).applyQuaternion(h.getWorldQuaternion(r.rig.quaternion.clone()));
+    const rect=r.renderer.domElement.getBoundingClientRect(),screen=p=>{p.project(r.camera);return [rect.left+(p.x+1)*rect.width/2,rect.top+(1-p.y)*rect.height/2];};
+    const from=screen(start.clone()),to=screen(start.addScaledVector(a,delta));
+    return {from,to,onCanvas:document.elementFromPoint(...from)===r.renderer.domElement};
+   },{axis,sign,ball,delta});
+   assert.ok(data.onCanvas,'handle is on the uncovered canvas: '+JSON.stringify(data));
+   await page.mouse.move(...data.from);
+   await page.mouse.down();
+   assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.dragging),true,'pressing the disc starts a real resize drag');
+   await page.mouse.move(...data.to,{steps:10});await page.mouse.up();await settle();
+  };
+  console.log('Checking direct tilted-wall drag and history');
+  // Use the actual editor callback so project history is exercised by Undo.
+  await page.locator('.collision-volume > button').filter({hasText:'1. Add box'}).click();
+  await page.getByRole('button',{name:'Rotate',exact:true}).click();
+  const xWall=new Vector3(tilted.size[0]/2,0,0).applyEuler(new Euler(...tilted.rotation,'YXZ')).add(new Vector3(...tilted.position));
+  await place(xWall.clone().add(new Vector3(14,8,10)).toArray(),xWall.toArray());
+  const before=await selectedShape();
+  await resize();
+  const changed=await selectedShape();
+  assert.ok(changed.size[0]>before.size[0]+.2,'X wall moved out');
+  assert.ok(distance(changed.rotation,before.rotation)<1e-6,'tilted box keeps its rotation when resizing');
+  const fixed=v=>new Quaternion().setFromEuler(new Euler(...v.rotation,'YXZ'));
+  const wall=v=>new Vector3(-v.size[0]/2,0,0).applyQuaternion(fixed(v)).add(new Vector3(...v.position)).toArray();
+  assert.ok(distance(wall(before),wall(changed))<1e-6,'opposite tilted wall stayed fixed');
+  assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.getMode()),'rotate','resize restores Rotate');
+  await menu('Edit','Undo');await settle();assert.deepEqual((await selectedShape()).size,before.size,'one undo reverses the whole drag');
+
+  console.log('Checking nested outline picking');
+  // Click the visible inner hole without touching the selected box gizmo or a disc.
+  await place([13,13,17],[2,0,0]);
+  const rim=await page.evaluate(()=>{
+   const r=window.tourRuntime,points=r.collisionSelection.area.outlines.get('hole'),rect=r.renderer.domElement.getBoundingClientRect();
+   const p=points[0].clone().lerp(points[1],.5).project(r.camera);
+   return [rect.left+(p.x+1)*rect.width/2,rect.top+(1-p.y)*rect.height/2];
+  });
+  await clickAt(rim);assert.equal((await selectedShape()).id,'hole');
+
+
+  await page.locator('.collision-volume > button').filter({hasText:'1. Add box'}).click();
+  await page.getByRole('button',{name:'Rotate',exact:true}).click();
+  await place([25,14,22],[0,3,-2]);
+  for(const axis of ['X','Y','Z']){
+   console.log('Checking Rotate '+axis);
+   const candidates=await page.evaluate(axis=>{
+    const r=window.tourRuntime;r.scene.updateMatrixWorld(true);
+    const group=r.gizmo.getHelper().children.find(c=>c.gizmo).gizmo.rotate;group.updateMatrixWorld(true);
+    const ring=group.children.find(o=>o.isMesh&&o.name===axis&&o.visible&&o.geometry.attributes.position.count>30);
+    if(!ring)throw Error('No ring '+axis);
+    const centre=r.selected.getWorldPosition(r.rig.position.clone()),unit=r.rig.position.clone().set(axis==='X'?1:0,axis==='Y'?1:0,axis==='Z'?1:0).applyQuaternion(r.selected.getWorldQuaternion(r.rig.quaternion.clone()));
+    const rect=r.renderer.domElement.getBoundingClientRect(),position=ring.geometry.attributes.position;
+    const screen=p=>{p.project(r.camera);return [rect.left+(p.x+1)*rect.width/2,rect.top+(1-p.y)*rect.height/2];};
+    const n=Math.min(100,position.count);
+    return Array.from({length:n},(_,i)=>{
+     const p=r.rig.position.clone().fromBufferAttribute(position,Math.floor(i*position.count/n)).applyMatrix4(ring.matrixWorld);
+     const from=screen(p.clone()),to=screen(p.sub(centre).applyAxisAngle(unit,.35).add(centre));
+     const q=r.collisionPointer({clientX:from[0],clientY:from[1]});
+     return {from,to,valid:document.elementFromPoint(...from)===r.renderer.domElement&&!r.collisionSelection.pickHandle(r.camera,q.pointer,q.width,q.height)};
+    }).filter(c=>c.valid&&Math.hypot(c.to[0]-c.from[0],c.to[1]-c.from[1])>=6);
+   },axis);
+   let point;
+   for(const candidate of candidates){
+    await page.mouse.move(...candidate.from);
+    if(await page.evaluate(()=>window.tourRuntime.gizmo.axis)===axis){point=candidate;break;}
+   }
+   assert.ok(point,'Rotate ring is reachable: '+axis);
+   const before=await selectedShape();
+   await page.mouse.down();assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.dragging),true);
+   await page.mouse.move(...point.to,{steps:12});await page.mouse.up();await settle();
+   const after=await selectedShape();
+   assert.ok(distance(after.rotation,before.rotation)>.015,'Rotate '+axis+' changes rotation');
+   assert.ok(distance(after.position,before.position)<1e-6&&distance(after.size,before.size)<1e-6);
+  }
+  await place([220,150,240],[0,3,-2]);
+  assert.equal(await page.evaluate(()=>window.tourRuntime.collisionSelection.wallHandles().filter(h=>h.visible).length),0,'small projected shape hides resize discs');
+  assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.getMode()),'rotate');
+
+  console.log('Checking radial resize');
+  await page.locator('.collision-volume > button').filter({hasText:'5. Add ball'}).click();
+  await place([2,3,13],[-4,1,2]);
+  assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.getMode()),'translate');
+  const small=await selectedShape();await resize({ball:true});const larger=await selectedShape();
+  assert.ok(larger.size[0]>small.size[0]+.2,'ball resize increases radius');
+  assert.ok(distance(larger.position,small.position)<1e-6&&distance(larger.rotation,small.rotation)<1e-6);
+  await menu('Edit','Undo');await settle();assert.deepEqual((await selectedShape()).size,small.size);
+  await page.getByRole('button',{name:'Place box',exact:true}).click();
+  await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>!!window.tourRuntime.collisionPick),false);
+  await page.locator('canvas').first().screenshot({path:path.join(root,'interaction.png')});
+
+ }
+
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({backend,draws,metrics,screenshots:root},null,2));
 }finally{

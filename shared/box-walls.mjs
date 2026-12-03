@@ -7,3 +7,12 @@ export function resizeBoxWall(volume,axis,sign,point){
  const moving=opposite+sign*size[axis],shift=new Vector3();shift.setComponent(axis,(moving+opposite)/2);
  return {...volume,size,position:shift.applyQuaternion(q).add(new Vector3(...volume.position)).toArray()};
 }
+
+/** Project on the original radius line so dragging past the centre clamps.
+ * @param {number[]} [direction]
+ */
+export function resizeBall(volume,point,direction=undefined){
+ const delta=new Vector3(...point).sub(new Vector3(...volume.position));
+ const radius=Math.max(.005,direction?delta.dot(new Vector3(...direction).normalize()):delta.length());
+ return {...volume,size:[radius,radius,radius]};
+}

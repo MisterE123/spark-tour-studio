@@ -557,7 +557,7 @@ off by the card's edge in one eye only.
 
 - **Total disparity is at most one thirtieth of the picture's width**
   (3.3 %), the stereographers' rule of thumb. On a grid card (13.7° wide)
-  that is 0.46°; on the loading card 0.5°; on the one-scene card 0.85°. All
+  that is 0.46°; on the loading card the same; on the one-scene card 0.85°. All
   are under the 1° that is comfortable to look at for long, and far under
   the 2.3° at which eyes 63 mm apart would have to turn outwards for a
   picture at 1.6 m.
@@ -667,7 +667,7 @@ stay in front**.
 | | Value |
 | --- | --- |
 | Distance | 1.5 m |
-| Size | 0.96 × 0.40 m (35° × 15°) |
+| Size | 1.04 × 0.48 m (38° × 18°) |
 | Centre | 10° below eye level |
 | Kept in | the headset's floor space (the reference space), as a heading, a standing point and a height; converted to world coordinates every frame through the rig |
 | Follows a head turn | when the visitor looks more than 30° to the side of the card's middle for 0.3 s, the card swings round to in front of them: an ease with a 0.12 s time constant, never faster than 120° a second, about 0.4 s in all |
@@ -698,12 +698,12 @@ still while read and never lost.
 
 | Part | Size | Content |
 | --- | --- | --- |
-| Preview | 0.40 × 0.225 m (15°) | the scene's stereo preview, else its thumbnail, else the tour's cover, else the placeholder |
+| Preview | 0.36 × 0.20 m (14°) | the scene's stereo preview, else its thumbnail, else the tour's cover, else the placeholder |
 | Eyebrow | 20 mrad | "NEXT DESTINATION" (the 2D loading screen's) |
 | Name | 34 mrad, up to two lines | the scene's name |
 | Phase | 22 mrad, one line | `loading.phase`, as the 2D screen shows it |
-| **Progress slot** | bar 0.36 × 0.014 m, percentage at 22 mrad to its right | **#24 fills this.** Until then the bar shows `completed / total` as today and the percentage is absent. The card reads a fraction and an optional text; it does not work them out |
-| Slow line | 20 mrad, under the bar | after 10 s: "Still loading. This can take a while on a slow connection." **#26 replaces this line** with its own wording while it retries |
+| **Progress slot** | bar 0.44 × 0.014 m, percentage at 22 mrad to its right | **#24 fills this.** Until then the bar shows `completed / total` as today and the percentage is absent. The card reads a fraction and an optional text; it does not work them out |
+| Slow line | 20 mrad, under the preview | after 10 s: "Still loading. This can take a while on a slow connection." **#26 replaces this line** with its own wording while it retries |
 | Cancel | 0.22 × 0.10 m | stops the load and goes to the home |
 
 The card is built once per load and updated in place: a progress message

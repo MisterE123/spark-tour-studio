@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VR home · mockup</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#d9dde0;color:#1c262c;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit}
+
+/* ---------- mockup controls: not part of the design ---------- */
+#mockbar{position:sticky;top:0;z-index:50;background:#fbf7e6;border-bottom:2px dashed #b9a24a;padding:8px 14px 9px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+#mockbar .tag{font-size:10px;letter-spacing:1.4px;font-weight:700;color:#7a6717;border:1px solid #b9a24a;border-radius:4px;padding:2px 6px;white-space:nowrap}
+#mockbar .group{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+#mockbar .group>span{font-size:11px;color:#5d5433;margin-right:2px}
+#mockbar button{background:#fff;border:1px solid #c9bd86;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer}
+#mockbar button[aria-pressed=true]{background:#3a3a2a;border-color:#3a3a2a;color:#fff}
+#mockbar .states button{padding:5px 11px;font-weight:600}
+#mockbar .opts{display:contents}
+#mockbar .group[hidden]{display:none}
+
+#wrap{max-width:1240px;margin:14px auto 0;padding:0 14px}
+#frame{position:relative;border-radius:10px;overflow:hidden;box-shadow:0 6px 30px #0004;background:#0b151d}
+#stage{position:relative;width:100%;aspect-ratio:5/3;overflow:hidden;cursor:grab;user-select:none;touch-action:none;background:#0b151d}
+#stage.dragging{cursor:grabbing}
+#env{position:absolute;inset:0;width:100%;height:100%;display:block}
+#space{position:absolute;inset:0;overflow:hidden;perspective-origin:50% 50%}
+#rays{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#fade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .22s}
+#fade.on{opacity:.95}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#fbf7e6;color:#4c4212;border:1px dashed #b9a24a;border-radius:6px;padding:5px 10px;font-size:12px;max-width:80%;text-align:center;pointer-events:none}
+#toast:empty{display:none}
+
+/* ---------- the design: panels in the headset ---------- */
+.p3{position:absolute;left:50%;top:50%;transform-origin:0 0;transform-style:preserve-3d;backface-visibility:hidden;color:#f5f5f5;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.2}
+.glass{border-radius:15px;background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.012)),rgba(8,12,15,.83);border:1px solid rgba(255,255,255,.36)}
+.p3 button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;border-radius:7px;border:1px solid rgba(255,255,255,.21);background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.045));color:#f5f5f5;font-weight:650;transition:transform .12s,border-color .12s,background .12s}
+.p3 button:hover,.p3 button.hover{border-color:#aee1fb;background:linear-gradient(rgba(126,196,234,.26),rgba(126,196,234,.13))}
+.p3 button:active{filter:brightness(.85)}
+.p3 button.primary{background:linear-gradient(rgba(126,196,234,.30),rgba(126,196,234,.16));border-color:rgba(153,218,250,.7);color:#e9f7ff}
+.p3 svg.ic{width:1.15em;height:1.15em;fill:currentColor;flex:none}
+.muted{color:#ccced1}
+
+/* home panel: 1.36 x 1.22 m at 500 px per metre */
+#home{width:680px;padding:30px}
+#home .brand{font-size:16px;letter-spacing:.6px;color:#ccced1;display:flex;align-items:center;gap:8px;height:22px;text-transform:uppercase}
+#home .brand i{width:26px;height:20px;border-radius:4px;background:linear-gradient(135deg,#aee1fb,#5a8fae);display:inline-block}
+#home .head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+#home h1{font-size:35px;font-weight:700;margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.3px}
+#home .desc{font-size:17.6px;line-height:21px;color:#d6d9dc;margin:5px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:400px}
+#home .enter{width:190px;height:55px;font-size:20.8px;flex:none;margin-top:6px}
+#home .row{display:flex;justify-content:space-between;font-size:17.6px;color:#d3d7dc;margin:15px 0 10px;height:22px}
+#home .grid{display:grid;grid-template-columns:repeat(3,192.5px);gap:20px 21.25px;justify-content:center;transform-style:preserve-3d}
+#home .grid.few{display:flex;flex-wrap:wrap}
+.card{all:unset}
+.p3 button.card{width:192.5px;height:145px;display:block;position:relative;border-radius:8px;padding:0;overflow:hidden;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.24)}
+.p3 button.card:hover,.p3 button.card.hover{transform:translateZ(15px) scale(1.05);border-color:#aee1fb;background:rgba(126,196,234,.16);z-index:3}
+.card .img{display:block;width:100%;height:108.3px;position:relative;overflow:hidden;background:linear-gradient(135deg,#354855,#222d34)}
+.card .img>svg{display:block;width:100%;height:100%}
+.card .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ccced1}
+.card .ph b{position:absolute;right:10px;bottom:-6px;font-size:70px;font-weight:800;opacity:.16}
+.card .ph svg{width:36px;height:36px;fill:#ccced1}
+.card .name{display:block;height:36.7px;line-height:35px;padding:0 9px;font-size:19.2px;font-weight:600;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.long:hover .name,.card.long.hover .name{white-space:normal;line-height:17px;font-size:16px;padding-top:1px}
+.card .tagc{position:absolute;left:6px;top:6px;font-size:13.5px;font-weight:650;padding:3px 7px;border-radius:5px;background:rgba(0,0,0,.62);border:1px solid rgba(255,255,255,.3)}
+.card.was{border-color:#aee1fb!important;box-shadow:0 0 0 1px #aee1fb}
+.card.was .tagc{color:#aee1fb;border-color:#aee1fb}
+#home .hero{display:flex;justify-content:center;margin-top:16px}
+.p3 button.card.big{width:360px;height:240px}
+.card.big .img{height:202.5px}
+#home .foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px;height:50px}
+#home .pager{display:flex;align-items:center;gap:8px;font-size:17.6px;color:#d3d7dc}
+#home .pager button{width:55px;height:50px;font-size:26px}
+#home .pager button[disabled]{opacity:.35;pointer-events:none}
+#home .tools{display:flex;gap:8px;margin-left:auto}
+#home .tools button{width:130px;height:50px;font-size:19.2px}
+#home .credit{font-size:16px;color:#aab1b6;margin-top:9px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* the wrist menu panel in its far placement, reused for Settings and Help: 1.09 x 1.14 m */
+#menu{width:543px;height:568px;padding:20px}
+#menu .mt{display:flex;align-items:center;gap:12px;height:44px}
+#menu .mt button{width:40px;height:40px;font-size:22px}
+#menu .mt h2{font-size:25.5px;margin:0;flex:1}
+#menu .tabs{display:flex;margin:14px 0 12px;border-bottom:1px solid rgba(255,255,255,.18)}
+#menu .tabs button{flex:1;height:38px;border:0;background:none;border-radius:0;font-size:17.3px;font-weight:600}
+#menu .tabs button[aria-pressed=true]{color:#aee1fb;box-shadow:inset 0 -2px 0 #aee1fb}
+#menu .rows{display:flex;flex-direction:column;gap:6px}
+#menu .r{display:flex;align-items:center;gap:12px;min-height:66px;padding:8px 14px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.17);font-size:20.3px;font-weight:600}
+#menu .r small{display:block;font-size:15.8px;font-weight:500;color:#ccced1;margin-top:3px}
+#menu .r .ch{margin-left:auto;color:#ccced1}
+#menu .mf{position:absolute;left:20px;right:20px;bottom:16px;display:flex;gap:8px}
+#menu .mf button{flex:1;height:44px;font-size:17.3px}
+#menu .msg{font-size:18.8px;line-height:24px;padding:16px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.18)}
+
+/* loading and failure cards: 1.04 x 0.48 m at 500 px per metre, 1.5 m away */
+#load,#fail{width:520px;height:240px;padding:22px;display:flex;gap:18px}
+#load .lc{width:180px;flex:none}
+#load .pv{width:180px;height:101.25px;border-radius:7px;overflow:hidden;background:linear-gradient(135deg,#354855,#222d34);margin-top:2px}
+#load .pv svg{width:100%;height:100%;display:block}
+#load .tx{flex:1;min-width:0;position:relative}
+.eyebrow{font-size:15px;letter-spacing:1.6px;color:#ccced1;font-weight:600}
+#load h2{font-size:25.5px;font-weight:700;margin:5px 0 6px;line-height:28px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#load .phase{font-size:16.5px;color:#d6d9dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#load .bar{display:flex;align-items:center;gap:9px;margin-top:9px}
+#load .track{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden}
+#load .track i{display:block;height:100%;background:#fff;width:0}
+#load .pct{font-size:16.5px;min-width:42px;text-align:right;outline:1px dashed rgba(255,214,120,.0)}
+#load .slow{font-size:15px;color:#f0d699;margin-top:10px;line-height:18px}
+#load .cancel{position:absolute;right:0;bottom:0;width:110px;height:50px;font-size:18px}
+#fail{flex-direction:column;gap:6px}
+#fail h2{font-size:25.5px;margin:0;display:flex;align-items:center;gap:10px}
+#fail h2 svg{width:30px;height:30px;fill:#f0d699}
+#fail p{font-size:18px;line-height:23px;margin:4px 0 0 40px;color:#e3e6e8}
+#fail .act{display:flex;gap:10px;justify-content:flex-end;margin-top:auto}
+#fail .act button{width:150px;height:50px;font-size:18px}
+
+/* today's loading panel, for comparison: 1.17 x 1.32 m, left where it was put */
+#today{width:585px;height:660px;padding:45px;display:flex;flex-direction:column;align-items:center;gap:26px}
+#today .pv{width:495px;height:279px;border-radius:9px;overflow:hidden;background:#243039}
+#today .pv svg{width:100%;height:100%;display:block}
+#today .m{width:495px;border-radius:14px;background:rgba(0,0,0,.2);padding:16px 22px;font-size:22px;font-weight:500;line-height:30px}
+#today .t{width:495px;height:14px;background:rgba(255,255,255,.2)}
+#today .t i{display:block;height:100%;background:#fff;width:40%}
+
+/* wrist dock and menu on the left hand: 1000 px per metre */
+#dock{width:203px;height:36px;border-radius:10px;display:flex;align-items:center;padding:0 5px 0 10px;gap:6px;font-size:10.5px;font-weight:650}
+#dock span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dock button{width:27px;height:25px;border-radius:6px}
+#wrist{width:326px;height:341px;padding:12px;border-radius:14px}
+#wrist h2{font-size:15.3px;margin:2px 0 0}
+#wrist .sub{font-size:10px;color:#ccced1}
+#wrist .tabs{display:flex;margin:9px 0 8px;border-bottom:1px solid rgba(255,255,255,.18)}
+#wrist .tabs button{flex:1;height:23px;border:0;background:none;border-radius:0;font-size:10.4px;font-weight:600;gap:3px}
+#wrist .tabs button[aria-pressed=true]{color:#aee1fb;box-shadow:inset 0 -2px 0 #aee1fb}
+#wrist .tabs button.go{color:#fff;background:rgba(126,196,234,.22);border-radius:5px 5px 0 0}
+#wrist .g{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#wrist .g div{height:92px;border-radius:6px;border:1px solid rgba(255,255,255,.24);overflow:hidden;font-size:11.3px;font-weight:600;background:rgba(255,255,255,.08)}
+#wrist .g svg{display:block;width:100%;height:70px}
+#wrist .g span{display:block;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wrist .wf{position:absolute;left:12px;right:12px;bottom:10px;display:flex;justify-content:space-between;font-size:10.4px;color:#ccced1}
+
+/* ---------- the design: the 2D welcome screen ---------- */
+#welcome{position:absolute;inset:0;display:grid;grid-template-columns:.95fr 1.05fr;align-items:center;gap:4%;padding:4.5%;color:#f4f6f7;overflow:hidden;font-size:13px}
+#welcome[hidden]{display:none}
+#welcome .backdrop{position:absolute;inset:0}
+#welcome .backdrop svg{width:100%;height:100%;display:block;filter:saturate(.9) brightness(.8)}
+#welcome .copy,#welcome .dir{position:relative;border-radius:17px;border:1px solid #ffffff55;background:linear-gradient(145deg,#ffffff10,#ffffff00),rgba(0,0,0,.34);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 #ffffff30,0 18px 60px #0003}
+#welcome .copy{padding:30px 34px}
+#welcome .ident{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:14px;color:#e6eaec}
+#welcome .ident i{width:26px;height:20px;border-radius:4px;background:linear-gradient(135deg,#aee1fb,#5a8fae)}
+#welcome h1{font-size:clamp(34px,4.6vw,58px);font-weight:350;letter-spacing:-2px;line-height:1.05;margin:0 0 18px}
+#welcome .lead{font-size:15px;line-height:1.7;color:#dfe4e6;max-width:430px;margin:0}
+#welcome label.field{display:block;margin-top:22px;max-width:340px;font-size:10px;letter-spacing:.6px;color:#d5dadd}
+#welcome select,#welcome input{display:block;width:100%;margin-top:5px;background:#ffffff14;border:1px solid #ffffff55;border-radius:10px;color:#fff;padding:9px 10px;font:inherit;font-size:12px}
+#welcome select option{color:#111}
+#welcome .actions{display:flex;gap:7px;margin-top:16px;flex-wrap:wrap}
+#welcome button{display:inline-flex;align-items:center;gap:7px;border:1px solid #ffffff55;background:#ffffff14;border-radius:10px;padding:12px 20px;cursor:pointer;font-size:12px;color:#fff;text-shadow:0 1px 3px #0009}
+#welcome button.primary{background:rgba(255,255,255,.22);border-color:#ffffff80;font-weight:600}
+#welcome button svg{width:17px;height:17px;fill:currentColor}
+#welcome button.new{outline:2px solid #aee1fb;outline-offset:2px}
+#welcome .xrerr{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;line-height:1.5;background:#5b1f1f99;border:1px solid #ffb4a8aa;border-radius:10px;padding:8px 10px}
+#welcome .xrerr button{padding:6px 10px;white-space:nowrap}
+#welcome .invite{display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:12px;border-top:1px solid #ffffff30;padding-top:12px}
+#welcome .invite p{margin:2px 0 6px;color:#d5dadd}
+#welcome .invite button{padding:6px 10px}
+#welcome .credit{font-size:10px;color:#c9d0d4;margin-top:14px}
+#welcome .dir{padding:18px;display:flex;flex-direction:column;gap:10px;height:78%;min-height:0}
+#welcome .eyebrow{font-size:9px;letter-spacing:1.8px}
+#welcome .dir h2{font-size:22px;font-weight:450;margin:6px 0 0}
+#welcome .filters{display:flex;gap:5px}
+#welcome .filters button{padding:5px 10px;font-size:11px}
+#welcome .filters button[aria-pressed=true]{background:#ffffff25;border-color:#fff8}
+#welcome .results{overflow:auto;flex:1;display:flex;flex-direction:column;gap:4px;min-height:0}
+#welcome .res{display:flex;gap:12px;align-items:center;padding:9px;border-radius:10px;border:1px solid transparent}
+#welcome .res:hover{background:#ffffff13;border-color:#ffffff55}
+#welcome .res svg{width:52px;height:38px;border-radius:6px;flex:none;display:block}
+#welcome .res strong{display:block;font-weight:500;font-size:13px}
+#welcome .res small{font-size:10px;color:#d0d6d9}
+#welcome .count{font-size:10px;color:#d0d6d9}
+
+/* ---------- mockup aid, under the design ---------- */
+#aid{max-width:1240px;margin:10px auto 40px;padding:12px 16px;border:2px dashed #b9a24a;border-radius:10px;background:#fbf7e6;color:#3d3712;display:grid;grid-template-columns:1fr auto;gap:8px 28px}
+#aid h3{margin:0 0 4px;font-size:13px;letter-spacing:.4px}
+#aid ul{margin:0;padding-left:18px}
+#aid li{margin:2px 0}
+#aid .tagline{grid-column:1/-1;font-size:10px;letter-spacing:1.4px;font-weight:700;color:#7a6717}
+#inset{display:none}
+#inset.on{display:block}
+#inset .pair{display:flex;gap:4px;background:#111;padding:4px;border-radius:6px}
+#inset .pair svg{width:240px;height:135px;display:block}
+#inset .lbl{display:flex;justify-content:space-around;font-size:11px;margin-top:2px}
+#inset label{font-size:12px;display:block;margin-top:4px}
+@media (max-width:900px){#aid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="mockbar" role="toolbar" aria-label="Mockup controls">
+  <span class="tag">MOCKUP CONTROLS · NOT PART OF THE DESIGN</span>
+  <div class="group states"><span>State</span>
+    <button data-set="state=welcome">1 Welcome (2D)</button>
+    <button data-set="state=home">2 Home</button>
+    <button data-set="state=loading">3 Loading</button>
+    <button data-set="state=failed">4 Did not load</button>
+    <button data-set="state=scene">5 In a scene</button>
+  </div>
+  <div class="opts">
+    <div class="group" data-for="welcome"><span>VR on this device</span><button data-set="vr=1">Yes</button><button data-set="vr=0">No</button></div>
+    <div class="group" data-for="welcome"><span>VR start</span><button data-set="xrerr=0">Works</button><button data-set="xrerr=1">Fails</button></div>
+    <div class="group" data-for="home"><span>Environment</span><button data-set="env=gradient">Gradient</button><button data-set="env=photo">Photosphere</button><button data-set="env=splat">Small splat</button></div>
+    <div class="group" data-for="home welcome"><span>Scenes</span><button data-set="count=1">1</button><button data-set="count=3">3</button><button data-set="count=6">6</button><button data-set="count=24">24</button><button data-set="count=40">40</button></div>
+    <div class="group" data-for="home loading"><span>Previews</span><button data-set="previews=stereo">Stereo</button><button data-set="previews=mono">Mono</button><button data-set="previews=none">None</button></div>
+    <div class="group" data-for="home loading failed"><span>Height</span><button data-set="height=standing">Standing</button><button data-set="height=seated">Seated</button></div>
+    <div class="group" data-for="home loading failed scene"><span>Input</span><button data-set="input=controllers">Controllers</button><button data-set="input=hands">Hands</button></div>
+    <div class="group" data-for="loading"><span>Loading panel</span><button data-set="mode=proposed">Proposed</button><button data-set="mode=today">Today (the fault)</button></div>
+    <div class="group" data-for="loading"><span>Connection</span><button data-set="slow=0">Normal</button><button data-set="slow=1">Slow</button></div>
+  </div>
+</div>
+
+<div id="wrap">
+  <div id="frame">
+    <div id="stage">
+      <canvas id="env"></canvas>
+      <div id="space"></div>
+      <svg id="rays"></svg>
+      <div id="fade"></div>
+      <div id="toast"></div>
+    </div>
+    <div id="welcome" hidden></div>
+  </div>
+</div>
+
+<div id="aid">
+  <div class="tagline">MOCKUP NOTES · NOT PART OF THE DESIGN</div>
+  <div><h3 id="aidTitle"></h3><ul id="aidList"></ul></div>
+  <div id="inset">
+    <h3>What each eye is given for the highlighted card</h3>
+    <div class="pair"><svg id="eyeL" viewBox="0 0 320 180"></svg><svg id="eyeR" viewBox="0 0 320 180"></svg></div>
+    <div class="lbl"><span id="lblL">left eye</span><span id="lblR">right eye</span></div>
+    <label><input type="checkbox" id="wiggle"> Wiggle between the two (a flat screen's stand-in for depth)</label>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   VR home mockup. Stand-in content only: every picture is drawn here.
+   One flat eye's view; sizes follow README.md (metres, 500 px per metre
+   for panels 1.5–1.6 m away).
+   ===================================================================== */
+const $=s=>document.querySelector(s), el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;};
+const rad=d=>d*Math.PI/180, deg=r=>r*180/Math.PI, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const wrap=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI;};
+function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* ---------- invented tour ---------- */
+const TOUR={brand:'Example Heritage Trust',title:'Saltmarsh Light',desc:'A walk around the lighthouse station, from the causeway to the lamp room. Take your time.',credit:'made with 3DGS Perspectives Studio'};
+const NAMES=['Tidal Causeway','Keeper’s Cottage','Lamp Room','Boat Shed','Signal Mast','Oil Store','North Jetty','Fog Horn House','Walled Garden','Lookout Path','Lower Gallery','Upper Gallery','Stair Tower','Workshop and Forge','Rope Loft','Slipway','Marsh Boardwalk','Bird Hide','Old Quay','Chart Room','Coal Yard','Well House','Net Store','Pilot’s Office','Sea Wall','East Dune','West Dune','Breakwater','Radio Hut','Weather Station','Orchard','Stable Yard','Chapel Ruin','Ferry Landing','Salt Pans','Reed Beds','Causeway Gate','Visitor Hut','Tide Gauge','The Long View from the Lantern Balcony'];
+
+/* ---------- state ---------- */
+const S={state:'welcome',vr:1,xrerr:0,env:'gradient',count:6,previews:'stereo',height:'standing',input:'controllers',mode:'proposed',slow:0,
+  yaw:0,pitch:rad(-7),fov:62,px:0,pz:0,page:0,visited:-1,target:1,hover:-1,sub:'',progress:0,freeze:0,settle:0,look:0};
+const numeric=new Set(['vr','xrerr','count','slow','page','visited','target','hover','progress','freeze','settle','fov','look']);
+function apply(pairs){for(const[k,v]of pairs){if(k==='yaw'||k==='pitch')S[k]=rad(+v);else S[k]=numeric.has(k)?+v:v;}}
+apply(new URLSearchParams(location.hash.slice(1)));
+const eyeH=()=>S.height==='seated'?1.20:1.65;
+
+/* ---------- small matrix kit, column-major like CSS matrix3d ---------- */
+const M={
+  mul(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s;}return o;},
+  t:(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],
+  s:(x,y,z)=>[x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1],
+  ry(a){const c=Math.cos(a),s=Math.sin(a);return[c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1];},
+  rx(a){const c=Math.cos(a),s=Math.sin(a);return[1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1];},
+  ap:(m,p)=>[m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]],
+  all:(...m)=>m.reduce((a,b)=>M.mul(a,b))
+};
+const stage=$('#stage'),canvas=$('#env'),ctx=canvas.getContext('2d'),space=$('#space');
+let W=0,H=0,F=0,V=M.t(0,0,0);
+function camera(){
+  W=stage.clientWidth;H=stage.clientHeight;
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+  F=(H/2)/Math.tan(rad(S.fov)/2);
+  V=M.all(M.rx(-S.pitch),M.ry(-S.yaw),M.t(-S.px,-eyeH(),-S.pz));
+  space.style.perspective=F+'px';
+}
+const fwd=(yaw)=>[-Math.sin(yaw),0,-Math.cos(yaw)];
+/** project a world point; null when behind the eye */
+function proj(p){const c=M.ap(V,p);if(c[2]>-0.05)return null;return[W/2+F*c[0]/-c[2],H/2-F*c[1]/-c[2],-c[2]];}
+/** project a world polygon, clipped at the near plane */
+function projPoly(pts){
+  const cam=pts.map(p=>M.ap(V,p)),near=-0.08,out=[];
+  for(let i=0;i<cam.length;i++){
+    const a=cam[i],b=cam[(i+1)%cam.length],ia=a[2]<near,ib=b[2]<near;
+    if(ia)out.push(a);
+    if(ia!==ib){const t=(near-a[2])/(b[2]-a[2]);out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,near]);}
+  }
+  return out.map(c=>[W/2+F*c[0]/-c[2],H/2-F*c[1]/-c[2]]);
+}
+function fillPoly(pts,style){const p=projPoly(pts);if(p.length<3)return;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=style;ctx.fill();}
+function strokeLine(pts,style,width){ctx.beginPath();let pen=false;for(const q of pts){const p=proj(q);if(!p){pen=false;continue;}if(pen)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1]);pen=true;}ctx.strokeStyle=style;ctx.lineWidth=width;ctx.stroke();}
+/** place a DOM panel: w,h in CSS px, ppm px per metre, at world pos, facing yaw */
+function place(node,ppm,pos,yaw,tilt=0){
+  const w=node.offsetWidth,h=node.offsetHeight;
+  const toEye=[pos[0]-S.px,pos[1]-eyeH(),pos[2]-S.pz],f=M.ap(M.all(M.ry(S.yaw),M.rx(S.pitch)),[0,0,-1]);
+  if(toEye[0]*f[0]+toEye[1]*f[1]+toEye[2]*f[2]<0.25){node.style.visibility='hidden';return;}
+  node.style.visibility='';
+  const m=M.all(M.t(0,0,F),M.s(F,-F,F),V,M.t(pos[0],pos[1],pos[2]),M.ry(yaw),M.rx(tilt),M.s(1/ppm,-1/ppm,1/ppm),M.t(-w/2,-h/2,0));
+  node.style.transform='matrix3d('+m.map(v=>+v.toFixed(6)).join(',')+')';
+}
+
+/* =====================================================================
+   Environments, drawn on the canvas with the same camera
+   ===================================================================== */
+const hex=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];
+const mix=(a,b,t)=>'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')+')';
+const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
+/** the runtime's hemisphere blend: bottom to top over smoothstep(-.25,.25, direction.y) */
+function hemisphere(top,bottom,from=-.25,to=.25){
+  const a=hex(bottom),b=hex(top),step=4;
+  for(let y=0;y<H;y+=step){const e=S.pitch+Math.atan((H/2-y-step/2)/F);ctx.fillStyle=mix(a,b,smooth(from,to,Math.sin(e)));ctx.fillRect(0,y,W,step+1);}
+}
+function ring(r,y,n=72){const o=[];for(let i=0;i<=n;i++){const a=i/n*2*Math.PI;o.push([S.px+Math.sin(a)*r,y,S.pz-Math.cos(a)*r]);}return o;}
+function floorMark(){
+  for(let i=0;i<9;i++)fillPoly(ring(3-i*.3,0).slice(0,-1),'rgba(190,215,230,.022)');
+  strokeLine(ring(1.6,0),'rgba(200,225,240,.30)',1.5);
+  strokeLine(ring(3,0),'rgba(200,225,240,.10)',1);
+}
+function gradientEnv(){hemisphere('#22323d','#0b151d');floorMark();}
+
+/* --- a drawn 360° picture: everything is a direction, nothing has distance --- */
+const dir=(az,elv)=>{const a=rad(az),e=rad(elv),R=400;return[S.px+Math.sin(a)*Math.cos(e)*R,eyeH()+Math.sin(e)*R,S.pz-Math.cos(a)*Math.cos(e)*R];};
+function band(az0,az1,lo,hi,style,step=3,chunk=60){
+  for(let a=az0;a<az1;a+=chunk){
+    const b=Math.min(az1,a+chunk+(style.startsWith('rgba')?0:.3)),up=[],dn=[];
+    for(let x=a;x<b;x+=step){up.push(dir(x,lo(x)));dn.unshift(dir(x,hi(x)));}
+    up.push(dir(b,lo(b)));dn.unshift(dir(b,hi(b)));fillPoly(up.concat(dn),style);
+  }
+}
+function photoEnv(){
+  const horizon=H/2+F*Math.tan(S.pitch);
+  // sky
+  const zen=hex('#27507c'),mid=hex('#7fa3c4'),low=hex('#f3c9a0');
+  for(let y=0;y<Math.min(H,horizon+2);y+=4){const e=S.pitch+Math.atan((H/2-y-2)/F),t=clamp(Math.sin(e),0,1);ctx.fillStyle=t<.22?mix(low,mid,t/.22):mix(mid,zen,(t-.22)/.78);ctx.fillRect(0,y,W,5);}
+  // sun and glow
+  const sun=proj(dir(52,11));
+  if(sun){const g=ctx.createRadialGradient(sun[0],sun[1],0,sun[0],sun[1],F*.55);g.addColorStop(0,'rgba(255,244,214,.95)');g.addColorStop(.06,'rgba(255,232,180,.75)');g.addColorStop(.3,'rgba(255,205,150,.22)');g.addColorStop(1,'rgba(255,205,150,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
+  // clouds
+  const r=rng(11);for(let i=0;i<14;i++){const az=r()*360-180,e=14+r()*30,w=8+r()*14;band(az-w,az+w,a=>e-1.2*(1-((a-az)/w)**2),a=>e+2.6*(1-((a-az)/w)**2),'rgba(255,250,244,.34)',2,400);}
+  // ground: marsh
+  if(horizon<H){const g=ctx.createLinearGradient(0,horizon,0,Math.max(H,horizon+1));g.addColorStop(0,'#8c9474');g.addColorStop(.25,'#6c7858');g.addColorStop(1,'#3c4733');ctx.fillStyle=g;ctx.fillRect(0,horizon,W,H-horizon);}
+  // sea strip and far shore
+  band(-95,125,()=>-2.1,()=>0,'#6f93aa');band(-95,125,()=>-2.1,()=>-1.7,'#b9c9c4');
+  band(-180,180,()=>0,a=>(a>120||a<-90)?1.6+1.2*Math.sin(rad(a*3))+.7*Math.sin(rad(a*7+40)):0.18,'#5b6a82',4);
+  band(-60,20,()=>0,a=>.5+.3*Math.sin(rad(a*9)),'#7d8ea3');
+  // lighthouse and cottage on the shore, far away
+  const tower=(az,w,h)=>{fillPoly([dir(az-w,-.6),dir(az+w,-.6),dir(az+w*.62,h),dir(az-w*.62,h)],'#f1ede4');fillPoly([dir(az-w*.86,h*.36),dir(az+w*.86,h*.36),dir(az+w*.78,h*.55),dir(az-w*.78,h*.55)],'#b5463c');fillPoly([dir(az-w*.8,h),dir(az+w*.8,h),dir(az+w*.8,h+1.1),dir(az-w*.8,h+1.1)],'#30383f');fillPoly([dir(az-w*.6,h+1.1),dir(az+w*.6,h+1.1),dir(az,h+2.3)],'#b5463c');fillPoly([dir(az-w*.45,h+.2),dir(az+w*.45,h+.2),dir(az+w*.45,h+.9),dir(az-w*.45,h+.9)],'#ffe9a8');};
+  tower(-27,1.5,12.5);
+  fillPoly([dir(-21,-.7),dir(-14,-.7),dir(-14,2.4),dir(-21,2.4)],'#ddd6c8');fillPoly([dir(-21.6,2.4),dir(-13.4,2.4),dir(-15.2,4.6),dir(-19.8,4.6)],'#6a4a3e');fillPoly([dir(-18.6,-.7),dir(-17.3,-.7),dir(-17.3,1.4),dir(-18.6,1.4)],'#4a5a66');
+  // the ground the photograph was taken from: a boardwalk, 1.6 m under the lens whatever the visitor's height
+  const gy=eyeH()-1.6,P=(x,z)=>[S.px+x,gy,S.pz+z];
+  for(let i=0;i<64;i++){const z=1.4-i*.42,sx=.5*Math.sin(i*.13),sx2=.5*Math.sin((i+1)*.13);fillPoly([P(-.9+sx,z),P(.9+sx,z),P(.9+sx2,z-.39),P(-.9+sx2,z-.39)],i%2?'#8d7556':'#9b8262');}
+  const rr=rng(5);for(let i=0;i<70;i++){const a=rr()*2*Math.PI,d=2.5+rr()*16,x=Math.sin(a)*d,z=-Math.cos(a)*d,h=.25+rr()*.45;if(Math.abs(x-.5*Math.sin((1.4-z)/.42*.13))<1.3)continue;{const c=rr()<.5?'#7f8f58':'#a0a56a';for(const o of[-.3,0,.3])fillPoly([P(x+o-.2,z),P(x+o+.2,z),[S.px+x+o*1.5,gy+h*(o?0.8:1),S.pz+z]],c);}}
+}
+
+/* --- splats, stand-in: soft blobs sorted far to near --- */
+const sprites={};
+function sprite(c){if(sprites[c])return sprites[c];const s=document.createElement('canvas');s.width=s.height=48;const g=s.getContext('2d'),r=g.createRadialGradient(24,24,0,24,24,24),[R,G,B]=hex(c);r.addColorStop(0,`rgba(${R},${G},${B},1)`);r.addColorStop(.6,`rgba(${R},${G},${B},.85)`);r.addColorStop(1,`rgba(${R},${G},${B},0)`);g.fillStyle=r;g.fillRect(0,0,48,48);return sprites[c]=s;}
+function gardenBlobs(){
+  const r=rng(42),b=[],pick=a=>a[Math.floor(r()*a.length)];
+  for(let i=0;i<560;i++){const d=Math.sqrt(r())*7,a=r()*2*Math.PI,x=Math.sin(a)*d,z=-Math.cos(a)*d,path=Math.abs(d-1.6)<.28||(Math.abs(x)<.55&&z<-1.6);b.push([x,.03,z,.26+r()*.26,path?pick(['#b9b3a4','#a9a294','#c6c0b2']):pick(['#55713f','#4b6638','#617d47','#6d8750']),.8]);}
+  for(let i=0;i<70;i++)for(let k=0;k<3;k++){const a=rad(-80+i*2.3+r()*.8);b.push([Math.sin(a)*5.2,.18+k*.36+r()*.08,-Math.cos(a)*5.2,.25,pick(['#9a958a','#87837a','#aaa598','#77736b']),.9]);}
+  const tree=(x,z,h,n)=>{for(let i=0;i<12;i++)b.push([x+(r()-.5)*.12,i*h/14,z,.17,'#5b4635',.95]);for(let i=0;i<n;i++){const u=r()*2*Math.PI,v=Math.acos(2*r()-1),q=Math.cbrt(r())*1.35;b.push([x+q*Math.sin(v)*Math.cos(u),h+q*Math.cos(v)*.8,z+q*Math.sin(v)*Math.sin(u),.34+r()*.3,pick(['#3f6b35','#4f7d3c','#356030','#68934a','#7ea552']),.75]);}};
+  tree(-2.7,-3.5,2.9,130);tree(3.9,-4.4,2.4,80);
+  for(const[cx,cz]of[[2.3,-2.4],[-1.5,-4.4],[3.2,1.2],[-3.6,.6]])for(let i=0;i<26;i++)b.push([cx+(r()-.5)*1.1,.15+r()*.5,cz+(r()-.5)*1.1,.22+r()*.14,pick(['#6a8f4d','#587b42','#9a6fa8','#c9a04f']),.8]);
+  for(let i=0;i<22;i++)b.push([.35+(r()-.5)*.3,r()*.95,-3.3+(r()-.5)*.3,.17,pick(['#d2ccbd','#c2bcae']),.95]);
+  for(let i=0;i<8;i++)b.push([.35+(r()-.5)*.6,1.02,-3.3+(r()-.5)*.6,.16,'#e0dacb',.95]);
+  return b;
+}
+function shedBlobs(){
+  const r=rng(7),b=[],pick=a=>a[Math.floor(r()*a.length)];
+  for(let i=0;i<520;i++){const x=(r()-.5)*9,z=2-r()*10;b.push([x,.03,z,.28+r()*.2,pick(['#6f5a45','#7c654d','#5f4c3a','#8a7157']),.9]);}
+  for(let i=0;i<420;i++){const side=r()<.4?-1:r()<.66?1:0,y=r()*3.6,x=side?side*4.4:(r()-.5)*8.8,z=side?2-r()*10:-7.6,win=y>1.4&&y<2.6&&(side?Math.abs(((z%3)+3)%3-1.5)<.5:Math.abs(x)<1.2);b.push([x,y,z,.3+r()*.2,win?pick(['#f7e9bf','#ffe2a0']):pick(['#4a3b2e','#57463a','#3d3026']),win?.95:.9]);}
+  for(let i=0;i<220;i++){const u=r()*2*Math.PI,v=Math.acos(2*r()-1);const y=.75+Math.cos(v)*.55;b.push([.5+Math.sin(v)*Math.cos(u)*2.3,y,-3.6+Math.sin(v)*Math.sin(u)*.8,.2+r()*.14,y>.95?pick(['#e9e4d6','#d8d2c2']):pick(['#2f6f8f','#3b82a5','#27607d']),.92]);}
+  for(let i=0;i<60;i++)b.push([-2.8+(r()-.5)*.9,r()*1.1,-2.2+(r()-.5)*.9,.2,pick(['#b98a3e','#8f6a30','#a57a36']),.9]);
+  return b;
+}
+const BLOBS={garden:gardenBlobs(),shed:shedBlobs()};
+function drawBlobs(list,share=1){
+  const out=[];for(let i=0;i<list.length*share;i++){const q=list[i],p=proj([q[0],q[1],q[2]]);if(p&&p[2]>.25)out.push([p[2],p[0],p[1],q[3],q[4],q[5]]);}
+  out.sort((a,b)=>b[0]-a[0]);
+  for(const[d,x,y,r,c,a]of out){const R=F*r/d*.95;if(x<-R||y<-R||x>W+R||y>H+R)continue;ctx.globalAlpha=a;ctx.drawImage(sprite(c),x-R,y-R,2*R,2*R);}
+  ctx.globalAlpha=1;
+}
+function splatEnv(){hemisphere('#31485a','#141d22',-.12,.5);drawBlobs(BLOBS.garden);}
+function sceneEnv(){hemisphere('#1e1a17','#17130f');drawBlobs(BLOBS.shed);}
+function voidEnv(){ctx.fillStyle='#0b151d';ctx.fillRect(0,0,W,H);drawBlobs(BLOBS.shed.filter((q,i)=>i%7===0));}
+
+/* =====================================================================
+   Stand-in scene previews, drawn as SVG. eye: -1 left, 0 middle, 1 right.
+   Far things differ most between the eyes; the nearest thing does not.
+   ===================================================================== */
+const MAXD=320/30;                       // total disparity: one thirtieth of the width
+function preview(i,eye=0,id=''){
+  const r=rng(1000+i*77),hue=Math.floor(r()*360),type=i%5,sx=d=>(eye*d*MAXD/2).toFixed(2);
+  const sky1=`hsl(${hue},45%,${58+r()*14}%)`,sky2=`hsl(${(hue+40)%360},60%,82%)`,land=`hsl(${(hue+120)%360},${22+r()*18}%,${34+r()*10}%)`,land2=`hsl(${(hue+100)%360},25%,26%)`,obj=`hsl(${(hue+200)%360},28%,78%)`,accent=`hsl(${(hue+330)%360},55%,50%)`,dark=`hsl(${hue},25%,16%)`;
+  const g='g'+id+i+(eye+1);
+  let s=`<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky1}"/><stop offset="1" stop-color="${sky2}"/></linearGradient></defs><rect x="-20" y="0" width="360" height="180" fill="url(#${g})"/>`;
+  const sunx=60+r()*200,suny=28+r()*30;
+  s+=`<g transform="translate(${sx(1)},0)"><circle cx="${sunx}" cy="${suny}" r="${10+r()*6}" fill="#fff6dc" opacity=".9"/><ellipse cx="${(sunx+120)%320}" cy="${suny+14}" rx="46" ry="7" fill="#fff" opacity=".45"/><ellipse cx="${(sunx+210)%320}" cy="${suny-6}" rx="34" ry="5" fill="#fff" opacity=".4"/></g>`;
+  let hills='M-20,112';for(let x=-20;x<=340;x+=20)hills+=` L${x},${(104-14*Math.sin(x/53+hue)-8*Math.sin(x/21+i)).toFixed(1)}`;hills+=' L340,180 L-20,180Z';
+  s+=`<path transform="translate(${sx(.8)},0)" d="${hills}" fill="${land}" opacity=".75"/>`;
+  s+=`<rect x="-20" y="118" width="360" height="62" fill="${land2}" transform="translate(${sx(.45)},0)"/>`;
+  const bx=110+r()*90;
+  if(type===0)s+=`<g transform="translate(${sx(.5)},0)"><path d="M${bx-11},126 L${bx+11},126 L${bx+7},52 L${bx-7},52Z" fill="${obj}"/><rect x="${bx-9}" y="82" width="18" height="11" fill="${accent}"/><rect x="${bx-9}" y="44" width="18" height="9" fill="${dark}"/><path d="M${bx-8},44 L${bx+8},44 L${bx},34Z" fill="${accent}"/></g>`;
+  else if(type===1)s+=`<g transform="translate(${sx(.42)},0)"><rect x="${bx-38}" y="84" width="76" height="46" fill="${obj}"/><path d="M${bx-44},86 L${bx},58 L${bx+44},86Z" fill="${accent}"/><rect x="${bx-8}" y="104" width="16" height="26" fill="${dark}"/><rect x="${bx-30}" y="96" width="13" height="13" fill="#fff3c4"/><rect x="${bx+17}" y="96" width="13" height="13" fill="#fff3c4"/></g>`;
+  else if(type===2)s+=`<g transform="translate(${sx(.38)},0)"><path d="M${bx-60},132 L${bx-60},78 Q${bx},30 ${bx+60},78 L${bx+60},132Z" fill="${dark}"/><path d="M${bx-40},132 L${bx-40},86 Q${bx},52 ${bx+40},86 L${bx+40},132Z" fill="${sky2}"/><rect x="${bx-3}" y="80" width="6" height="52" fill="${obj}"/></g>`;
+  else if(type===3)s+=`<g transform="translate(${sx(.5)},0)"><path d="M${bx-44},120 Q${bx},140 ${bx+44},120 L${bx+34},132 L${bx-34},132Z" fill="${accent}"/><rect x="${bx-2}" y="66" width="4" height="56" fill="${dark}"/><path d="M${bx+3},70 L${bx+34},112 L${bx+3},112Z" fill="#f6f0e2"/></g><rect x="-20" y="126" width="360" height="54" fill="hsl(${(hue+190)%360},35%,42%)" opacity=".55" transform="translate(${sx(.45)},0)"/>`;
+  else s+=`<g transform="translate(${sx(.55)},0)"><rect x="${bx-70}" y="96" width="140" height="30" fill="${obj}"/><rect x="${bx-70}" y="90" width="140" height="7" fill="${accent}"/>${[0,1,2,3,4].map(k=>`<rect x="${bx-60+k*27}" y="104" width="12" height="22" fill="${dark}"/>`).join('')}</g>`;
+  s+=`<path d="M-20,150 L340,138 L340,180 L-20,180Z" fill="${dark}" opacity=".5" transform="translate(${sx(.18)},0)"/>`;
+  const fx=24+r()*40;
+  const fg=i%3;
+  s+=`<g>${fg===0?`<rect x="${fx}" y="92" width="9" height="88" fill="${dark}"/><rect x="${fx-14}" y="96" width="37" height="6" fill="${dark}"/>`:fg===1?`<path d="M-20,180 L-20,150 Q${fx},132 ${fx+60},168 L${fx+70},180Z" fill="${dark}"/>`:`<path d="M${fx-10},180 L${fx-6},120 L${fx+2},120 L${fx+6},180Z M${fx+44},180 L${fx+47},132 L${fx+54},132 L${fx+58},180Z M${fx-12},140 L${fx+60},146 L${fx+60},152 L${fx-12},146Z" fill="${dark}"/>`}<path d="M${250+r()*20},180 q6,-52 16,-58 q-2,30 6,58Z M${276+r()*10},180 q10,-40 22,-44 q-6,22 0,44Z" fill="${dark}"/></g>`;
+  return s;
+}
+const svg=(i,eye,id,attrs='')=>`<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" ${attrs}>${preview(i,eye,id)}</svg>`;
+const ICON={vr:'<svg class="ic" viewBox="0 0 24 24"><path d="M3 7h18a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-5.2a1 1 0 0 1-.9-.5l-1.4-2.6a1.7 1.7 0 0 0-3 0L9.100 17.500a1 1 0 0 1-.9.5H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm4.500 3.200a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600zm9 0a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600z"/></svg>',
+  scene:'<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM6 17h12l-4-5-3 3.500-2-2z"/></svg>',
+  set:'<svg class="ic" viewBox="0 0 24 24"><path d="M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zm8.300 5.300.1-1.800-.1-1.800 2-1.500-2-3.400-2.300 1a7.500 7.500 0 0 0-3.100-1.800L14.500 2h-5l-.4 2.500A7.500 7.500 0 0 0 6 6.300l-2.300-1-2 3.400 2 1.500L3.600 12l.1 1.800-2 1.500 2 3.400 2.300-1a7.500 7.500 0 0 0 3.100 1.800l.4 2.500h5l.4-2.500a7.500 7.500 0 0 0 3.100-1.800l2.300 1 2-3.400z" fill-rule="evenodd"/></svg>',
+  help:'<svg class="ic" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2zm2-7.800-.9.900c-.7.700-1.100 1.300-1.100 2.900h-2v-.5c0-1.100.4-2.100 1.200-2.800l1.200-1.300A2 2 0 1 0 10 9H8a4 4 0 1 1 7 2.200z"/></svg>',
+  home:'<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg>',
+  warn:'<svg viewBox="0 0 24 24"><path d="M12 2 1 21h22zm1 15h-2v-2h2zm0-4h-2V9h2z"/></svg>',
+  tick:'<svg class="ic" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.500 14.500-4-4 1.400-1.400 2.600 2.600 5.600-5.600 1.400 1.400z"/></svg>'};
+
+/* =====================================================================
+   Panels
+   ===================================================================== */
+const scenes=()=>NAMES.slice(0,S.count).map((name,i)=>({name:S.count===40&&i===5?NAMES[39]:name,i}));
+const pages=()=>Math.max(1,Math.ceil(S.count/6));
+function cardHTML(sc,big=false){
+  const has=S.previews!=='none',tag=S.visited===sc.i?`<span class="tagc">${ICON.tick} You were here</span>`:(S.visited<0&&sc.i===0&&S.count>1?'<span class="tagc">Start here</span>':'');
+  return `<button class="card${big?' big':''}${sc.name.length>18&&!big?' long':''}${S.visited===sc.i?' was':''}${S.hover===sc.i?' hover':''}" data-scene="${sc.i}" aria-label="Go to scene: ${sc.name}"><span class="img">${has?svg(sc.i,0,'c'):`<span class="ph">${ICON.scene}<b>${sc.i+1}</b></span>`}${tag}</span><span class="name">${sc.name}</span></button>`;
+}
+const home=el('div','p3 glass');home.id='home';
+function buildHome(){
+  const list=scenes(),n=pages();S.page=clamp(S.page,0,n-1);
+  const shown=list.slice(S.page*6,S.page*6+6),back=S.visited>=0;
+  let h=`<div class="brand"><i></i>${TOUR.brand}</div><div class="head"><div style="min-width:0"><h1>${TOUR.title}</h1><p class="desc">${TOUR.desc}</p></div><button class="primary enter" data-act="enter">${back?'Back to '+NAMES[S.visited]:'Enter tour'}</button></div>`;
+  if(S.count===1)h+=`<div class="hero">${cardHTML(list[0],true)}</div>`;
+  else h+=`<div class="row"><span>Choose a scene</span><span>${S.count} scenes</span></div><div class="grid${shown.length<6&&shown.length!==3?' few':''}" style="${shown.length<6&&shown.length!==3?'justify-content:center':''}">${shown.map(s=>cardHTML(s)).join('')}</div>`;
+  h+=`<div class="foot">${n>1?`<div class="pager"><button data-act="prev" aria-label="Previous scenes" ${S.page?'':'disabled'}>‹</button><span>${S.page+1} / ${n}</span><button data-act="next" aria-label="Next scenes" ${S.page<n-1?'':'disabled'}>›</button></div>`:''}<div class="tools"><button data-act="settings">${ICON.set}Settings</button><button data-act="help">${ICON.help}Help</button><button data-act="exit">${ICON.vr}Exit VR</button></div></div><div class="credit">${TOUR.credit}</div>`;
+  home.innerHTML=h;
+}
+const menu=el('div','p3 glass');menu.id='menu';
+function buildMenu(){
+  const tabs=`<div class="tabs"><button data-act="settings" aria-pressed="${S.sub==='settings'}">${ICON.set}Settings</button><button data-act="help" aria-pressed="${S.sub==='help'}">${ICON.help}Tour help</button></div>`;
+  const top=t=>`<div class="mt"><button data-act="back" aria-label="Back">‹</button><h2>${t}</h2></div>`;
+  if(S.sub==='settings')menu.innerHTML=top('Settings')+tabs+`<div class="rows"><div class="r">${ICON.set}<span>Movement</span><span class="ch">›</span></div><div class="r">${ICON.set}<span>Display &amp; audio</span><span class="ch">›</span></div><div class="r">${ICON.set}<span>Advanced performance</span><span class="ch">›</span></div></div>`;
+  else if(S.sub==='help')menu.innerHTML=top('Tour help')+tabs+`<div class="rows">${[['Point and select','Aim the ray and press the trigger.'],['With your hands','Point with your hand and pinch to select.'],['Look around','Turn your head, or push the Right stick to turn the view.'],['More scenes','Use the arrows under the scenes, or point at the scenes and push the stick sideways.'],['Bring the menu here','Press grip, or select the button on your wrist.']].map(([a,b])=>`<div class="r"><span>${a}<small>${b}</small></span></div>`).join('')}</div>`;
+  else menu.innerHTML=top('Leave virtual reality?')+`<div class="msg" style="margin-top:14px">Continue this visit in your browser.</div><div class="mf"><button data-act="back">Stay in VR</button><button data-act="leave">${ICON.vr}Exit VR</button></div>`;
+}
+const load=el('div','p3 glass');load.id='load';
+const fail=el('div','p3 glass');fail.id='fail';
+const today=el('div','p3 glass');today.id='today';
+function buildLoad(){
+  const i=S.target,pv=S.previews==='none'?'':svg(i,0,'l');
+  load.innerHTML=`<div class="lc"><div class="pv">${pv}</div><div class="slow"></div></div><div class="tx"><div class="eyebrow">NEXT DESTINATION</div><h2>${NAMES[i]}</h2><div class="phase"></div><div class="bar"><div class="track"><i></i></div><span class="pct"></span></div><button class="cancel" data-act="cancel">Cancel</button></div>`;
+  fail.innerHTML=`<h2>${ICON.warn}This scene did not load</h2><p>${NAMES[i]} could not be loaded. Check your connection and try again.</p><div class="act"><button data-act="cancel">Back to home</button><button class="primary" data-act="retry">Try again</button></div>`;
+  today.innerHTML=`<div class="pv">${pv}</div><div class="m">${NAMES[i]}<br>Downloading scene · 40%</div><div class="t"><i></i></div>`;
+}
+const dock=el('div','p3 glass');dock.id='dock';dock.innerHTML=`<span>${TOUR.title}</span><button data-act="recenter" aria-label="Bring the menu here">${ICON.home}</button>`;
+const wrist=el('div','p3 glass');wrist.id='wrist';
+function buildWrist(){
+  const i=S.target;
+  wrist.innerHTML=`<h2>${NAMES[i]}</h2><div class="sub">Scenes</div><div class="tabs"><button aria-pressed="true">${ICON.scene}Scenes</button><button>${ICON.set}Settings</button><button>${ICON.help}Tour help</button><button class="go" data-act="gohome">${ICON.home}Home</button></div><div class="g">${[0,1,2,3].map(k=>`<div>${svg(k,0,'w')}<span>${NAMES[k]}</span></div>`).join('')}</div><div class="wf"><span>About this view</span><span>Exit VR</span></div>`;
+}
+space.append(home,menu,load,fail,today,dock,wrist);
+
+/* ---------- where things are ---------- */
+const anchor={yaw:0,since:0,target:0};       // the room anchor of the attached card, as a heading
+const homeAnchor={yaw:0};
+let todayPose=null;                           // today's panel: a world pose worked out once
+function layout(){
+  camera();
+  const e=eyeH(),show=(n,on)=>{n.style.display=on?'':'none';};
+  const vr=S.state!=='welcome';
+  show(home,S.state==='home'&&!S.sub);show(menu,S.state==='home'&&!!S.sub);
+  show(load,S.state==='loading'&&S.mode==='proposed');show(today,S.state==='loading'&&S.mode==='today');
+  show(fail,S.state==='failed');show(dock,S.state==='home');show(wrist,S.state==='scene');
+  if(!vr)return;
+  // environment
+  ctx.clearRect(0,0,W,H);
+  if(S.state==='home')({gradient:gradientEnv,photo:photoEnv,splat:splatEnv})[S.env]();
+  else if(S.state==='scene')sceneEnv();
+  else if(S.state==='loading'&&S.mode==='today')voidEnv();
+  else gradientEnv();                         // the waiting place is always the plain gradient
+  // panels: 500 px per metre
+  if(S.state==='home'){
+    const d=fwd(homeAnchor.yaw),node=S.sub?menu:home;
+    place(node,500,[S.px+d[0]*1.6,e-.225,S.pz+d[2]*1.6],homeAnchor.yaw);
+    const l=M.ap(M.ry(homeAnchor.yaw),[-.30,-.42,-.50]);
+    place(dock,1000,[S.px+l[0],e+l[1],S.pz+l[2]],homeAnchor.yaw+rad(28),rad(-38));
+  }
+  if(S.state==='loading'||S.state==='failed'){
+    if(S.state==='loading'&&S.mode==='today'){if(todayPose)place(today,500,todayPose.pos,todayPose.yaw);}
+    else{const d=fwd(anchor.yaw);place(S.state==='failed'?fail:load,500,[S.px+d[0]*1.5,e-.264,S.pz+d[2]*1.5],anchor.yaw);}
+  }
+  if(S.state==='scene'){const l=M.ap(M.ry(homeAnchor.yaw),[-.27,-.33,-.50]);place(wrist,1000,[S.px+l[0],e+l[1],S.pz+l[2]],homeAnchor.yaw+rad(26),rad(-30));}
+}
+
+/* ---------- the attached card: turn to stay in front ---------- */
+let last=performance.now(),dirty=true,loadStart=0,jumped=false,toastUntil=0;
+const toast=(t,ms=5000)=>{$('#toast').textContent=t;toastUntil=performance.now()+ms;};
+function follow(dt,now){
+  const err=wrap(S.yaw-anchor.yaw);
+  if(Math.abs(err)>rad(30)){if(!anchor.since)anchor.since=now;if(now-anchor.since>300)anchor.target=S.yaw;}else anchor.since=0;
+  const gap=wrap(anchor.target-anchor.yaw);
+  if(Math.abs(gap)>1e-4){const step=clamp(gap*(1-Math.exp(-dt/.12)),-rad(120)*dt,rad(120)*dt);anchor.yaw=wrap(anchor.yaw+(Math.abs(gap)<rad(.2)?gap:step));dirty=true;}
+}
+const PHASES=[[0,'Reading scene'],[.08,'Downloading scene'],[.82,'Preparing background'],[.9,'Opening scene'],[.96,'Preparing first view']];
+function progress(dt,now){
+  if(!S.freeze)S.progress=Math.min(1,S.progress+dt/(S.slow?70:7));
+  const p=S.progress,phase=[...PHASES].reverse().find(q=>p>=q[0])[1];
+  const q=s=>load.querySelector(s);
+  if(q('.phase')){q('.phase').textContent=phase;q('.track i').style.width=(p*100).toFixed(1)+'%';q('.pct').textContent=Math.round(p*100)+' %';q('.slow').textContent=(S.slow&&(S.freeze||now-loadStart>3000))?'Still loading. This can take a while on a slow connection.':'';}
+  if(S.mode==='today'&&!jumped&&now-loadStart>1100){jumped=true;S.px+=3;S.pz+=6;S.yaw=S.look?rad(28):wrap(S.yaw+rad(150));dirty=true;toast('Today: the viewer has just placed the visitor at the next scene’s starting view. The loading panel stayed where it was put. Drag to find it.',9000);}
+  if(p>=1&&!S.freeze)go('scene');
+}
+function tick(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(S.state==='loading'||S.state==='failed'){if(S.mode==='proposed'||S.state==='failed')follow(dt,now);}
+  if(S.state==='loading')progress(dt,now);
+  if(toastUntil&&now>toastUntil){$('#toast').textContent='';toastUntil=0;}
+  if(dirty||stage.clientWidth!==W||stage.clientHeight!==H){dirty=false;layout();}
+  requestAnimationFrame(tick);
+}
+
+/* ---------- state changes ---------- */
+function fadeTo(fn){const f=$('#fade');f.classList.add('on');setTimeout(()=>{fn();f.classList.remove('on');},230);}
+function go(state,opts={}){
+  Object.assign(S,opts);S.state=state;S.sub='';
+  if(state==='home'){homeAnchor.yaw=S.yaw;S.px=S.pz=0;buildHome();}
+  if(state==='loading'||state==='failed'){
+    S.px=S.pz=0;anchor.yaw=anchor.target=S.yaw;anchor.since=0;buildLoad();
+    if(state==='loading'){if(!opts.keep)S.progress=S.freeze?S.progress:0;loadStart=performance.now();jumped=false;
+      const d=fwd(S.yaw);todayPose={pos:[d[0]*1.75,eyeH()-.12,d[2]*1.75],yaw:S.yaw};
+      if(S.mode==='today')toast('Today: the loading panel is placed once, in the world.',1000);}
+  }
+  if(state==='scene'){S.visited=S.target;S.px=S.pz=0;homeAnchor.yaw=S.yaw;buildWrist();}
+  refresh();
+}
+function refresh(){
+  const w=$('#welcome');w.hidden=S.state!=='welcome';stage.style.visibility=S.state==='welcome'?'hidden':'';
+  if(S.state==='welcome')buildWelcome();
+  if(S.state==='home'){buildHome();if(S.sub)buildMenu();}
+  for(const b of document.querySelectorAll('#mockbar button')){const[k,v]=b.dataset.set.split('=');b.setAttribute('aria-pressed',String(S[k])===v);}
+  for(const g of document.querySelectorAll('#mockbar [data-for]'))g.hidden=!g.dataset.for.split(' ').includes(S.state);
+  notes();dirty=true;
+}
+
+/* ---------- the welcome screen ---------- */
+function buildWelcome(){
+  const w=$('#welcome'),list=scenes();
+  w.innerHTML=`<div class="backdrop"><svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice">${preview(0,0,'bg')}</svg></div>
+  <div class="copy"><div class="ident"><i></i>${TOUR.brand}</div><h1>${TOUR.title}</h1><p class="lead">${TOUR.desc}</p>
+   <label class="field">START EXPLORING<select>${list.map(s=>`<option>${s.name}</option>`).join('')}</select></label>
+   <div class="actions"><button class="primary" data-act="tour">${ICON.scene}Enter tour</button>${S.vr?`<button class="new" data-act="vr" title="Open this tour in your headset">${ICON.vr}Enter VR</button>`:''}<button>${ICON.set}Settings</button></div>
+   ${S.vr&&S.xrerr?`<div class="xrerr" role="alert"><span>The browser couldn’t start VR. Try again or continue the tour in your browser.</span><button data-act="vr">Retry VR</button><button aria-label="Dismiss VR message" data-act="dismiss">✕</button></div>`:''}
+   <div class="invite">${ICON.help.replace('class="ic"','style="width:24px;height:24px;fill:#fff;flex:none"')}<div><strong>New to exploring in 3D?</strong><p>A short guide will help you find your way.</p><button>Show me around ›</button></div></div>
+   <div class="credit">${TOUR.credit}</div></div>
+  <div class="dir"><div><div class="eyebrow">FIND YOUR WAY</div><h2>Choose a scene</h2></div><input type="search" placeholder="Search scenes, views or stories…" aria-label="Search tour contents">
+   <div class="filters"><button>All</button><button aria-pressed="true">Scenes</button><button>Views</button><button>Bubbles</button></div>
+   <div class="results">${list.map(s=>`<div class="res">${svg(s.i,0,'d')}<span><strong>${s.name}</strong><small>${s.i+1} · Scene</small></span></div>`).join('')}</div>
+   <div class="count">${list.length} ${list.length===1?'place':'places'} · Select to go there</div></div>`;
+}
+$('#welcome').addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]')?.dataset.act;
+  if(a==='vr'){if(S.xrerr&&!e.target.closest('.xrerr')){refresh();return;}S.xrerr=0;S.visited=-1;S.page=0;S.yaw=0;S.pitch=rad(-7);fadeTo(()=>go('home'));}
+  if(a==='dismiss'){S.xrerr=0;refresh();}
+  if(a==='tour'){$('#aidTitle').textContent='Enter tour loads the scene in the page, as today. That screen is not drawn in this mockup.';}
+});
+
+/* ---------- pointer: drag to look, click to select ---------- */
+let down=null,moved=false;
+stage.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY};moved=false;});
+window.addEventListener('pointermove',e=>{
+  ray(e);
+  if(!down||!(e.buttons&1))return;
+  const dx=e.clientX-down.x,dy=e.clientY-down.y;
+  if(!moved&&Math.hypot(dx,dy)<5)return;
+  moved=true;stage.classList.add('dragging');down={x:e.clientX,y:e.clientY};
+  const k=2*Math.tan(rad(S.fov)/2)/stage.clientHeight;
+  S.yaw=wrap(S.yaw+dx*k);S.pitch=clamp(S.pitch+dy*k,rad(-80),rad(80));dirty=true;
+});
+window.addEventListener('pointerup',()=>{down=null;stage.classList.remove('dragging');});
+stage.addEventListener('wheel',e=>{e.preventDefault();S.fov=clamp(S.fov+Math.sign(e.deltaY)*4,36,96);dirty=true;notes();},{passive:false});
+stage.addEventListener('click',e=>{
+  if(moved){e.stopPropagation();e.preventDefault();return;}
+  const card=e.target.closest('[data-scene]'),act=e.target.closest('[data-act]')?.dataset.act;
+  if(card){const i=+card.dataset.scene;S.target=i;fadeTo(()=>go('loading',{progress:0}));return;}
+  if(!act)return;
+  if(act==='enter'){S.target=S.visited>=0?S.visited:0;fadeTo(()=>go(S.visited>=0?'scene':'loading',{progress:0}));}
+  if(act==='prev'){S.page--;refresh();}
+  if(act==='next'){S.page++;refresh();}
+  if(act==='settings'||act==='help'){S.sub=act;refresh();}
+  if(act==='exit'){S.sub='exit';refresh();}
+  if(act==='back'){S.sub='';refresh();}
+  if(act==='leave'){fadeTo(()=>go('welcome'));}
+  if(act==='cancel'){fadeTo(()=>go('home'));}
+  if(act==='retry'){go('loading',{progress:0});}
+  if(act==='recenter'){homeAnchor.yaw=S.yaw;dirty=true;}
+  if(act==='gohome'){fadeTo(()=>go('home'));}
+},true);
+window.addEventListener('keydown',e=>{
+  if(S.state!=='home'||S.sub)return;
+  if(e.key==='ArrowRight'&&S.page<pages()-1){S.page++;refresh();}
+  if(e.key==='ArrowLeft'&&S.page>0){S.page--;refresh();}
+  if(e.key==='g'||e.key==='G'){homeAnchor.yaw=S.yaw;dirty=true;}
+});
+/* the pointer ray, as a controller or a hand would cast it */
+function ray(e){
+  const r=$('#rays'),b=stage.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;
+  if(S.state==='welcome'||x<0||y<0||x>b.width||y>b.height){r.innerHTML='';return;}
+  const hit=e.target.closest&&e.target.closest('.p3 button'),col=hit?'#80b7d4':'#bdcbd1',ox=b.width*.70,oy=b.height*1.02;
+  r.innerHTML=S.input==='hands'
+    ?`<line x1="${ox}" y1="${oy}" x2="${x}" y2="${y}" stroke="${col}" stroke-width="1.5" stroke-dasharray="3 6" opacity=".7"/><circle cx="${x}" cy="${y}" r="${hit?7:10}" fill="none" stroke="${col}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2" fill="${col}"/>`
+    :`<line x1="${ox}" y1="${oy}" x2="${x}" y2="${y}" stroke="${col}" stroke-width="2" opacity=".65"/><circle cx="${x}" cy="${y}" r="4" fill="#669ab5"/>`;
+  const card=e.target.closest&&e.target.closest('[data-scene]');
+  if(card&&+card.dataset.scene!==insetScene){insetScene=+card.dataset.scene;inset();}
+}
+
+/* ---------- mockup notes and the stereo inset ---------- */
+let insetScene=Math.max(0,S.hover),wig=0;
+function inset(){
+  const on=S.previews==='stereo'&&(S.state==='home'||S.state==='loading');
+  $('#inset').classList.toggle('on',on);if(!on)return;
+  const i=S.state==='loading'?S.target:Math.min(insetScene,S.count-1);
+  if($('#wiggle').checked){$('#eyeL').innerHTML=preview(i,wig?1:-1,'iL');$('#eyeR').innerHTML=preview(i,wig?1:-1,'iR');$('#lblL').textContent=$('#lblR').textContent=wig?'right eye':'left eye';}
+  else{$('#eyeL').innerHTML=preview(i,-1,'iL');$('#eyeR').innerHTML=preview(i,1,'iR');$('#lblL').textContent='left eye';$('#lblR').textContent='right eye';}
+}
+setInterval(()=>{if($('#wiggle').checked){wig^=1;inset();}},360);
+$('#wiggle').addEventListener('change',inset);
+function notes(){
+  const T={welcome:'The flat page, as it is today, with one addition',home:'What one eye sees in the headset, flattened. Drag to look around; scroll to zoom.',loading:'The waiting place and the loading card',failed:'The failure card, in the loading card’s place',scene:'Inside a scene: as today, except Home'};
+  const L={
+    welcome:['Enter VR (outlined here only to point it out) is new on this screen. It appears where the browser reports immersive VR.','It starts a session without loading a scene.','Set "VR start: Fails" to see where the existing error sentence goes.'],
+    home:['Panel 1.36 × 1.22 m, 1.6 m away, centred 8° below eye level: 46° × 42° of the view. This flat view is '+Math.round(S.fov)+'° high; a Quest 3 shows about 96°.','Cards 0.385 m wide (13.7°). Names 24 mrad; title 44 mrad.','Environment: '+({gradient:'the gradient, which needs no download and is the default',photo:'a drawn stand-in for the author’s 360° photo: no depth, same for both eyes',splat:'a drawn stand-in for a small splat. Whether one holds frame rate in a headset is not known'})[S.env]+'.','Seated and standing give the same view of the panel: it is placed from the real eye height. '+(S.height==='seated'?'Seated: the panel’s bottom edge is 0.37 m above the floor.':'Standing: the panel’s bottom edge is 0.82 m above the floor.'),'The panel does not follow head turns. G, or the button on the wrist (bottom left), brings it in front. ← → stand in for the thumbstick on the cards.',S.previews==='stereo'?'Stereo cards cannot be shown on a flat screen; the two pictures a card gives the eyes are on the right.':S.previews==='none'?'A tour without any previews: icon and number.':'Mono cards: what every existing tour gets.'],
+    loading:S.mode==='today'?['Today’s panel (1.17 × 1.32 m) is placed once, in world coordinates, then the visitor is moved to the next scene’s starting view.','Around the visitor: the clear colour and the first splats of the next scene.','No control is available while it loads.']:['Card 1.04 × 0.48 m, 1.5 m away, anchored to the visitor’s room. Drag more than 30° to the side and hold: after 0.3 s it swings round.','The surroundings are always the plain gradient here, which looks the same from anywhere, so the move to the next scene cannot be seen.','The percentage and bar are the slot that issue #24 fills. The slow line is where #26 speaks.','Cancel returns to the home.'],
+    failed:['Same place and same follow rule as the loading card.','Try again loads the same scene; Back to home returns to the home.'],
+    scene:['Stand-in scene. The wrist menu is the existing one.','Home (highlighted here only to point it out) now goes to the VR home without leaving VR, and the home marks this scene "You were here".']};
+  $('#aidTitle').textContent=T[S.state];$('#aidList').innerHTML=L[S.state].map(x=>`<li>${x}</li>`).join('');inset();
+}
+
+/* ---------- the control bar ---------- */
+$('#mockbar').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-set]');if(!b)return;
+  const[k,v]=b.dataset.set.split('=');
+  if(k==='state'){if(v==='loading')go('loading',{progress:0});else if(v==='failed')go('failed');else if(v==='home')go('home');else if(v==='scene')go('scene');else go('welcome');return;}
+  apply([[k,v]]);
+  if(k==='count'){S.page=0;if(S.visited>=S.count)S.visited=-1;if(S.target>=S.count)S.target=0;}
+  if(k==='mode'||k==='slow'){go('loading',{progress:0});return;}
+  if(S.state==='loading'||S.state==='failed')buildLoad();
+  refresh();
+});
+new ResizeObserver(()=>{dirty=true;}).observe(stage);
+
+/* ---------- start ---------- */
+if(S.state==='home')go('home');else if(S.state==='loading')go('loading',{keep:1});else if(S.state==='failed')go('failed');else if(S.state==='scene')go('scene');else refresh();
+if(S.settle){anchor.yaw=anchor.target=S.yaw;}
+if(S.state==='home'&&location.hash.includes('panel='))homeAnchor.yaw=rad(+new URLSearchParams(location.hash.slice(1)).get('panel'));
+requestAnimationFrame(tick);
+window.mock={S,go,refresh};
+</script>
+</body>
+</html>

@@ -101,3 +101,20 @@ test('Stop after the final ref begins is no longer offered',async t=>{
  assert.equal(result.state,'in-sync',JSON.stringify(result));assert.ok(checks>0);
  assert.equal(await f.remoteHead(),result.commit);
 });
+test('Stop after the local save leaves a complete website and permits resume',async t=>{
+ const f=await fixture(t), tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ let stopped=0;
+ const result=await f.controller.now(tour,{destination:'github',setup:{name:'demo'},progress:update=>{
+  if(update.step==='uploading'&&update.text.startsWith('Checking versioned files')){stopped++;assert.equal(f.controller.stop(),true);}
+ }});
+ assert.equal(result.state,'stopped',JSON.stringify(result));assert.equal(stopped,1);
+ const local=path.join(f.base,'Tour website');
+ const localHead=(await f.raw(local,['rev-parse','HEAD'])).output.trim();
+ assert.equal((await f.raw(local,['status','--porcelain','--untracked-files=no'])).output.trim(),'');
+ assert.deepEqual((await fs.readdir(path.join(f.base,'cache'))).filter(n=>n.startsWith('publish-')),[]);
+ await assert.rejects(f.remoteHead);
+ const resumed=await f.controller.now(tour,{destination:'github',setup:{}});
+ assert.equal(resumed.state,'in-sync',JSON.stringify(resumed));
+ assert.equal(resumed.commit,localHead);
+ assert.equal(await f.remoteHead(),localHead);
+});

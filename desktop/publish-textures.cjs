@@ -30,7 +30,7 @@ async function textureReuse({ cache, site, target, branch, signal }) {
   async function retain(source, dst) {
     signal?.throwIfAborted();
     const name = getName(dst);
-    if (!/\.(?:webp|radc)$/i.test(name)) throw Error('Only verified splat payloads can be retained.');
+    if (!/\.(?:radc|webp|jpe?g|png|avif|gif|mp4|webm|mp3|ogg|wav|glb)$/i.test(name)) throw Error('This website payload cannot be retained.');
     return retainPayload(source,name,false);
   }
   async function retainPayload(source,name,launcher) {

@@ -12,6 +12,7 @@ test('repeat RAD publishing retains companion blobs and copies only the changed 
  await Promise.all([fs.writeFile(path.join(projectRoot,'scene.rad'),fixture.rad),fs.writeFile(original,fixture.chunk),fs.writeFile(path.join(dist,'index.html'),'fixture')]);
  const project=blankProject();project.scenes=[newScene('one','One','scene.rad')];project.startScene='one';
  const results=[],launcher=path.join(root,'fixture-launcher.exe'),launcherCopies=[];
+ project.cover='cover.jpg';await fs.writeFile(path.join(projectRoot,'cover.jpg'),'disposable test JPEG');
  await fs.writeFile(launcher,'disposable local launcher');
  const service=publisher({git:{executable:'git'},cache:path.join(root,'cache'),dist,launcher,client:{},estimate:async()=>({missing:[]}),exporter:async options=>{
   await exportTour(options);
@@ -34,7 +35,7 @@ test('repeat RAD publishing retains companion blobs and copies only the changed 
  const changed=await publish();
  assert.notEqual(changed.commit,text.commit);
  assert.deepEqual(await fs.readFile(path.join(destination,'part-0.radc')),replacement);
- assert.deepEqual(results,[[],['part-0.radc'],['part-0.radc'],[]]);
+ assert.deepEqual(results.map(list=>list.sort()),[[],['cover.jpg','part-0.radc'],['cover.jpg','part-0.radc'],['cover.jpg']]);
  assert.deepEqual(launcherCopies,[true,false,false,false]);
  assert.equal(await fs.readFile(path.join(destination,'Launch Tour.exe'),'utf8'),'disposable local launcher');
  const {runGit}=require('../desktop/git.cjs');

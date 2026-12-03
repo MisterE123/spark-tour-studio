@@ -48,7 +48,7 @@ class RadixAsset extends SplatAssetGroup {
  private readonly selectionOwner:Resident;
  private readonly selection:SogSelection;
  private readonly lod: LodSettings;
- private lastScale=NaN;
+ private lastScale=NaN;private heldLoads=false;
  private ownSettings:RadixRenderSettings;
  private readonly worldScale=new THREE.Vector3();
 
@@ -70,6 +70,7 @@ class RadixAsset extends SplatAssetGroup {
  set maxSh(value:number){this.setMaxSh(value);}
  setMaxSh(value:number){this.degree=finite(value,0,3,3);this.stream?.setDegree(Math.min(this.degree,this.ownSettings.maxShDegree));if(this.single)this.single.object.params={...this.single.object.params,maxShDegree:Math.min(this.degree,this.ownSettings.maxShDegree,this.single.gpu.degree)};}
  invalidateTransform(){this.lastScale=NaN;this.stream?.invalidate();}
+ holdDetailLoads(hold:boolean){this.heldLoads=hold;this.stream?.holdLoads(hold);}
  setSelection(volumes:unknown[]){
   if(this.dead)return;
   (this.selection.texture.image as unknown as {data:Float32Array}).data=selectionTextureData(volumes);
@@ -92,7 +93,7 @@ class RadixAsset extends SplatAssetGroup {
    if(opened.kind==='lod'){
     const tree=parseLod(opened.json,opened.url);this.bounds.set(new THREE.Vector3(...tree.min),new THREE.Vector3(...tree.max));
     this.metadata={format:'sog-lod',lod:true,splatCount:tree.levelTotals[0]||Math.max(...tree.levelTotals),levels:tree.levels,bounds:this.bounds};
-    this.stream=new SogLodStream({renderer:this.owner.renderer,tree,camera:this.owner.head,matrixWorld:this.matrixWorld,settings:this.lod,degree:Math.min(this.degree,this.ownSettings.maxShDegree),signal:this.abort.signal,onError:error=>this.fail(error),onBaseResident:this.proxy?.enqueue,selection:this.selection});
+    this.stream=new SogLodStream({renderer:this.owner.renderer,tree,camera:this.owner.head,matrixWorld:this.matrixWorld,settings:this.lod,degree:Math.min(this.degree,this.ownSettings.maxShDegree),signal:this.abort.signal,onError:error=>this.fail(error),onBaseResident:this.proxy?.enqueue,selection:this.selection});if(this.heldLoads)this.stream.holdLoads(true);
     this.stats.phase='streaming';this.applySettings(this.ownSettings);this.options.onProgress?.(0,'Loading initial LoD coverage');
    }else{
     const gpu=await decodeSogGpu(this.owner.renderer,opened.source,{onProgress:this.options.onProgress});

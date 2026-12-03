@@ -160,23 +160,25 @@ try{
  waiting.opened=await select('slow',false);
  await page.waitForFunction(()=>window.gate.requested===1&&window.tourRuntime.collisionProgress>.4);
  waiting.ahead=await state();
- assert.deepEqual([waiting.ahead.mode,waiting.ahead.state,waiting.ahead.status,waiting.ahead.blocked],['jumps','loading','',false],'the collision is asked for once the first view is shown, with no click, and holds nothing up');
+ const detailHeld=()=>page.evaluate(()=>window.tourRuntime.mesh.stream.loadsHeld);
+ assert.deepEqual([waiting.ahead.mode,waiting.ahead.state,waiting.ahead.status,waiting.ahead.blocked,await detailHeld()],['jumps','loading','',false,false],'the collision is asked for once the first view is shown, with no click, and holds nothing up');
  const dock=page.locator('.mode-tabs'),notice=page.locator('.status'),busy=dock.locator('button[aria-busy="true"]');
  assert.equal(await notice.count(),0,'nothing is said while the visitor has not asked for it');
  await dock.getByRole('button',{name:'Free fly',exact:true}).click();
  await busy.waitFor();
  waiting.asked={button:(await busy.textContent()).trim(),notice:(await notice.textContent()).trim(),mode:(await state()).mode};
  assert.equal(waiting.asked.button,'Free fly','the chosen mode is marked as waiting');assert.equal(waiting.asked.mode,'jumps');
+ assert.equal(await detailHeld(),true,'while the visitor waits, the scene\'s detail gives the connection to the collision');
  const percent=Number(/^Getting Free fly ready · (\d+)%$/.exec(waiting.asked.notice)?.[1]);assert.ok(percent>=40&&percent<=60,'the wait is shown with how far the download is: '+waiting.asked.notice);
  // going back to Viewpoints gives up the wait, not the download
  await dock.getByRole('button',{name:'Viewpoints',exact:true}).click();
- await busy.waitFor({state:'detached'});assert.equal(await notice.count(),0);
+ await busy.waitFor({state:'detached'});assert.equal(await notice.count(),0);assert.equal(await detailHeld(),false,'and takes it back when the visitor gives up the wait');
  await dock.getByRole('button',{name:'Walk',exact:true}).click();
  await busy.waitFor();assert.match((await notice.textContent()).trim(),/^Getting Walk ready · \d+%$/);
  await page.evaluate(async()=>{const r=window.tourRuntime;window.gate.release();await r.modeTransition;tourSteps.run(.3);});
  await busy.waitFor({state:'detached'});
  waiting.entered={...await state(),pressed:await dock.getByRole('button',{name:'Walk',exact:true}).getAttribute('aria-pressed'),notices:await notice.count(),requested:await page.evaluate(()=>window.gate.requested)};
- assert.deepEqual([waiting.entered.mode,waiting.entered.state,waiting.entered.collision,waiting.entered.pressed,waiting.entered.notices,waiting.entered.requested],['explore','ready',true,'true',0,1],'the mode is entered when the download ends, from the one download');
+ assert.deepEqual([waiting.entered.mode,waiting.entered.state,waiting.entered.collision,waiting.entered.pressed,waiting.entered.notices,waiting.entered.requested,await detailHeld()],['explore','ready',true,'true',0,1,false],'the mode is entered when the download ends, from the one download, and detail resumes');
  // with the collision here, the next choice is immediate
  waiting.after=await page.evaluate(()=>{const r=window.tourRuntime;r.setMode('fly');const out={mode:r.mode,preparing:r.preparingMode};r.setMode('jumps');return out;});
  assert.deepEqual(waiting.after,{mode:'fly',preparing:false});

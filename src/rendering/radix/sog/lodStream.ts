@@ -183,6 +183,10 @@ export class SogLodStream {
   collection = SplatCollection.EMPTY;
   // While set, update() does nothing (checks read a steady state)
   paused = false;
+  // While set, detail gives the line to something the visitor is waiting for:
+  // downloads in progress are dropped and none start. The view keeps what it
+  // has, and the files are asked for again on release.
+  private loadsOnHold = false;
   private readonly renderer: WebGPURenderer;
   private readonly camera: THREE.Camera;
   private readonly matrixWorld: THREE.Matrix4;
@@ -797,11 +801,25 @@ export class SogLodStream {
       if (file.state === 'waiting' || file.state === 'idle') queue.push([file, rank]);
     }
     queue.sort((a, b) => byPriority(a[1], b[1]));
+    const starting = !this.yielding;
     for (const [file] of queue) {
       if (file.state === 'waiting') this.admit(this.jobs.get(file)!);
-      else if (this.jobs.size < MAX_LOADS) this.start(file);
+      else if (starting && this.jobs.size < MAX_LOADS) this.start(file);
     }
   }
+
+  // Held, and with the coarse scene complete: before that there is nothing to show.
+  private get yielding() { return this.loadsOnHold && this.baseReady; }
+
+  /** Hold or release detail downloads; see `loadsOnHold`. */
+  holdLoads(hold: boolean) {
+    if (hold === this.loadsOnHold) return;
+    this.loadsOnHold = hold;
+    if (this.yielding) for (const job of this.jobs.values()) this.cancelJob(job);
+    this.schedulePending = true;
+  }
+
+  get loadsHeld() { return this.loadsOnHold; }
 
   private start(file: LodFile) {
     const job: FileJob = {file, controller: new AbortController(), stationary:this.stationaryFiles.has(file), bytes: 0};

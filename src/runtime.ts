@@ -208,7 +208,7 @@ export class TourRuntime {
  collisionState:CollisionState='none';collisionMessage='';onCollisionState=(state:CollisionState,message:string)=>{};
  // Movement, pointer capture, teleport and bubble visits wait while declared collision loads, and stay off if it failed.
  private get collisionMovementBlocked(){return !this.editing&&this.mode!=='jumps'&&(this.collisionState==='loading'||this.collisionState==='failed');}
- private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private pendingMode?:Mode;private collisionProgress=0;private announcedPending='';
+ private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private pendingMode?:Mode;private collisionProgress=0;private announcedPending='';private yieldingMesh?:SplatAssetGroup;
  /** The mode a visitor chose that is waiting for the scene's collision to download, with the share downloaded so far; null once it is entered or given up. */
  onPendingMode=(mode:Mode|null,fraction:number)=>{};private modeTransition:Promise<void>=Promise.resolve();
  private headSafetyTrackingCleanup?:()=>void;
@@ -544,7 +544,7 @@ export class TourRuntime {
  }
  private setCollisionState(state:CollisionState,message=''){
   if(state===this.collisionState&&message===this.collisionMessage)return;
-  this.collisionState=state;this.collisionMessage=message;this.onCollisionState(state,message);
+  this.collisionState=state;this.collisionMessage=message;this.yieldToCollision();this.onCollisionState(state,message);
  }
  /** Put a collision into use, or take the one in use away. Everything that queries collision reads `voxels`. */
  private useCollision(collision?:VoxelCollision){
@@ -867,7 +867,17 @@ export class TourRuntime {
   finally{if(generation===this.generation&&request===this.modeRequest)this.setPreparing();}
  }
  /** Note the mode that waits for collision, or that none does, and tell the page. */
- private setPreparing(mode?:Mode){this.preparingMode=!!mode;this.pendingMode=mode;this.announcePending();}
+ private setPreparing(mode?:Mode){this.preparingMode=!!mode;this.pendingMode=mode;this.announcePending();this.yieldToCollision();}
+ /**
+  * While a visitor waits for a mode, the collision download has the line: the scene's detail
+  * stream, which otherwise takes most of a slow connection with its parallel downloads, gives way
+  * until the collision is in. A visitor who has asked for nothing keeps getting detail first.
+  */
+ private yieldToCollision(){
+  const mesh=this.preparingMode&&this.collisionState==='loading'?this.mesh:undefined;
+  if(mesh===this.yieldingMesh)return;
+  this.yieldingMesh?.holdDetailLoads(false);this.yieldingMesh=mesh;mesh?.holdDetailLoads(true);
+ }
  /** Tell the page when the waiting mode or the whole percent downloaded changes: a download reports far more often than that. */
  private announcePending(){
   const mode=this.preparingMode?this.pendingMode:undefined,fraction=!mode?0:this.collisionState==='loading'?this.collisionProgress:1,key=mode?mode+Math.round(fraction*100):'';

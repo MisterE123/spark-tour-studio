@@ -37,6 +37,9 @@ type Rect={x:number;y:number;w:number;h:number};
 type Paint=(ctx:CanvasRenderingContext2D,w:number,h:number)=>void;
 
 const width=724,height=758,pixelsPerUnit=400;
+/** The size and pixel density of a panel's canvas space. The wrist panel's constants are the default; a larger panel passes its own. */
+export type PanelSpace={width:number;height:number;pixelsPerUnit:number;labelSize?:number;radius?:number};
+const WRIST_SPACE:PanelSpace={width,height,pixelsPerUnit};
 const margin=26,innerWidth=width-2*margin;
 const ink='#f5f5f5',muted='#ccced1',accent='#aee1fb';
 
@@ -68,7 +71,7 @@ export function text(ctx:CanvasRenderingContext2D,label:string,x:number,y:number
  ctx.fillText(label,x,y);
 }
 
-function wrap(ctx:CanvasRenderingContext2D,value:string,maxWidth:number,size:number){
+export function wrap(ctx:CanvasRenderingContext2D,value:string,maxWidth:number,size:number){
  ctx.font=`500 ${size}px system-ui, sans-serif`;
  return value.split('\n').flatMap(paragraph=>{
   const lines:string[]=[];
@@ -85,7 +88,7 @@ function wrap(ctx:CanvasRenderingContext2D,value:string,maxWidth:number,size:num
  });
 }
 
-function addSurface(hud:THREE.Group,rect:Rect,paint:Paint,control?:WristControl,background=false){
+export function addSurface(hud:THREE.Group,rect:Rect,paint:Paint,control?:WristControl,background=false,space:PanelSpace=WRIST_SPACE){
  const {x,y,w,h}=rect;
  const canvas=document.createElement('canvas');
  canvas.width=Math.ceil(w);
@@ -95,9 +98,9 @@ function addSurface(hud:THREE.Group,rect:Rect,paint:Paint,control?:WristControl,
  const map=new THREE.CanvasTexture(canvas);
  map.colorSpace=THREE.SRGBColorSpace;
  const material=new THREE.MeshBasicMaterial({map,transparent:true,depthTest:false,depthWrite:false,toneMapped:false});
- const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w/pixelsPerUnit,h/pixelsPerUnit),material);
+ const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w/space.pixelsPerUnit,h/space.pixelsPerUnit),material);
  const depth=background ? -.015 : control?.action ? .04 : .025;
- mesh.position.set((x+w/2-width/2)/pixelsPerUnit,(height/2-y-h/2)/pixelsPerUnit,depth);
+ mesh.position.set((x+w/2-space.width/2)/space.pixelsPerUnit,(space.height/2-y-h/2)/space.pixelsPerUnit,depth);
  mesh.renderOrder=background?90:control?.action?110:100;
  if(background)mesh.userData.blocks=true;
  if(control?.action){
@@ -108,14 +111,14 @@ function addSurface(hud:THREE.Group,rect:Rect,paint:Paint,control?:WristControl,
  return {ctx,map,mesh};
 }
 
-function button(hud:THREE.Group,rect:Rect,control:WristControl,style:'icon'|'horizontal'='horizontal'){
+export function button(hud:THREE.Group,rect:Rect,control:WristControl,style:'icon'|'horizontal'='horizontal',space:PanelSpace=WRIST_SPACE){
  addSurface(hud,rect,(ctx,w,h)=>{
   const {icon,label,active,action}=control;
   const color=active?accent:action?ink:'#a1a3a7';
   const gradient=ctx.createLinearGradient(0,0,0,h);
   gradient.addColorStop(0,active?'rgba(126,196,234,.23)':'rgba(255,255,255,.12)');
   gradient.addColorStop(1,active?'rgba(126,196,234,.12)':'rgba(255,255,255,.045)');
-  rounded(ctx,w,h,13,gradient,active?'rgba(153,218,250,.7)':'rgba(255,255,255,.21)');
+  rounded(ctx,w,h,space.radius??13,gradient,active?'rgba(153,218,250,.7)':'rgba(255,255,255,.21)');
   if(style==='icon'){
    if(icon)drawMaterialSymbol(ctx,icon,(w-37)/2,(h-37)/2,37,color);
    else text(ctx,label,w/2,h/2,w-12,33,color,650,'center');
@@ -123,8 +126,8 @@ function button(hud:THREE.Group,rect:Rect,control:WristControl,style:'icon'|'hor
   }
   if(icon)drawMaterialSymbol(ctx,icon,13,(h-32)/2,32,color);
   const left=icon?52:12;
-  text(ctx,label,(left+w-12)/2,h/2,w-left-12,24,color,650,'center');
- },control);
+  text(ctx,label,(left+w-12)/2,h/2,w-left-12,space.labelSize??24,color,650,'center');
+ },control,false,space);
 }
 
 function strip(hud:THREE.Group,controls:WristControl[],y:number,h:number){

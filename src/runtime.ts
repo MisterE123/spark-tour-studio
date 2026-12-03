@@ -39,6 +39,8 @@ import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
 import {orderedModes} from './tour-navigation';
 import {createWristPanel} from './wrist-panel';
+import {XRAttached,type XRHead} from './xr-attached';
+import {XRLoadingCard,LOADING_CARD} from './xr-loading-card';
 import {WristNavigation} from './wrist-navigation';
 import {WristShortcuts} from './wrist-shortcuts';
 import {highlightWristDock} from './wrist-dock';
@@ -55,7 +57,7 @@ export interface XRSessionIssue {
  code?:number|string;
  detail:string;
 }
-type HudMount='hand'|'fallback'|'loading';
+type HudMount='hand'|'fallback';
 /**
  * How the active scene's voxel collision stands. `none`: the scene has none (or
  * names collision from before voxels, which is ignored). `loading`: movement
@@ -195,6 +197,8 @@ export class TourRuntime {
  private readonly inspectorRotation=new THREE.Quaternion();
  private firstDisplay?:{mesh:SplatAssetGroup};
  loading:SceneLoadState|null=null;onLoading=(state:SceneLoadState|null)=>{};
+ /** The loading card of VR (plan T3): drawn by the card, kept in front of the visitor by the room anchor. */
+ private readonly loadingCard=new XRLoadingCard();private readonly loadingAttached=new XRAttached(this.loadingCard.group,{distance:LOADING_CARD.distance,drop:LOADING_CARD.drop,followYaw:true});private xrHead?:XRHead;
  private loadingListeners=new Set<()=>void>();
  subscribeLoading=(listener:()=>void)=>{this.loadingListeners.add(listener);return()=>{this.loadingListeners.delete(listener);};};
  getLoadingSnapshot=()=>this.loading;
@@ -230,7 +234,7 @@ export class TourRuntime {
   const grid=new THREE.GridHelper(30,30,0x2d706e,0x18333c);grid.name='empty-grid';this.scene.add(grid);
   this.fade=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0,depthTest:false,depthWrite:false,side:THREE.DoubleSide}));this.fade.renderOrder=10000;this.overlay.add(this.fade);
   // World decorations and both head-relative overlays draw before the HUD and rays.
-  this.readingShade.visible=false;this.readingShade.renderOrder=this.fade.renderOrder-1;this.overlay.add(this.readingShade);
+  this.readingShade.visible=false;this.readingShade.renderOrder=this.fade.renderOrder-1;this.overlay.add(this.readingShade);this.overlay.add(this.loadingCard.group);
   this.overlay.add(this.comfortShield.mesh);
   this.content.add(this.collisionSelection.group);this.collisionSelection.mountHandles(this.overlay);
   this.gizmo=new TransformControls(this.camera,this.renderer.domElement);this.scene.add(this.gizmo.getHelper());
@@ -278,7 +282,7 @@ export class TourRuntime {
   let enteredXR=false;
   // A partially initialized session can end before entering immersive mode.
   // Three restores rendering in that case, and the tour keeps its 2D pose.
-  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.leftPinchTurn=undefined;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.stopFlight();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();/* Back on the desktop the eye is over the feet again: stand where the head was, at walking height. */if(this.mode==='explore'&&this.voxels){const feetY=this.walker.position.y;this.placeFeet(this.standingPlace({x:pos.x,y:feetY+.5,z:pos.z},1.5,1)||new THREE.Vector3(pos.x,feetY,pos.z));}else this.syncWalker();});
+  this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;this.loadingCard.hide();this.xrHead=undefined;this.leftPinchTurn=undefined;this.stopObjectInspection();this.xrLocalYaw=undefined;this.pendingXRHeading=undefined;this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.performanceSettings.pixelRatio));this.stopFlight();const head=this.camera;const pos=head.getWorldPosition(new THREE.Vector3()),e=new THREE.Euler().setFromQuaternion(head.getWorldQuaternion(new THREE.Quaternion()),'YXZ');this.rig.scale.setScalar(1);this.appliedXRScale=1;this.camera.near=.05;this.camera.updateProjectionMatrix();this.rig.position.copy(pos);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0);this.menuOpen=false;this.currentPage=null;this.resetWristNavigation();this.refreshHud();this.wristDock.visible=false;this.cancelTeleport();this.held.clear();this.routes.cancel();/* Back on the desktop the eye is over the feet again: stand where the head was, at walking height. */if(this.mode==='explore'&&this.voxels){const feetY=this.walker.position.y;this.placeFeet(this.standingPlace({x:pos.x,y:feetY+.5,z:pos.z},1.5,1)||new THREE.Vector3(pos.x,feetY,pos.z));}else this.syncWalker();});
   this.renderer.xr.addEventListener('sessionstart',()=>{enteredXR=true;this.dismissXRSessionIssue();this.resetAdaptivePerformance(true,true);});
   this.renderer.xr.addEventListener('sessionend',()=>{if(!enteredXR)return;enteredXR=false;this.dismissXRSessionIssue();this.resetAdaptivePerformance(false);if(!this.dead&&!this.requestedXRExit)this.onXRInterrupted();});
   this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
@@ -350,7 +354,25 @@ export class TourRuntime {
   return true;
  }
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
- private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting)this.refreshHud();}
+ private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting){this.syncLoadingCard();this.refreshHud();}}
+ /** The card follows the loading state: built for a scene's first state, changed in place after that, gone with it. */
+ private syncLoadingCard(){
+  const state=this.loading;
+  if(!state||!this.renderer.xr.isPresenting){if(this.loadingCard.shown)this.loadingCard.hide();return;}
+  if(!this.loadingCard.shown||this.loadingCard.sceneId!==state.sceneId){this.loadingCard.show(state);this.loadingAttached.restart();}else this.loadingCard.update(state);
+ }
+ private noteXRHead(pose:XRViewerPose){
+  const p=pose.transform?.position,o=pose.transform?.orientation;if(!p||!o)return;
+  // the heading is that of the headset's axis projected on the floor, as in sampleXRHeading
+  const side=2*(o.x*o.z+o.w*o.y),forward=1-2*(o.x*o.x+o.y*o.y);
+  this.xrHead={x:p.x,y:p.y,z:p.z,yaw:Math.hypot(side,forward)>1e-4?Math.atan2(side,forward)*180/Math.PI:this.xrHead?.yaw??0};
+ }
+ private updateLoadingCard(dt:number,suspended:boolean){
+  this.syncLoadingCard();
+  if(!this.loadingCard.shown)return;
+  this.loadingCard.tick(performance.now());
+  this.loadingAttached.place(this.rig,this.xrHead,dt,suspended);
+ }
  private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
  private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
@@ -1304,12 +1326,12 @@ export class TourRuntime {
  private positionHud(reposition=false){
   const left=this.controllers.find(hand=>hand.visible&&hand.userData.handedness==='left');
   const right=this.controllers.find(hand=>hand.visible&&hand.userData.handedness==='right');
-  const mount:HudMount|undefined=!this.hud.visible?undefined:this.loading?'loading':left&&right?'hand':'fallback';
+  const mount:HudMount|undefined=!this.hud.visible?undefined:left&&right?'hand':'fallback';
   const changed=mount!==this.hudMount;
   if(changed){this.held.clear();this.hudMount=mount;}
   this.xrIndicators.renderOrder=mount?2:0;
   if(!mount)return;
-  const content=!!this.currentPage&&mount!=='loading';
+  const content=!!this.currentPage;
   const unit=this.xrUnit;
   if(mount==='hand'){
    this.hud.scale.setScalar((content?XR_CONTENT_CARD.scale:.18)*unit);
@@ -1336,7 +1358,7 @@ export class TourRuntime {
  refreshHud(reposition=false){
   for(const c of [...this.hud.children])releaseUI(c);
   if(!this.currentPage&&!this.menuReturnPage)this.xrContent.reset();
-  this.hud.visible=this.renderer.xr.isPresenting&&(this.menuOpen||!!this.loading);
+  this.hud.visible=this.renderer.xr.isPresenting&&this.menuOpen&&!this.loading;
   this.readingShade.visible=this.hud.visible&&!!this.currentPage&&!this.loading;
   this.positionHud(reposition);
   if(!this.hud.visible){this.positionWristDock();return;}
@@ -1345,10 +1367,7 @@ export class TourRuntime {
    this.xrContent.render(this.hud,this.currentPage,this.base,()=>this.refreshHud(),{close:()=>this.closeContent(),menu:()=>this.toggleMenu(),openScene:link=>this.followSceneLink(link)},this.project?.appearance?.glassShade,this.inspection.active?{controls:this.objectInspection,status:this.getObjectInspectionStatus(),retry:()=>this.retryObjectInspection()}:undefined);
    this.positionWristDock();return;
   }
-  if(!this.loading){this.showWristNavigation();this.positionWristDock();return;}
-  this.wristDock.visible=false;
-  const background=panel('',1.95,2.2,glass);background.position.z=-.015;background.renderOrder=90;background.userData.blocks=true;this.hud.add(background);
-  if(this.loading){const state=this.loading,cover=state.cover||state.fallbackCover;const image=imagePanel(cover,1.65,.93);image.position.y=.30;this.hud.add(image);const message=panel(state.name+'\n'+state.phase,1.65,.38,'rgba(0,0,0,.2)','schedule');message.position.y=-.40;this.hud.add(message);const track=new THREE.Mesh(new THREE.PlaneGeometry(1.65,.045),new THREE.MeshBasicMaterial({color:0xffffff,opacity:.2,transparent:true,depthTest:false,depthWrite:false}));track.position.set(0,-.68,.025);track.renderOrder=110;this.hud.add(track);const width=1.65*state.completed/state.total;if(width>0){const fill=new THREE.Mesh(new THREE.PlaneGeometry(width,.045),new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,depthWrite:false}));fill.position.set((width-1.65)/2,-.68,.03);fill.renderOrder=111;this.hud.add(fill);}return;}
+   this.showWristNavigation();this.positionWristDock();
 
  }
  private positionWristDock(){
@@ -1469,7 +1488,7 @@ export class TourRuntime {
     this.fade.visible=false;(this.fade.material as THREE.MeshBasicMaterial).opacity=0;
     return;
    }
-   if(pose&&!suspended)this.sampleXRHeading(pose);
+   if(pose&&!suspended){this.sampleXRHeading(pose);this.noteXRHead(pose);}
   }
   if(xr)this.pollMenuButton(!suspended);
   if(this.inspection.active){
@@ -1589,6 +1608,7 @@ export class TourRuntime {
    const recenter=this.menuRecenterFrames>0&&--this.menuRecenterFrames===0;
    this.positionHud(recenter&&!this.currentPage);
    if(!suspended)this.updateXRContentScroll(dt);
+   this.updateLoadingCard(dt,suspended);
   }
   if(this.editing&&this.viewGeometry.group.visible)for(const handle of this.viewGeometry.handles()){const distance=handle.getWorldPosition(new THREE.Vector3()).distanceTo(cameraPosition);handle.scale.setScalar(Math.max(.6,distance*.12)/(this.active?.transform.scale||1));}
   if(this.active&&this.selectionRequest)this.collisionSelection.syncArea(this.active,this.walkCapsule(false),this.colliderVisible,

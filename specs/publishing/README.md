@@ -40,7 +40,7 @@ The redesign is one **Publish** panel that opens on a sentence saying where the 
 | Destination | In one sentence |
 | --- | --- |
 | **A folder on this computer** ("Local") | The complete tour in a folder, with a launcher that runs it on any Windows PC without internet. Hand it over, or upload it to a host yourself. |
-| **GitHub** | The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can fetch it. GitHub can also serve it as a web page. |
+| **GitHub** | The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can pick up those changes. GitHub can also serve it as a web page. |
 | **Cloudflare** (named now, built later under issue #2) | For large tours. The big scene files go to Cloudflare's storage and the tour to a Cloudflare web address. Studio sets both up and keeps them in step. |
 
 | | Today | Redesign |
@@ -425,7 +425,7 @@ Open `mockup.html` and use the list on the left; every state below is in it. The
 | | **A folder on this computer** | **GitHub** | **Cloudflare** |
 | --- | --- | --- | --- |
 | The owner's name | Local | Github | Cloudflare |
-| Sentence on the tile | The complete tour in a folder, with a launcher that runs it on any Windows PC without internet. Hand it over, or upload it to a host yourself. | The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can fetch it. GitHub can also serve it as a web page. | For large tours. The big scene files go to Cloudflare's storage and the tour to a Cloudflare web address. Studio sets both up and keeps them in step. |
+| Sentence on the tile | The complete tour in a folder, with a launcher that runs it on any Windows PC without internet. Hand it over, or upload it to a host yourself. | The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can pick up those changes. GitHub can also serve it as a web page. | For large tours. The big scene files go to Cloudflare's storage and the tour to a Cloudflare web address. Studio sets both up and keeps them in step. |
 | Needs | Nothing | A GitHub account; Git on this computer | A Cloudflare account; Git on this computer |
 | Versions kept | When the chosen folder is tracked by Git (detected, never asked) | Always | Always |
 | Includes `Launch Tour.exe` | Yes | In the working folder on this computer only; never on GitHub (as today) | The same |
@@ -433,7 +433,7 @@ Open `mockup.html` and use the list on the left; every state below is in it. The
 | Studio's part ends at | The folder | GitHub (and the web page, when the author switches it on) | The tour's Cloudflare address |
 | Status | Built in this plan | Built in this plan | Named and specified here; built later under issue #2 |
 
-The GitHub sentence states the benefit and stops there: every version kept, only changes sent, anything that reads a Git repository can fetch it. It does not say how.
+The GitHub sentence states the benefit and stops there: every version kept, only changes sent, anything that reads a Git repository can pick up those changes. It does not say how.
 
 ### 5.3 Information architecture
 
@@ -589,7 +589,7 @@ Mockup group "A folder on this computer".
 | --- | --- | --- |
 | A plain folder | Writes and updates the files. Keeps a small record inside the folder so it can update it next time | Nothing about Git or versions |
 | The top of a Git repository (for example an empty folder where the author ran `git init`, or a folder published with today's "local Git folder" option) | On each publish: updates the files, then saves one version on the folder's current branch, named "Publish {title}", containing exactly the tour's files. Never sends it anywhere. **Earlier versions** lists them; **Put back** saves the earlier content as a new version. Files changed by hand are saved as a version first, after a confirmation. `Launch Tour.exe` is written to the folder but, as today, not into versions | "This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back." |
-| A folder inside a larger Git repository | Writes and updates the files; does not save versions (decision D11) | "This folder is part of a larger Git repository. Studio will update the files here and leave saving versions to you." |
+| A folder inside a larger Git repository | Writes and updates the files; does not save versions (decision D11) | "This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you." |
 | Tracked by Git, but Git is not installed on this computer | Writes and updates the files | "This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files." |
 
 Studio never turns a plain folder into a Git folder by itself. This is a change from today, where the tracked option creates the repository (2.9); the folders it created keep working, as the second row.
@@ -606,7 +606,7 @@ Mockup group "GitHub". The website is a Git repository on this computer, sent to
 | --- | --- | --- |
 | **Name on GitHub** | The tour title in address form | Checked as it is typed: "github.com/… is free. Studio will create it." / "… already holds a tour published from Studio … It is private." → **Connect to that tour** / "… already has something else. Choose another name." |
 | **Who can see it on GitHub** | **Only you and people you give access** (private) | The other answer: **Anyone** (public): "Anyone can see and download the tour's files." Both work for creating, connecting and publishing. Nothing here needs the public to read it, so private is the safe start; today a repository created from the panel starts public (2.8) |
-| **GitHub also serves it as a web page** | Off | Under it, off: "Leave this off when something of your own fetches the tour from GitHub." On: "Visitors open it at https://{account}.github.io/{name}/" |
+| **GitHub also serves it as a web page** | Off | Under it, off: "Leave this off if you already have another way to serve the tour." On: "Visitors open it at https://{account}.github.io/{name}/" |
 
 Left as they start, this is exactly the owner's path: a private repository, no web page.
 
@@ -627,7 +627,7 @@ The switch can be turned on or off later from Details [`gh-pages-on`, `gh-pages-
 **Finished** [`gh-synced`]: "On GitHub and up to date. Sent today at 14:10. GitHub has the same tour you have here." Then:
 
 - the repository's address, `https://github.com/{owner}/{name}.git`, with **Copy address**. This is the one thing a person needs to point a server, or anything else, at it;
-- under it, **Open on GitHub ↗**, whether it is private or public, and one sentence of benefit: "Anything that can read from GitHub, your own server for example, can fetch the tour from this address.";
+- under it, **Open on GitHub ↗**, whether it is private or public, and one sentence of benefit: "Your own server or another tool with GitHub access can read the tour at this address.";
 - when the web page is on, a second row with its address and **Copy link**, "GitHub also serves it as a web page at this address.", and **Open tour** as the main button.
 
 Without the web page there is no "Open tour" and no web address: today's panel has none on this path either (2.8), and the redesign does not add one.
@@ -804,7 +804,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | C1 | Headline | Publish this tour |
 | C2 | Sentence | Choose where it goes. You can use more than one. |
 | C3 | Tile 1 | **A folder on this computer** — The complete tour in a folder, with a launcher that runs it on any Windows PC without internet. Hand it over, or upload it to a host yourself. |
-| C4 | Tile 2 | **GitHub** — The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can fetch it. GitHub can also serve it as a web page. |
+| C4 | Tile 2 | **GitHub** — The tour's website is kept on GitHub with every version. Publishing sends only what changed, and anything that can read from GitHub, your own server for example, can pick up those changes. GitHub can also serve it as a web page. |
 | C5 | Tile 3 | **Cloudflare** — For large tours. The big scene files go to Cloudflare's storage and the tour to a Cloudflare web address. Studio sets both up and keeps them in step. |
 | C6 | Tile 3 tag, until built | Coming later |
 | C7 | Tile tags once used | Up to date · {date} / Changes not sent / Changes not written / Needs attention |
@@ -820,7 +820,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | L1 | Field | Folder · **Change…** |
 | L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. |
 | L3 | Folder tracked by Git | This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back. |
-| L4 | Folder inside a larger Git repository | This folder is part of a larger Git repository. Studio will update the files here and leave saving versions to you. |
+| L4 | Folder inside a larger Git repository | This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you. |
 | L5 | Tracked, but Git not installed | This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files. |
 | L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) |
 | L7 | Main button | Publish · About {size} |
@@ -838,7 +838,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | L19 | Buttons | Write it again there · I moved it. Find it… · Use a different folder… |
 | L20 | Missing, tracked folder | Its earlier versions were kept only in that folder. If it is gone, they are gone with it. |
 | L21 | Interrupted | The folder was not finished — Some files were written before it stopped. Publish again to finish it. |
-| L22 | Details rows | Published with: A folder on this computer · Folder (Open folder · Use a different folder…) · Versions: Kept in the folder by Git, on its branch "{branch}" / Not kept. A folder tracked by Git keeps them. · Size: {size} · includes Launch Tour.exe |
+| L22 | Details rows | Published with: A folder on this computer · Folder (Open folder · Use a different folder…) · Versions: Kept in the folder by Git / Not kept. A folder tracked by Git keeps them. · Size: {size} · includes Launch Tour.exe |
 | L23 | A page loads from the internet | "{page}" loads something from the internet ({file}), so the folder would not work offline. Bundle that file with the page, or untick the download box, then publish again. |
 
 ### 6.3 GitHub
@@ -858,7 +858,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | G11 | Answer 1 | **Anyone** · public. Anyone can see and download the tour's files. |
 | G12 | Answer 2 (starts here) | **Only you and people you give access** · private. |
 | G13 | Switch | GitHub also serves it as a web page |
-| G14 | Under it, off | Leave this off when something of your own fetches the tour from GitHub. |
+| G14 | Under it, off | Leave this off if you already have another way to serve the tour. |
 | G15 | Under it, on | Visitors open it at {web page address} |
 | G16 | Under it, on and private | The files stay private, but the web page is open to anyone with the link. GitHub offers a web page from private files on some plans only; Studio asks GitHub when you publish. |
 | G17 | Under it, not available | Not available for this tour: GitHub serves web pages up to 1 GB, and this tour is {size}. / Not available: this GitHub account may not change the web page of {place}. / Not available: {place} already serves a different website. |
@@ -870,7 +870,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | G23 | Finished, headline | On GitHub and up to date |
 | G24 | Its sentence | Sent {when}. GitHub has the same tour you have here. |
 | G25 | Link row | {repository address} · Copy address |
-| G26 | Under it | Open on GitHub ↗ · Private / Public. Anything that can read from GitHub, your own server for example, can fetch the tour from this address. |
+| G26 | Under it | Open on GitHub ↗ · Private / Public. Your own server or another tool with GitHub access can read the tour at this address. |
 | G27 | Second link row, web page on | {web page address} · Copy link — GitHub also serves it as a web page at this address. |
 | G28 | Buttons | Open tour (web page on) · Nothing new to publish. |
 | G29 | Changes, headline | You have changes that are not on GitHub |
@@ -928,7 +928,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | `file-in-the-way` | A file is in the way | The website folder has a file Studio did not put there, in a spot the tour needs: {file}. Move or rename it, then publish again. | Open website folder · Try again |
 | `folder-moved-during` | The website folder changed while Studio was publishing | Nothing was uploaded. Publish again. | Publish again |
 | `looks-private` | Studio stopped before uploading | {file} looks like it contains a password or key. Nothing was uploaded. Take it out of the tour, then publish again. | Check again |
-| `private-in-history` | Studio stopped before uploading | These files are private and are in the website folder's earlier versions: {files}. Nothing was uploaded. Removing them needs a Git tool; see Technical details. | Open website folder |
+| `private-in-history` | Studio stopped before uploading | These files are private and are in the website folder's earlier versions: {files}. Nothing was uploaded. Removing them needs a separate tool; see Technical details. | Open website folder |
 | `no-space` | Not enough free space | There is not enough free space on {drive} to build the website (about {size} needed). | Move the website folder… · Try again |
 | `git-missing` | Publishing to GitHub needs Git for Windows | A free tool Studio uses to send tours to GitHub and keep earlier versions. Install it with the default choices, then come back here. | Get Git for Windows ↗ · Check again |
 | `git-missing` links | | Already installed somewhere unusual? Choose git.exe… · A folder on this computer needs nothing installed. Choose that instead | |

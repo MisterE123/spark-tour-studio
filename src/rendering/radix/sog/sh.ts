@@ -100,15 +100,18 @@ function makeGenerator(layout: SplatLayout, sh: { codec: ShCodecName; degree: Sh
   const tinted = (splat: TslNode) => {
     const out = splat.toVar();
     out.get("rgb").assign(out.get("rgb").mul(tint));
-    const chosen = bool(false).toVar();
+    const inAdd = bool(false).toVar();
+    const inRemove = bool(false).toVar();
     Loop({start: 0, end: selectionCount, type: 'int'}, ({i}: {i: TslNode}) => {
       const inverse = mat4(...[0, 1, 2, 3].map(x => selection.load(ivec2(x, i))));
       const point = inverse.mul(vec4(splat.get('center'), 1)).xyz.toVar();
       const flags = selection.load(ivec2(4, i));
       const inside = select(flags.x.greaterThan(0.5), point.dot(point).lessThanEqual(1.0000001), max(max(abs(point.x), abs(point.y)), abs(point.z)).lessThanEqual(0.5000001));
-      If(inside, () => chosen.assign(flags.y.greaterThan(0.5)));
+      const add = flags.y.greaterThan(0.5);
+      If(inside.and(add), () => inAdd.assign(true));
+      If(inside.and(add.not()), () => inRemove.assign(true));
     });
-    If(chosen, () => out.get('rgb').assign(mix(out.get('rgb'), vec3(0.20, 0.92, 0.72), 0.65)));
+    If(inAdd.and(inRemove.not()), () => out.get('rgb').assign(mix(out.get('rgb'), vec3(0.20, 0.92, 0.72), 0.65)));
     return out;
   };
   return {

@@ -2,16 +2,55 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Matrix4,Vector3,PerspectiveCamera,Scene,Group} from 'three';
 import {CollisionSelectionLayer} from '../src/collision-selection.ts';
-import {compileSelection,selectionTextureData,SELECTION_TEXTURE_WIDTH} from '../shared/collision-selection.mjs';
+import {compileSelection,orderMattered,selectionStatements,selectionTextureStatements,selectionTextureData,SELECTION_TEXTURE_WIDTH} from '../shared/collision-selection.mjs';
 
 const shape=(id,type='box',operation='add',position=[0,0,0])=>({id,type,operation,position,rotation:[.1,.3,0],size:[4,4,4]});
 function meshStub(){return {updates:0,volumes:[],setSelection(volumes){this.updates++;this.volumes=structuredClone(volumes);}};}
 
-test('selection texture preserves rotated, ordered ball and box operations',()=>{
- const volumes=[shape('a'),shape('b','ball','remove',[1,0,0]),{...shape('c'),size:[.5,.5,.5]}],data=selectionTextureData(volumes),selected=compileSelection(volumes);
- const fromTexture=(point)=>{let yes=false;volumes.forEach((_,index)=>{const offset=index*SELECTION_TEXTURE_WIDTH*4,p=new Vector3(...point).applyMatrix4(new Matrix4().fromArray(data,offset)),ball=data[offset+16]>.5,inside=ball?p.lengthSq()<=1.0000001:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=.5000001;if(inside)yes=data[offset+17]>.5;});return yes;};
- for(let x=-4;x<4;x+=.17)for(let y=-2;y<2;y+=.31)for(let z=-2;z<2;z+=.53)assert.equal(fromTexture([x,y,z]),selected(x,y,z));
- assert.equal(data.byteLength,10240);assert.throws(()=>selectionTextureData(Array(129).fill(shape('a'))),/128/);
+const permutations=items=>items.length?items.flatMap((item,i)=>permutations(items.filter((_,j)=>i!==j)).map(rest=>[item,...rest])):[[]];
+test('rotated box and ball texture selection excludes left-out points in every order',()=>{
+ const volumes=[shape('a'),{...shape('r','ball','remove',[1,0,0]),size:[1.25,1.25,1.25]},{...shape('b'),size:[.5,.5,.5]},shape('d','box','remove',[0,0,3])];
+ const baseline=compileSelection(volumes);
+ assert.equal(baseline(0,0,0),false);
+ assert.equal(baseline(-1,0,0),true);
+ assert.equal(compileSelection([volumes[1]])(8,0,0),false);
+ assert.equal(compileSelection([])(0,0,0),false);
+ let state=0x417;
+ const unit=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
+ const points=Array.from({length:450},()=>[8*unit()-4,6*unit()-3,8*unit()-4]);
+ for(const order of permutations(volumes)){
+  const data=selectionTextureData(order),selected=compileSelection(order);
+  function fromTexture(point){
+   let added=false,removed=false;
+   order.forEach((_,index)=>{
+    const offset=index*SELECTION_TEXTURE_WIDTH*4,p=new Vector3(...point).applyMatrix4(new Matrix4().fromArray(data,offset));
+    const inside=data[offset+16]>.5?p.lengthSq()<=1.0000001:Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<=.5000001;
+    if(inside){if(data[offset+17]>.5)added=true;else removed=true;}
+   });
+   return added&&!removed;
+  }
+  for(const point of points){assert.equal(selected(...point),baseline(...point));assert.equal(fromTexture(point),selected(...point));}
+  assert.equal(data.byteLength,10240);
+ }
+ assert.throws(()=>selectionTextureData(Array(129).fill(shape('a'))),/128/);
+});
+
+test('both generated GLSL paths combine independent add and remove flags',()=>{
+ const volumes=[shape('a'),shape('r','ball','remove'),shape('b')];
+ const literal=selectionStatements(volumes,'input','output').join('\n');
+ assert.deepEqual([...literal.matchAll(/collision_in_(add|remove) = true/g)].map(m=>m[1]),['add','remove','add']);
+ const texture=selectionTextureStatements('input','output','shapeTex','count').join('\n');
+ assert.match(texture,/if \(collision_inside\) \{ if \(collision_flags.y > 0.5\) collision_in_add = true; else collision_in_remove = true; \}/);
+ for(const glsl of [literal,texture])assert.match(glsl,/if \(collision_in_add && !collision_in_remove\)/);
+});
+
+test('old order warning finds only later adds that may touch an earlier remove',()=>{
+ const a=shape('a'),r=shape('r','ball','remove',[2,0,0]),b=shape('b','box','add',[1,0,0]),far=shape('far','box','add',[40,0,0]);
+ assert.deepEqual(orderMattered([a,b,r]),[]);
+ assert.deepEqual(orderMattered([a,r,b]),['b']);
+ assert.deepEqual(orderMattered([a,r,far]),[]);
+ const tangent={...b,position:[2+4+Math.sqrt(12),0,0]};
+ assert.deepEqual(orderMattered([r,tangent]),['b']);
 });
 
 test('moving, resizing and choosing shapes retain geometry and the tint target',()=>{

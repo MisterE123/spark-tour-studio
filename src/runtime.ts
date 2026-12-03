@@ -718,11 +718,12 @@ export class TourRuntime {
   // A teleport or a visit puts the visitor somewhere else at once. Until the
   // stream has caught up, the detail for the old place and for the new one
   // are both drawn, which can double the work for a couple of seconds. Those
-  // frames say nothing about the budget, so the tuner does not grade them.
+  // frames say nothing about whether the headset can afford its focus
+  // detail, so they do not count towards giving it up. Ordinary tuning goes on.
   // The window is kept on the frame clock the tuner is given.
   if(this.adaptiveRelocated){this.adaptiveRelocated=false;this.adaptiveSettleUntil=time+3000;}
   const settling=xr&&time<this.adaptiveSettleUntil&&(time<this.adaptiveSettleUntil-2500||stats.loading>0||stats.shown>stats.selected*1.1);
-  const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&(opacity>0||settling);
+  const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
   // Coverage alone shows every region at its coarsest level; what lies above
   // it brings the regions in view to full detail. A headset frame is mostly
@@ -736,7 +737,7 @@ export class TourRuntime {
   // Changing the display cadence in this session must keep the eye size
   // and geometry that made that cadence sustainable.
   const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
-  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown-(this.mesh?.stats.stationaryDetailSplats??0),budgetSplats:xr?undefined:this.adaptiveDetail.scale*this.adaptiveBaseBudget,holdRecovery:xr&&this.adaptiveRefresh.reduced});
+  this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown-(this.mesh?.stats.stationaryDetailSplats??0),budgetSplats:xr?undefined:this.adaptiveDetail.scale*this.adaptiveBaseBudget,holdRecovery:xr&&this.adaptiveRefresh.reduced,holdFocus:settling});
   if(xr){
    const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=this.adaptiveDetail.xrRetainedScale(minimumScale,focusScale)+1e-6;
    this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});

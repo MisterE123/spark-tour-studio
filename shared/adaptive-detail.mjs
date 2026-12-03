@@ -33,9 +33,10 @@ export class AdaptiveDetailController {
  }
  /** `eligible` excludes hidden/loading/tracking loss. `paused` only holds a
   * short visible comfort fade; its intervals are not performance evidence.
-  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,focusScale?:number,paused?:boolean,shownSplats?:number,budgetSplats?:number,holdRecovery?:boolean}} sample
-  * `budgetSplats` is the count the current scale allows; `shownSplats` may still be streaming toward it. */
- sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,focusScale=minimumScale,paused=false,shownSplats,budgetSplats,holdRecovery=false}){
+  * @param {{time:number,frameMs:number,targetFps:number,eligible:boolean,context?:string,immersive?:boolean,minimumScale?:number,focusScale?:number,paused?:boolean,shownSplats?:number,budgetSplats?:number,holdRecovery?:boolean,holdFocus?:boolean}} sample
+  * `budgetSplats` is the count the current scale allows; `shownSplats` may still be streaming toward it.
+  * `holdFocus` marks frames drawn while the stream catches up after a jump: they do not count towards giving up a headset's focus detail. */
+ sample({time,frameMs,targetFps,eligible,context='',immersive=false,minimumScale=0,focusScale=minimumScale,paused=false,shownSplats,budgetSplats,holdRecovery=false,holdFocus=false}){
   if(context!==this.context){this.context=context;this.resetHistory();}
   const elapsed=this.lastTime===undefined?0:time-this.lastTime;this.lastTime=time;
   // A hidden/ineligible view, breakpoint-sized gap or invalid clock restarts
@@ -78,10 +79,10 @@ export class AdaptiveDetailController {
   // interval must not satisfy the whole decision window by itself.
   const observed=Math.min(elapsed,1000);
   return immersive
-   ?this.sampleImmersive(time,frameMs,observed,budget,floor,Math.max(floor,Math.min(1,focusScale)),holdRecovery)
+   ?this.sampleImmersive(time,frameMs,observed,budget,floor,Math.max(floor,Math.min(1,focusScale)),holdRecovery,holdFocus)
    :this.sampleDesktop(time,frameMs,observed,budget,shownSplats,budgetSplats);
  }
- sampleImmersive(time,frameMs,observed,budget,floor,focusFloor,holdRecovery){
+ sampleImmersive(time,frameMs,observed,budget,floor,focusFloor,holdRecovery,holdFocus){
   const healthy=this.average<budget*1.02;
   if(this.average>budget*1.1){this.slowMs+=observed;this.fastMs=0;}
   else if(healthy){this.fastMs+=observed;this.slowMs=0;}
@@ -99,7 +100,7 @@ export class AdaptiveDetailController {
   // decision, even on a headset below display cadence.
   const limit=Math.max(70,5*budget),longFrames=this.average>limit;
   if(focusFloor>floor){
-   this.focusPressureMs=longFrames&&frameMs>limit?this.focusPressureMs+observed:0;
+   this.focusPressureMs=!holdFocus&&longFrames&&frameMs>limit?this.focusPressureMs+observed:0;
    this.focusRecoveryMs=this.xrFocusShare<1&&this.average<limit*.75&&frameMs<limit
     ?this.focusRecoveryMs+observed:0;
    if(this.focusPressureMs>=1000){

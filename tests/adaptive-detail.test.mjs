@@ -364,3 +364,16 @@ test('a headset whose focus detail costs too much backs off by steps and does no
  const fine=run(15,40,60);
  assert.equal(fine.final,focus);assert.equal(fine.c.xrFocusShare,1);
 });
+
+test('long frames while the stream catches up after a jump do not cost a headset its focus detail',()=>{
+ const floor=90280/4000000,focus=750000/4000000;
+ function after(holdFocus){
+  const c=new AdaptiveDetailController();c.reset(focus);let time=0;
+  const drive=(frames,ms,hold=false)=>{for(let i=0;i<frames;i++){time+=ms;c.sample({time,frameMs:ms,targetFps:90,eligible:true,immersive:true,minimumScale:floor,focusScale:focus,context:'north',holdFocus:hold});}};
+  drive(100,40);drive(25,90,holdFocus);drive(100,40);
+  return c;
+ }
+ assert.equal(after(true).scale,focus,'two seconds of doubled work after a teleport keep the focus detail');
+ assert.equal(after(true).xrFocusShare,1);
+ assert.ok(after(false).xrFocusShare<1,'the same frames at a settled budget give up a step');
+});

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type {SceneLoadState} from './runtime';
 import {imagePanel, releaseUI} from './spatial-ui';
-import {addSurface,rounded,text,wrap,type PanelSpace} from './wrist-panel';
+import {addSurface,button,rounded,text,wrap,type PanelSpace} from './wrist-panel';
 
 /** The loading card (specs/vr-home README section 6): 1.04 x 0.48 m, read from 1.5 m, its centre 10 degrees below the eyes. */
 export const LOADING_CARD={width:1.04,height:.48,distance:1.5,drop:.264,pixelsPerMetre:900,slowAfterMs:10000};
@@ -26,6 +26,8 @@ export class XRLoadingCard {
  shownAt=0;
  sceneId='';
  slow?:THREE.Mesh;
+ /** Chosen by the runtime: stop the load and go to the home. */
+ onCancel:()=>void=()=>{};
  private face?:{ctx:CanvasRenderingContext2D;map:THREE.CanvasTexture;w:number;h:number};
  private fill?:THREE.Mesh;
  private on=false;
@@ -65,6 +67,8 @@ export class XRLoadingCard {
    wrap(ctx,SLOW_NOTE,w,28).slice(0,4).forEach((line,index)=>text(ctx,line,0,18+index*34,w,28,'#ccced1',500));
   },undefined,false,space).mesh;
   note.visible=false;this.slow=note;
+  // Cancel, at the bottom right: 0.22 x 0.10 m, below the bar
+  button(this.group,{x:W-pad-Math.round(.22*ppm),y:H-pad-Math.round(.10*ppm),w:Math.round(.22*ppm),h:Math.round(.10*ppm)},{label:'Cancel',action:()=>this.onCancel()},'horizontal',{...space,labelSize:32});
   this.applyFraction();
   return this;
  }
@@ -83,6 +87,11 @@ export class XRLoadingCard {
 
  /** Called every frame: the slow-loading note comes up after ten seconds. */
  tick(now:number){if(this.slow&&!this.slow.visible&&now-this.shownAt>=LOADING_CARD.slowAfterMs)this.slow.visible=true;}
+
+ /** Tint the control the ray is on, as the home panel does. */
+ highlight(object?:THREE.Object3D){
+  for(const child of this.group.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?'#bfdaed':'#ffffff');
+ }
 
  hide(){
   this.on=false;this.sceneId='';this.face=undefined;this.fill=undefined;this.slow=undefined;this.group.visible=false;

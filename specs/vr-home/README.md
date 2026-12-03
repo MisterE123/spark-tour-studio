@@ -670,9 +670,13 @@ or a splat would visibly swing.
 
 In code terms it is a shell: the gradient sphere and disc drawn in the
 overlay, after the scene and before the panels, centred on the head. The
-arriving scene loads underneath as today. If the splat asset can be kept from
-drawing until it is ready without delaying it, it should be (plan T3b checks);
-the shell hides it either way.
+arriving scene loads underneath as today, and stays visible to the renderer: the
+backend leaves out of its composition, and never counts as presented, a splat asset
+whose mesh or any parent is not `visible` (`RadixBackend.attached`), so an invisible
+asset would neither load its first coverage nor ever satisfy `firstDisplay`. Built
+in plan T3b: the shell, drawn in the overlay after the scene with the depth test off,
+hides it. The emulated headset check reads a pixel beside the card in each eye and it is
+the gradient's colour.
 
 The waiting place needs the home's shell, so it comes after the home (plan
 T3b). The card's anchoring, which is what fixes #22, does not: it is built

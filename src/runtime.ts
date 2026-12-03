@@ -367,10 +367,17 @@ export class TourRuntime {
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
  private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting){this.syncLoadingCard();this.refreshHud();}}
  /** The card follows the loading state: built for a scene's first state, changed in place after that, gone with it. */
+ /** Cancel on the loading card: forget the load in flight, leave no scene, and go to the VR home. The session goes on. */
+ cancelLoading(){
+  this.unload();
+  this.xrHomePlaceFrames=2;this.xrHomePlaced=false;
+  this.setHomeVisible(true);
+  this.onWristHome?.();
+ }
  private syncLoadingCard(){
   const state=this.loading;
-  if(!state||!this.renderer.xr.isPresenting){if(this.loadingCard.shown)this.loadingCard.hide();return;}
-  if(!this.loadingCard.shown||this.loadingCard.sceneId!==state.sceneId){this.loadingCard.show(state);this.loadingAttached.restart();}else this.loadingCard.update(state);
+  if(!state||!this.renderer.xr.isPresenting){if(this.loadingCard.shown){this.loadingCard.hide();if(this.renderer.xr.isPresenting)this.fadeUntil=performance.now()+220;}return;}
+  if(!this.loadingCard.shown||this.loadingCard.sceneId!==state.sceneId){this.loadingCard.onCancel=()=>this.cancelLoading();this.loadingCard.show(state);this.loadingAttached.restart();this.fadeUntil=performance.now()+220;}else this.loadingCard.update(state);
  }
  private noteXRHead(pose:XRViewerPose){
   const p=pose.transform?.position,o=pose.transform?.orientation;if(!p||!o)return;
@@ -505,15 +512,17 @@ export class TourRuntime {
  }
  /** The shell and the title panel while a session is at the home; both are hidden otherwise. */
  private updateXRHome(){
-  const home=this.atXRHome;
-  this.xrShell.group.visible=home;
-  if(!home){this.xrHome.group.visible=false;return;}
+  // The waiting place (T3b): while a scene loads in a session the shell is all there is, with the loading card. The arriving scene stays visible to the backend (an invisible Radix asset is neither composed nor presented, so `firstDisplay` could not be met); the shell is drawn over it.
+  const home=this.atXRHome,waiting=!home&&this.renderer.xr.isPresenting&&!!this.loading;
+  this.xrShell.group.visible=home||waiting;
+  if(!home){this.xrHome.group.visible=false;if(!waiting)return;}
   const grid=this.scene.getObjectByName('empty-grid');if(grid)grid.visible=false;
   const unit=this.xrUnit,head=this.trackedHeadPosition();
   this.rig.updateWorldMatrix(true,false);
   this.xrShell.update(head,this.rig.getWorldPosition(new THREE.Vector3()).y,unit);
   // The rays and their tips draw after the panel, as they do after the wrist menu.
   this.xrIndicators.renderOrder=2;
+  if(!home)return;
   const built=this.xrHome.sync(this.project,{enter:()=>this.enterFromXRHome(),exit:()=>{void this.exitXR();}},new URLSearchParams(location.search).has('diagnostics'));
   if(!built){this.xrHome.group.visible=false;return;}
   // Placed once, two frames after the session starts; the room anchor (T5) replaces this.
@@ -1106,6 +1115,7 @@ export class TourRuntime {
  }
  private hitUI(controller?:THREE.XRTargetRaySpace){
   if(this.inspection.active)this.hud.updateWorldMatrix(true,true);else this.overlay.updateMatrixWorld(true);
+  if(this.loadingCard.shown)return this.loadingCard.group.visible?this.ray.intersectObjects(this.loadingCard.group.children,false).find(hit=>hit.object.visible)?.object:undefined;
   if(this.atXRHome)return this.xrHome.group.visible?this.ray.intersectObjects(this.xrHome.group.children,false).find(hit=>hit.object.visible)?.object:undefined;
   const dock=this.wristDock;
   const dockHit=dock.visible&&(!this.dockHand||controller!==this.dockHand)?this.ray.intersectObjects(dock.children,false).find(hit=>hit.object.visible):undefined;
@@ -1123,7 +1133,7 @@ export class TourRuntime {
   const reach=this.ray.far;this.ray.far=Infinity;
   try{return this.ray.intersectObjects(objects,false).find(h=>h.object.visible)?.object;}finally{this.ray.far=reach;}
  }
- private highlight(object?:THREE.Object3D){this.xrHome.highlight(object);highlightWristDock(this.wristDock,object);for(const child of this.hud.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?(this.currentPage?'#e4e4e4':'#bfdaed'):'#ffffff');if(this.hovered!==object){this.hovered=object;this.renderer.domElement.style.cursor=object?'pointer':this.mode==='explore'?'crosshair':'grab';}for(const root of [...this.bubbles.children,...this.viewMarkers.children])for(const c of root.children)if(c.userData.caption)c.visible=root===object||(this.editing&&root===this.selected);}
+ private highlight(object?:THREE.Object3D){this.xrHome.highlight(object);this.loadingCard.highlight(object);highlightWristDock(this.wristDock,object);for(const child of this.hud.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?(this.currentPage?'#e4e4e4':'#bfdaed'):'#ffffff');if(this.hovered!==object){this.hovered=object;this.renderer.domElement.style.cursor=object?'pointer':this.mode==='explore'?'crosshair':'grab';}for(const root of [...this.bubbles.children,...this.viewMarkers.children])for(const c of root.children)if(c.userData.caption)c.visible=root===object||(this.editing&&root===this.selected);}
  private activate(object:THREE.Object3D){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();const data=object.userData;if(data.action){data.action();return;}if(data.viewpoint){this.jump(data.viewpoint);return;}const h=data.hotspot as Hotspot|undefined;if(!h)return;this.routes.cancel();if(this.editing){this.selectHotspot(h.id);this.onSelect(h.id);}else if(h.kind==='scene')void this.selectScene(h.target,h.viewpoint);else if(h.kind==='viewpoint')this.jump(h.target);else{const page=this.project?.pages.find(p=>p.id===h.target);if(page)this.openContent({...page,title:h.label});}}
  private click(e:PointerEvent){this.pointerRay(e);if(this.editing&&this.viewPick){const view=this.active?.viewpoints.find(v=>v.id===this.viewPick),hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;if(view&&hit){const point=this.content.worldToLocal(hit.point).toArray();this.onViewGeometry(view.id,moveViewGeometry(view,point) as Partial<Viewpoint>);this.cancelViewGeometryPick();this.onStatus('View geometry placed.');}return;}if(this.editing&&this.collisionPick){const pick=this.collisionPick;this.collisionPick=undefined;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;const distance=hit?this.ray.ray.origin.distanceTo(hit.point):3;this.onCollisionPlace(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront(),pick.type,pick.operation,distance);return;}if(this.editing&&this.selectionRequest&&!this.pendingPick&&!this.renderer.xr.isPresenting){
    const {pointer,width,height}=this.collisionPointer(e),layer=this.collisionSelection;

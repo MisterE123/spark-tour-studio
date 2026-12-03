@@ -1,0 +1,80 @@
+// The publish status of a project (README 5.7): what is in the project against what is in the place it is
+// published to. Returns structured states and problem codes, never UI strings; its shape lines up with
+// PublishStatus in src/publish-model.ts (the panel's adapter adds the destination tiles and wording).
+// Reads only. The network is touched only when `online` is true, and then only through the injected
+// `destinationStatus` (GitHub's own API) and, when the web page switch is on, through readSiteVersion.
+const fs=require('node:fs/promises'),path=require('node:path');
+const record=require('./publish-record.cjs'),tourFiles=require('./tour-files.cjs'),siteVersion=require('./site-version.cjs');
+
+const withTimeout=(promise,ms)=>new Promise((ok,fail)=>{const timer=setTimeout(()=>fail(Error('timeout')),ms);Promise.resolve(promise).then(value=>{clearTimeout(timer);ok(value);},error=>{clearTimeout(timer);fail(error);});});
+
+// What Git found at a local folder (README 5.8).
+async function detectTracked({folder,git,run}){
+ let hasGit=false;try{hasGit=!!(await fs.stat(path.join(folder,'.git')));}catch{}
+ if(hasGit)return git?'tracked':'tracked-no-git';
+ if(!git)return 'plain';
+ try{run=run||require('./git.cjs').runGit;const top=await run(git.executable,folder,['rev-parse','--show-toplevel'],{allowFailure:true});if(!top.code&&top.output.trim())return 'inside-larger-repository';}catch{}
+ return 'plain';
+}
+const failed={'upload-failed':'upload-interrupted','setup-needed':'web-page-refused'};
+
+async function status(options){
+ const {projectRoot,project,hosting={},sources={},online=false,userData,git,run,destinationStatus,readVersion=siteVersion.readSiteVersion,transport,timeoutMs=10000,hashes=null,now=()=>new Date()}=options;
+ const out={current:null,state:'never',links:[],checked:false};
+ try{
+  const saved=await record.readRecord(projectRoot);
+  if(!saved.current)return out;
+  const name=saved.current,place=saved.places[name];out.current=name;
+  if(await record.isCopy({projectRoot,record:saved}))out.copyOf={place:saved.publishedFrom};
+  const found=await record.findFolder({projectRoot,place:name,userData,git,run}).catch(()=>({folder:''}));
+  if(found.folder)out.folder=found.folder;
+  if(name==='local'&&found.folder)out.tracked=await detectTracked({folder:found.folder,git,run});
+  if(name==='github'){
+   if(typeof place.private==='boolean')out.private=place.private;
+   if(place.repository){out.links.push({kind:'repository',address:'https://github.com/'+place.repository,button:'copy-address'});}
+   if(place.webPage)out.webPage={state:'on',...(place.webAddress?{address:place.webAddress}:{})};else out.webPage={state:'off'};
+   if(place.webPage&&place.webAddress)out.links.push({kind:'web',address:place.webAddress,button:'copy-link'});
+  }
+  if(name==='local'&&place.folder)out.links.push({kind:'folder',address:found.folder||place.folder,button:'open-folder'});
+  const last=place.last;
+  if(last.publishedAt||last.revision)out.last={id:last.revision,publishedAt:last.publishedAt};
+  // Where the project is against the record.
+  let state='in-sync';
+  if(!last.status&&!last.commit&&!last.revision&&!last.fingerprint)state='never';
+  else{
+   const print=await tourFiles.fingerprint({projectRoot,project,hosting,sources,hashes});
+   if(print.missing.length){out.problem={code:'files-missing',values:{count:print.missing.length}};state='problem';}
+   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.publishedAt?await tourFiles.changedSince({projectRoot,project,hosting,sources,time:last.publishedAt}):true);
+   if(state!=='problem')state=changed?'changes':'in-sync';
+   if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
+  }
+  // Where the place is.
+  if(!found.folder&&(name==='local'||name==='github')){
+   const used=userData&&place.siteId&&(await record.readFolders(userData))[place.siteId];
+   state=name==='local'||used||place.destination?'folder-missing':'not-set-up-here';
+  }else if(found.folder){
+   const identity=await record.readIdentity(found.folder);
+   if(identity?.siteId&&place.siteId&&identity.siteId!==place.siteId)state='folder-missing';
+  }
+  // Only when asked, and only through the destination's own interface.
+  if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'){
+   try{
+    const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);out.checked=true;
+    if(remote?.signedIn===false)state='sign-in-needed';
+    else{
+     if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
+     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem')state='updated-elsewhere';
+    }
+    if(name==='github'&&place.webPage&&place.webAddress&&remote?.signedIn!==false&&state!=='problem'){
+     const read=await readVersion(place.webAddress,{siteId:place.siteId,revision:last.revision},{account:remote?.account||(place.repository||'').split('/')[0],timeoutMs,transport});
+     out.webPage={state:read.shows||!last.revision?'on':read.reason==='unreachable'||read.reason==='timeout'?'failed':'behind',address:place.webAddress};
+    }
+   }catch{out.checked=false;}
+  }
+  out.state=state;return out;
+ }catch(error){
+  // Never throws: the last known state with a generic problem.
+  out.state='problem';out.problem={code:'no-answer',values:{},technical:String(error?.message||error).slice(0,500)};return out;
+ }
+}
+module.exports={status,detectTracked};

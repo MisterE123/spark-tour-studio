@@ -1,6 +1,7 @@
 // The runtime's handling of a scene's voxel collision in the exported viewer:
 // Free fly stopped by collision and kept inside the collision area; switching
-// modes; what a scene change loads and unloads; collision that is stale, from
+// modes; what a scene change loads and unloads; a download slower than the
+// visitor; collision that is stale, from
 // before voxels, missing or broken; bubbles hidden behind a voxel wall and
 // visits to them; and the editor's collision display.
 //
@@ -28,12 +29,15 @@ const bare=tourScene('bare','No collider',{modes:['jumps','fly']});
 const broken=tourScene('broken','Broken collider');broken.collider=await writeCollider(root,'broken',arena(),identity());await fs.rm(path.join(root,'colliders/broken',VOXEL_BIN_NAME));
 // A scene that opens in Walk, with an old collider: there is nothing to walk on.
 const walkOnly=tourScene('walk-only','Walk first',{modes:['explore','jumps']});walkOnly.collider=old.collider;
-await writeTour(root,[main,moved,old,bare,broken,walkOnly],project=>{project.bubbles={occlusion:true};});
+// The arena again, for a download that the check holds half way.
+const slow=tourScene('slow','Slow download');slow.collider=await writeCollider(root,'slow',arena(),identity());
+await writeTour(root,[main,moved,old,bare,broken,walkOnly,slow],project=>{project.bubbles={occlusion:true};});
 
 const viewer=await openViewer(root),{page}=viewer,report={};
 const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${label}: ${actual} should be within ${tolerance} of ${expected}`);
 const state=()=>page.evaluate(()=>{const r=window.tourRuntime;return {scene:r.active?.id,mode:r.mode,state:r.collisionState,message:r.collisionMessage,collision:!!r.voxels,status:r.status,blocked:r.collisionMovementBlocked};});
-const select=async id=>{await page.evaluate(async id=>{const r=window.tourRuntime;r.renderer.setAnimationLoop((time,frame)=>r.frame(time,frame));await r.selectScene(id);},id);await page.waitForFunction(()=>window.tourRuntime.ready);await page.evaluate(()=>tourSteps.take());return state();};
+// A scene that opens in Viewpoints fetches its collision behind the first view; `settle` waits for that.
+const select=async(id,settle=true)=>{await page.evaluate(async id=>{const r=window.tourRuntime;r.renderer.setAnimationLoop((time,frame)=>r.frame(time,frame));await r.selectScene(id);},id);await page.waitForFunction(()=>window.tourRuntime.ready);if(settle)await page.evaluate(()=>window.tourRuntime.collisionLoad?.promise);await page.evaluate(()=>tourSteps.take());return state();};
 const statuses=()=>page.evaluate(()=>{const r=window.tourRuntime;if(!window.statusLog){window.statusLog=[];const prior=r.onStatus;r.onStatus=(text,error)=>{if(text)window.statusLog.push(text);prior(text,error);};}const seen=window.statusLog.slice();window.statusLog.length=0;return seen;});
 /** Fly from a place with keys held for some seconds of the tour's time. */
 async function fly({from,face,keys,seconds}){
@@ -46,7 +50,7 @@ async function fly({from,face,keys,seconds}){
 }
 try{
  await statuses();
- // --- Free fly: loads the collision on entry, stops at it, and stays inside the collision area ---
+ // --- Free fly: stops at the collision, and stays inside the collision area ---
  const entered=await page.evaluate(async()=>{const r=window.tourRuntime,before=tourSteps.eye();r.setMode('fly');await r.modeTransition;tourSteps.take();tourSteps.run(.2);return {before,eye:tourSteps.eye(),mode:r.mode,state:r.collisionState};});
  assert.equal(entered.mode,'fly');assert.equal(entered.state,'ready');for(let axis=0;axis<3;axis++)near(entered.eye[axis],entered.before[axis],1e-6,'entering Free fly from a clear view keeps the view');
  const pillar=await fly({from:[0,1.7,0],face:[0,-1],keys:['KeyW'],seconds:4});
@@ -142,12 +146,48 @@ try{
  assert.equal(display.thumbnail.stillShown,true);assert.deepEqual(display.hidden,{visible:false,quads:0,mesh:false});
  report.display=display;
 
+ // --- A download slower than the visitor: fetched behind the first view, and waited for visibly ---
+ await page.evaluate(()=>{
+  const real=window.fetch.bind(window),gate=window.gate={requested:0};gate.open=new Promise(resolve=>{gate.release=resolve;});
+  window.fetch=async(input,init)=>{
+   if(!/colliders\/slow\/scene\.voxel\.bin/.test(String(input?.url||input)))return real(input,init);
+   gate.requested++;
+   const bytes=new Uint8Array(await(await real(input,init)).arrayBuffer()),half=bytes.length>>1;
+   return new Response(new ReadableStream({async start(stream){stream.enqueue(bytes.slice(0,half));await gate.open;stream.enqueue(bytes.slice(half));stream.close();}}),{status:200,headers:{'content-length':String(bytes.length)}});
+  };
+ });
+ const waiting={};
+ waiting.opened=await select('slow',false);
+ await page.waitForFunction(()=>window.gate.requested===1&&window.tourRuntime.collisionProgress>.4);
+ waiting.ahead=await state();
+ assert.deepEqual([waiting.ahead.mode,waiting.ahead.state,waiting.ahead.status,waiting.ahead.blocked],['jumps','loading','',false],'the collision is asked for once the first view is shown, with no click, and holds nothing up');
+ const dock=page.locator('.mode-tabs'),notice=page.locator('.status'),busy=dock.locator('button[aria-busy="true"]');
+ assert.equal(await notice.count(),0,'nothing is said while the visitor has not asked for it');
+ await dock.getByRole('button',{name:'Free fly',exact:true}).click();
+ await busy.waitFor();
+ waiting.asked={button:(await busy.textContent()).trim(),notice:(await notice.textContent()).trim(),mode:(await state()).mode};
+ assert.equal(waiting.asked.button,'Free fly','the chosen mode is marked as waiting');assert.equal(waiting.asked.mode,'jumps');
+ const percent=Number(/^Getting Free fly ready · (\d+)%$/.exec(waiting.asked.notice)?.[1]);assert.ok(percent>=40&&percent<=60,'the wait is shown with how far the download is: '+waiting.asked.notice);
+ // going back to Viewpoints gives up the wait, not the download
+ await dock.getByRole('button',{name:'Viewpoints',exact:true}).click();
+ await busy.waitFor({state:'detached'});assert.equal(await notice.count(),0);
+ await dock.getByRole('button',{name:'Walk',exact:true}).click();
+ await busy.waitFor();assert.match((await notice.textContent()).trim(),/^Getting Walk ready · \d+%$/);
+ await page.evaluate(async()=>{const r=window.tourRuntime;window.gate.release();await r.modeTransition;tourSteps.run(.3);});
+ await busy.waitFor({state:'detached'});
+ waiting.entered={...await state(),pressed:await dock.getByRole('button',{name:'Walk',exact:true}).getAttribute('aria-pressed'),notices:await notice.count(),requested:await page.evaluate(()=>window.gate.requested)};
+ assert.deepEqual([waiting.entered.mode,waiting.entered.state,waiting.entered.collision,waiting.entered.pressed,waiting.entered.notices,waiting.entered.requested],['explore','ready',true,'true',0,1],'the mode is entered when the download ends, from the one download');
+ // with the collision here, the next choice is immediate
+ waiting.after=await page.evaluate(()=>{const r=window.tourRuntime;r.setMode('fly');const out={mode:r.mode,preparing:r.preparingMode};r.setMode('jumps');return out;});
+ assert.deepEqual(waiting.after,{mode:'fly',preparing:false});
+ report.waiting=waiting;
+
  // --- Scene changes: what each kind of collider reference comes to ---
  await statuses();viewer.warnings.length=0;
  const scenes={};
- // moved since: loaded on the first need, found stale, and not used
+ // moved since: fetched behind the first view, found stale, and not used
  scenes.moved=await select('moved');
- assert.deepEqual([scenes.moved.mode,scenes.moved.state,scenes.moved.collision],['jumps','none',false],'nothing is loaded for Viewpoints');
+ assert.deepEqual([scenes.moved.mode,scenes.moved.state,scenes.moved.collision,scenes.moved.status],['jumps','stale',false,''],'fetched behind the first view; a visitor in Viewpoints is told nothing');
  const stale=await page.evaluate(async()=>{
   const r=window.tourRuntime,out={};window.statusLog.length=0;
   r.setMode('explore');await r.modeTransition;out.walk={mode:r.mode,state:r.collisionState,message:r.collisionMessage,collision:!!r.voxels,said:window.statusLog.slice(),blocked:r.collisionMovementBlocked};
@@ -236,6 +276,6 @@ try{
  report.scenes=scenes;
  assert.deepEqual(viewer.errors,[]);
  await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));
- console.log('Voxel collision runtime check passed: Free fly and the collision area, mode switches, bubbles, the collision display, stale, old, missing, broken and replaced colliders.',JSON.stringify({displayQuads:display.shown.quads,displayFrames:display.shown.frames,slowestFrameMs:Math.round(display.shown.slowest)}));
+ console.log('Voxel collision runtime check passed: Free fly and the collision area, mode switches, bubbles, the collision display, a slow download, stale, old, missing, broken and replaced colliders.',JSON.stringify({displayQuads:display.shown.quads,displayFrames:display.shown.frames,slowestFrameMs:Math.round(display.shown.slowest)}));
 }catch(error){await fs.writeFile(path.join(root,'report.json'),JSON.stringify({report,errors:viewer.errors,warnings:viewer.warnings,error:String(error?.stack||error)},null,2)).catch(()=>{});throw error;}
 finally{await viewer.close();}

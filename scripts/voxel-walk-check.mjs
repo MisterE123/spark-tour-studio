@@ -28,14 +28,15 @@ async function walk({from,face,keys,seconds,until}){
  return result;
 }
 try{
- // --- Entering Walk loads the collision and stands the visitor at the walking start ---
+ // --- The collision is fetched behind the first view; entering Walk stands the visitor at the walking start ---
  const entered=await page.evaluate(async()=>{
-  const r=window.tourRuntime,before={mode:r.mode,state:r.collisionState,collision:!!r.voxels};
+  const r=window.tourRuntime;await r.collisionLoad?.promise;
+  const before={mode:r.mode,state:r.collisionState,collision:!!r.voxels};
   r.setMode('explore');const preparing=r.preparingMode,blocked=r.collisionMovementBlocked;await r.modeTransition;tourSteps.take();tourSteps.run(.5);
   return {before,preparing,blocked,mode:r.mode,state:r.collisionState,status:r.status,feet:tourSteps.feet(),eye:tourSteps.eye(),held:r.walker.held,grounded:r.walker.grounded,options:{...r.walker.options}};
  });
- assert.deepEqual(entered.before,{mode:'jumps',state:'none',collision:false},'a visitor in Viewpoints has not downloaded collision');
- assert.equal(entered.preparing,true,'the switch waits for the collision');
+ assert.deepEqual(entered.before,{mode:'jumps',state:'ready',collision:true},'a scene that offers Walk fetches its collision once the first view is shown');
+ assert.equal(entered.preparing,false,'with the collision here the switch is immediate');
  assert.equal(entered.mode,'explore');assert.equal(entered.state,'ready');assert.equal(entered.status,'');assert.equal(entered.held,false);assert.equal(entered.grounded,true);
  near(entered.feet[0],0,1e-6,'feet x');near(entered.feet[1],0,.01,'feet on the floor');near(entered.feet[2],3,1e-6,'feet z');near(entered.eye[1],1.7,.01,'eye at the walking height');
  near(entered.options.radius,.2,1e-9,'capsule radius');near(entered.options.height,1.8,1e-9,'capsule height: eye height and headroom');near(entered.options.hover,.3,1e-9,'step height');

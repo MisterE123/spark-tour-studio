@@ -207,7 +207,9 @@ export class TourRuntime {
  collisionState:CollisionState='none';collisionMessage='';onCollisionState=(state:CollisionState,message:string)=>{};
  // Movement, pointer capture, teleport and bubble visits wait while declared collision loads, and stay off if it failed.
  private get collisionMovementBlocked(){return !this.editing&&this.mode!=='jumps'&&(this.collisionState==='loading'||this.collisionState==='failed');}
- private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private modeTransition:Promise<void>=Promise.resolve();
+ private colliderAbort?:AbortController;private modeRequest=0;private preparingMode=false;private pendingMode?:Mode;private collisionProgress=0;private announcedPending='';
+ /** The mode a visitor chose that is waiting for the scene's collision to download, with the share downloaded so far; null once it is entered or given up. */
+ onPendingMode=(mode:Mode|null,fraction:number)=>{};private modeTransition:Promise<void>=Promise.resolve();
  private headSafetyTrackingCleanup?:()=>void;
  private authoringSurfacePicking=false;
  static async create(host:HTMLElement,signal?:AbortSignal){
@@ -541,7 +543,7 @@ export class TourRuntime {
   this.colliderAbort?.abort();this.colliderAbort=undefined;this.collisionLoad=undefined;this.loadedCollision=undefined;this.colliderSource='';
   this.useCollision(undefined);this.setCollisionState('none');
  }
- private clearCollider(){++this.modeRequest;this.preparingMode=false;this.unloadCollision();this.lastSafeHead=undefined;}
+ private clearCollider(){++this.modeRequest;this.setPreparing();this.unloadCollision();this.lastSafeHead=undefined;}
  /**
   * Load the active scene's collision, or join the load under way. The promise resolves
   * when the load has settled, whatever the outcome: read `collisionState` afterwards.
@@ -562,10 +564,10 @@ export class TourRuntime {
    return load.promise;
   }
   const abort=this.colliderAbort=new AbortController();
-  this.setCollisionState('loading');progress('Loading collision…');
+  this.collisionProgress=0;this.setCollisionState('loading');progress('Loading collision…');
   load.promise=(async()=>{
    try{
-    const loaded=await loadVoxelCollision(voxelCollisionUrls(scene,this.hosting,this.base),{signal:abort.signal,progress:fraction=>progress('Loading collision · '+Math.round(fraction*100)+'%')});
+    const loaded=await loadVoxelCollision(voxelCollisionUrls(scene,this.hosting,this.base),{signal:abort.signal,progress:fraction=>{this.collisionProgress=fraction;this.announcePending();progress('Loading collision · '+Math.round(fraction*100)+'%');}});
     if(this.collisionLoad!==load||this.dead)return;
     this.loadedCollision={collision:loaded.collision,sourceTransform:loaded.sourceTransform};
     this.syncCollisionFrame();
@@ -714,7 +716,7 @@ export class TourRuntime {
    }
   }
   const refresh=(this.renderer.xr.getSession() as (XRSession&{frameRate?:number})|null)?.frameRate,targetFps=xr?(refresh||72):(this.performanceSettings.adaptiveTargetFps??60);
-  const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&this.collisionState!=='loading'&&(xr||!this.menuOpen&&!this.currentPage);
+  const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&!(this.collisionState==='loading'&&this.mode!=='jumps')&&(xr||!this.menuOpen&&!this.currentPage);
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
   // A teleport or a visit puts the visitor somewhere else at once. Until the
   // stream has caught up, the detail for the old place and for the new one
@@ -781,13 +783,14 @@ export class TourRuntime {
  setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false){
   if(!this.active?.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation');return;}
   this.navigationFailure=false;
-  // Collision loads on first need: a visitor who stays in Viewpoints never downloads it.
-  // A scene without collision settles at once, and the switch goes on in this call.
+  // Collision is usually here already: it is fetched with a scene that opens in Walk or Free fly, and
+  // behind the first view of one that opens in Viewpoints. A visitor who is quicker than the download
+  // waits for it, and is shown that. A scene without collision settles at once, and the switch goes on in this call.
   if(mode!=='jumps'&&!prepared&&!this.collisionSettled){
    const loading=this.loadCollision();
    if(!this.collisionSettled){this.modeTransition=this.prepareColliderMode(mode,reset,walkingStart,loading);return;}
   }
-  if(mode==='jumps'){++this.modeRequest;this.preparingMode=false;}
+  if(mode==='jumps'){++this.modeRequest;this.setPreparing();}
   if(mode===this.mode&&!reset){this.preferredMode=mode;this.report('');this.refreshHud();return;}
   if(mode!=='jumps'&&!this.editing&&this.collisionState==='failed'){this.report('Navigation area: '+(this.collisionMessage||'Collision data is unavailable.'),true,'navigation');return;}
   if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
@@ -820,18 +823,32 @@ export class TourRuntime {
   if(mode==='jumps'){const remembered=this.lastViewpoints.get(this.active.id),target=this.active.viewpoints.find(p=>p.id===remembered)||this.active.viewpoints.find(p=>p.id===this.active!.entry)||this.active.viewpoints[0];if(target)this.jump(target.id);}
   this.refreshHud();
  }
+ /**
+  * Fetch the collision of a scene that opened in Viewpoints once its first view is on screen, if the
+  * scene offers Walk or Free fly: the visitor who then chooses one moves at once, instead of waiting
+  * for a download that starts with the click. It follows the first view so as not to delay it.
+  */
+ private fetchCollisionAhead(){if(!this.editing&&this.mode==='jumps'&&this.active?.modes.some(mode=>mode!=='jumps'))void this.loadCollision();}
  /** Enter a mode once the scene's collision has settled. */
  private async prepareColliderMode(mode:Mode,reset:boolean,walkingStart:boolean,loading:Promise<void>){
-  const generation=this.generation,request=++this.modeRequest;this.preparingMode=true;
+  const generation=this.generation,request=++this.modeRequest;this.setPreparing(mode);
   try{
    await loading;
    if(generation!==this.generation||request!==this.modeRequest||this.dead)return;
-   this.preparingMode=false;
+   this.setPreparing();
    // The scene may name other collision by now (an author replaced it): setMode waits for that one in turn.
    this.setMode(mode,reset,walkingStart,this.collisionSettled);
    if(this.preparingMode)await this.modeTransition;
   }
-  finally{if(generation===this.generation&&request===this.modeRequest)this.preparingMode=false;}
+  finally{if(generation===this.generation&&request===this.modeRequest)this.setPreparing();}
+ }
+ /** Note the mode that waits for collision, or that none does, and tell the page. */
+ private setPreparing(mode?:Mode){this.preparingMode=!!mode;this.pendingMode=mode;this.announcePending();}
+ /** Tell the page when the waiting mode or the whole percent downloaded changes: a download reports far more often than that. */
+ private announcePending(){
+  const mode=this.preparingMode?this.pendingMode:undefined,fraction=!mode?0:this.collisionState==='loading'?this.collisionProgress:1,key=mode?mode+Math.round(fraction*100):'';
+  if(key===this.announcedPending)return;
+  this.announcedPending=key;this.onPendingMode(mode||null,fraction);
  }
  private stopFlight(){if(!this.flight)return;this.flight=undefined;this.navigator=undefined;this.thumbnailPending=undefined;this.syncWalker();}
  /** Stand the visitor at a place: the feet there, the eye above them (or, in a headset, the head over them). */
@@ -1505,7 +1522,7 @@ export class TourRuntime {
    this.renderer.render(this.scene,this.camera);
   }),this.camera);
   if(drawn!==false)this.backend.markRendered();
-  const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();}}
+  const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();this.fetchCollisionAhead();}}
   if(drawn!==false){
    const interval=xr||this.lastDesktopDraw===undefined?sampleMs:time-this.lastDesktopDraw;
    this.lastDesktopDraw=xr?undefined:time;

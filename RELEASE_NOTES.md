@@ -1,3 +1,12 @@
+# 1.25.1
+
+- Fix Walk and Free fly seeming not to respond in a published tour. A scene that opens in Viewpoints now downloads its collision as soon as its first view is on screen, instead of when the visitor first chooses Walk or Free fly. A visitor who chooses one before the download ends sees the button pulse and a notice such as "Getting Free fly ready · 42%", and can go back to Viewpoints. Before, the click showed nothing until the download ended, which took 20 seconds or more for a large scene on a slow host.
+- Add a log history to Studio. The status line at the foot of the editor and each import job open a window with every message so far, with times, that scrolls, can be selected and has a Copy button. Repeated messages and progress counts are grouped.
+
+Publish a tour again from this version for its visitors to get the fix.
+
+Verification: the viewer check holds a collision download half way and confirms the download starts without a click, the waiting notice and button state, giving up the wait, and entering the mode when the download ends; the same check fails on 1.25.0. The log window's checks passed on Windows, including the Windows clipboard.
+
 # 1.25.0
 
 - Replace collision, walking and navigation with a voxel system. Studio generates one voxel octree per scene on the GPU from the authored collision area: 5 cm voxels for ordinary scenes, coarser automatically for very large areas, in under a minute per scene on a desktop GPU. The options are detail, scene type (open or room) and opacity threshold.

@@ -54,7 +54,7 @@ function Viewer(){
  const [rt,setRt]=useState<TourRuntime|null>(null),[sceneId,setSceneId]=useState(''),[started,setStarted]=useState(false);
  const loading=useSceneLoading(rt),ready=!!rt?.ready&&!loading;
  const [startupError,setStartupError]=useState(''),[runtimeAttempt,setRuntimeAttempt]=useState(0);
- const [status,setStatus]=useState(''),[error,setError]=useState(false),[mode,setMode]=useState<Mode>('jumps');
+ const [status,setStatus]=useState(''),[error,setError]=useState(false),[mode,setMode]=useState<Mode>('jumps'),[pending,setPending]=useState<{mode:Mode,fraction:number}|null>(null);
  const [settings,setSettings]=useState(false),[page,setPage]=useState<Page|null>(null),[loadError,setLoadError]=useState('');
  const settingsDialog=useRef<HTMLDialogElement>(null),settingsClose=useRef<HTMLButtonElement>(null),settingsOpener=useRef<HTMLButtonElement|null>(null),pressedOutside=useRef(false);
  const [requested,setRequested]=useState<TourDestination|null>(null);
@@ -72,7 +72,7 @@ function Viewer(){
    fetch(new URL('config/hosting.json',base)).then(r=>r.ok?r.json():{})
   ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(String(e)));
  },[]);
- useEffect(()=>{if(!rt)return;rt.onStatus=(s,e)=>{setStatus(s);setError(!!e);};rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onMode=setMode;rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{rt.onPointerCapture=()=>{};};},[rt]);
+ useEffect(()=>{if(!rt)return;rt.onStatus=(s,e)=>{setStatus(s);setError(!!e);};rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onMode=setMode;rt.onPendingMode=(mode,fraction)=>setPending(mode?{mode,fraction}:null);rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{rt.onPointerCapture=()=>{};};},[rt]);
  useEffect(()=>{
   if(!rt){setXRIssue(null);return;}
   const resumed=()=>setResumeVR(false);
@@ -117,7 +117,7 @@ function Viewer(){
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
- const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
+ const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} aria-busy={pending?.mode===m||undefined} className={(mode===m?'active':'')+(pending?.mode===m?' pending':'')} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
  const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
  return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {!started?<section className="title-screen">
@@ -167,7 +167,7 @@ function Viewer(){
   {started&&!loading&&(xrIssue&&!(error&&status)?<div role="alert" className="status error"><Icon name="error"/><span>{xrIssue.message}</span>
    <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
    <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>
-  </div>:status&&<div role="status" className={'status '+(error?'error':'')}><Icon name={error?'error':'schedule'}/>{status}{mode==='explore'&&!error&&<Button onClick={()=>{rt?.routes.cancel();setStatus('');}}><Icon name="close"/>Stop walking</Button>}{error&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Retry</Button>}</div>)}
+  </div>:status?<div role="status" className={'status '+(error?'error':'')}><Icon name={error?'error':'schedule'}/>{status}{mode==='explore'&&!error&&<Button onClick={()=>{rt?.routes.cancel();setStatus('');}}><Icon name="close"/>Stop walking</Button>}{error&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Retry</Button>}</div>:pending&&<div role="status" className="status"><Icon name="schedule"/>{'Getting '+modeName[pending.mode]+' ready · '+Math.round(pending.fraction*100)+'%'}</div>)}
   {settings&&<dialog ref={settingsDialog} className="viewer-settings-dialog" aria-labelledby="viewer-settings-heading"
    onCancel={event=>{event.preventDefault();setSettings(false);}}
    onPointerDown={event=>{pressedOutside.current=event.button===0&&event.target===event.currentTarget;}}

@@ -72,6 +72,10 @@ details{border:1px solid var(--border);padding:11px;border-radius:10px;margin:12
 .viewer-navigation-dock{max-width:100%;min-width:0;gap:7px}
 .mode-tabs,.viewpoints{display:flex;gap:4px;max-width:100%}
 .viewer-navigation-dock .mode-tabs{flex:none}
+/* A movement mode that has been chosen and is waiting for the scene's collision to arrive. */
+.mode-tabs button.pending{animation:mode-pending .8s ease-in-out infinite alternate;cursor:progress}
+@keyframes mode-pending{from{opacity:1}to{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.mode-tabs button.pending{animation:none;opacity:.7}}
 .viewer-navigation-dock button{min-height:34px;padding:6px 8px;white-space:nowrap;font-size:11px;background:transparent;border-color:transparent;box-shadow:none}
 .viewer-navigation-dock button:hover{background:var(--control)}
 .viewer-navigation-dock button.active{border-color:var(--border);background:#ffffff2d}

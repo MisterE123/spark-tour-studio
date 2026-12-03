@@ -234,6 +234,13 @@ try {
   includes(menu.dock, 'Viewpoints', 'Walk', 'Free fly', 'Starting view');
   assert.ok(!menu.dock.includes('Close menu'), 'Closing belongs to the expanded menu');
   await page.waitForFunction(() => ['Gallery', 'Courtyard'].every(label => wrist.hasThumbnailPixels(wrist.button(label))));
+  await click('wrist opener');
+  assert.equal((await state()).open, false, 'The same hamburger closes the open menu');
+  await page.evaluate(() => wrist.grip());
+  assert.equal((await state()).open, true, 'Grip still opens the menu');
+  await click('wrist opener');
+  assert.equal((await state()).open, false, 'The hamburger can close a menu opened by grip');
+  await click('wrist opener');
   await click('Close menu');
   await click('Next viewpoints');
   menu = await state();
@@ -330,6 +337,8 @@ try {
   includes(menu.menu, 'Gallery', 'Settings', 'Tour help');
   includes(menu.dock, 'Viewpoints', 'Walk', 'Free fly');
   await click('Tour help');
+  await click('wrist opener');
+  assert.equal((await state()).open, false, 'The hamburger closes a submenu too');
   await click('wrist opener');
   includes((await state()).menu, 'Gallery', 'Courtyard');
   await click('Close menu');

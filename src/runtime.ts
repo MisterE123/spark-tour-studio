@@ -180,7 +180,7 @@ export class TourRuntime {
  private teleportController?:THREE.XRTargetRaySpace;private teleportPoint?:THREE.Vector3;private teleportHead?:THREE.Vector3;private aimTime=0;private hovered?:THREE.Object3D;private routeStall=0;private lastSafeHead?:THREE.Vector3;private readonly shortcuts=new WristShortcuts();private readonly wristDock=this.shortcuts.group;
  private dockHand?:THREE.XRTargetRaySpace;
  private readonly dockOffset=new THREE.Vector3();private readonly dockHead=new THREE.Vector3();private readonly dockRotation=new THREE.Quaternion();
- private readonly shortcutActions={menu:()=>this.openWristMenu(),mode:(mode:Mode)=>{void this.selectWristMode(mode);},view:(id:string)=>this.selectWristView(id)};
+ private readonly shortcutActions={menu:()=>this.toggleMenu(),mode:(mode:Mode)=>{void this.selectWristMode(mode);},view:(id:string)=>this.selectWristView(id)};
  private xrIndicators=new THREE.Group();private teleportRing=new THREE.Mesh(new THREE.RingGeometry(.17,.25,48),new THREE.MeshBasicMaterial({color:0x9fffc8,side:THREE.DoubleSide,depthTest:false,depthWrite:false}));
  // The teleport arc: a polyline the length of the longest arc, of which the traced part is drawn.
  private teleportLine=new THREE.Line(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(TELEPORT_ARC_POINTS*3),3)),new THREE.LineBasicMaterial({color:TELEPORT_VALID,transparent:true,opacity:.9,depthTest:false,depthWrite:false}));

@@ -37,18 +37,29 @@ const audit=()=>page.evaluate(()=>{
   for(const el of v.querySelectorAll('.tour-dock,.cursor-controls,.tour-tools')){if(visible(el)&&el.scrollWidth>el.clientWidth+1)found.push(`${key}: ${el.className} is wider than its box (${el.scrollWidth} > ${el.clientWidth})`);}
   // 3. the persistent pieces do not sit on each other
   const pick=s=>[...v.querySelectorAll(s)].filter(visible);
-  const groups={top:pick('.scene-button,.tour-tools,.more-button'),dock:pick('.tour-dock'),cursor:pick('.cursor-controls'),info:pick('.mouse-look-info'),pads:pick('.touch-pad,.touch-actions'),reel:pick('.view-reel'),caption:pick('.view-caption'),status:pick('.status'),story:pick('.story-open'),help:pick('.help-card'),guide:pick('.guide')};
-  const pairs=[['dock','cursor'],['dock','info'],['dock','pads'],['top','status'],['top','story'],['status','story'],['pads','caption'],['pads','reel'],['cursor','info'],['help','dock'],['top','help'],['top','reel'],['top','caption'],['status','caption'],['status','reel'],['guide','caption'],['guide','dock'],['guide','top'],['guide','status']];
+  const groups={top:pick('.scene-button,.tour-tools,.more-button'),dock:pick('.tour-dock'),toggle:pick('.dock-toggle'),cursor:pick('.cursor-controls'),info:pick('.mouse-look-info'),pads:pick('.touch-pad,.touch-actions'),reel:pick('.view-reel'),caption:pick('.view-caption'),status:pick('.status'),story:pick('.story-open'),help:pick('.help-card'),guide:pick('.guide')};
+  const pairs=[['dock','cursor'],['dock','info'],['dock','pads'],['top','status'],['top','story'],['status','story'],['pads','caption'],['pads','reel'],['cursor','info'],['help','dock'],['top','help'],['top','reel'],['top','caption'],['status','caption'],['status','reel'],['guide','caption'],['guide','dock'],['guide','top'],['guide','status'],['toggle','dock'],['toggle','pads'],['toggle','caption'],['toggle','reel'],['toggle','top'],['toggle','status'],['toggle','guide'],['toggle','cursor']];
   for(const [a,b] of pairs)for(const x of groups[a])for(const y of groups[b])if(hit(r(x),r(y),.5))found.push(`${key}: ${x.className.split(' ')[0]} overlaps ${y.className.split(' ')[0]}`);
   const tops=groups.top;for(let i=0;i<tops.length;i++)for(let j=i+1;j<tops.length;j++)if(hit(r(tops[i]),r(tops[j]),.5))found.push(`${key}: top row pieces overlap`);
   // 4. touch targets on the phone layout are at least 40 px in both directions (44 for the persistent ones)
   if(v.classList.contains('compact'))for(const el of v.querySelectorAll('button')){
-   if(!visible(el)||el.matches('.card,.bubble'))continue;const b=r(el),min=el.closest('.status,.guide,.floating')?30:el.closest('.tour-dock')?(v.classList.contains('landscape')?40:44):40;
+   if(!visible(el)||el.matches('.card,.bubble'))continue;const b=r(el),min=el.closest('.status,.guide,.floating')?30:el.closest('.tour-dock,.dock-toggle')?(v.classList.contains('landscape')?40:44):40;
    if(b.height<min-.5||b.width<Math.min(min,36)-.5)found.push(`${key}: small touch target ${el.getAttribute('aria-label')||el.textContent.trim()} ${Math.round(b.width)}×${Math.round(b.height)}`);
+  }
+  // 4b. phone: the bottom row and its handle agree (README 5.3). Desktop has no handle.
+  const nav=v.querySelector('.tour-dock'),handle=v.querySelector('.dock-toggle');
+  if(!v.classList.contains('compact')){if(handle)found.push(`${key}: desktop has a bottom-row handle`);}
+  else if(nav){
+   if(!handle||!visible(handle))found.push(`${key}: the bottom row has no visible handle`);
+   else{const up=handle.getAttribute('aria-expanded')==='true';
+    if(up!==visible(nav))found.push(`${key}: handle says ${up?'up':'down'} but the row is ${visible(nav)?'shown':'hidden'}`);
+    if(nav.inert===up)found.push(`${key}: the row is ${nav.inert?'inert while up':'reachable while down'}`);
+    if(handle.getAttribute('aria-controls')!==nav.id)found.push(`${key}: handle does not name the row it controls`);
+    if(!up&&v.querySelector('.view-caption,.view-reel'))found.push(`${key}: caption or reel left behind with the row down`);}
   }
   // 5. the safe areas are kept
   if(v.classList.contains('compact')){const cs=getComputedStyle(v),sat=parseFloat(cs.getPropertyValue('--sat')),sab=parseFloat(cs.getPropertyValue('--sab')),sal=parseFloat(cs.getPropertyValue('--sal'));
-   for(const el of v.querySelectorAll('.scene-button,.more-button,.tour-dock,.touch-pad,.touch-actions,.scene-panel,.more-sheet,.view-reel,.guide,.settings')){if(!visible(el))continue;const b=r(el);
+   for(const el of v.querySelectorAll('.scene-button,.more-button,.tour-dock,.dock-toggle,.touch-pad,.touch-actions,.scene-panel,.more-sheet,.view-reel,.guide,.settings')){if(!visible(el))continue;const b=r(el);
     if(b.top<box.top+sat-.5||b.bottom>box.bottom-sab+.5||b.left<box.left+sal-.5)found.push(`${key}: ${el.className.split(' ')[0]} enters a safe area`);}}
  }
  return found;
@@ -71,7 +82,10 @@ const cases=[
  ['views-open','dpl',{state:'views',count:3,view:1}],
  ['walk','dnpsl',{state:'walk',count:3}],
  ['fly','dp',{state:'fly',count:3,vr:true}],
- ['waiting','dps',{state:'waiting',count:3}],
+ ['waiting','dpsl',{state:'waiting',count:3}],
+ ['arrival','pl',{state:'arrival',count:3}],
+ ['row-down','psl',{state:'down',count:3}],
+ ['row-down-waiting','pl',{state:'waiting-down',count:3}],
  ['walk-unavailable','dp',{state:'unavailable',count:3}],
  ['moving','dpl',{state:'moving',count:3}],
  ['one-mode','dp',{state:'normal',count:3,modes:'fly'}],
@@ -107,7 +121,7 @@ const sweeps=[
 ];
 for(const [key,sizes] of sweeps)for(const [w,h] of sizes){
  await resize(key,w,h);
- for(const options of [{state:'normal',view:1},{state:'walk',vr:true},{state:'fly',vr:true},{state:'waiting'},{state:'views',view:1},{state:'scenes',count:24},{state:'scenes',count:2},{state:'moving'},{state:'error'},{state:'help'},{state:'guide'},{state:'normal',modes:'fly',vr:true},{state:'normal',count:1,modes:'jumps'}]){
+ for(const options of [{state:'normal',view:1},{state:'walk',vr:true},{state:'fly',vr:true},{state:'waiting'},{state:'views',view:1},{state:'scenes',count:24},{state:'scenes',count:2},{state:'moving'},{state:'down'},{state:'waiting-down'},{state:'error'},{state:'help'},{state:'guide'},{state:'normal',modes:'fly',vr:true},{state:'normal',count:1,modes:'jumps'}]){
   await page.evaluate(o=>window.mockup.set(o),{...defaults,...options});
   await page.waitForTimeout(20);
   for(const p of await audit())if(p.startsWith(key+':'))problems.push(`${w}×${h} · ${options.state}${options.count?' '+options.count:''}${options.modes?' '+options.modes:''} · ${p}`);
@@ -139,7 +153,34 @@ await p.getByRole('button',{name:'Close',exact:true}).click();
 await p.getByRole('button',{name:/^Scenes\./}).click();
 await page.keyboard.press('Escape');
 if(await p.getByRole('dialog',{name:'Scenes'}).count())problems.push('click-through: Esc did not close the scenes sheet');
+// Phone bottom row (README 5.3): up on arrival, down on a touch on the scene, back from the handle, never down under keyboard focus.
+const handle=p.getByRole('button',{name:'Movement and views'}),rowShown=()=>p.locator('.tour-dock').evaluate(n=>getComputedStyle(n).visibility!=='hidden'&&!n.inert);
+const expanded=async()=>await handle.getAttribute('aria-expanded');
+if(await expanded()!=='true'||!await rowShown())problems.push('click-through: the phone row is not up to begin with');
+await p.locator('.scene').click({position:{x:60,y:300}});await page.waitForTimeout(300);
+if(await expanded()!=='false'||await rowShown())problems.push('click-through: a touch on the scene did not put the row down');
+const handleAt=()=>p.locator('.dock-toggle').evaluate(t=>{const a=t.getBoundingClientRect(),v=t.closest('.viewer').getBoundingClientRect();return {x:a.x-v.x,y:a.y-v.y};});
+const before=await handleAt();
+await handle.click();await page.waitForTimeout(300);
+const after=await handleAt();
+if(await expanded()!=='true'||!await rowShown())problems.push('click-through: the handle did not bring the row back');
+if(Math.abs(before.x-after.x)>.5||Math.abs(before.y-after.y)>.5)problems.push('click-through: the handle moved between down and up');
+if(!await handle.evaluate(el=>el===document.activeElement))problems.push('click-through: focus left the handle');
+await page.keyboard.press('Shift+Tab');
+if(!await page.evaluate(()=>document.activeElement?.closest('.tour-dock')&&document.activeElement.matches(':focus-visible')))problems.push('click-through: Shift+Tab from the handle does not reach the row');
+await p.locator('.scene').dispatchEvent('pointerdown');await page.waitForTimeout(300);
+if(await expanded()!=='true')problems.push('click-through: the row went down under keyboard focus');
+await handle.focus();await page.keyboard.press('Enter');await page.waitForTimeout(300);
+if(await expanded()!=='false')problems.push('click-through: Enter on the handle did not put the row down');
+await page.keyboard.press('Space');await page.waitForTimeout(300);
+if(await expanded()!=='true')problems.push('click-through: Space on the handle did not bring the row back');
+await p.locator('.scene').click({position:{x:60,y:300}});await page.waitForTimeout(300);
+await p.getByRole('button',{name:/^Scenes\./}).click();
+await p.getByRole('dialog',{name:'Scenes'}).getByRole('button',{name:/^Harbour square/}).click();
+await page.waitForFunction(()=>window.mockup.S.loading==null);
+if(await expanded()!=='true')problems.push('click-through: the row was not up on arriving in a scene');
+if(await page.locator('[data-frame="desktop"] .dock-toggle').count())problems.push('click-through: desktop has a handle');
 if(requests.length)problems.push('network requests: '+requests.join(', '));
-console.log(problems.length?problems.join('\n'):'No problems: '+cases.length+' states × '+frames.length+' frames, '+sweeps.reduce((n,[,sizes])=>n+sizes.length,0)+' other window sizes × 13 states, click-through, no network requests.');
+console.log(problems.length?problems.join('\n'):'No problems: '+cases.length+' states × '+frames.length+' frames, '+sweeps.reduce((n,[,sizes])=>n+sizes.length,0)+' other window sizes × 15 states, click-through, no network requests.');
 await browser.close();
 process.exit(problems.length?1:0);

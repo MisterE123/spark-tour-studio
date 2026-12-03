@@ -173,7 +173,8 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .view-stepper .which[aria-expanded=true] .chev{transform:rotate(180deg)}
 /* phone: icon above label, 46 px tall targets */
 .compact .mode-tabs{gap:2px}
-.viewer.compact .mode-tabs button,.compact .mode-only{flex-direction:column;gap:2px;min-height:46px;min-width:52px;padding:4px 7px;font-size:10.5px;border-radius:15px;line-height:1.1}
+.compact .dock-rule{margin:4px 0}
+.viewer.compact .mode-tabs button,.compact .mode-only{flex-direction:column;gap:2px;min-height:46px;min-width:52px;padding:4px 4px;font-size:10.5px;border-radius:15px;line-height:1.1}
 .viewer.compact .view-stepper .step{width:36px;min-height:46px;border-radius:15px}
 .viewer.compact .view-stepper .which{flex-direction:column;gap:2px;min-height:46px;min-width:56px;padding:4px 8px;font-size:10.5px;border-radius:15px;line-height:1.1}
 .compact .view-stepper .which .thumb,.compact .view-stepper .which .nm,.compact .view-stepper .which .chev{display:none}
@@ -206,9 +207,29 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .hints span{color:var(--muted);line-height:1.5}
 .mouse-look-info{position:absolute;z-index:24;right:var(--edge);bottom:16px;height:var(--dock-h);display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:24px;font-size:12px;white-space:nowrap;pointer-events:none}
 
-/* while the pointer is locked, or a touch pad is held, the controls step back */
+/* desktop: while the pointer is locked the controls step back (the phone has no fading: its row goes down, 5.3) */
 .captured .tour-top,.captured .tour-bottom,.captured .cursor-controls{opacity:.3;pointer-events:none}
-.moving .tour-top,.moving .tour-bottom{opacity:.35}
+
+/* --- phone: the bottom row goes down, and its handle brings it back (README 5.3) --------------------
+   The handle is one button in one place: the end of the row. Up, it shows a down chevron; down, the row
+   slides out below the screen but keeps its space, so the handle does not move, and shows an up chevron
+   over the current mode's icon. */
+.dock-line{display:flex;align-items:center;gap:4px;max-width:100%;min-width:0;pointer-events:none}
+.dock-line>*{pointer-events:auto}
+.dock-line .tour-dock{min-width:0}
+.viewer button.dock-toggle{position:relative;flex:none;width:36px;height:var(--dock-h);padding:0;border-radius:20px;flex-direction:column;gap:0;background:var(--glass-strong);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur)}
+.dock-toggle .when-up,.dock-toggle .when-down{display:flex;flex-direction:column;align-items:center;gap:0}
+.dock-toggle .when-down{display:none}
+.row-down .dock-toggle .when-up{display:none}
+.row-down .dock-toggle .when-down{display:flex}
+.dock-toggle .bar{position:absolute;left:7px;right:7px;bottom:5px;height:2px;border-radius:2px;background:#ffffff26;overflow:hidden}
+.dock-toggle .bar span{display:block;height:100%;background:#fff;transition:width .35s ease}
+.viewer.row-down .dock-toggle.pending .when-down{animation:mode-pending .8s ease-in-out infinite alternate}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.compact .tour-dock{transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s ease-out,visibility 0s}
+.row-down .tour-dock{transform:translateY(calc(100% + max(10px,var(--sab)) + 6px));opacity:0;visibility:hidden;transition:transform .22s cubic-bezier(.4,0,1,1),opacity .22s ease-in,visibility 0s .22s}
+.row-down .view-caption,.row-down .view-reel{display:none}
+.mk-arrival{position:absolute;z-index:22;left:50%;top:calc(max(10px,var(--sat)) + 64px);transform:translateX(-50%);width:min(300px,calc(100% - 40px));color:#2b2a27;background:#fffdf7e6;border:1px dashed #c9a227;border-radius:8px;padding:7px 10px;font:11.5px/1.45 "Segoe UI",system-ui,sans-serif;pointer-events:none}
 
 /* --- phone: touch pad and action buttons --------------------------------- */
 .touch-pad{position:absolute;z-index:11;left:max(16px,var(--sal));bottom:calc(max(10px,var(--sab)) + var(--dock-h) + 14px);width:82px;height:82px;border-radius:50%;border:1px solid #ffffff50;background:var(--glass-strong);backdrop-filter:var(--blur);opacity:.82;touch-action:none;cursor:grab}
@@ -296,8 +317,8 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .enter.view-reel,.enter.help-card{animation:rise-in .14s ease-out}
 .enter.shade{animation:fade-in .14s ease-out}
 .viewer.calm *,.viewer.calm *::after{animation:none!important;transition:none!important}
-.viewer.calm .mode-tabs button.pending{opacity:.7}
-@media(prefers-reduced-motion:reduce){.viewer *,.viewer *::after{animation:none!important;transition:none!important}.viewer .mode-tabs button.pending{opacity:.7}}
+.viewer.calm .mode-tabs button.pending,.viewer.calm.row-down .dock-toggle.pending .when-down{opacity:.7}
+@media(prefers-reduced-motion:reduce){.viewer *,.viewer *::after{animation:none!important;transition:none!important}.viewer .mode-tabs button.pending,.viewer.row-down .dock-toggle.pending .when-down{opacity:.7}}
 
 /* --- desktop widths (media queries in the real viewer) -------------------- */
 @container (max-width:1199px){
@@ -313,7 +334,14 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
  .viewer:not(.compact) .view-stepper .which .nm{display:none}
 }
 /* --- phone widths --------------------------------------------------------- */
-@container (max-width:359px){
+/* a short landscape phone (under 640 px wide): the arrows leave so the row and handle clear the pad and the actions */
+@container (max-width:639px){
+ .compact.landscape .view-stepper .step{display:none}
+}
+/* under 380 px the ‹ › arrows leave (the views button stays): the row and its handle need 362 px */
+@container (max-width:379px){
  .compact .view-stepper .step{display:none}
+}
+@container (max-width:359px){
  .viewer.compact .mode-tabs button{min-width:48px;padding:4px 5px}
 }

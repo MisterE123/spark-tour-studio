@@ -45,7 +45,7 @@ function art(scene,view=0){
 const LOGO=`<svg class="brand-logo" viewBox="0 0 56 32" role="img" aria-label="${BRAND} logo"><rect width="56" height="32" rx="6" fill="#f4efe2"/><path d="M8 23 Q16 9 24 23 T40 23" fill="none" stroke="#2f5d62" stroke-width="3" stroke-linecap="round"/><circle cx="45" cy="11" r="4" fill="#d9822b"/></svg>`;
 
 /* ---- state -------------------------------------------------------------- */
-const S={count:3,scene:0,mode:'jumps',pref:'',view:0,atView:true,modes:'scene',previews:'all',appearance:'default',backdrop:'day',slow:true,vr:false,calm:false,opaque:false,
+const S={count:3,scene:0,mode:'jumps',pref:'',view:0,atView:true,modes:'scene',previews:'all',appearance:'default',backdrop:'day',slow:true,vr:false,calm:false,opaque:false,arrival:false,
  pending:null,loading:null,error:false,problem:'',collision:{},lastView:{},filter:''};
 const APPEARANCE={clear:{shade:0,logo:false,name:false},default:{shade:.26,logo:false,name:true},dark:{shade:.7,logo:true,name:true}};
 const FRAMES=[
@@ -55,7 +55,7 @@ const FRAMES=[
  {key:'landscape',title:'Phone, landscape',w:844,h:390,compact:true,landscape:true,safe:[0,0,21,47]},
  {key:'small',title:'Small phone',w:320,h:568,compact:true,safe:[20,0,0,0]},
 ];
-const UI={};for(const f of FRAMES)UI[f.key]={open:'',reel:false,help:false,captured:false,moving:false,guide:0,enter:'',toast:''};
+const UI={};for(const f of FRAMES)UI[f.key]={open:'',reel:false,help:false,captured:false,moving:false,down:false,guide:0,enter:'',toast:''};
 const scenes=()=>sceneList(),cur=()=>scenes()[S.scene]||scenes()[0];
 function glass(shade){const a=v=>Math.round(v*1000)/1000;return `--glass:rgba(0,0,0,${a(shade*.46)});--glass-strong:rgba(0,0,0,${a(shade)});--panel:rgba(0,0,0,${a(shade*.92)})`;}
 
@@ -129,6 +129,8 @@ function viewer(f){
  f_icon=compact?22:20;
  const target=S.loading!=null?list[S.loading]:s,one=list.length<2;
  const bars=!(compact&&u.open==='page');
+ /* phone: the bottom row goes down when the visitor touches the scene and comes back from its handle (README 5.3) */
+ const down=compact&&u.down&&u.open!=='guide';
  const guideTarget=u.open==='guide'?guideSteps(S.mode,compact)[u.guide].g:'';
  const hi=name=>guideTarget===name?' guide-highlight':'';
  const who=`${ap.logo?LOGO:icon('image_arrow_up',compact?20:22)}<span class="who"><small>${esc(ap.name?BRAND:TOUR)}</small><strong>${esc(target.name)}</strong></span>`;
@@ -144,12 +146,15 @@ function viewer(f){
  }
  const showDock=S.loading==null&&!S.error;
  const hasStory=showDock&&S.atView&&S.view===1&&s.views.length>1;
- const caption=showDock&&S.atView&&s.views.length&&(compact||S.view===1)&&!(u.reel&&compact&&f.landscape)&&!(compact&&u.open==='guide')
+ const caption=showDock&&S.atView&&s.views.length&&(compact||S.view===1)&&!(u.reel&&compact&&f.landscape)&&!(compact&&u.open==='guide')&&!down
   ?`<div class="view-caption glass">${compact?`<strong>${esc(s.views[S.view])}</strong>`:''}${S.view===1?(compact?' · ':'')+'A short line about this view, written by the author.':''}</div>`:'';
  const pads=compact&&showDock&&S.mode!=='jumps'&&!u.reel&&!u.open;
  const padHtml=pads?`<div class="touch-pad" data-pad aria-label="Touch movement pad"></div><div class="touch-actions">${S.mode==='explore'
    ?`<button data-act="noop" aria-label="Jump">${icon('arrow_upward',20)}Jump</button><button data-act="noop" aria-label="Crouch">${icon('arrow_downward',20)}Crouch</button>`
    :`<button data-act="noop" aria-label="Fly up">${icon('arrow_upward',20)}Up</button><button data-act="noop" aria-label="Fly down">${icon('arrow_downward',20)}Down</button>`}</div>`:'';
+ const pm=S.pending?.mode,hm=pm||S.mode;
+ const toggle=compact?`<button class="dock-toggle glass${pm?' pending':''}" data-act="dock" data-fid="dock" aria-controls="dock-${f.key}" aria-expanded="${!down}" aria-describedby="dock-now-${f.key}" ${pm?'aria-busy="true"':''} aria-label="Movement and views" title="Movement and views"><span class="when-up">${icon('expand_more',22)}</span><span class="when-down">${icon('expand_less',16)}${icon(MODE[hm].icon,22)}${pm?`<span class="bar"><span style="width:${Math.round(S.pending.fraction*100)}%"></span></span>`:''}</span><span class="sr" id="dock-now-${f.key}">${pm?'Getting '+MODE[pm].name+' ready':'Now: '+MODE[S.mode].name}</span></button>`:'';
+ const arrival=compact&&S.arrival&&!down&&showDock&&!u.open?`<div class="mk-arrival">Note for the reader, not part of the design: first arrival. The row is up and stays up until the visitor’s first touch on the scene. Touch the scene to see it go down; the handle brings it back.</div>`:'';
  const cursor=!compact&&showDock?`<div class="cursor-controls glass${hi('mouse')}" role="group" aria-label="Pointer and help" data-guide="mouse">${S.mode!=='jumps'?`<button class="look" data-act="capture" data-fid="look" aria-label="Mouse look" title="Mouse look">${icon('center_focus_strong',18)}<span>Mouse look</span></button>`:''}<button class="help" data-act="help" data-fid="help" aria-label="Help" title="Help" aria-expanded="${u.help}">${icon('help',20)}</button></div>`:'';
  const helpCard=u.help&&showDock&&!compact?`<aside class="help-card glass${u.enter==='help'?' enter':''}" aria-label="Help"><header><h2>How to move · ${MODE[S.mode].name}</h2><button data-act="help" aria-label="Close help">${icon('close',16)}</button></header>${hints(false)}<button data-act="guide">${icon('help',18)}Show me around</button></aside>`:'';
  const more=u.open==='more'?`<div class="shade${u.enter==='more'?' enter':''}" data-act="close"></div><section class="more-sheet glass${u.enter==='more'?' enter':''}" role="dialog" aria-modal="true" aria-label="More"><header><div><small>${esc(ap.name?BRAND:'')}</small><strong>${esc(TOUR)}</strong></div><button data-act="close" data-fid="close-more" aria-label="Close">${icon('close',20)}</button></header><div class="more-list"><button data-act="home">${icon('home',22)}Home</button><button data-act="guide">${icon('help',22)}Help</button><button data-act="settings">${icon('settings',22)}Settings</button>${S.vr?`<button data-act="vr">${icon('head_mounted_device',22)}Enter VR</button>`:''}</div><footer>© ${esc(BRAND)} · made with the Studio</footer></section>`:'';
@@ -158,7 +163,7 @@ function viewer(f){
    <div class="row"><span>Movement speed</span><span>1×</span></div><div class="row"><span>Mobile controls</span><span>Automatic</span></div><div class="row"><span>Display</span><span>unchanged</span></div><div class="row"><span>Audio</span><span>unchanged</span></div><div class="row"><span>Controls help</span><span>unchanged</span></div></section>`:'';
  const page=u.open==='page'?`<div class="page-shade" data-act="close"><section class="floating glass page" role="dialog" aria-label="Story" style="position:relative"><header><h2>The harbour bell</h2><button data-act="close" aria-label="Close content">${icon('close',16)}</button></header><div class="ph">${art(s.i,5)}</div><p>A bubble’s page, as it opens today. Nothing about it changes. On a phone the top and bottom rows are hidden while it is open; on desktop they stay behind the shade.</p></section></div>`:'';
  const loading=S.loading!=null?`<section class="loading" aria-label="Loading ${esc(target.name)}" aria-busy="true"><div class="cover">${target.preview?art(target.i,0):''}</div><div class="lcard glass"><div class="eyebrow">NEXT DESTINATION</div><h2>${esc(target.name)}</h2><p>Loading the scene…</p><div class="ltrack"><span></span></div></div></section>`:'';
- const cls=['viewer',compact?'compact':'',f.landscape?'landscape':'',u.captured?'captured':'',u.moving?'moving':'',S.calm?'calm':'',S.opaque?'opaque':''].join(' ');
+ const cls=['viewer',compact?'compact':'',f.landscape?'landscape':'',down?'row-down':'',u.captured?'captured':'',u.moving?'moving':'',S.calm?'calm':'',S.opaque?'opaque':''].join(' ');
  const safe=f.safe||[0,0,0,0];
  return `<div class="${cls}" data-frame="${f.key}" style="${glass(ap.shade)};--sat:${safe[0]}px;--sar:${safe[1]}px;--sab:${safe[2]}px;--sal:${safe[3]}px">
   <div class="scene ${S.backdrop}" data-act="canvas">${art(s.i,S.atView?S.view:7)}</div>
@@ -168,7 +173,8 @@ function viewer(f){
   ${status}
   ${hasStory&&!u.open?`<button class="story-open glass" data-act="story">${icon('chat_info',18)}About this view</button>`:''}
   ${u.open==='scenes'?scenePanel(f,u):''}
-  ${bars&&showDock?`<div class="tour-bottom">${caption}${u.reel&&s.views.length?reel(s,u):''}<nav class="tour-dock glass${hi('modes')}" aria-label="Movement and views">${modeTabs(s)}${viewStepper(s,u)}</nav></div>`:''}
+  ${bars&&showDock?`<div class="tour-bottom">${caption}${u.reel&&s.views.length&&!down?reel(s,u):''}<div class="dock-line"><nav id="dock-${f.key}" class="tour-dock glass${hi('modes')}" aria-label="Movement and views" ${down?'inert':''}>${modeTabs(s)}${viewStepper(s,u)}</nav>${toggle}</div></div>`:''}
+  ${arrival}
   ${cursor}${helpCard}
   ${u.captured?`<div class="mouse-look-info glass" role="status">${icon('center_focus_strong',16)}Mouse look<kbd>Esc</kbd>to free the cursor</div>`:''}
   ${padHtml}${more}${settings}${page}
@@ -205,9 +211,20 @@ function showCurrent(key){
 let timers=[];
 const later=(fn,ms)=>{const t=setTimeout(fn,ms);timers.push(t);return t;};
 function closeAll(u){u.open='';u.help=false;}
+/* Phone: put the bottom row down or bring it up without redrawing the frame, so the slide can play and the
+   touch that caused it still reaches the scene, the bubble or the pad underneath. */
+function setDown(key,down){
+ const u=UI[key];if(u.down===down)return;u.down=down;
+ const v=stage.querySelector(`[data-frame="${key}"]`);if(!v)return;
+ v.classList.toggle('row-down',down);
+ const nav=v.querySelector('.tour-dock');if(nav)nav.inert=down;
+ const t=v.querySelector('.dock-toggle');if(t)t.setAttribute('aria-expanded',String(!down));
+ if(down&&u.reel){u.reel=false;v.querySelector('.view-reel')?.remove();const w=v.querySelector('.view-stepper .which');if(w){w.setAttribute('aria-expanded','false');w.setAttribute('aria-label',w.getAttribute('aria-label').replace('Hide all','Show all'));}}
+ if(down)v.querySelector('.mk-arrival')?.remove();
+}
 function goScene(i){
- for(const k in UI){UI[k].open='';UI[k].reel=false;UI[k].help=false;UI[k].captured=false;}
- S.lastView[S.scene]=S.view;S.loading=i;S.error=false;S.problem='';S.pending=null;S.filter='';render();
+ for(const k in UI){UI[k].open='';UI[k].reel=false;UI[k].help=false;UI[k].captured=false;UI[k].down=false;}
+ S.arrival=false;S.lastView[S.scene]=S.view;S.loading=i;S.error=false;S.problem='';S.pending=null;S.filter='';render();
  later(()=>{S.scene=i;S.loading=null;const s=cur();S.mode=S.pref&&s.modes.includes(S.pref)?S.pref:s.modes[0];S.view=0;S.atView=S.mode==='jumps'&&!!s.views.length;render();},1100);
 }
 function setMode(m,key){
@@ -241,7 +258,8 @@ stage.addEventListener('click',e=>{
   case 'reel':u.reel=!u.reel;u.enter='reel';render([key,'which']);showCurrent(key);break;
   case 'view':goView(+arg,key,'view-'+arg);break;
   case 'help':u.help=!u.help;u.enter='help';render([key,'help']);break;
-  case 'guide':closeAll(u);u.open='guide';u.guide=0;render();break;
+  case 'guide':closeAll(u);u.open='guide';u.guide=0;u.down=false;render();break;
+  case 'dock':setDown(key,!u.down);break;
   case 'guide-prev':if(u.guide>0)u.guide--;render();break;
   case 'guide-next':if(u.guide>=GUIDE.length-1){u.open='';}else u.guide++;render();break;
   case 'more':closeAll(u);u.open='more';u.enter='more';render([key,'close-more']);break;
@@ -265,12 +283,22 @@ stage.addEventListener('keydown',e=>{
   if(j!=null&&cards[j]){cards[j].focus();cards[j].scrollIntoView({block:'nearest',inline:'nearest'});}e.preventDefault();
  }
 });
-/* a held pad: the rows step back, and come forward again shortly after release */
-stage.addEventListener('pointerdown',e=>{const pad=e.target.closest('[data-pad]');if(!pad)return;const v=pad.closest('.viewer');v.classList.add('moving');const up=()=>{removeEventListener('pointerup',up);setTimeout(()=>v.classList.remove('moving'),600);};addEventListener('pointerup',up);});
+/* Phone: a touch that starts on the scene, a bubble, the pad or a pad button puts the bottom row down
+   (README 5.3). Not while the guide is open, and not while a control in the row has keyboard focus.
+   The mockup takes every pointer in a phone frame as a touch; the viewer counts only pointerType touch and pen. */
+stage.addEventListener('pointerdown',e=>{
+ const v=e.target.closest('.viewer');if(!v)return;
+ const pad=e.target.closest('[data-pad]');
+ if(pad){v.classList.add('moving');const up=()=>{removeEventListener('pointerup',up);v.classList.remove('moving');};addEventListener('pointerup',up);}
+ if(!v.classList.contains('compact')||!e.target.closest('.scene,.bubble,[data-pad],.touch-actions'))return;
+ const key=v.dataset.frame;if(UI[key].open==='guide')return;
+ const a=document.activeElement;if(a&&v.contains(a)&&a.closest('.dock-line')&&a.matches(':focus-visible'))return;
+ setDown(key,true);
+});
 
 /* ---- the mockup bar ------------------------------------------------------ */
 const $=id=>document.getElementById(id);
-function reset(){for(const t of timers)clearTimeout(t);timers=[];for(const k in UI)Object.assign(UI[k],{open:'',reel:false,help:false,captured:false,moving:false,guide:0,enter:'',toast:''});Object.assign(S,{pending:null,loading:null,error:false,problem:'',walkBroken:false,filter:''});}
+function reset(){for(const t of timers)clearTimeout(t);timers=[];for(const k in UI)Object.assign(UI[k],{open:'',reel:false,help:false,captured:false,moving:false,down:false,guide:0,enter:'',toast:''});Object.assign(S,{pending:null,loading:null,error:false,problem:'',walkBroken:false,filter:'',arrival:false});}
 function applyState(name){
  reset();const s=cur(),compactKeys=FRAMES.filter(f=>f.compact).map(f=>f.key),deskKeys=FRAMES.filter(f=>!f.compact).map(f=>f.key);
  const each=(keys,fn)=>keys.forEach(k=>fn(UI[k]));
@@ -280,7 +308,9 @@ function applyState(name){
   case 'views':want('jumps');each(Object.keys(UI),u=>u.reel=true);break;
   case 'walk':want('explore');S.collision[S.scene]=true;break;
   case 'fly':want('fly');S.collision[S.scene]=true;break;
-  case 'waiting':{const m=s.modes.find(x=>x!=='jumps'&&x!==S.mode)||s.modes.find(x=>x!=='jumps');if(m){if(s.modes.includes('jumps'))want('jumps');S.pending={mode:m==='explore'&&s.modes.includes('fly')?'fly':m,fraction:.42};}break;}
+  case 'waiting':case 'waiting-down':{const m=s.modes.find(x=>x!=='jumps'&&x!==S.mode)||s.modes.find(x=>x!=='jumps');if(m){if(s.modes.includes('jumps'))want('jumps');S.pending={mode:m==='explore'&&s.modes.includes('fly')?'fly':m,fraction:.42};}if(name==='waiting-down')each(compactKeys,u=>u.down=true);break;}
+  case 'arrival':S.arrival=true;break;
+  case 'down':want(s.modes.includes('explore')?'explore':s.modes.includes('fly')?'fly':'jumps');S.collision[S.scene]=true;each(compactKeys,u=>u.down=true);break;
   case 'unavailable':want('jumps');S.walkBroken=true;S.problem='Walk isn’t available in this scene.';break;
   case 'loading':S.loading=(S.scene+1)%S.count;break;
   case 'error':S.error=true;break;
@@ -288,7 +318,7 @@ function applyState(name){
   case 'guide':each(Object.keys(UI),u=>{u.open='guide';u.guide=4;});break;
   case 'settings':each(Object.keys(UI),u=>u.open='settings');break;
   case 'page':each(Object.keys(UI),u=>u.open='page');break;
-  case 'moving':want(s.modes.includes('explore')?'explore':'fly');S.collision[S.scene]=true;each(deskKeys,u=>u.captured=S.mode!=='jumps');each(compactKeys,u=>u.moving=S.mode!=='jumps');break;
+  case 'moving':want(s.modes.includes('explore')?'explore':'fly');S.collision[S.scene]=true;each(deskKeys,u=>u.captured=S.mode!=='jumps');each(compactKeys,u=>{u.moving=S.mode!=='jumps';u.down=true;});break;
   case 'more':each(compactKeys,u=>u.open='more');break;
  }
  render();for(const k in UI)showCurrent(k);

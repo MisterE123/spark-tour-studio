@@ -30,7 +30,7 @@ async function textureReuse({ cache, site, target, branch, signal }) {
   async function retain(source, dst) {
     signal?.throwIfAborted();
     const name = getName(dst);
-    if (!/\.webp$/i.test(name)) throw Error('Only SOG texture payloads can be retained.');
+    if (!/\.(?:webp|radc)$/i.test(name)) throw Error('Only verified splat payloads can be retained.');
     sources.set(name, source);
     if (!canUse || !tracked.has(name)) return;
     const live = path.join(target.path, name);

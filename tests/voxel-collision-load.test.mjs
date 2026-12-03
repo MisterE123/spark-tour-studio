@@ -48,9 +48,11 @@ test('a collision pair loads into a collider, with the transform it was generate
  const loaded=await loadVoxelCollision(urls,{fetch:serve({[urls.json]:files.json,[urls.bin]:files.bin}),progress:fraction=>fractions.push(fraction)});
  assert.equal(loaded.collision.numVoxelsX,40);assert.equal(loaded.collision.isVoxelSolid(3,1,3),true);assert.equal(loaded.collision.isVoxelSolid(3,8,3),false);
  assert.deepEqual(loaded.sourceTransform,made);assert.equal(fractions.at(-1),1,'progress ends at the whole file');
+ assert.deepEqual(loaded.studio,studio,'the Studio record comes back');assert.deepEqual(loaded.bytes,{json:files.json.byteLength,bin:files.bin.byteLength},'and the size of each file');assert.ok(loaded.metadata.voxelResolution>0);
  // a pair without the Studio's record (written by other tools) loads, with no transform to compare
  const plain=pair(),other=await loadVoxelCollision(urls,{fetch:serve({[urls.json]:plain.json,[urls.bin]:plain.bin})});
  assert.equal(other.sourceTransform,undefined);assert.ok(other.collision);
+ assert.equal(other.studio,undefined);assert.equal(other.bytes.bin,plain.bin.byteLength);
 });
 
 test('a missing, truncated or mismatched pair is refused with a reason',async()=>{

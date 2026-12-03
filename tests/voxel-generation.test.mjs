@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Euler,Matrix3,Matrix4,Quaternion,Vector3} from 'three';
 import {CollisionAuthoringSchema,CollisionOptionsSchema,compileSelection,sceneMatrix} from '../shared/collision-selection.mjs';
 import {blankProject,newScene,ProjectSchema,validateProject} from '../shared/project.mjs';
-import {AUTOMATIC_MAX_VOXELS_ACROSS,GAUSSIAN_COLUMNS,LARGE_VOXEL_FILE_BYTES,SceneBoundsSampler,SelectedGaussians,appendWorldRows,automaticVoxelSize,boundMeetsSelection,finestLodLeaves,groundSeed,headroomRow,insideLeafBound,logProgress,opacityLogit,resolveVoxelSize,selectLeafRows,selectionVolumes,selectionWorldBounds,viewpointSeed,voxelCapsule,voxelGridFits,voxelSizeLabel,voxelStudioBlock,voxelSummary,worldFrame} from '../shared/voxel-generation.mjs';
+import {AUTOMATIC_MAX_VOXELS_ACROSS,GAUSSIAN_COLUMNS,LARGE_VOXEL_FILE_BYTES,SceneBoundsSampler,SelectedGaussians,appendWorldRows,automaticVoxelSize,boundMeetsSelection,collisionChanges,collisionFacts,largeFileWarning,finestLodLeaves,groundSeed,headroomRow,insideLeafBound,logProgress,opacityLogit,resolveVoxelSize,selectLeafRows,selectionVolumes,selectionWorldBounds,viewpointSeed,voxelCapsule,voxelGridFits,voxelSizeLabel,voxelStudioBlock,voxelSummary,worldFrame} from '../shared/voxel-generation.mjs';
 
 const box=(id,position,size,rotation=[0,0,0],operation='add')=>({id,type:'box',operation,position,rotation,size});
 const ball=(id,position,radius,operation='add')=>({id,type:'ball',operation,position,rotation:[0,0,0],size:[radius,radius,radius]});
@@ -375,14 +375,57 @@ test('the saved record names what the voxels were made from and shares nothing w
  assert.equal(record.sourceTransform.position[0],1);assert.equal(record.volumes[0].size[0],1);assert.equal(record.seed[0],1);assert.equal(record.capsule.height,1.7);assert.equal(record.options.detail,'auto');
 });
 
-test('the summary gives voxel size, Gaussians, file size and time, and warns above about 8 MB',()=>{
+test('the summary gives voxel size, file size and time, and warns above about 8 MB',()=>{
  const stats={voxelSize:.05,automatic:true,selected:12484546,jsonBytes:1400,binBytes:686000,seconds:{read:9.5,voxel:21.2,total:30.7},warnings:[]};
- assert.deepEqual(voxelSummary(stats),{text:'5 cm voxels (automatic) · 12,484,546 Gaussians · 671 kB · 31 s',warnings:[]});
+ assert.deepEqual(voxelSummary(stats),{text:'5 cm voxels (automatic) · 671 kB · 31 s',warnings:[]});
  const large=voxelSummary({...stats,voxelSize:.1,automatic:false,binBytes:27.6*1048576,seconds:{read:28,voxel:42,total:70.4},warnings:['Something the pipeline said.']});
- assert.equal(large.text,'10 cm voxels · 12,484,546 Gaussians · 27.6 MB · 70 s');
+ assert.equal(large.text,'10 cm voxels · 27.6 MB · 70 s');
  assert.deepEqual(large.warnings,['The collision file is 27.6 MB, which visitors download whole. Choose a coarser detail or a smaller area.','Something the pipeline said.']);
  assert.equal(LARGE_VOXEL_FILE_BYTES,8*1048576);
  assert.equal(voxelSummary({...stats,binBytes:LARGE_VOXEL_FILE_BYTES}).warnings.length,0);assert.equal(voxelSummary({...stats,binBytes:LARGE_VOXEL_FILE_BYTES+1}).warnings.length,1);
- assert.equal(voxelSummary({...stats,jsonBytes:100,binBytes:200,seconds:{read:0,voxel:0,total:.2}}).text,'5 cm voxels (automatic) · 12,484,546 Gaussians · 1 kB · 1 s');
+ assert.equal(voxelSummary({...stats,jsonBytes:100,binBytes:200,seconds:{read:0,voxel:0,total:.2}}).text,'5 cm voxels (automatic) · 1 kB · 1 s');
  assert.deepEqual([.05,.1,.2,.5,1].map(voxelSizeLabel),['5 cm','10 cm','20 cm','50 cm','1 m']);
+});
+
+// What the collision was made from, as `collisionChanges` reads it back.
+const madeFrom=(scene,navigation)=>{
+ const volumes=selectionVolumes(scene.collisionAuthoring),capsule=voxelCapsule({navigation},scene);
+ return voxelStudioBlock({transform:scene.transform,scope:scene.collisionAuthoring.scope,volumes,options:scene.collisionAuthoring.options,seed:viewpointSeed(scene,volumes,capsule)?.seed||[0,0,0],capsule});
+};
+const authoredScene=()=>{
+ const scene=newScene('one','One','one/lod-meta.json');
+ scene.transform={position:[10,2,-4],rotation:[0,Math.PI,0],scale:2};
+ scene.viewpoints=[{id:'start',name:'Start',position:[0,1.7,3],rotation:[0,0,0]}];
+ scene.collisionAuthoring={scope:'selected',volumes:[box('a',[0,1,0],[8,4,8]),box('b',[0,1,6],[4,4,4],[0,.4,0]),ball('r',[2,1,0],1,'remove')],options:{detail:'auto',sceneType:'open',opacityCutoff:.1}};
+ return scene;
+};
+
+test('what changed since a collision was generated: the area, or only the settings',()=>{
+ const scene=authoredScene(),studio=madeFrom(scene);
+ assert.deepEqual(collisionChanges(studio,scene),{area:false,settings:false},'an unchanged scene');
+ const edit=change=>{const next=structuredClone(scene);change(next);return collisionChanges(studio,next);};
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes[0].position[0]+=.01;}),{area:true,settings:false},'a moved shape');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes[1].rotation[1]+=.01;}),{area:true,settings:false},'a rotated box');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes[0].position[0]+=1e-8;}),{area:false,settings:false},'a shape moved by less than the tolerance');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes[2].operation='add';}),{area:true,settings:false},'a shape that changes sides');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes.reverse();s.collisionAuthoring.volumes.forEach((volume,index)=>{volume.id='renamed-'+index;});}),{area:false,settings:false},'a reordered, renamed list');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.volumes.pop();}),{area:true,settings:false},'a shape fewer');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.options.opacityCutoff=.2;}),{area:false,settings:true},'the opacity threshold');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.options.detail=.2;}),{area:false,settings:true},'the detail');
+ assert.deepEqual(edit(s=>{s.collisionAuthoring.options.sceneType='room';}),{area:false,settings:true},'the scene type');
+ assert.deepEqual(collisionChanges(studio,scene,{walkHeight:1.9}),{area:false,settings:true},'the walking height');
+ assert.deepEqual(edit(s=>{s.viewpoints[0].position=[0,1.72,3];}),{area:false,settings:true},'a walking start moved by 2 cm');
+ assert.deepEqual(edit(s=>{s.viewpoints[0].position=[0,1.7005,3];}),{area:false,settings:false},'a walking start moved by 0.5 mm (1 mm in the world is the limit)');
+ assert.deepEqual(collisionChanges(undefined,scene),{area:false,settings:false},'a file without a Studio record');
+ // scope: an entire-scene area is its bounds
+ const whole=structuredClone(scene);whole.collisionAuthoring={...whole.collisionAuthoring,scope:'entire',bounds:box('scene-bounds',[0,1,0],[20,6,20])};
+ const wholeStudio=madeFrom(whole);
+ assert.deepEqual(collisionChanges(wholeStudio,whole),{area:false,settings:false});
+ whole.collisionAuthoring.bounds.size[0]=21;assert.deepEqual(collisionChanges(wholeStudio,whole),{area:true,settings:false});
+});
+
+test('the facts of a collision that was loaded leave out the time and "(automatic)"',()=>{
+ assert.equal(collisionFacts({voxelSize:.05,bytes:{json:1400,bin:686000}}),'5 cm voxels · 671 kB');
+ assert.equal(collisionFacts({voxelSize:.1,bytes:{json:1500,bin:27.6*1048576}}),'10 cm voxels · 27.6 MB');
+ assert.equal(largeFileWarning(27.6*1048576),'The collision file is 27.6 MB, which visitors download whole. Choose a coarser detail or a smaller area.');
 });

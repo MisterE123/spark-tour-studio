@@ -74,7 +74,7 @@ try{
  await generate.click();
  const result=page.locator('.collision-result');await result.filter({hasText:/voxels/}).waitFor({timeout:300000});
  const summary=await result.innerText();
- assert.match(summary,/^20 cm voxels · [\d,]+ Gaussians · \d+ kB · \d+ s$/,'the summary names voxel size, Gaussians, file size and time');
+ assert.match(summary,/^20 cm voxels · \d+ kB · \d+ s$/,'the summary names voxel size, file size and time');
  assert.equal(await page.locator('.collision-warning').count(),0,'no warnings for a small file');
  const ref=await page.evaluate(()=>window.tourRuntime.active.collider);
  assert.match(ref,/^colliders\/[0-9a-f-]{36}\/scene\.voxel\.json$/);
@@ -100,10 +100,10 @@ try{
  // height and the walking start has room to stand.
  const live=()=>page.evaluate(([cx,cy,cz])=>{
   const r=window.tourRuntime,down=(x,z)=>r.voxels?.queryRay(x,cy+2.5,z,0,-1,0,6)?.y??null,place=r.standingPlace({x:cx-1,y:cy+1.7,z:cz},.5);
-  return {state:r.collisionState,message:r.collisionMessage,voxel:r.voxels?.voxelResolution,floor:down(cx-1,cz),wallTop:down(cx+.6,cz),place:place&&place.toArray(),walker:!!r.walker.collision};
+  return {state:r.collisionState,message:r.collisionMessage,voxel:r.voxels?.voxelResolution,floor:down(cx-1,cz),wallTop:down(cx+.6,cz),place:place&&place.toArray(),walker:!!r.walker.collision,info:r.collisionInfo&&{voxelSize:r.collisionInfo.voxelSize,json:r.collisionInfo.bytes.json,bin:r.collisionInfo.bytes.bin,studio:!!r.collisionInfo.studio}};
  },CENTRE);
  const inUse=(runtime,when)=>{
-  assert.equal(runtime.state,'ready',when+': '+runtime.message);assert.equal(runtime.voxel,.2);assert.equal(runtime.walker,true,when+': the walker has it');
+  assert.equal(runtime.state,'ready',when+': '+runtime.message);assert.equal(runtime.voxel,.2);assert.equal(runtime.walker,true,when+': the walker has it');assert.deepEqual(runtime.info,{voxelSize:.2,json:json.byteLength,bin:bin.byteLength,studio:true},when+': the runtime knows the voxel size, both file sizes and the Studio record');
   assert.ok(Math.abs(runtime.floor-CENTRE[1])<=.2+1e-6,`${when}: the floor is where the scene's floor is in the world: ${runtime.floor}`);
   assert.ok(Math.abs(runtime.wallTop-(CENTRE[1]+1.6))<=.2+1e-6,`${when}: and the wall where the wall is: ${runtime.wallTop}`);
   assert.ok(runtime.place&&Math.abs(runtime.place[1]-runtime.floor)<1e-6&&Math.hypot(runtime.place[0]-(CENTRE[0]-1),runtime.place[2]-CENTRE[2])<=.5,`${when}: a visitor can stand at the walking start: ${runtime.place}`);
@@ -115,6 +115,9 @@ try{
  // Reopened, the scene loads the saved pair again.
  await page.waitForFunction(()=>window.tourRuntime.collisionState==='ready',undefined,{timeout:30000});
  const reopened=await live();inUse(reopened,'after reopening');
+// Walk can be tested here although the scene offers only Free fly and Viewpoints; the scene's modes stay as they are.
+const tested=await page.evaluate(async()=>{const r=window.tourRuntime,modes=[...r.active.modes],before=r.mode,entered=await r.walkTest(),walk={mode:r.mode,feet:r.walker.feet?.toArray?.()};r.stopWalkTest();return {modes,after:[...r.active.modes],before,entered,walk,restored:r.mode,stand:r.canStandAtWalkingStart()};});
+assert.equal(tested.entered,true);assert.equal(tested.walk.mode,'explore');assert.equal(tested.restored,tested.before,'stopping the test returns to the earlier mode');assert.deepEqual(tested.after,tested.modes,'the scene modes are unchanged');assert.deepEqual(tested.modes,['fly','jumps']);assert.equal(tested.stand,true);
  await menu('Tools','Generate collider');
  assert.equal(await page.getByLabel('Collision detail',{exact:true}).inputValue(),'0.2');assert.equal(await page.evaluate(()=>window.tourRuntime.active.collider),ref);
  assert.deepEqual(errors,[]);

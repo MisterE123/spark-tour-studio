@@ -79,10 +79,10 @@ test('the capsule inherits the project walking height without creating a scene o
  f.job.cancel();await until(()=>!f.job.getSnapshot().working);
 });
 
-test('the result names voxel size, Gaussians, file size and time, and warns about a large file',async t=>{
+test('the result names voxel size, file size and time, and warns about a large file',async t=>{
  const f=fixture(t);f.job.start('north');await until(()=>f.workers.length===1);
  f.workers[0].emit({type:'complete',stats:{...stats,voxelSize:.1,automatic:false,selected:10700000,jsonBytes:1500,binBytes:27.6*1048576,seconds:{read:28,voxel:43,total:71},warnings:['The room is not closed.']},files:files()});await until(()=>!f.job.getSnapshot().working);
- const state=f.job.getSnapshot();assert.equal(state.result,'10 cm voxels · 10,700,000 Gaussians · 27.6 MB · 71 s');
+ const state=f.job.getSnapshot();assert.equal(state.result,'10 cm voxels · 27.6 MB · 71 s');assert.equal(state.seconds,71);
  assert.equal(state.warnings.length,2);assert.match(state.warnings[0],/27\.6 MB.*coarser detail or a smaller area/);assert.equal(state.warnings[1],'The room is not closed.');
  assert.equal(f.calls.statuses.at(-1),'Collision ready · '+state.result);
 });

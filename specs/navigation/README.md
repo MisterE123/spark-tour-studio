@@ -807,3 +807,8 @@ owns the behaviour.
 5. The welcome screen's "Start exploring" drop-down stays as it is for now.
 
 The one decision this change opens is in section 12.
+
+### Owner's answer to the last open decision (3 December 2026)
+
+Every new scene brings the phone's bottom row up again (the recommended
+option). No decision remains open.

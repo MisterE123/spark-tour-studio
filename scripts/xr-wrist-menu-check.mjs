@@ -240,6 +240,45 @@ try {
   assert.equal((await state()).open, true, 'Grip still opens the menu');
   await click('wrist opener');
   assert.equal((await state()).open, false, 'The hamburger can close a menu opened by grip');
+  const menuButton = (pressed, count = 13, handedness = 'left', trackedHand = false) => page.evaluate(
+    ({pressed, count, handedness, trackedHand}) => {
+      const {session} = wrist;
+      let source = session.inputSources[0];
+      if (!source || source.gamepad.buttons.length !== count || source.handedness !== handedness || !!source.hand !== trackedHand) {
+        source = {handedness, hand: trackedHand ? new Map() : undefined, targetRayMode: 'tracked-pointer',
+          gamepad: {buttons: Array.from({length: count}, () => ({pressed: false})), axes: []}};
+        session.inputSources = [source];
+      }
+      if (count > 12) source.gamepad.buttons[12].pressed = pressed;
+      wrist.tick();
+    }, {pressed, count, handedness, trackedHand},
+  );
+  await menuButton(true, 12);
+  assert.equal((await state()).open, false, 'A shorter gamepad has no physical Menu action');
+  await menuButton(true, 13, 'right');
+  assert.equal((await state()).open, false, 'Right controller is ignored');
+  await menuButton(true, 13, 'left', true);
+  assert.equal((await state()).open, false, 'Tracked hands do not use the gamepad binding');
+  await menuButton(true);
+  assert.equal((await state()).open, true, 'Physical left Menu button opens the menu');
+  await menuButton(true);
+  assert.equal((await state()).open, true, 'Holding the button does not repeat');
+  await menuButton(false);
+  await menuButton(true);
+  assert.equal((await state()).open, false, 'A second press closes the menu');
+  await menuButton(false);
+  await page.evaluate(() => wrist.grip());
+  await menuButton(true);
+  assert.equal((await state()).open, false, 'Physical Menu closes a menu opened by grip');
+  await menuButton(false);
+  await click('wrist opener');
+  await menuButton(true);
+  assert.equal((await state()).open, false, 'Physical Menu closes a menu opened by the hamburger');
+  await menuButton(false);
+  await menuButton(true);
+  await click('wrist opener');
+  assert.equal((await state()).open, false, 'Hamburger closes a menu opened by the physical Menu button');
+  await page.evaluate(() => { wrist.session.inputSources = []; wrist.tick(); });
   await click('wrist opener');
   await click('Close menu');
   await click('Next viewpoints');

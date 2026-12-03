@@ -1118,6 +1118,19 @@ export class TourRuntime {
   }catch(error){this.reportXRSessionError(phase,error);return false;}
   finally{this.enteringXR=false;}
  }
+ private heldMenuButtons=new WeakSet<XRInputSource>();
+ private pollMenuButton(allowToggle:boolean){
+  for(const source of this.renderer.xr.getSession()?.inputSources||[]){
+   const buttons=source.gamepad?.buttons;
+   // Quest Touch Plus exposes the physical left Menu button here; shorter gamepads do not.
+   if(source.handedness!=='left'||source.hand||source.targetRayMode!=='tracked-pointer'||!buttons||buttons.length<=12||!buttons[12]?.pressed){
+    this.heldMenuButtons.delete(source);continue;
+   }
+   if(this.heldMenuButtons.has(source))continue;
+   this.heldMenuButtons.add(source);
+   if(allowToggle)this.toggleMenu();
+  }
+ }
  private gripMenu(controller:THREE.XRTargetRaySpace){
   if(controller.visible)this.toggleMenu();
  }
@@ -1337,6 +1350,7 @@ export class TourRuntime {
    const space=this.renderer.xr.getReferenceSpace();
    const pose=space?xrFrame.getViewerPose(space):null;
    if(space&&!pose){
+    this.pollMenuButton(false);
     this.leftPinchTurn=undefined;
     this.comfortShield.reset();
     this.suspendXRSticks();
@@ -1347,6 +1361,7 @@ export class TourRuntime {
    }
    if(pose&&!suspended)this.sampleXRHeading(pose);
   }
+  if(xr)this.pollMenuButton(!suspended);
   if(this.inspection.active){
    if(!this.currentPage)this.stopObjectInspection();
    else{

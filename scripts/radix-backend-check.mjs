@@ -55,10 +55,20 @@ for(const backend of ['webgpu-gl','webgpu']){
  await page.waitForFunction(()=>test.loads.main.asset.stats.shown===2048&&test.loads.main.asset.proxy.count>0,null,{timeout:30000});
  await page.screenshot({path:path.join(out,backend+'-before.png')});
  const programs=await page.evaluate(()=>test.programs());
+ // The collision area: splats inside it keep their colours, and those outside are dimmed.
+ // First a box around the whole scene, dragged; then one that holds none of it.
  await page.evaluate(()=>{for(let i=0;i<50;i++)test.loads.main.asset.setSelection([{id:'all',type:'box',operation:'add',position:[.6,.35,.6],rotation:[0,0,0],size:[4+i*.001,4,4]}]);});
- await page.waitForTimeout(300);await page.screenshot({path:path.join(out,backend+'-tint.png')});
- const tinted=await page.evaluate(()=>test.snapshot());assert.equal(tinted.programs,programs,'selection drags reuse compiled programs');
- const {PNG}=createRequire(import.meta.url)('pngjs'),before=PNG.sync.read(await fs.readFile(path.join(out,backend+'-before.png'))),after=PNG.sync.read(await fs.readFile(path.join(out,backend+'-tint.png')));let green=0,changed=0;for(let i=0;i<before.data.length;i+=4){green+=after.data[i+1]-before.data[i+1];if(Math.abs(after.data[i+1]-before.data[i+1])>5)changed++;}assert.ok(changed>1000,'actual selected splats visibly change color');assert.ok(green>10000,'selection has the intended green tint');
+ await page.waitForTimeout(300);await page.screenshot({path:path.join(out,backend+'-inside.png')});
+ await page.evaluate(()=>test.loads.main.asset.setSelection([{id:'away',type:'box',operation:'add',position:[100,100,100],rotation:[0,0,0],size:[1,1,1]}]));
+ await page.waitForTimeout(300);await page.screenshot({path:path.join(out,backend+'-outside.png')});
+ const dimmed=await page.evaluate(()=>test.snapshot());assert.equal(dimmed.programs,programs,'selection drags reuse compiled programs');
+ const {PNG}=createRequire(import.meta.url)('pngjs'),image=async name=>PNG.sync.read(await fs.readFile(path.join(out,backend+'-'+name+'.png'))),before=await image('before'),inside=await image('inside'),outside=await image('outside');
+ const compare=after=>{let changed=0,light=0;for(let i=0;i<before.data.length;i+=4){const delta=[0,1,2].map(c=>after.data[i+c]-before.data[i+c]);if(delta.some(value=>Math.abs(value)>5))changed++;light+=.2126*delta[0]+.7152*delta[1]+.0722*delta[2];}return {changed,light};};
+ const kept=compare(inside),left=compare(outside);
+ assert.ok(left.changed>1000,'splats outside the collision area visibly change: '+JSON.stringify({kept,left}));assert.ok(left.light<-10000,'and are dimmed, not tinted: '+JSON.stringify(left));
+ assert.ok(kept.changed*10<left.changed,'splats inside the collision area keep their colours: '+JSON.stringify({kept,left}));
+ // the rest of the check runs with the whole scene inside the area, as it looks with no area at all
+ await page.evaluate(()=>test.loads.main.asset.setSelection([{id:'all',type:'box',operation:'add',position:[.6,.35,.6],rotation:[0,0,0],size:[4.05,4,4]}]));await page.waitForTimeout(200);
  const picked=await page.evaluate(()=>test.pick('main'));assert.ok(picked.length&&picked[0].distance>0,'coarse resident splats provide a bounded real surface pick');
  const transformed=await page.evaluate(()=>{const a=test.loads.main.asset;a.position.set(3,2,-1);a.rotation.set(.2,.6,0);a.scale.setScalar(2);a.invalidateTransform();a.updateMatrixWorld(true);test.focus('main');return {lodBase:a.lod.baseDistance,worldBase:test.backend.settings.lodBaseDistance};});await page.waitForTimeout(200);const transformProof=await page.evaluate(()=>({pick:test.pick('main'),base:test.loads.main.asset.lod.baseDistance}));assert.ok(transformProof.pick.length,'picking follows authored rotation/scale');assert.equal(transformProof.base,transformed.worldBase/2,'LoD distance remains in normalized world meters');
  await page.evaluate(()=>{test.remove('main');test.camera.position.set(2.5,1.7,3.5);test.camera.lookAt(.6,.35,.6);test.load('next','sh0');});await page.waitForFunction(()=>test.loads.next?.state==='ready'&&test.backend.hasPresented(test.loads.next.asset));

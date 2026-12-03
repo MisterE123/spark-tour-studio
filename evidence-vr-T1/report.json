@@ -1,0 +1,173 @@
+{
+  "refused": {
+    "alert": "The browser couldn’t start VR. Try again or continue the tour in your browser.Retry VR",
+    "titleScreen": true,
+    "buttons": [
+      "Retry VR",
+      "Dismiss VR message"
+    ]
+  },
+  "home": {
+    "active": null,
+    "presenting": true,
+    "atHome": true,
+    "grid": false,
+    "shell": true,
+    "shellOrder": -1,
+    "shellChildren": [
+      {
+        "order": -20,
+        "depthTest": false
+      },
+      {
+        "order": -10,
+        "depthTest": false
+      }
+    ],
+    "panelVisible": true,
+    "labels": [
+      "Enter tour",
+      "Exit VR"
+    ],
+    "horizontal": 1.6,
+    "drop": 0.2250000000000001,
+    "distance": 1.6157428632056527,
+    "facing": true,
+    "calls": 9,
+    "meshes": 4,
+    "sample": true,
+    "dock": false,
+    "hud": false,
+    "loading": null,
+    "titleScreen": true,
+    "rig": [
+      0,
+      0,
+      3
+    ],
+    "yaw": 0,
+    "project": true
+  },
+  "eyesHome": true,
+  "sticks": {
+    "moved": [
+      0,
+      0,
+      0
+    ],
+    "turned": -0.5235987755982988,
+    "atHome": true
+  },
+  "exited": {
+    "presenting": false,
+    "titleScreen": true,
+    "issue": null,
+    "active": null,
+    "atHome": false
+  },
+  "loadingSet": {
+    "loading": true,
+    "scene": "start"
+  },
+  "entered": {
+    "scene": "start",
+    "titleScreen": false,
+    "atHome": false,
+    "shell": false,
+    "panel": false,
+    "presenting": true,
+    "viewerTools": true
+  },
+  "inScene": {
+    "active": {
+      "id": "start",
+      "name": "Start",
+      "source": "scan/lod-meta.json",
+      "thumbnail": "",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1
+      },
+      "collider": "",
+      "colliderTransform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1
+      },
+      "modes": [
+        "jumps"
+      ],
+      "entry": "start",
+      "walkStart": "start",
+      "viewpoints": [
+        {
+          "id": "start",
+          "name": "Starting view",
+          "position": [
+            0,
+            1.7,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "hotspots": []
+    },
+    "presenting": true,
+    "atHome": false,
+    "grid": false,
+    "shell": false,
+    "shellOrder": -1,
+    "shellChildren": [
+      {
+        "order": -20,
+        "depthTest": false
+      },
+      {
+        "order": -10,
+        "depthTest": false
+      }
+    ],
+    "panelVisible": false,
+    "labels": [],
+    "horizontal": 3,
+    "drop": 1.6,
+    "distance": 3.4,
+    "facing": true,
+    "calls": 42,
+    "meshes": 0,
+    "sample": false,
+    "dock": true,
+    "hud": false,
+    "loading": null,
+    "titleScreen": false,
+    "rig": [
+      0,
+      0,
+      3
+    ],
+    "yaw": 0,
+    "project": true
+  }
+}

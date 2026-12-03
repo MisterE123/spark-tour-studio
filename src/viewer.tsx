@@ -48,7 +48,7 @@ function Viewer(){
  const compact=useCompactViewer(),[tourControls,setTourControls]=useState(false);
  useEffect(()=>{if(!compact)setTourControls(false);},[compact]);
  const [viewpointId,setViewpointId]=useState('');
- const [resumeVR,setResumeVR]=useState(false);
+ const [resumeVR,setResumeVR]=useState(false),[enteringXR,setEnteringXR]=useState(false);
  const [xrIssue,setXRIssue]=useState<XRSessionIssue|null>(null);
  const [project,setProject]=useState<Project|null>(null),[hosting,setHosting]=useState(homeHosting);
  const [rt,setRt]=useState<TourRuntime|null>(null),[sceneId,setSceneId]=useState(''),[started,setStarted]=useState(false);
@@ -114,6 +114,8 @@ function Viewer(){
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
  const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);
  useEffect(()=>{if(!rt)return;rt.onWristHome=goHome;return()=>{rt.onWristHome=undefined;};},[rt,goHome]);
+useEffect(()=>{if(rt&&project)rt.setTour(project,hosting,base);},[rt,project,hosting,base]);
+useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=()=>{setRequested(null);setStarted(true);setSettings(false);setGuide(false);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,project.startScene);};return()=>{rt.onXRHomeEnter=undefined;};},[rt,project,hosting,base]);
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
@@ -125,7 +127,7 @@ function Viewer(){
    <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||'A new perspective.'}</h1><p className="lead"><LinkedDescription text={project?.description||'Explore places as if you were there.'}/></p>
     {loadError?<div className="notice error">{loadError}<p><button onClick={()=>location.reload()}>Retry loading tour</button></p></div>:<>
      <Field label="Start exploring"><select value={sceneId} onChange={e=>setSceneId(e.target.value)}>{project?.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-     <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton></div>
+     <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton>{supportsVR&&<button disabled={!rt||!project||enteringXR} title="Open this tour in your headset" onClick={()=>{if(!rt)return;setEnteringXR(true);void rt.enterXR().finally(()=>setEnteringXR(false));}}><Icon name="head_mounted_device"/>{enteringXR?'Starting VR…':'Enter VR'}</button>}</div>
      {!rt&&!startupError&&<p className="viewer-startup-status" role="status">Preparing 3D viewer…</p>}
      {startupError&&<div className="viewer-startup-error" id="viewer-startup-error" role="alert"><Icon name="error" size={18}/><span>{/webgl|graphics context/i.test(startupError)?'WebGL is unavailable. Open this tour on a device and browser that support WebGL 2.':runtimeAttempt>0?'The viewer still could not load. Reload this tour to try again.':'The 3D viewer could not load. Retry to load it again.'}</span><Button onClick={()=>{if(runtimeAttempt>0)location.reload();else{setStartupError('');setRuntimeAttempt(value=>value+1);}}}>{runtimeAttempt>0?'Reload tour':'Retry 3D viewer'}</Button></div>}
      {!guideSeen&&<div className="guide-invitation"><Icon name="help" size={26}/><div><strong>New to exploring in 3D?</strong><p>A short guide will help you find your way.</p><button disabled={!rt||!project} onClick={()=>begin(true)}>Show me around<Icon name="chevron_right" size={18}/></button></div></div>}
@@ -164,6 +166,10 @@ function Viewer(){
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>}
+  {!started&&xrIssue&&<div role="alert" className="status error title-xr-alert"><Icon name="error"/><span>{xrIssue.message}</span>
+   <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
+   <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>
+  </div>}
   {started&&!loading&&(xrIssue&&!(error&&status)?<div role="alert" className="status error"><Icon name="error"/><span>{xrIssue.message}</span>
    <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
    <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>

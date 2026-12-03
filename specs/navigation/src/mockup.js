@@ -67,15 +67,15 @@ function sceneCard(s,here){
 }
 function scenePanel(f,u){
  const list=scenes(),q=S.filter.trim().toLowerCase(),shown=list.filter(s=>!q||s.name.toLowerCase().includes(q));
- const cols=f.compact?(f.w>=560&&!f.landscape?3:2):Math.min(3,list.length);
+ const cols=f.compact?(f.landscape||f.w>=560?3:2):Math.min(3,list.length),inHeader=!f.compact||f.landscape;
  const ap=APPEARANCE[S.appearance];
  const filter=`<label class="scene-filter">${icon('search',16)}<input type="search" aria-label="Find a scene" placeholder="Find a scene" value="${esc(S.filter)}" data-fid="filter"></label>`;
  return `${f.compact?`<div class="shade${u.enter==='scenes'?' enter':''}" data-act="close"></div>`:''}
  <section class="scene-panel glass ${f.compact?'sheet':'pop'}${u.enter==='scenes'?' enter':''}" role="dialog" ${f.compact?'aria-modal="true"':''} aria-label="Scenes" style="--cols:${cols}">
   <header><div class="t"><small>${esc(ap.name?BRAND+' · '+TOUR:TOUR)}</small><h2>Scenes <span>${q?shown.length+' of '+list.length:list.length}</span></h2></div>
-   ${list.length>12&&!f.compact?filter:''}
+   ${list.length>12&&inHeader?filter:''}
    <button data-act="close" aria-label="Close scenes" data-fid="close-scenes">${icon('close',18)}</button></header>
-  ${list.length>12&&f.compact?`<div class="filter-row">${filter}</div>`:''}
+  ${list.length>12&&!inHeader?`<div class="filter-row">${filter}</div>`:''}
   <ul class="scene-cards" role="list">${shown.map(s=>sceneCard(s,s.i===S.scene)).join('')||'<li class="none">No scene has that name.</li>'}</ul>
  </section>`;
 }

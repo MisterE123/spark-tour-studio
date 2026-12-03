@@ -99,7 +99,7 @@ for(const [name,keep,options] of cases){
 // Other window sizes: the same checks with the frames resized (the width rules are container queries).
 const resize=(key,w,h)=>page.evaluate(([key,w,h])=>{const frame=document.querySelector(`.mk-frame:has([data-slot="${key}"])`);frame.style.width=w+'px';frame.style.height=h+'px';},[key,w,h]);
 const sweeps=[
- ['desktop',[[704,540],[740,560],[779,600],[780,600],[860,620],[959,700],[960,700],[1024,700],[1099,760],[1100,760],[1200,800],[1440,900],[1920,1080]]],
+ ['desktop',[[704,540],[740,560],[779,600],[780,600],[860,620],[959,700],[960,700],[1024,700],[1100,760],[1199,800],[1200,800],[1440,900],[1920,1080]]],
  ['portrait',[[344,740],[360,640],[360,780],[375,667],[412,915],[430,932],[600,960],[768,1024]]],
  ['small',[[320,480],[320,568],[359,600],[360,600]]],
  ['landscape',[[568,320],[640,360],[667,375],[740,360],[915,412],[932,430],[1024,600]]],

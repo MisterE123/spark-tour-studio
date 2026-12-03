@@ -111,6 +111,7 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 .scene-filter:focus-within{outline:2px solid #fff9}
 .filter-row{flex:none;padding:10px 12px 0}
 .compact .scene-filter{width:100%;min-height:44px}
+.compact.landscape .scene-filter{width:150px}
 .compact .scene-filter input{font-size:16px;padding:8px 0}
 .scene-cards{display:grid;gap:10px;padding:14px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#fff5 transparent;list-style:none;margin:0;align-content:start}
 .scene-cards li{display:block;min-width:0}
@@ -291,7 +292,7 @@ body{background:#e9e6df;color:#2b2a27;font:14px/1.45 "Segoe UI",system-ui,sans-s
 @media(prefers-reduced-motion:reduce){.viewer *,.viewer *::after{animation:none!important;transition:none!important}.viewer .mode-tabs button.pending{opacity:.7}}
 
 /* --- desktop widths (media queries in the real viewer) -------------------- */
-@container (max-width:1099px){
+@container (max-width:1199px){
  .viewer:not(.compact) .mouse-look-info{bottom:calc(16px + var(--dock-h) + 8px)}
 }
 @container (max-width:959px){

@@ -74,7 +74,7 @@ try{
  await generate.click();
  const result=page.locator('.collision-result');await result.filter({hasText:/voxels/}).waitFor({timeout:300000});
  const summary=await result.innerText();
- assert.match(summary,/^20 cm voxels · [\d,]+ Gaussians · \d+ kB · \d+ s$/,'the summary names voxel size, Gaussians, file size and time');
+ assert.match(summary,/^20 cm voxels · \d+ kB · \d+ s$/,'the summary names voxel size, file size and time');
  assert.equal(await page.locator('.collision-warning').count(),0,'no warnings for a small file');
  const ref=await page.evaluate(()=>window.tourRuntime.active.collider);
  assert.match(ref,/^colliders\/[0-9a-f-]{36}\/scene\.voxel\.json$/);

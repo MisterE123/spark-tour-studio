@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Euler,Matrix4,Quaternion,Vector3} from 'three';
+import {Euler,Matrix4,PerspectiveCamera,Quaternion,Vector3} from 'three';
 import {compileSelection,sceneMatrix,volumeMatrix} from '../shared/collision-selection.mjs';
 import {newScene} from '../shared/project.mjs';
 import {
@@ -8,6 +8,7 @@ import {
  classifyOutline,
  duplicateOffset,
  floorOutline,
+ frameArea,
  frameSegments,
  groundLevel,
  handlePlacement,
@@ -374,4 +375,20 @@ test('a ball handle sits on the outline toward the focus',()=>{
  close(handles[0].position.y,outline.centre.y,1e-6);
  close(handles[0].position.distanceTo(outline.centre),outline.points[0].distanceTo(outline.centre),1e-6);
  assert.ok(handles[0].position.x>outline.centre.x);
+});
+
+test('frameArea puts every shape, tilted boxes and balls included, inside the view, from above or from the side',()=>{
+ const volumes=[box('a',[0,2,0],[37,8,25],[.3,.5,.2]),ball('b',[-16,2,10],7),box('r',[7,3,-9],[8,7,11],[0,0,0],'remove')];
+ for(const transform of [identity,turned])for(const aspect of [.6,1.78])for(const above of [true,false]){
+  const camera=new PerspectiveCamera(65,aspect,.05,20000);
+  const framing=frameArea(volumes,transform,{fov:65*Math.PI/180,aspect,direction:[.3,-.4,-1],above});
+  camera.position.copy(framing.position);camera.up.set(above?0:0,above?0:1,above?-1:0);camera.lookAt(framing.target);camera.updateMatrixWorld(true);camera.updateProjectionMatrix();
+  const scene=sceneMatrix(transform),points=[];
+  for(const volume of volumes){
+   if(volume.type==='box'){const m=scene.clone().multiply(volumeMatrix(volume));for(let i=0;i<8;i++)points.push(new Vector3(i&1?.5:-.5,i&2?.5:-.5,i&4?.5:-.5).applyMatrix4(m));}
+   else{const c=new Vector3(...volume.position).applyMatrix4(scene),r=volume.size[0]*transform.scale;for(const axis of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]])points.push(c.clone().addScaledVector(new Vector3(...axis),r));}
+  }
+  for(const point of points){const ndc=point.clone().project(camera);assert.ok(Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1&&ndc.z>-1&&ndc.z<1,`inside the view (above ${above}, aspect ${aspect}): ${ndc.toArray()}`);}
+  if(above)close(framing.position.x,framing.target.x,1e-9),close(framing.position.z,framing.target.z,1e-9);
+ }
 });

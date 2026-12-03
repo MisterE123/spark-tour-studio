@@ -250,6 +250,28 @@ try{
  assert.deepEqual([activated.replaced.state,activated.replaced.different,activated.replaced.mode,activated.replaced.held],['ready',true,'explore',false]);
  assert.match(activated.stale,/could not be activated: This scene has been moved/);assert.match(activated.missing,/could not be activated: Collision request failed \(404\)/);assert.equal(activated.after.state,'failed');
  assert.deepEqual([activated.cleared.state,activated.cleared.collision],['none',false]);assert.notEqual(activated.cleared.mode,'explore','Walk is left when its collision is taken away');
+
+ // the editor tests walking where the scene does not offer it; the runtime keeps what it loaded; a visitor is still refused
+ const tested=await page.evaluate(async reference=>{
+  const r=window.tourRuntime,out={};r.setEditing(true);
+  const scene=structuredClone(r.active);scene.collider=reference;scene.modes=['jumps','fly'];await r.activateCollider(scene);
+  const info=r.collisionInfo;out.info=info&&{voxelSize:info.voxelSize,json:info.bytes.json,bin:info.bytes.bin,studio:!!info.studio};
+  out.canStand=r.canStandAtWalkingStart();
+  r.setMode('fly');await r.modeTransition;out.before=r.mode;
+  out.entered=await r.walkTest();tourSteps.take();tourSteps.run(.3);out.walk={mode:r.mode,feet:tourSteps.feet()};out.modes=[...r.active.modes];
+  r.stopWalkTest();await r.modeTransition;out.after=r.mode;out.modesAfter=[...r.active.modes];
+  // framing the area from above runs without error (the frustum maths is covered by the outline unit test)
+  out.framed=r.frameCollisionArea({above:true});
+  r.setEditing(false);r.setMode('explore');await r.modeTransition;out.visitor=r.mode;
+  return out;
+ },reference);
+ const onDisk=async name=>(await fs.stat(path.join(root,path.dirname(reference),name))).size;
+ assert.ok(tested.info.voxelSize>0,'the runtime knows the voxel size');assert.ok(tested.info.studio,'and the Studio record');
+ assert.equal(tested.info.json,await onDisk(path.basename(reference)),'and the size of the description');assert.equal(tested.info.bin,await onDisk(VOXEL_BIN_NAME),'and of the voxels');
+ assert.equal(tested.canStand,true,'there is a floor at the walking start');
+ assert.equal(tested.before,'fly');assert.equal(tested.entered,true,'the editor can test Walk where the scene does not offer it');assert.equal(tested.walk.mode,'explore');near(tested.walk.feet[1],0,.01,'on the floor at the walking start');
+ assert.deepEqual(tested.modes,['jumps','fly'],'the scene still offers no Walk');assert.equal(tested.after,'fly','stopping the test returns to Free fly');assert.deepEqual(tested.modesAfter,['jumps','fly']);
+ assert.notEqual(tested.visitor,'explore','a visitor is still refused Walk in a scene without it');
  scenes.activated=activated;
 
  // a collider that cannot be loaded: Walk and Free fly are refused with the reason, Viewpoints goes on

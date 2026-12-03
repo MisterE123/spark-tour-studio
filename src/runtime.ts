@@ -28,6 +28,7 @@ import {traceTeleportArc,walkTeleportArc,flyTeleportArc,TELEPORT_ARC_POINTS} fro
 import type {VoxelCollision} from '../shared/voxel/collision.mjs';
 import {isVoxelCollision} from '../shared/voxel-collision-files.mjs';
 import {voxelCollisionUrls,loadVoxelCollision,sceneTransformMatches,STALE_COLLISION_MESSAGE,OLD_COLLISION_MESSAGE} from '../shared/voxel-collision-load.mjs';
+import {frameArea} from '../shared/collision-outline.mjs';
 import {VoxelCollisionView} from './voxel-collision-view';
 import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
@@ -539,8 +540,14 @@ export class TourRuntime {
  private collisionKey(scene:TourScene){return this.generation+'|'+scene.id+'|'+(scene.collider||'');}
  /** Whether the active scene's collision has been asked for and has settled, whatever the outcome. */
  private get collisionSettled(){const scene=this.active;return !!scene&&this.collisionLoad?.key===this.collisionKey(scene)&&this.collisionState!=='loading';}
+ private loadedInfo?:{voxelSize:number;bytes:{json:number;bin:number};studio?:Record<string,any>};
+ /**
+  * What is known of the collision that was loaded for the active scene, in use or not: its voxel size in
+  * meters, the sizes in bytes of both files, and the Studio's record of what it was made from.
+  */
+ get collisionInfo(){return this.loadedInfo;}
  private unloadCollision(){
-  this.colliderAbort?.abort();this.colliderAbort=undefined;this.collisionLoad=undefined;this.loadedCollision=undefined;this.colliderSource='';
+  this.colliderAbort?.abort();this.colliderAbort=undefined;this.collisionLoad=undefined;this.loadedCollision=undefined;this.loadedInfo=undefined;this.colliderSource='';
   this.useCollision(undefined);this.setCollisionState('none');
  }
  private clearCollider(){++this.modeRequest;this.setPreparing();this.unloadCollision();this.lastSafeHead=undefined;}
@@ -570,6 +577,7 @@ export class TourRuntime {
     const loaded=await loadVoxelCollision(voxelCollisionUrls(scene,this.hosting,this.base),{signal:abort.signal,progress:fraction=>{this.collisionProgress=fraction;this.announcePending();progress('Loading collision · '+Math.round(fraction*100)+'%');}});
     if(this.collisionLoad!==load||this.dead)return;
     this.loadedCollision={collision:loaded.collision,sourceTransform:loaded.sourceTransform};
+    this.loadedInfo={voxelSize:loaded.metadata.voxelResolution,bytes:loaded.bytes,studio:loaded.studio};
     this.syncCollisionFrame();
    }catch(error){
     if(this.collisionLoad!==load||this.dead)return;
@@ -780,8 +788,8 @@ export class TourRuntime {
   // Studio can return from Visitor preview to placement without reloading.
   this.authoringSurfacePicking=true;
   if(this.editing===editing){this.audio.setSuspended(editing);return;}if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}this.stopFlight();if(!editing&&this.navigator){const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position)),rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03){this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');}}this.editing=editing;if(!editing&&this.active&&this.resourcesAvailable){this.audio.setScene(this.active.audio,this.base);this.audio.setViewpoint(this.active.viewpoints.find(view=>view.id===this.currentViewpoint)?.audio,this.base);}this.audio.setSuspended(editing);}
- setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false){
-  if(!this.active?.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation');return;}
+ setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false,anyMode=false){
+  if(!this.active||!anyMode&&!this.active.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation');return;}
   this.navigationFailure=false;
   // Collision is usually here already: it is fetched with a scene that opens in Walk or Free fly, and
   // behind the first view of one that opens in Viewpoints. A visitor who is quicker than the download
@@ -897,6 +905,44 @@ export class TourRuntime {
  setCollisionSelection(sceneId:string,volumes:CollisionVolume[],selected:string,mode:'translate'|'rotate'|'scale'='translate'){if(this.selectionRequest?.mode!==mode&&this.selected?.userData.collisionFace){this.gizmo.detach();this.selected=undefined;}this.selectionRequest={sceneId,volumes,selected,mode};this.refreshCollisionSelection();}
  getSelectedCollisionVolume():CollisionVolume|undefined{return this.selected?.userData.collisionVolume;}
  frameCollisionSelection(){const volume=this.getSelectedCollisionVolume();if(!volume)return;this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;this.routes.cancel();const target=this.content.localToWorld(new THREE.Vector3(...volume.position)),offset=this.camera.getWorldPosition(new THREE.Vector3()).sub(target),size=(volume.type==='ball'?volume.size[0]:Math.max(...volume.size)*.5)*this.content.scale.x;if(offset.lengthSq()<.001)offset.copy(this.camera.getWorldDirection(new THREE.Vector3())).negate();const position=target.clone().add(offset.normalize().multiplyScalar(Math.max(2,size*3))),matrix=new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)),euler=new THREE.Euler().setFromRotationMatrix(matrix,'YXZ');this.rig.position.copy(position);this.rig.rotation.set(0,euler.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(euler.x,0,0,'YXZ');this.currentViewpoint='';this.onViewpoint('');}
+ private walkTestFrom?:Mode;
+ /**
+  * In the editor, walk from the walking start to check the collision, whether or not the scene offers Walk to
+  * visitors. A refusal is reported in the runtime's own words. The scene's `modes` are not touched; a visitor is
+  * refused Walk where the scene does not offer it, as ever. Resolves with whether the walker is standing.
+  */
+ async walkTest():Promise<boolean>{
+  if(!this.editing||!this.active||this.dead)return false;
+  const from=this.mode;await this.loadCollision();if(this.dead||!this.editing)return false;
+  if(from!=='explore')this.walkTestFrom=from;
+  this.setMode('explore',true,true,true,true);
+  if(this.mode!=='explore')this.walkTestFrom=undefined;
+  return this.mode==='explore';
+ }
+ /** Leave a walk test for the mode it started from. */
+ stopWalkTest(){
+  const back=this.walkTestFrom;this.walkTestFrom=undefined;
+  if(this.mode==='explore'&&back)this.setMode(back,true,false,true,true);
+ }
+ /** With collision in use: whether a visitor could stand within half a meter of the walking start. Undefined without collision. */
+ canStandAtWalkingStart():boolean|undefined{
+  const scene=this.active;if(!this.voxels||!scene)return undefined;
+  const start=scene.viewpoints.find(p=>p.id===scene.walkStart);if(!start)return undefined;
+  return !!this.standingPlace(this.content.localToWorld(v(start.position)),.5);
+ }
+ /** Put the camera where it sees every shape of the area: straight above, or from where it is looking now. */
+ frameCollisionArea({above=false}:{above?:boolean}={}){
+  const scene=this.active,authoring=scene?.collisionAuthoring;if(!scene||!authoring)return;
+  const volumes=authoring.scope==='entire'?(authoring.bounds?[authoring.bounds]:[]):authoring.volumes;if(!volumes.length)return;
+  const looking=this.camera.getWorldDirection(new THREE.Vector3());
+  const framing=frameArea(volumes,scene.transform,{fov:THREE.MathUtils.degToRad(this.camera.fov),aspect:this.camera.aspect,direction:looking.toArray(),above});
+  this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;this.routes.cancel();
+  const position=new THREE.Vector3(...framing.position),target=new THREE.Vector3(...framing.target);
+  let yaw=this.rig.rotation.y,pitch=-Math.PI/2;
+  if(!above){const euler=new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)),'YXZ');yaw=euler.y;pitch=euler.x;}
+  this.rig.position.copy(position);this.rig.rotation.set(0,yaw,0);this.camera.position.set(0,0,0);this.camera.rotation.set(pitch,0,0,'YXZ');
+  this.currentViewpoint='';this.onViewpoint('');
+ }
  clearCollisionSelection(){this.selectionRequest=undefined;this.collisionPick=undefined;if(this.selected?.userData.collisionVolume){this.gizmo.detach();this.gizmo.setMode('translate');this.selected=undefined;}this.collisionSelection.clear();}
  pickCollisionShape(type:'ball'|'box',operation:'add'|'remove'){this.cancelViewGeometryPick();this.pendingPick=false;this.collisionPick={type,operation};this.gizmo.enabled=false;}
  cancelCollisionShapePick(){this.collisionPick=undefined;this.gizmo.enabled=!this.viewPick&&!this.pendingPick;this.onCollisionPickCancel();}

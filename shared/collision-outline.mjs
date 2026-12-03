@@ -284,3 +284,21 @@ export function duplicateOffset(volume,transform,right){
  const world=worldCentre(volume,transform).addScaledVector(direction,extent/4);
  return {...volume,position:world.applyMatrix4(scene.invert()).toArray()};
 }
+
+/**
+ * Where a camera has to stand to see every shape of the area, `volumes` in scene coordinates. The view
+ * encloses the box round all shapes (left-out ones included) in a sphere, so a box tilted in any direction fits
+ * too. `fov` is the camera's vertical field in radians; `direction` is the way it looks now (ignored when
+ * `above` is true, which looks straight down). Returns world `{position, target, distance}`.
+ */
+export function frameArea(volumes,transform,{fov,aspect,direction,above=false,margin=1.1}){
+ const {min,max}=selectionWorldBounds(volumes.map(volume=>({...volume,operation:'add'})),transform);
+ const target=new Vector3((min[0]+max[0])/2,(min[1]+max[1])/2,(min[2]+max[2])/2);
+ const radius=Math.hypot(max[0]-min[0],max[1]-min[1],max[2]-min[2])/2;
+ const half=Math.min(fov/2,Math.atan(Math.tan(fov/2)*aspect));
+ const distance=Math.max(radius*margin/Math.sin(half),1);
+ const look=above?new Vector3(0,-1,0):(direction?(direction instanceof Vector3?direction.clone():new Vector3(...direction)):new Vector3());
+ if(look.lengthSq()<1e-12)look.set(0,-.5,-1);
+ look.normalize();
+ return {position:target.clone().addScaledVector(look,-distance),target,distance};
+}

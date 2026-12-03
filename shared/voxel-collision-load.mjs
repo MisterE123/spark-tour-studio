@@ -65,8 +65,9 @@ async function readBody(response,limit,what,progress){
 }
 
 /**
- * Fetch and check a collision pair. Resolves with the collider and, where the
- * file has one, the scene transform it was generated with. Rejects with a
+ * Fetch and check a collision pair. Resolves with the collider, the file's
+ * `studio` block and the sizes in bytes of both files (`bytes: {json, bin}`)
+ * and, where the file has one, the scene transform it was generated with. Rejects with a
  * message that names what is wrong; an aborted load rejects with the fetch's
  * AbortError.
  *
@@ -86,5 +87,5 @@ export async function loadVoxelCollision(urls,{signal,progress,fetch:request=glo
  // The saved-file check (shared with saving and export), then the reader's own, which walks the tree.
  const metadata=parseVoxelMetadata(jsonBytes,bin.byteLength);
  const collision=parseVoxelCollision(metadata,bin);
- return {collision,metadata,sourceTransform:metadata.studio?.sourceTransform};
+ return {collision,metadata,sourceTransform:metadata.studio?.sourceTransform,studio:metadata.studio,bytes:{json:jsonBytes.byteLength,bin:bin.byteLength}};
 }

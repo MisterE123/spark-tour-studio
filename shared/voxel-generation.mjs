@@ -5,7 +5,7 @@
 // these into PlayCanvas splat-transform's GPU voxel pipeline. Nothing here
 // touches the GPU, the network or the DOM, so all of it is unit tested.
 import {Euler,Matrix4,Quaternion,Vector3} from 'three';
-import {compileSelection,sceneMatrix,volumeMatrix} from './collision-selection.mjs';
+import {CollisionAuthoringSchema,compileSelection,sceneMatrix,volumeMatrix} from './collision-selection.mjs';
 import {walkingSettings} from './navigation-settings.mjs';
 
 /** Voxel edges, in tour metres, that Automatic chooses from, finest first. */
@@ -419,15 +419,68 @@ export function voxelStudioBlock({transform,scope,volumes,options,seed,capsule})
  return {version:1,sourceTransform:structuredClone(transform),volumes:structuredClone(volumes),scope,options:structuredClone(options),seed:[...seed],capsule:{...capsule}};
 }
 
-const bytesLabel=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' kB';
+export const bytesLabel=bytes=>bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(bytes/1024))+' kB';
 /**
  * The line shown to the author after generating, and the warnings under it.
  * A scene.voxel.bin over LARGE_VOXEL_FILE_BYTES gets one, because every
  * visitor downloads the whole file.
  */
 export function voxelSummary(stats){
- const text=`${voxelSizeLabel(stats.voxelSize)} voxels${stats.automatic?' (automatic)':''} · ${stats.selected.toLocaleString('en-US')} Gaussians · ${bytesLabel(stats.jsonBytes+stats.binBytes)} · ${Math.max(1,Math.round(stats.seconds.total))} s`;
+ const text=`${voxelSizeLabel(stats.voxelSize)} voxels${stats.automatic?' (automatic)':''} · ${bytesLabel(stats.jsonBytes+stats.binBytes)} · ${Math.max(1,Math.round(stats.seconds.total))} s`;
  const warnings=[...(stats.warnings||[])];
- if(stats.binBytes>LARGE_VOXEL_FILE_BYTES)warnings.unshift(`The collision file is ${bytesLabel(stats.binBytes)}, which visitors download whole. Choose a coarser detail or a smaller area.`);
+ if(stats.binBytes>LARGE_VOXEL_FILE_BYTES)warnings.unshift(largeFileWarning(stats.binBytes));
  return {text,warnings};
 }
+/** The large-file sentence, for a size in bytes of scene.voxel.bin. */
+export const largeFileWarning=binBytes=>`The collision file is ${bytesLabel(binBytes)}, which visitors download whole. Choose a coarser detail or a smaller area.`;
+/**
+ * What is known of a collision that was loaded, without the time and the
+ * "(automatic)" that only the run that made it knows: `5 cm voxels · 688 kB`.
+ * `bytes` is `{json, bin}`, the sizes of the two files.
+ */
+export function collisionFacts({voxelSize,bytes}){
+ return `${voxelSizeLabel(voxelSize)} voxels · ${bytesLabel((bytes?.json||0)+(bytes?.bin||0))}`;
+}
+
+const SAME_SHAPE_TOLERANCE=1e-6;
+const closeAll=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((value,index)=>Math.abs(value-b[index])<=SAME_SHAPE_TOLERANCE);
+const sameShape=(a,b)=>a.type===b.type&&a.operation===b.operation&&closeAll(a.position,b.position)&&closeAll(a.rotation,b.rotation)&&closeAll(a.size,b.size);
+/** Whether two lists hold the same shapes, ids and order ignored. */
+function sameShapes(a,b){
+ if(a.length!==b.length)return false;
+ const left=[...b];
+ for(const shape of a){const index=left.findIndex(other=>sameShape(shape,other));if(index<0)return false;left.splice(index,1);}
+ return true;
+}
+/** The shapes the next generation would use, whatever state the authoring is in. */
+function shapesNow(scene){
+ let authoring;try{authoring=CollisionAuthoringSchema.parse(scene.collisionAuthoring||{});}catch{return {authoring:undefined,volumes:[]};}
+ try{return {authoring,volumes:selectionVolumes(authoring)};}catch{return {authoring,volumes:authoring.scope==='entire'?(authoring.bounds?[authoring.bounds]:[]):authoring.volumes};}
+}
+/**
+ * Whether the scene's authoring has changed since a collision was generated
+ * (the `studio` block of its file). `area` is true when the shapes that would
+ * be used now are not the shapes it was made from. `settings` is true when the
+ * options, the walking height or the starting point differ. A file without a
+ * `studio` block (made by another tool) gives both false.
+ * @param {object|undefined} studio The record in scene.voxel.json.
+ * @param {object} scene The tour scene as it stands.
+ * @param {object} [navigation] The project's navigation settings (walking height).
+ */
+export function collisionChanges(studio,scene,navigation){
+ if(!studio||typeof studio!=='object')return {area:false,settings:false};
+ const {authoring,volumes}=shapesNow(scene);
+ const area=!sameShapes(volumes,Array.isArray(studio.volumes)?studio.volumes:[]);
+ let settings=false;
+ const options=authoring?.options,recorded=studio.options||{};
+ if(options&&(options.detail!==recorded.detail||options.sceneType!==recorded.sceneType||Math.abs((options.opacityCutoff??0)-(recorded.opacityCutoff??0))>1e-9))settings=true;
+ const capsule=voxelCapsule({navigation},scene);
+ if(!settings&&studio.capsule&&Math.abs(capsule.height-studio.capsule.height)>1e-9)settings=true;
+ if(!settings&&Array.isArray(studio.seed)){
+  // A start that cannot be found now (no view inside the area) is the area's change, not a settings one.
+  let seed;try{seed=viewpointSeed(scene,volumes,capsule)?.seed;}catch{}
+  if(seed&&!closeSeed(seed,studio.seed))settings=true;
+ }
+ return {area,settings};
+}
+const closeSeed=(a,b)=>a.length===b.length&&a.every((value,index)=>Math.abs(value-b[index])<=1e-3);

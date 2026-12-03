@@ -167,3 +167,14 @@ test('a migrated include-hosted preference downloads the RAD graph for the repos
  assert.deepEqual(await fs.readFile(path.join(result.folder,path.dirname(published.scenes[0].source),'part.radc')),sample.chunk);
  assert.equal((await records.readRecord(f.root)).places.github.includeHosted,true);
 });
+test('online GitHub status checks the recorded branch through GitHub, not the tour URL',async()=>{
+ const {default:module}=await import('../desktop/publish-methods/github.cjs');
+ const calls=[],commit='1'.repeat(40);
+ const method=module.githubMethod({client:{
+  authState:async()=>({authenticated:true,login:'owner'}),
+  repository:async value=>{calls.push(value);return {name:value,private:true};},
+  api:async endpoint=>{calls.push(endpoint);return {commit:{sha:commit}};},
+ }});
+ assert.deepEqual(await method.status({place:{repository:'owner/tour',branch:'release/site'}}),{signedIn:true,account:'owner',private:true,commit});
+ assert.deepEqual(calls,['owner/tour','repos/owner/tour/branches/release%2Fsite']);
+});

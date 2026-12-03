@@ -50,9 +50,12 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head};
  }
  async function status({place,signal}){
-  if(!place?.repository)return {reachable:false};
-  const result=await checkSetup({place,signal});
-  return {reachable:true,checked:true,head:result.head||'',address:result.url};
+  if(!client)return {signedIn:false};
+  const auth=await client.authState({signal});if(!auth.authenticated)return {signedIn:false};
+  if(!place?.repository)return {signedIn:true,account:auth.login};
+  const info=await client.repository(place.repository,{signal});
+  let commit;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;}catch(error){if(error.status!==404)throw error;}
+  return {signedIn:true,account:auth.login,private:info.private,commit};
  }
  async function preflight(tour, { setup, place, signal }={}) {
   const {collectTourFiles,fingerprint}=require('../tour-files.cjs');

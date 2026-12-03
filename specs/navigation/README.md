@@ -163,7 +163,7 @@ Each point can be seen in the captures or read in the code named.
 9. **The mouse-look note carries a button nobody can press.** While the
    pointer is locked, "Release" cannot be clicked; Esc is the way out. On
    `main` the note sits at `right:18px; bottom:16px`, in the dock's row: at
-   1024 px the 900 px dock reaches x = 962 and the note starts near x = 760,
+   1024 px the 900 px dock reaches x = 962 and the note starts near x = 720,
    so the two overlap (the dock is dimmed then, but still drawn). (#16)
 10. **The status line's sentences.** A refused mode gets the clock icon
     (navigation reports are sent with `error` false), so "Walk is unavailable
@@ -205,7 +205,7 @@ Each point can be seen in the captures or read in the code named.
 | --- | --- | --- |
 | Scene button | Top left, 18 px from the edges, at least 54 px tall, at most `min(52%, 380px)` wide | Brand logo (at most 56 × 32) or the scene icon; a small line with the brand name, else the tour title; the scene name; a chevron that turns over while the panel is open. Names that do not fit end in "…" |
 | Tour tools | Top right | Home, Settings, and "Enter VR" with its label when the browser can enter VR. No help button |
-| Status line | Centred, 62 px below the top row, at most 560 px | One sentence; see 4.4 and section 6 |
+| Status line | Centred, 8 px below the top row, at most 560 px | One sentence; see 4.3 and section 6 |
 | About this view | Top right, below the tools | Unchanged (`ViewpointStory`) |
 | Caption | Bottom centre, above the row | The current view's `description`, as today, at most 590 px and 100 px tall, scrolls |
 | Bottom row | Bottom centre, 16 px up, 46 px tall | Modes │ views (4.3, 4.4) |
@@ -253,8 +253,8 @@ The scene button opens a panel hanging from it, 8 px below the top row.
 - **Filter** ("Find a scene"): from 13 scenes; matches anywhere in the name,
   ignoring case, as the visitor types; the count says "4 of 24"; nothing
   found reads "No scene has that name.". It is cleared when the panel closes.
-  Twelve is where three columns of cards stop fitting in one look at 800 px
-  tall.
+  Up to twelve scenes (four rows of three) are read at a glance; past that,
+  typing a few letters is quicker than scrolling.
 - **Keyboard**: Tab reaches the filter, ✕ and then the cards. On a card the
   arrow keys move one card (left, right) or one row (up, down), Home and End
   go to the first and last, Enter or Space chooses. In the real viewer the
@@ -357,7 +357,7 @@ in the bottom row (40 px in landscape) and at least 40 px elsewhere.
 | --- | --- | --- |
 | Scene button | Top left, a 44 px pill | Logo (at most 28 × 24) or scene icon, scene name, chevron; no small line. Opens **Scenes**, nothing else |
 | More | Top right, 44 px round, ••• (`more_horiz`) | Opens **More** |
-| Status line | Centred, 52 px below the top row | As desktop; its button is 40 px tall |
+| Status line | Centred, 8 px below the top row | As desktop; its button is 40 px tall |
 | Caption | Above the bottom row | The view's name in bold, then its description, at most 64 px tall (the row has no room for the name) |
 | Bottom row | Bottom centre, 56 px tall | Modes as icon over name, 46 px tall, at least 52 px wide; a rule; ‹, "2 / 9 Views", › (36 × 46 arrows). One mode: its icon and name, not a button |
 | Touch pad and actions | Walk and Free fly, when touch controls are on: pad 82 px at the bottom left, Jump and Crouch (Walk) or Up and Down (Free fly) at the bottom right, both 14 px above the row | Unchanged in behaviour |
@@ -415,7 +415,7 @@ is open.
 | A scene failed | Status line "Couldn’t open Boat shed." with "Try again", which loads it again (today's Retry). The bottom row is hidden; scene button and tools work | Same, 40 px button | `error-*.jpg` |
 | One scene | Scene box is not a button | Scene pill is not a button; More as usual | `one-scene-*.jpg` |
 | One mode | Mode shown, not a button; views as usual | Same | `one-mode-*.jpg`, `viewpoints-only-desktop.jpg` |
-| Viewpoints only, or no views | No modes part when there is one mode and no views part when there are no views; a scene with neither shows no bottom row | Same | |
+| One mode and no views | The row shows only that mode's name; with views, the name, the rule and the views | Same | `one-mode-*.jpg` |
 | Walk not available | 4.3 | Same | `walk-unavailable-*.jpg` |
 | Getting a mode ready | 4.3 | Same, bar inside the mode button | `waiting-*.jpg` |
 | Guide open | At the top left under the scene button (unchanged), highlighting what it describes; bottom row visible | Above the bottom row; both rows stay and are highlighted in turn; caption hidden meanwhile | `guide-*.jpg` |

@@ -1,5 +1,5 @@
 // Renders the two mockups in headless Chrome and saves pictures to specs/collision/panel/shots/.
-//   node specs/collision/panel/src/shots.mjs [visuals|panel]
+//   node specs/collision/panel/src/shots.mjs [visuals|panel|backdrops]
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -20,6 +20,20 @@ if(!which||which==='visuals'){
  await page.screenshot({path:path.join(out,'visuals-medium-outside-proposed-leftout-selected.jpg'),type:'jpeg',quality:82});
  await page.goto(pathToFileURL(path.join(root,'visuals.html')).href+'#mode=proposed&area=medium&view=inside&sel=a1&look=green');await page.reload();await page.waitForFunction(()=>window.mock);await page.waitForTimeout(700);
  await page.screenshot({path:path.join(out,'visuals-medium-inside-proposed-green-alternative.jpg'),type:'jpeg',quality:82});
+ // a tilted box: Rotate turns a box in any direction, and its ground line is where it really meets the ground
+ for(const [name,hash] of [['medium-tilted-box-rotate','mode=proposed&area=medium&sel=r2&tool=rotate&cam=-1,5.5,15,-9,1,6'],['medium-tilted-box-current','mode=current&area=medium&sel=r2&tool=rotate&cam=-1,5.5,15,-9,1,6'],['large-tilted-box-move','mode=proposed&area=large&sel=a2&cam=-10,70,60,-62,0,-62']]){
+  await page.goto(pathToFileURL(path.join(root,'visuals.html')).href+'#'+hash);await page.reload();await page.waitForFunction(()=>window.mock);await page.waitForTimeout(700);
+  await page.screenshot({path:path.join(out,`visuals-${name}.jpg`),type:'jpeg',quality:82});
+ }
+ await page.close();
+}
+// The pictures behind the panel mockup: visuals.html without its own controls. Run `build.mjs` again afterwards.
+if(which==='backdrops'){
+ const page=await browser.newPage({viewport:{width:1180,height:860}});page.on('pageerror',error=>errors.push('backdrops: '+error.message));
+ for(const [name,hash] of [['empty','mode=proposed&area=medium&view=outside&shapes=0'],['area','mode=proposed&area=medium&view=outside&sel=a1'],['leftout','mode=proposed&area=medium&view=outside&sel=r1'],['rotate','mode=proposed&area=medium&sel=r2&tool=rotate&cam=-3,5,14,-9,1.5,6']]){
+  await page.goto(pathToFileURL(path.join(root,'visuals.html')).href+'#bare=1&'+hash);await page.reload();await page.waitForFunction(()=>window.mock);await page.waitForTimeout(700);
+  await page.screenshot({path:path.join(here,`backdrop-${name}.jpg`),type:'jpeg',quality:58});
+ }
  await page.close();
 }
 if(!which||which==='panel'){

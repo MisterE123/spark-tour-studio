@@ -1,10 +1,11 @@
 # Collision panel and area visuals: redesign
 
-Status: design, December 2026. Nothing here is implemented. Issues #12 (the
+Status: design, December 2026, approved by the owner with the changes listed
+in "Owner review" at the end. Nothing here is implemented. Issues #12 (the
 panel) and #8 (the 3D visuals of the area). The implementation plan is
 `plan.md`. Two mockups sit beside this file and open offline:
 
-- `mockup.html`: the new panel at the inspector's real width, eleven states.
+- `mockup.html`: the new panel at the inspector's real width, twelve states.
 - `visuals.html`: the area visuals in 3D, today's and the proposed, over a
   stand-in scene, for a 5 m, a 37 m and a 188 m area.
 
@@ -20,23 +21,26 @@ list whose order changes the result. The area in 3D is drawn as full wireframes
 over a scene whose selected part is painted 65 % green, so from inside a large
 area everything is green and the lines vanish against it.
 
-The redesign:
+The redesign, as the owner approved it (see "Owner review" at the end):
 
-1. One column in three steps: **Area → Generate → Check**, with a status line
-   above that always says where the scene stands.
-2. Two groups, **Area** and **Left out**, replace the ordered list. A place is
-   in the area when it is inside any Area shape and inside no Left-out shape.
-   Order stops mattering, so Earlier and Later go.
-3. The selected shape always shows all its handles. Move, Rotate and Scale as
-   modes go, and so do two of the three rotation fields.
+1. One column in three steps: **Area → Generate → Check**, with a status box
+   above that says where the scene stands and warns, in one sentence each,
+   when something does not fit.
+2. Two groups, **Walkable area** and **Left out**, replace the ordered list. A
+   place is in the area when it is inside any Walkable-area shape and inside
+   no Left-out shape. Order stops mattering, so Earlier and Later go.
+3. The selected shape has a **Move / Rotate** switch for the gizmo and wall
+   handles that are always there. Scale as a mode goes. A box can be turned in
+   any direction. The numbers stay, in a closed section.
 4. "Entire scene" stops being a mode. "Use the whole scene" adds an ordinary
    box fitted to the scene.
 5. The area is drawn where it meets the ground: a cased line with a waist-high
    fence, a thin frame above, no faces. What lies outside the area is dimmed;
    the inside keeps its own colours.
+6. The panel sets nothing about navigation. The walking start and the modes
+   visitors get stay in the Scene tab; the panel reads them and warns.
 
-Stored data keeps its format. Decisions that need the owner are in
-"Decisions for the owner" at the end; the mockups show the recommended choice.
+Stored data keeps its format.
 
 ## 1. How it works today
 
@@ -236,7 +240,7 @@ Each point was checked against the code and the captures above.
 | Job | In the new panel |
 | --- | --- |
 | Make this scene walkable | **Use the whole scene**, **Generate collision**, **Walk from the walking start**: three clicks |
-| Limit where visitors can go | Draw Area shapes; the edge is drawn as the wall it becomes |
+| Limit where visitors can go | Draw Walkable-area shapes; the edge is drawn as the wall it becomes |
 | Cut a hole or exclude a region | Add a Left-out shape |
 | Check the result | Step 3: Show collision, walk test |
 | Fix one spot and regenerate | Adjust a shape; the status says the area changed and Generate again becomes the main button |
@@ -248,23 +252,24 @@ Each point was checked against the code and the captures above.
 **Status.** One box that is always there. It says which of these is true: no
 collision yet, generating, ready (with voxel size, file size and, in the
 session that made it, time), changed since generated, not in use because the
-scene moved, made by an earlier version, could not be loaded. Warnings from
-the last job sit directly under it.
+scene moved, made by an earlier version, could not be loaded. Under it come
+the warnings, each one sentence, with a link when the fix is in another tab
+(see "Warnings" below).
 
 **1 · Area.**
 
 - Empty: "Use the whole scene", "Draw a box", "Draw a ball".
 - The plan: the shapes from above, with the walking start, the camera and a
   scale bar. "From above" moves the editor camera over the whole area.
-- **Area** and **Left out**, each with "+ Box" and "+ Ball". Rows are named by
-  what they are: "Box · 37 × 25 m", "Ball · 14 m across" (footprint in tour
-  metres, rounded). Pointing at a row lights the shape up in the scene and the
-  plan. The selected row shows three actions: look at this shape, duplicate,
-  delete.
-- Under the lists, for the selected shape: its name, a switch between Area and
-  Left out, one line on the handles, and "Size and position" (closed).
-- The walking start: a menu of the scene's views. It writes `scene.walkStart`,
-  the field the Scene tab writes. It warns when that view is outside the area.
+- **Walkable area** and **Left out**, each with "+ Box" and "+ Ball". Rows are
+  named by what they are: "Box · 37 × 25 m" (its two longest sides, which
+  holds however the box is turned), "Ball · 14 m across" (tour metres,
+  rounded). Pointing at a row lights the shape up in the scene and the plan.
+  The selected row shows three actions: look at this shape, duplicate, delete.
+- Under the lists, for the selected shape: its name; a switch between Walkable
+  area and Left out; for a box, a switch between **Move** and **Rotate**; one
+  line on the handles; and "Exact numbers" (closed): position, rotation on
+  three axes for a box, size or radius.
 
 **2 · Generate.** The button, one line saying which detail will be used, and
 Options closed with their values in the summary line. While a job runs, the
@@ -272,45 +277,78 @@ progress bar and Cancel take the button's place. A failure stays above the
 button until the next run.
 
 **3 · Check.** Show collision with a key to its colours; "Walk from the
-walking start"; "Visitors can walk in this scene"; and three lines of help for
-the three things that go wrong.
+walking start"; and three lines of help for the three things that go wrong.
 
 At 960 px the Generate button is above the fold with four shapes and one
 selected. The two lists share one scrolling box when they outgrow 220 px, as
 the list does today (190 px).
 
+### What the panel does not set
+
+The walking start and the modes visitors get (Viewpoints, Walk, Free fly) are
+navigation settings. They stay in Scene → Navigation & starts. The panel has
+no control for either and never writes `scene.walkStart` or `scene.modes`. It
+reads both, shows the walking start in the scene and the plan, and warns when
+they do not fit the collision.
+
+### Warnings
+
+Under the status box, one sentence each, amber. Only real problems:
+
+| When | Sentence | Link opens |
+| --- | --- | --- |
+| Walk is on for visitors and the scene has no collision in use (none yet, made by an earlier version, scene moved since, or could not be loaded) | Walk is on for visitors, but they cannot walk until collision is generated. Generate it below, or turn Walk off in Scene → Navigation & starts. ("generated again" when there is an unused one) | Scene tab |
+| Walk is on, the area has shapes, and the walking start is outside the walkable area | The walking start “{view}” is outside the walkable area, so visitors cannot start walking there. Extend the area, or choose another walking start in Scene → Navigation & starts. | Scene tab |
+| Walk is on, collision is in use, the walking start is inside the area, and there is nowhere to stand within half a metre of it | Visitors cannot stand at the walking start “{view}”: the collision has no floor there, or too little headroom. Move that view, or choose another walking start in Scene → Navigation & starts. | Scene tab |
+| Walk or Free fly is on, the area has shapes, and no view is inside it | No view is inside the walkable area, so visitors have nowhere to start walking or flying. Extend the area, or add a view inside it in the View tab. | View tab |
+| The last generation reported something | The generator's own sentence: the file is large; there was no room to stand at the starting point; the room is not closed | none: the fix is in this panel |
+
+The large-file warning is worked out again from the file's size after
+reopening; the other two generator warnings last for the session that made the
+collision.
+
+Not warned about, because they are choices: collision in a scene where Walk is
+off (Free fly uses it too); no collision in a scene that offers only
+Viewpoints and Free fly; a walking start outside the area while Walk is off
+(the line under the Generate button still names the view collision is worked
+out from); options that differ from the defaults. "The area changed since
+collision was generated" is the status itself, not a warning.
+
 ### What the list becomes
 
-Two groups and one rule: **inside any Area shape and inside no Left-out
-shape.** Order has no meaning, so it is not shown and cannot be changed. The
-stored array keeps whatever order it has.
+Two groups and one rule: **inside any Walkable-area shape and inside no
+Left-out shape.** Order has no meaning, so it is not shown and cannot be
+changed. The stored array keeps whatever order it has.
 
-This changes one case: an Area shape listed after a Left-out shape it
+This changes one case: a Walkable-area shape listed after a Left-out shape it
 overlaps. Today it fills the overlap back in; under the new rule it does not.
-The panel detects that case in a stored project (an Area shape after a
-Left-out shape whose boxes meet) and says so once, above the lists: "Left-out
-shapes now always win. “Box · 6 × 4 m” used to fill part of a left-out shape
-back in. Check the outline before generating." The collision already
-generated is untouched until the author generates again.
+The panel detects that case in a stored project (an add shape after a remove
+shape whose bounds meet) and says so once, above the lists: "Left-out shapes
+now always win. “Box · 6 × 4 m” used to fill part of a left-out shape back in.
+Check the outline before generating." The collision already generated is
+untouched until the author generates again.
 
-### Selecting, moving, resizing, turning
+### Selecting, moving, resizing, rotating
 
-No modes. The selected shape always has:
+The selected shape has:
 
-- **arrows** at its centre to move it (as today);
-- **round wall handles**, one per wall of a box, one on a ball for its size;
-- **one turn handle** outside the corner of a box nearest the camera.
+- a gizmo at its centre, switched by **Move / Rotate** in the panel: three
+  arrows along the world's axes, or three rings about the box's own axes. The
+  rings turn a box in any direction, as today, so a box may be tilted. A ball
+  has no Rotate; the switch is not shown for it. The choice holds while the
+  author selects other shapes and is not stored;
+- **round wall handles**, one per wall of a box, one on a ball for its size,
+  in either mode. They replace Scale: there is no Scale mode.
 
-A new box stands upright in the world whatever the scene's own rotation, and
-turns about the vertical. One "Turn · degrees" field replaces three. A box
-that an older project tilted keeps its tilt and is drawn as it is; in place of
-the Turn field it shows "This box is tilted." and "Stand upright".
+"Exact numbers" holds what the present panel shows open: position X Y Z,
+rotation X Y Z in degrees (boxes), size X Y Z or radius.
 
-A new shape is placed on the ground at the click, reaching one metre into it,
-and sized to the view: about a third of the distance from the camera to the
-click, between 2 m and 120 m; a box is as tall as 40 % of its width and at
-least 4 m. A click that misses the scene places it in front of the camera, as
-the code already does, so the separate "+" button goes.
+A new box stands upright in the world whatever the scene's own rotation. A new
+shape is placed on the ground at the click, reaching one metre into it, and
+sized to the view: about a third of the distance from the camera to the click,
+between 2 m and 120 m; a box is as tall as 40 % of its width and at least
+4 m. A click that misses the scene places it in front of the camera, as the
+code already does, so the separate "+" button goes.
 
 Duplicate offsets the copy by a quarter of its width along the view's right,
 on the ground plane, and selects it.
@@ -322,12 +360,13 @@ the pointer. A large shape no longer swallows the ones inside it.
 ### "Entire scene"
 
 No longer a scope. "Use the whole scene" runs today's estimate and adds its
-box to the Area group as an ordinary shape. A project stored with
-`scope:'entire'` opens with its `bounds` box shown as the only Area shape;
-the first edit writes `scope:'selected'` with that box as the first shape.
-The result is the same, because "entire" already meant "that box alone". The
-shapes such a project kept unused are dropped at that point: they were not in
-effect.
+box to the Walkable-area group as an ordinary shape. The box follows the
+scene's own axes, as the estimate does today, so in a scene that is itself
+tilted it is tilted too. A project stored with `scope:'entire'` opens with its
+`bounds` box shown as the only Walkable-area shape; the first edit writes
+`scope:'selected'` with that box as the first shape. The result is the same,
+because "entire" already meant "that box alone". The shapes such a project
+kept unused are dropped at that point: they were not in effect.
 
 ### Between generated and trusted
 
@@ -335,16 +374,17 @@ effect.
   reopening too.
 - "Changed since generated" compares the scene with what the file records
   (shapes under the new rule, options, walking height, starting point).
-- "Walk from the walking start" works whether or not Walk is on for visitors.
-  While walking it reads "Stop walking" and returns to the mode before.
+- "Walk from the walking start" works in the editor whether or not Walk is on
+  for visitors. While walking it reads "Stop walking" and returns to the mode
+  before.
 - With Show collision on, unselected shapes drop their frame and fence and
   keep only the ground line, so the voxel surface is not buried.
 
 ### Controls, before and after
 
 With three shapes and a box selected, today's panel shows 36 controls. The
-new one shows 17, with 10 more behind two closed sections (seven numbers,
-three options), and four in Check once there is collision.
+new one shows 18, with 12 more behind two closed sections (nine numbers,
+three options), and three in Check once there is collision.
 
 | Removed | Replaced by |
 | --- | --- |
@@ -352,16 +392,16 @@ three options), and four in Check once there is collision.
 | Add / Remove toggle | "+ Box" and "+ Ball" in each group |
 | Place ball, Place box, "+" in front of camera | the same four buttons; a missed click places in front |
 | Bin on every row, Clear selection | Delete on the selected row; Undo |
-| Move, Rotate, Scale | handles that are always there |
-| "Selected shape operation" menu | Area / Left out switch |
+| Scale mode | wall handles that are always there |
+| "Selected shape operation" menu | Walkable area / Left out switch |
 | Frame shape button | "Look at this shape" on the row; "From above" on the plan |
-| Rotation X, Y, Z | Turn |
+| Position, rotation and size fields, always open | the same fields under "Exact numbers", closed |
 | Earlier, Later | nothing: order has no meaning |
 | Show collision at the top of the tab | the same checkbox in Check |
 | Gaussian count in the result | nothing |
 
-Added: the plan, the walking start menu, the walk test, the Walk switch for
-visitors, three lines of help.
+Kept: Move and Rotate, as a two-way switch. Added: the plan, the walk test,
+the warnings, three lines of help.
 
 ## 4. The new visuals (#8)
 
@@ -374,6 +414,7 @@ visitors, three lines of help.
 | 188 m, outside | ![](shots/visuals-large-outside-current.jpg) | ![](shots/visuals-large-outside-proposed.jpg) |
 | 188 m, inside | ![](shots/visuals-large-inside-current.jpg) | ![](shots/visuals-large-inside-proposed.jpg) |
 | 5 m, inside | ![](shots/visuals-small-inside-current.jpg) | ![](shots/visuals-small-inside-proposed.jpg) |
+| A tilted box, Rotate | ![](shots/visuals-medium-tilted-box-current.jpg) | ![](shots/visuals-medium-tilted-box-rotate.jpg) |
 
 ### Ground level
 
@@ -388,12 +429,12 @@ each shape is outlined at its own base.
 | Element | Drawn | When |
 | --- | --- | --- |
 | **Ground line, edge** | Where a shape crosses ground level, the parts where the area actually ends. Colour core over a dark casing | Always |
-| **Ground line, inner** | The rest of that outline: parts inside another Area shape, or outside the area for a Left-out shape. Thin dashes | Always |
+| **Ground line, inner** | The rest of that outline: parts inside another Walkable-area shape, or outside the area for a Left-out shape. Thin dashes | Always |
 | **Fence** | A band rising 1.2 m from the edge line, strongest at the ground, gone at the top | Shapes that reach the ground; unselected shapes lose it while Show collision is on |
-| **Frame** | The shape above ground: a box's edges cut off at ground level; for a ball two upright circles cut off at ground level. No latitude grid, no bottom rectangle | Always; unselected shapes lose it while Show collision is on |
+| **Frame** | The shape above ground: a box's twelve edges, wherever they point, cut off at ground level; for a ball two upright circles cut off at ground level. No latitude grid, nothing under the ground | Always; unselected shapes lose it while Show collision is on |
 | **Faces** | Nothing by default. One wall fills at 16 % while its handle is under the pointer or being dragged. A shape's footprint fills at 12 % while the pointer is on its row or outline | Hover and drag only |
-| **Handles** | White discs with a dark rim | Selected shape only; hidden while the shape is under 180 px across on screen, when only the arrows remain |
-| **Walking start** | A gold ring on the ground and a post 1.7 m high | Always while the panel is open; amber when outside the area |
+| **Handles** | White discs with a dark rim, beside the Move arrows or the Rotate rings | Selected shape only; hidden while the shape is under 180 px across on screen, when only the gizmo remains |
+| **Walking start** | A gold ring on the ground and a post 1.7 m high. A marker only: it is set in the Scene tab | Always while the panel is open; amber when outside the walkable area |
 | **Outside the area** | Splats outside the result are dimmed and greyed. Inside keeps its colours | While the panel is open and there is at least one shape |
 
 The edge and inner parts come from sampling each outline (at most 128 samples
@@ -405,6 +446,29 @@ shows as dashes only.
 Shapes that do not reach ground level (a ball hung in a tree, a box in the
 air) are outlined at their own base, or a ball at its widest circle, without a
 fence.
+
+### Tilted boxes
+
+Rotate turns a box about any axis, so every element is worked out from the box
+as it stands, not from an upright one.
+
+- **Ground line.** The polygon where the box crosses ground level. It has four
+  sides while only the box's side walls cross the ground, and three to six
+  once the tilt brings its top or bottom face through the ground as well
+  (`shots/visuals-medium-tilted-box-rotate.jpg` shows five). Edge and inner
+  parts are found on that polygon as on any other.
+- **Fence.** Rises straight up from the ground line, also for a leaning wall.
+  It marks the line on the ground; the frame shows the lean.
+- **Frame.** All twelve edges, cut off where they pass under the ground.
+- **Base, when the box does not reach the ground.** The face whose outward
+  direction points most nearly down.
+- **Wall handles.** A wall that crosses the ground has its handle on its own
+  ground segment; this can be any of the six. A wall that does not has its
+  handle on the wall, near the point the camera looks at. A handle moves its
+  wall along that wall's own direction, leaning with it.
+- **Name.** The two longest sides, so "Box · 37 × 25 m" stays true at any
+  angle.
+- **Plan.** The same polygon.
 
 ### Colours, widths, opacities
 
@@ -449,14 +513,15 @@ core against its own casing is never under 4.4 to 1.
 - 18 px for the nearest, smaller with distance, never under 12 px or over
   22 px; 1.3 times larger under the pointer. The area that takes a click is at
   least 28 px across.
-- A side wall's handle lies on that wall's ground line and **slides along it
-  to the point nearest to what the camera is looking at**, staying a tenth of
-  the wall's length from each end. Inside a 188 m box the handle of the wall
-  ahead is ahead. The handle holds still during a drag.
-- Top and bottom handles sit above and below that same point.
+- A wall's handle lies on that wall's ground line and **slides along it to
+  the point nearest to what the camera is looking at**, staying a tenth of the
+  line's length from each end. Inside a 188 m box the handle of the wall ahead
+  is ahead. The handle holds still during a drag.
+- Walls that do not cross the ground (top and bottom of an upright box) carry
+  their handle above and below that same point.
 - A ball's one handle sits on its ground line towards the same point.
-- The turn handle sits 26 px outside the box corner nearest the camera. While
-  it is dragged the gizmo shows the vertical ring only.
+- The gizmo at the centre is the Move arrows or, for a box, the Rotate rings,
+  as chosen in the panel. Wall handles work in both.
 
 ### Camera inside a shape
 
@@ -506,7 +571,8 @@ selected shape. Nothing is depth-tested, as today.
 ## 5. Wording
 
 Every label, hint, warning and status. "Was" is the current text where one
-exists. The Studio writes "meters" in its labels; that is kept.
+exists. The Studio writes "meters" in its labels; that is kept. The step is
+called Area; the group of shapes that add space is called Walkable area.
 
 ### Around the panel
 
@@ -535,7 +601,23 @@ exists. The Studio writes "meters" in its labels; that is kept.
 | Scene moved | Collision is not in use | This scene has been moved, turned or scaled since its collision was generated. Generate collision again. |
 | Earlier version | Collision is not in use | This scene's collision was made by an earlier version and is not used. Generate collision again. |
 | Load failed | Collision could not be loaded | {message} |
-| Order notice (once) | | Left-out shapes now always win. “{name}” used to fill part of a left-out shape back in. Check the outline before generating. |
+
+### Warnings under the status box
+
+Conditions are in section 3, "Warnings". "Scene → Navigation & starts" and
+"the View tab" are links.
+
+| Warning | Text |
+| --- | --- |
+| Walk on, no collision | Walk is on for visitors, but they cannot walk until collision is generated. Generate it below, or turn Walk off in Scene → Navigation & starts. |
+| Walk on, collision not in use | Walk is on for visitors, but they cannot walk until collision is generated again. Generate it below, or turn Walk off in Scene → Navigation & starts. |
+| Walking start outside | The walking start “{view}” is outside the walkable area, so visitors cannot start walking there. Extend the area, or choose another walking start in Scene → Navigation & starts. |
+| Nowhere to stand at the walking start | Visitors cannot stand at the walking start “{view}”: the collision has no floor there, or too little headroom. Move that view, or choose another walking start in Scene → Navigation & starts. |
+| No view inside | No view is inside the walkable area, so visitors have nowhere to start walking or flying. Extend the area, or add a view inside it in the View tab. |
+| Large file | The collision file is {size}, which visitors download whole. Choose a coarser detail or a smaller area. (unchanged, `voxelSummary`) |
+| No room at the starting point | There is no room to stand at the starting point, so walkable space was not separated from everything else. Check that the walking start is inside the collision area with standing height above it. (unchanged, `NOTICES`) |
+| Room not closed | The room is not closed: open space inside it reaches the outside of the area. Use Open (outdoor), or enlarge the area to include the walls, floor and ceiling. (unchanged, `NOTICES`) |
+| Order notice (once a session) | Left-out shapes now always win. “{name}” used to fill part of a left-out shape back in. Check the outline before generating. |
 
 ### Step 1 · Area
 
@@ -543,34 +625,31 @@ exists. The Studio writes "meters" in its labels; that is kept.
 | --- | --- | --- |
 | Heading | Area | Collision coverage |
 | Heading, right | {n} m across | |
-| Empty, text | Visitors can walk and fly only inside the area. Its edge becomes a wall. | Green shapes select the part of the scene visitors may enter; coral shapes take parts away again. Everything outside the selection is blocked. |
+| Empty, text | Visitors can walk and fly only inside the walkable area. Its edge becomes a wall. | Green shapes select the part of the scene visitors may enter; coral shapes take parts away again. Everything outside the selection is blocked. |
 | Empty, buttons | Use the whole scene · Draw a box · Draw a ball | Coverage: Entire scene; Place box; Place ball |
 | Empty, hint | The whole scene gets a box around all its splats, leaving out stray ones far away. You can adjust it afterwards. | The estimate excludes distant outliers. Review its size and position before generating. |
 | Measuring | Measuring the scene… | Estimating scene bounds… |
 | Measured | A box now surrounds the scene. Check it, then generate. | Scene bounds estimated. Review the box before generating collision. |
 | Plan button | From above (tooltip: Look at the whole area from above) | |
 | Plan, label for screen readers | The area seen from above | |
-| Group | AREA | |
-| Group | LEFT OUT | |
-| Group buttons | + Box · + Ball (labels: Add a box to the area, Add a ball to the area, Add a box to leave out, Add a ball to leave out) | Add / Remove, Place ball, Place box, Add shape in front of camera |
+| Group | WALKABLE AREA (tooltip: Visitors may go where these shapes are.) | |
+| Group | LEFT OUT (tooltip: Splats inside a left-out shape are ignored. A wide one closes the ground off. A small one clears something that is in the way.) | |
+| Group buttons | + Box · + Ball (labels: Add a box to the walkable area, Add a ball to the walkable area, Add a box to leave out, Add a ball to leave out) | Add / Remove, Place ball, Place box, Add shape in front of camera |
 | Empty group | Nothing is left out. | |
-| Left out, tooltip on the group name | Splats inside a left-out shape are ignored. A wide one closes the ground off. A small one clears something that is in the way. | |
-| Row | Box · {x} × {z} m · Ball · {d} m across | {n}. Add box · {n}. Remove ball |
+| Row | Box · {a} × {b} m · Ball · {d} m across | {n}. Add box · {n}. Remove ball |
 | Row actions | Look at this shape · Duplicate · Delete | Frame shape · (Edit menu) · Delete selection {n} |
-| Switch | Area · Left out (label: Use this shape as) | Selected shape operation: Add area · Remove area |
-| Hint, box | Drag a round handle to move one wall, the arrows to move the box, and the corner handle to turn it. | Drag a square face handle to move one wall; the opposite wall stays fixed. |
-| Hint, ball | Drag the round handle to change the size, and the arrows to move the ball. | |
+| Switch | Walkable area · Left out (label: Use this shape as) | Selected shape operation: Add area · Remove area |
+| Switch, boxes only | Move · Rotate (label: Handles in the scene) | Move · Rotate · Scale (label: Selection handles) |
+| Hint, box, Move | Drag the arrows to move the box, and a round handle to move one wall. | Drag a square face handle to move one wall; the opposite wall stays fixed. |
+| Hint, box, Rotate | Drag a ring to turn the box in any direction. The round handles still move its walls. | |
+| Hint, ball | Drag the arrows to move the ball, and the round handle to change its size. | |
 | Hint, shape small on screen | Come closer to resize it, or use Look at this shape. | |
-| Section | Size and position | |
-| Fields | Centre X Y Z · Size · meters X Y Z · Radius · meters · Turn · degrees | Selection position · Box size · meters · Ball radius · meters · Selection rotation · degrees |
-| Tilted box | This box is tilted. · Stand upright | |
+| Section | Exact numbers | |
+| Fields | Position X Y Z · Rotation · degrees X Y Z · Size · meters X Y Z · Radius · meters | Selection position · Selection rotation · degrees · Box size · meters · Ball radius · meters |
 | Placing | Click the ground where the box should go. · Click the ground where the ball should go. | Click the scene to place a green box. |
 | Placing, buttons | Cancel · Esc also cancels | Cancel placement |
 | Placing, over the scene | Click the ground where the box should go · Esc cancels | |
-| Limit | An area can have 128 shapes. Delete one before adding another. | Selection has 128 shapes. Adjust or remove a shape before adding another. |
-| Walking start | Walking start (tooltip: Collision is worked out from the walking start: only places a visitor can reach from it stay open.) | (Scene tab) Walking start |
-| Start outside | “{view}” is outside the area, so visitors cannot start walking there. Choose a view inside the area, or extend the area. | |
-| No view inside | No view is inside the area. Collision will be worked out from the middle of the first area shape. | |
+| Limit | The area can have 128 shapes. Delete one before adding another. | Selection has 128 shapes. Adjust or remove a shape before adding another. |
 
 ### Step 2 · Generate
 
@@ -579,9 +658,10 @@ exists. The Studio writes "meters" in its labels; that is kept.
 | Heading | Generate | |
 | Button | Generate collision · Generate again | Generate collision |
 | Under the button | Automatic detail: {size} voxels for an area {n} m across. · Detail: {size} voxels. | (in the Detail menu) Automatic · 5 cm |
-| Start elsewhere | Collision will be worked out from “{view}”, the first view inside the area. | |
+| Start elsewhere | Collision will be worked out from “{view}”, the first view inside the walkable area. | |
+| No view inside | Collision will be worked out from the middle of the first walkable-area shape. | |
 | Nothing to do | Nothing has changed since this collision was generated. | |
-| Cannot yet | Add an area first. · Open or create a project first. · Wait for the imports to finish. | (button disabled, no reason) |
+| Cannot yet | Add a walkable area first. · Open or create a project first. · Wait for the imports to finish. | (button disabled, no reason) |
 | Running | {phase} · {done} / {total} · Cancel · Cancelling… | same |
 | Failed or cancelled | {message}[ Diagnostic log: {path}] | same, as the result line |
 | Section | Options, with a summary: Automatic detail · Open scene, or 10 cm detail · Room scene; the opacity threshold is named only when it is not 10 % | Collision settings |
@@ -599,30 +679,28 @@ exists. The Studio writes "meters" in its labels; that is kept.
 | Key | floor · walls · undersides · near the camera | |
 | Button | Walk from the walking start · Stop walking | |
 | Walk refused | No valid walking position nearby or at the walking start. | same (runtime) |
-| Checkbox | Visitors can walk in this scene | (Scene tab) Walk |
 | Section | If something is wrong | |
 | Help 1 | You walk through something solid: Lower the opacity threshold in Options and generate again. | |
 | Help 2 | Something that is not there blocks the way: Put a small left-out shape around it and generate again. | |
 | Help 3 | Part of the area cannot be reached: It is not connected to the walking start, or the way in is narrower than a visitor. | |
 
-Warnings under the status box keep the generator's words: the large-file
-warning (`voxelSummary`), "There is no room to stand at the starting point…"
-and "The room is not closed…" (`NOTICES` in `src/voxel-collision-worker.ts`).
 The summary line becomes `{size} voxels[ (automatic)] · {file size} · {n} s`.
 
 ## 6. Stored data
 
 No field is added, removed or changed in shape.
 
-- `collisionAuthoring.volumes`: same array of the same shapes. Its order stops
-  having meaning. The panel never reorders it.
+- `collisionAuthoring.volumes`: same array of the same shapes, `operation`
+  still `add` or `remove` ("Walkable area" and "Left out" are their names in
+  the panel only), `rotation` still three angles. Its order stops having
+  meaning. The panel never reorders it.
 - `collisionAuthoring.scope` and `.bounds`: still read. The new panel writes
   `scope:'selected'` on the first edit of an "entire" project and no longer
   writes `bounds`. The schema keeps both so older files and older Studios
   agree.
 - `collisionAuthoring.options`: unchanged.
-- `scene.walkStart`, `scene.modes`: unchanged; the panel becomes a second
-  place to set them.
+- `scene.walkStart`, `scene.modes`: read, never written by the panel. They
+  are set in the Scene tab as before.
 - `scene.voxel.json`: unchanged. `studio.volumes` and `studio.scope` keep
   being written; a file made before the rule change is compared under the new
   rule and shows "changed" if the two rules disagree for its shapes.
@@ -630,18 +708,30 @@ No field is added, removed or changed in shape.
 
 ## 7. Risks
 
-- **The order rule changes results for some stored areas.** Only where an
-  Area shape follows a Left-out shape it overlaps. The panel says so and
-  nothing changes until the author generates again. The owner's own projects
-  should be looked at before this ships.
+- **The order rule changes results for some stored areas.** Only where a
+  Walkable-area shape follows a Left-out shape it overlaps. The panel says so
+  and nothing changes until the author generates again. The owner's own
+  projects should be looked at before this ships.
 - **Ground level is one flat height.** On a slope the ground line floats
   above the ground on the low side and cuts under it on the high side, by the
   height difference. The fence and frame still show the wall's place. A later
   step can drape the line over generated collision where it exists; it is not
   in the plan.
+- **A tilted box and its ground line.** The line is truthful but less
+  familiar than a rectangle: it gains and loses corners as the box tilts, and
+  the fence stands upright on it while the real wall leans, so at head height
+  the wall is beside the line by the height times the tangent of the lean
+  (30 cm at 10° and 1.7 m). The frame shows the lean; the collision display
+  shows the result.
+- **Rings and handles together.** In Rotate the three rings and up to six
+  wall handles share the shape. Handles are hidden under 180 px; above that it
+  needs trying by hand.
+- **Rotation numbers are the scene's own.** The three angles are in the
+  scene's axes, in the order the Studio stores them, as today. In a scene that
+  is itself rotated they do not read as "about the vertical".
 - **Sliding handles move as the camera turns.** Meant to keep them in reach;
-  may feel loose. They hold still during a drag. Needs trying by hand; the
-  fallback is fixed mid-wall handles, a two-line change.
+  may feel loose. They hold still during a drag. The fallback is fixed
+  mid-wall handles, a two-line change.
 - **Dimming hides the outside.** An author extending the area into the dim
   part sees less there. The numbers above keep structure readable, and it was
   judged on a stand-in scene only.
@@ -649,11 +739,12 @@ No field is added, removed or changed in shape.
   so wide lines mean `Line2NodeMaterial` (in three 0.186), not the WebGL
   `LineMaterial` the mockup uses. It has to work inside `withOverlay` and its
   transparent ordering, and must not appear in a headset. Not tried.
-- **"Left out" is a new word** for what was "Remove". It is truer to what the
-  generator does but has to be learned once.
-- **Tilted boxes** from older projects have no turn handle until stood upright.
-- **Two places for the walking start and the Walk switch.** Same fields, so
-  they cannot disagree, but the Scene tab and this panel both show them.
+- **"Walkable area" in a scene meant for flying.** The group's name says
+  walkable; Free fly is limited by the same shapes. The empty-state sentence
+  says "walk and fly".
+- **Warnings depend on two tabs.** A warning about Walk or the walking start
+  is fixed in the Scene tab. The link takes the author there; coming back is
+  one click on the Collision tab.
 
 ## 8. What was verified and what was not
 
@@ -661,9 +752,9 @@ Verified here: every statement about today's behaviour against the code named;
 today's look in the real Studio (Electron under `xvfb-run`, software WebGPU)
 at 5 m, 37 m and 188 m; what Left-out shapes of different sizes do to
 generated collision (Open scenes, 20 cm); both mockups render without errors
-in headless Chrome, and in `visuals.html` dragging a wall handle, dragging the
-turn handle, clicking to select and adding shapes change the shapes as
-intended.
+in headless Chrome, and in `visuals.html` dragging a wall handle (of an
+upright and of a tilted box), dragging a Rotate ring, clicking to select and
+adding shapes change the shapes as intended.
 
 Not verified:
 
@@ -675,28 +766,30 @@ Not verified:
   listed as a problem.
 - Room scenes with Left-out shapes.
 - The cost figures for 128 shapes: estimated, not measured.
-- Whether any project of the owner's has an Area shape after an overlapping
-  Left-out shape.
+- Whether any project of the owner's has an add shape after an overlapping
+  remove shape.
 - The proposed visuals inside the Studio: they exist only in the WebGL mockup.
 
-## 9. Decisions for the owner
+## 9. Decisions put to the owner, and their outcome
 
-| # | Decision | Options | Recommended |
-| --- | --- | --- | --- |
-| 1 | What order means | (a) Left-out always wins, no order. (b) Keep "later overrides earlier" and show it: a flat list with drag handles and the rule spelled out | (a). It removes the hierarchy instead of explaining it. Cost: the one overlap case above |
-| 2 | The splat tint | (a) Dim outside. (b) Green inside at 25 %. (c) None, lines only | (a). All three are in `visuals.html` under "Splats" |
-| 3 | Names | (a) Area / Left out. (b) Keep Add / Remove | (a). "Remove" suggests the place is blocked, which is true only for wide shapes through the ground |
-| 4 | Tab and menu names | (a) "Collision" and "Set up collision". (b) Keep "Mesh" and "Generate collider" | (a) |
-| 5 | The plan in the panel | (a) Include. (b) Leave out; keep only "From above" | (a). It is the last task and can be dropped without touching the rest |
-| 6 | Walk for visitors | (a) A checkbox in Check. (b) Switch Walk on automatically after the first successful generation | (a). Free fly uses collision too, and the aerial scene may not want walkers |
-| 7 | Tilted boxes | (a) One Turn field; old tilted boxes offer "Stand upright". (b) Keep three rotation fields | (a) |
+| # | Decision | Options | Recommended | Decided |
+| --- | --- | --- | --- | --- |
+| 1 | What order means | (a) Left-out always wins, no order. (b) Keep "later overrides earlier" and show it | (a) | (a) |
+| 2 | The splat tint | (a) Dim outside. (b) Green inside at 25 %. (c) None, lines only | (a) | (a) |
+| 3 | Names | (a) Area / Left out. (b) Keep Add / Remove | (a) | "Walkable area" and "Left out" |
+| 4 | Tab and menu names | (a) "Collision" and "Set up collision". (b) Keep "Mesh" and "Generate collider" | (a) | (a) |
+| 5 | The plan in the panel | (a) Include. (b) Leave out; keep only "From above" | (a) | (a) |
+| 6 | Walk for visitors | (a) A checkbox in Check. (b) Switch Walk on automatically after the first generation | (a) | Neither: no control in the panel; it warns instead |
+| 7 | Rotation | (a) One Turn field and a turn handle; old tilted boxes offer "Stand upright". (b) Keep three rotation fields | (a) | A Move / Rotate switch for the gizmo, rotation in any direction, no Turn field, the numbers in a closed section |
+| 8 | Walking start | A menu in the panel (first draft) | | Not set in the panel |
 
 ## Owner review
 
-Decisions made by the owner after seeing the mockups. They override the text
-above where the two differ, and the plan's tasks are to be read with them.
+Decisions made by the owner after seeing the mockups, all on December 2, 2026.
+The text above, both mockups and `plan.md` have been revised to match; this
+section records what was decided and what each decision replaced.
 
-- **December 2, 2026: the walking start is not set in the Collision panel.**
+- **The walking start is not set in the Collision panel.**
   It is a navigation setting and stays where it is, in Scene → Navigation &
   starts. The panel has no walking-start menu and does not write
   `scene.walkStart`. What remains: the generator keeps using the walking
@@ -706,3 +799,37 @@ above where the two differ, and the plan's tasks are to be read with them.
   and when the walking start lies outside the area the panel says so in one
   line with a link that opens Scene → Navigation & starts. "Walk from the
   walking start" in Check stays: it is a test, not a setting.
+- **Order: approved.** Left-out always wins; shapes have no order.
+- **Splat tint: approved.** Outside the area is dimmed; inside keeps its
+  colours.
+- **Names: "Walkable area" and "Left out".** ("Good enough. Could call it
+  'walkable area'.") The step stays "Area"; the group of shapes that add
+  space, and the switch on a shape, say "Walkable area".
+- **Rotation and the gizmo.** ("No turn fields, only a rotate / translate
+  toggle that changes the 3D gizmo. The 3D gizmo allows rotation in any
+  direction. Actually the hidden fields are fine in the dropdown.") The
+  selected box has a two-way Move / Rotate switch for the gizmo. Rotate turns
+  it about any axis, so boxes may be tilted, and nothing migrates or
+  straightens existing boxes. Resizing stays on the wall handles; there is no
+  Scale mode. There is no Turn field and no turn handle. Position, rotation on
+  three axes and size remain as numbers in a closed section on the selected
+  shape. This replaced the first draft's single Turn field, turn handle and
+  "Stand upright". The visuals no longer assume upright boxes: see "Tilted
+  boxes" in section 4.
+- **The plan from above: included.**
+- **Tab and menu names: "Collision" and "Set up collision".**
+- **No Walk switch in the panel; warnings instead.** ("A warning isn't worth
+  a toggle option: warnings when something doesn't look right are good.")
+  Which modes visitors get stays with the mode checkboxes in the Scene tab.
+  The panel reads `scene.modes` and never writes it. Under its status box it
+  warns, in one plain sentence with a link to the place that fixes it, when
+  something does not fit: the list is in section 3, "Warnings". It does not
+  warn about choices, such as collision in a scene where Walk is off. Check
+  keeps "Show collision" and "Walk from the walking start", which works in
+  the editor whether or not Walk is on for visitors.
+
+One reading to confirm: the walking-start warning is shown only while Walk is
+on for visitors. With Walk off the walking start does not matter to visitors,
+so an outside walking start is then treated as a choice, and the line under
+the Generate button still names the view collision is worked out from. The
+marker in the scene and the plan turns amber in both cases.

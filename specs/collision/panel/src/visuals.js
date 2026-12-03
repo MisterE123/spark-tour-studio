@@ -10,14 +10,15 @@ import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js';
 import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 
 // ---- the same shape data the Studio stores --------------------------------
-const box=(id,operation,position,size,turn=0)=>({id,type:'box',operation,position,rotation:[0,turn,0],size});
+// `turn` is a turn about the vertical, or three angles (YXZ order, as the Studio stores them) for a box tilted in any direction
+const box=(id,operation,position,size,turn=0)=>({id,type:'box',operation,position,rotation:Array.isArray(turn)?turn:[0,turn,0],size});
 const ball=(id,operation,position,radius)=>({id,type:'ball',operation,position,rotation:[0,0,0],size:[radius,radius,radius]});
 const PRESETS={
  small:{label:'Room · 5 m',start:[0,1],volumes:[box('a1','add',[0,1.5,0],[5,3,5]),ball('r1','remove',[1.2,.8,-1],1),ball('a2','add',[2.6,1.2,1.8],1.6)],
   views:{outside:[[7,5,9],[0,1,0]],inside:[[-1.6,1.7,1.9],[1.4,.9,-1.2]],above:[[.6,17,.9],[.6,0,.6]]}},
- medium:{label:'Graveyard · 37 m',start:[0,4],volumes:[box('a1','add',[0,3.5,-2],[37,8,25],.5),box('r1','remove',[7,3,-9],[8,7,11],0),ball('a2','add',[-16,2,10],7),box('r2','remove',[-9,1.5,6],[4,3.2,4],.3)],
+ medium:{label:'Graveyard · 37 m',start:[0,4],volumes:[box('a1','add',[0,3.5,-2],[37,8,25],.5),box('r1','remove',[7,3,-9],[8,7,11],0),ball('a2','add',[-16,2,10],7),box('r2','remove',[-9,1.2,6],[4,3.2,5],[.42,.3,.24])],
   views:{outside:[[38,26,42],[0,1,-2]],inside:[[-3,1.7,6],[8,2,-8]],above:[[-2,62,.5],[-2,0,0]]}},
- large:{label:'Aerial · 188 m',start:[0,4],volumes:[ball('a1','add',[0,0,0],93),box('r1','remove',[40,10,35],[24,30,24],.2),box('a2','add',[-70,10,-70],[60,24,40],.7),ball('r2','remove',[-30,0,-60],14)],
+ large:{label:'Aerial · 188 m',start:[0,4],volumes:[ball('a1','add',[0,0,0],93),box('r1','remove',[40,10,35],[24,30,24],.2),box('a2','add',[-70,9,-70],[60,24,40],[.14,.7,-.1]),ball('r2','remove',[-30,0,-60],14)],
   views:{outside:[[190,150,210],[0,0,0]],inside:[[-3,1.7,6],[40,6,35]],above:[[-12,300,-11],[-12,0,-12]]}}
 };
 const GROUND=0;                 // ground level: the feet of the walking start
@@ -43,7 +44,7 @@ function resizeBoxWall(volume,axis,sign,point){
 
 // ---- state -----------------------------------------------------------------
 const hash=new URLSearchParams(location.hash.slice(1));
-const state={mode:hash.get('mode')||'proposed',area:hash.get('area')||'medium',view:hash.get('view')||'outside',outsideLook:hash.get('look')||'dim',selected:hash.get('sel')??'a1',hover:null,hoverHandle:null,volumes:[]};
+const state={tool:hash.get('tool')||'translate',mode:hash.get('mode')||'proposed',area:hash.get('area')||'medium',view:hash.get('view')||'outside',outsideLook:hash.get('look')||'dim',selected:hash.get('sel')??'a1',hover:null,hoverHandle:null,volumes:[]};
 state.volumes=hash.get('shapes')==='0'?[]:structuredClone(PRESETS[state.area].volumes);
 if(hash.get('bare'))document.body.classList.add('bare');   // the scene alone, for the panel mockup's backdrop
 const selectedVolume=()=>state.volumes.find(volume=>volume.id===state.selected);
@@ -87,7 +88,7 @@ const overlay=new THREE.Group();scene.add(overlay);
 const gizmoProxy=new THREE.Object3D();scene.add(gizmoProxy);
 const gizmo=new TransformControls(camera,canvas);scene.add(gizmo.getHelper());
 gizmo.addEventListener('dragging-changed',event=>{orbit.enabled=!event.value;});
-gizmo.addEventListener('objectChange',()=>{const volume=selectedVolume();if(volume){volume.position=gizmoProxy.position.toArray();rebuild(false,false);}});
+gizmo.addEventListener('objectChange',()=>{const volume=selectedVolume();if(!volume)return;if(gizmo.mode==='rotate'){const euler=new THREE.Euler().setFromQuaternion(gizmoProxy.quaternion,'YXZ');volume.rotation=[euler.x,euler.y,euler.z];}else volume.position=gizmoProxy.position.toArray();rebuild(false,false);});
 
 // ---- helpers ---------------------------------------------------------------
 const resolution=new THREE.Vector2(1,1);
@@ -108,15 +109,14 @@ function fatLines(points,material,order){
  const geometry=new LineSegmentsGeometry();geometry.setPositions(points);
  const line=new LineSegments2(geometry,material);if(material.dashed)line.computeLineDistances();line.renderOrder=order;line.frustumCulled=false;return line;
 }
-function discTexture(kind){
+function discTexture(){
  const size=64,c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');
  g.beginPath();g.arc(32,32,26,0,Math.PI*2);g.fillStyle='#ffffff';g.fill();g.lineWidth=6;g.strokeStyle='#0b1614';g.stroke();
  g.strokeStyle=g.fillStyle='#0b1614';g.lineWidth=5;g.lineCap='round';
- if(kind==='turn'){g.beginPath();g.arc(32,32,12,-2.4,1.6);g.stroke();g.beginPath();g.moveTo(22,47);g.lineTo(34,50);g.lineTo(31,38);g.closePath();g.fill();}
- else{g.beginPath();g.arc(32,32,7,0,Math.PI*2);g.fill();}
+ g.beginPath();g.arc(32,32,7,0,Math.PI*2);g.fill();
  const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return texture;
 }
-const discs={wall:discTexture('wall'),turn:discTexture('turn')};
+const disc=discTexture();
 const corners=volume=>{const m=volumeMatrix(volume);return Array.from({length:8},(_,i)=>new THREE.Vector3(i&1?.5:-.5,i&2?.5:-.5,i&4?.5:-.5).applyMatrix4(m));};
 const BOX_EDGES=[];for(let a=0;a<8;a++)for(const bit of [1,2,4])if(!(a&bit))BOX_EDGES.push([a,a|bit]);
 const faceCorners=(axis,sign)=>{const bit=1<<axis,others=[0,1,2].filter(v=>v!==axis).map(v=>1<<v),base=sign>0?bit:0;return [base,base|others[0],base|others[0]|others[1],base|others[1]];};
@@ -171,7 +171,8 @@ function framePoints(volume,grounded){
  return out;
 }
 const boundingRadius=volume=>volume.type==='ball'?volume.size[0]:Math.hypot(...volume.size)/2;
-const describe=volume=>volume.type==='ball'?`Ball · ${Math.round(volume.size[0]*2)} m across`:`Box · ${Math.round(volume.size[0])} × ${Math.round(volume.size[2])} m`;
+// a box is named by its two longest sides, which stays true however it is turned
+const describe=volume=>{if(volume.type==='ball')return `Ball · ${Math.round(volume.size[0]*2)} m across`;const [a,b]=[...volume.size].sort((p,q)=>q-p);return `Box · ${Math.round(a)} × ${Math.round(b)} m`;};
 
 // ---- overlay ---------------------------------------------------------------
 let handles=[],faded=[],outlines=[],currentSurfaces=[],frozenFocus=null;
@@ -186,7 +187,12 @@ function rebuild(moveGizmo=true,list=true){
  tint.uCount.value=Math.min(MAX,state.volumes.length);tint.uRule.value=proposed?1:0;tint.uTint.value=!proposed?1:state.outsideLook==='dim'?2:state.outsideLook==='green'?3:0;
  (proposed?buildProposed:buildCurrent)(rule);
  const volume=selectedVolume();
- if(volume){if(moveGizmo||!gizmo.dragging)gizmoProxy.position.set(...volume.position);gizmo.attach(gizmoProxy);gizmo.setMode('translate');gizmo.setSize(proposed?.7:1);}else gizmo.detach();
+ if(volume){
+  // Move: arrows along the world's axes. Rotate (boxes only): three rings about the box's own axes, any direction.
+  const rotate=state.tool==='rotate'&&volume.type==='box';
+  if(!gizmo.dragging){gizmoProxy.position.set(...volume.position);gizmoProxy.quaternion.copy(rotate?quaternionOf(volume):new THREE.Quaternion());}
+  gizmo.attach(gizmoProxy);gizmo.setMode(rotate?'rotate':'translate');gizmo.setSpace(rotate?'local':'world');gizmo.setSize(proposed?.7:1);
+ }else gizmo.detach();
  if(list)renderList();
 }
 // Today's look, from CollisionSelectionLayer.rebuild: a 3.5 % surface, every edge of the shape as a
@@ -232,7 +238,7 @@ function buildProposed(rule){
  for(const [width,colour,opacity,order] of [[4,CASING,.7,35],[1.75,START,1,36]])overlay.add(fatLines([...post,...ring],fatMaterial({colour,width,opacity}),order));
 }
 function buildHandles(volume,outline,focus){
- const sprite=(kind,position,data)=>{const object=new THREE.Sprite(new THREE.SpriteMaterial({map:discs[kind==='turn'?'turn':'wall'],depthTest:false,depthWrite:false,sizeAttenuation:false,transparent:true}));object.position.copy(position);object.renderOrder=60;overlay.add(object);handles.push({object,kind,volume,...data});};
+ const sprite=(kind,position,data)=>{const object=new THREE.Sprite(new THREE.SpriteMaterial({map:disc,depthTest:false,depthWrite:false,sizeAttenuation:false,transparent:true}));object.position.copy(position);object.renderOrder=60;overlay.add(object);handles.push({object,kind,volume,...data});};
  const centre=new THREE.Vector3(...volume.position);
  if(volume.type==='ball'){
   const direction=new THREE.Vector3(focus.x-outline.centre.x,0,focus.z-outline.centre.z);if(direction.length()<.01)direction.set(camera.position.x-centre.x,0,camera.position.z-centre.z);direction.normalize();
@@ -247,8 +253,6 @@ function buildHandles(volume,outline,focus){
   else{const p=new THREE.Vector3(THREE.MathUtils.clamp(local.x,-.4,.4),THREE.MathUtils.clamp(local.y,-.4,.4),THREE.MathUtils.clamp(local.z,-.4,.4));p.setComponent(axis,sign*.5);position=p.applyMatrix4(m);}
   sprite('wall',position,{axis,sign,normal:new THREE.Vector3().setComponent(axis,sign).applyQuaternion(quaternionOf(volume))});
  }
- // one turn handle, just outside the corner nearest the camera
- if(outline.grounded){const corner=outline.points.reduce((best,p)=>p.distanceTo(camera.position)<best.distanceTo(camera.position)?p:best),outward=corner.clone().sub(outline.centre).setY(0).normalize();sprite('turn',corner.clone(),{outward});}
 }
 function wallFill(handle){
  const c=corners(handle.volume),face=faceCorners(handle.axis,handle.sign).map(i=>c[i]),geometry=new THREE.BufferGeometry().setFromPoints([face[0],face[1],face[2],face[0],face[2],face[3]]);
@@ -279,8 +283,7 @@ canvas.addEventListener('pointerdown',event=>{
  if(event.button!==0||gizmo.axis)return;const screen=setRay(event),handle=handleAt(screen);down=screen;
  if(!handle)return;
  event.stopImmediatePropagation();const volume=handle.volume;frozenFocus=focusPoint();orbit.enabled=false;canvas.setPointerCapture(event.pointerId);
- drag={handle,start:handle.object.position.clone(),turn:volume.rotation[1],angle:0};
- if(handle.kind==='turn'){const hit=groundHit();drag.angle=hit?Math.atan2(hit.x-volume.position[0],hit.z-volume.position[2]):0;}
+ drag={handle,start:handle.object.position.clone()};
 },{capture:true});
 canvas.addEventListener('pointermove',event=>{
  const screen=setRay(event);
@@ -288,7 +291,6 @@ canvas.addEventListener('pointermove',event=>{
   const {handle}=drag,volume=handle.volume;
   if(handle.kind==='wall'){const n=handle.normal||new THREE.Vector3().setComponent(handle.axis,handle.sign).applyQuaternion(quaternionOf(volume)),w=drag.start.clone().sub(ray.ray.origin),b=n.dot(ray.ray.direction),d=n.dot(w),e=ray.ray.direction.dot(w),denominator=1-b*b;if(Math.abs(denominator)>1e-5)resizeBoxWall(volume,handle.axis,handle.sign,drag.start.clone().addScaledVector(n,(b*e-d)/denominator));}
   else if(handle.kind==='radius'){const hit=groundHit(drag.start.y);if(hit){const r=Math.max(.3,hit.distanceTo(new THREE.Vector3(...volume.position)));volume.size=[r,r,r];}}
-  else if(handle.kind==='turn'){const hit=groundHit();if(hit)volume.rotation=[volume.rotation[0],drag.turn+Math.atan2(hit.x-volume.position[0],hit.z-volume.position[2])-drag.angle,volume.rotation[2]];}
   state.hoverHandle={kind:handle.kind,axis:handle.axis,sign:handle.sign};rebuild(true,false);return;
  }
  if(event.buttons)return;
@@ -316,7 +318,6 @@ function frame(){
   const distance=handle.object.position.distanceTo(camera.position),hot=state.hoverHandle&&state.hoverHandle.kind===handle.kind&&state.hoverHandle.axis===handle.axis&&state.hoverHandle.sign===handle.sign;
   if(handle.cube){handle.object.scale.setScalar(unit*distance*18/.12);continue;}                                   // today: 18 px cubes
   const pixels=THREE.MathUtils.clamp(18*nearest/distance,12,22)*(hot?1.3:1);handle.object.scale.setScalar(pixels*unit);                 // proposed: 12 to 22 px, nearer ones larger
-  if(handle.kind==='turn'&&handle.outward&&!handle.placed){handle.object.position.addScaledVector(handle.outward,26*unit*distance);handle.placed=true;}
  }
  const fill=overlay.getObjectByName('wall-fill');if(fill){overlay.remove(fill);fill.geometry.dispose();fill.material.dispose();}
  if(proposed&&state.hoverHandle?.kind==='wall'){const handle=handles.find(h=>h.kind==='wall'&&h.axis===state.hoverHandle.axis&&h.sign===state.hoverHandle.sign);if(handle)overlay.add(wallFill(handle));}
@@ -328,20 +329,23 @@ function frame(){
 
 // ---- page controls ---------------------------------------------------------
 function setView(){const [position,target]=PRESETS[state.area].views[state.view];camera.position.set(...position);orbit.target.set(...target);orbit.update();}
+// #cam=x,y,z,tx,ty,tz places the camera for a picture
+const custom=hash.get('cam')?.split(',').map(Number);
 function renderList(){
  const list=document.getElementById('shapes'),proposed=state.mode==='proposed';list.textContent='';
  const row=(volume,index)=>{const button=document.createElement('button');button.className='shape'+(volume.id===state.selected?' selected':'');button.innerHTML=`<i class="${volume.operation}"></i><span>${proposed?describe(volume):`${index+1}. ${volume.operation==='add'?'Add':'Remove'} ${volume.type}`}</span>`;button.onclick=()=>{state.selected=volume.id;rebuild();};button.onmouseenter=()=>{if(proposed&&state.hover!==volume.id){state.hover=volume.id;rebuild(false,false);}};button.onmouseleave=()=>{if(state.hover===volume.id){state.hover=null;rebuild(false,false);}};list.append(button);};
  const title=text=>{const h=document.createElement('h4');h.textContent=text;list.append(h);};
- if(proposed){title('Area');state.volumes.forEach((volume,i)=>volume.operation==='add'&&row(volume,i));title('Left out');state.volumes.forEach((volume,i)=>volume.operation==='remove'&&row(volume,i));}
+ if(proposed){title('Walkable area');state.volumes.forEach((volume,i)=>volume.operation==='add'&&row(volume,i));title('Left out');state.volumes.forEach((volume,i)=>volume.operation==='remove'&&row(volume,i));}
  else{title('Selection shapes, in order');state.volumes.forEach(row);}
- const volume=selectedVolume(),swap=document.getElementById('swap');swap.disabled=!volume;swap.textContent=!volume?'Switch':proposed?(volume.operation==='add'?'Make it left out':'Make it area'):(volume.operation==='add'?'Set to Remove':'Set to Add');
+ const volume=selectedVolume(),swap=document.getElementById('swap');swap.disabled=!volume;swap.textContent=!volume?'Switch':proposed?(volume.operation==='add'?'Make it left out':'Make it walkable area'):(volume.operation==='add'?'Set to Remove':'Set to Add');
+ document.getElementById('tool').style.visibility=volume?.type==='box'?'':'hidden';
  document.getElementById('legend').innerHTML=LEGEND[state.mode];
  document.getElementById('look').style.display=proposed?'':'none';
  for(const group of document.querySelectorAll('[data-group]'))for(const button of group.querySelectorAll('button'))button.setAttribute('aria-pressed',String(state[group.dataset.group]===button.dataset.value));
 }
 const LEGEND={
  current:`<b>Today</b> (from <code>src/collision-selection.ts</code>)<br>Every shape: a 3.5 % see-through surface and all its edges as one-pixel lines drawn over everything; a ball shows its whole latitude and longitude grid. Splats inside the result turn 65 % green. The selected box has six 18 px cubes in axis colours (coral, green, blue-grey). A click picks the nearest surface.`,
- proposed:`<b>Proposed</b><br><span class="key edge"></span> edge of the area on the ground, with a waist-high fence &nbsp; <span class="key dash"></span> outline that changes nothing &nbsp; <span class="key start"></span> walking start<br>No faces: thin frame above ground, nearer lines stronger. The selected shape has a doubled outline and round handles that slide along a wall to stay near what you look at; the wall lights up under the pointer. Outside the area the scene is dimmed instead of the inside turning green.`
+ proposed:`<b>Proposed</b><br><span class="key edge"></span> edge of the area on the ground, with a waist-high fence &nbsp; <span class="key dash"></span> outline that changes nothing &nbsp; <span class="key start"></span> walking start<br>No faces: thin frame above ground, nearer lines stronger. The selected shape has a doubled outline and round handles that slide along a wall to stay near what you look at; the wall lights up under the pointer. Move and Rotate switch the gizmo; Rotate turns a box in any direction, and its ground line is where the tilted box really meets the ground. Outside the area the scene is dimmed instead of the inside turning green.`
 };
 for(const group of document.querySelectorAll('[data-group]'))group.addEventListener('click',event=>{
  const value=event.target.closest('button')?.dataset.value;if(!value)return;const key=group.dataset.group;state[key]=value;
@@ -357,4 +361,4 @@ for(const button of document.querySelectorAll('[data-new]'))button.onclick=()=>{
  state.volumes.push(type==='ball'?ball(id,operation,[focus.x,GROUND,focus.z],size/2):box(id,operation,[focus.x,GROUND-1+Math.max(4,size*.4)/2,focus.z],[size,Math.max(4,size*.4),size]));state.selected=id;rebuild();
 };
 window.mock={state,rebuild,setView,camera,orbit};
-setView();rebuild();requestAnimationFrame(frame);
+setView();if(custom?.length===6){camera.position.set(...custom.slice(0,3));orbit.target.set(...custom.slice(3));orbit.update();}rebuild();requestAnimationFrame(frame);

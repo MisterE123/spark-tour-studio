@@ -1,0 +1,136 @@
+// Every string the publish panel shows, cut out of the wording tables in publish-wording.ts (README section 6).
+// The tables keep a whole screen in one entry, with its parts joined by " · ", " — " or " / ". The panel
+// never writes a sentence of its own: it takes a part with `dot`, `dash` or `slash`, and tests/publish-panel-text.test.mjs
+// checks that every part is found inside its entry.
+import {fill, formatPublishDate, formatPublishSize, publishProblems, publishWording as w} from './publish-wording';
+import type {PublishDestinationId, PublishProblemCode, PublishState, PublishStep, PublishValue} from './publish-model';
+
+export type Values = Record<string, PublishValue | null | undefined>;
+export const dot = (text: string): string[] => text.split(' · ');
+export const dash = (text: string): string[] => text.split(' — ');
+export const slash = (text: string): string[] => text.split(' / ');
+export {fill, formatPublishDate, formatPublishSize};
+
+// The only words not in a table: the stop button of a running publish and the way out of a confirmation.
+// README 5.6 names "Stop" and "Cancel" as buttons; the tables spell them out only inside longer entries.
+export const stopLabel = 'Stop';
+export const cancelLabel = dot(dash(w.G42)[2])[1];
+export const notNowLabel = publishProblems['upload-interrupted'].buttons[1];
+
+export const placeName: Record<PublishDestinationId, string> = {local: 'A folder on this computer', github: 'GitHub', cloudflare: 'Cloudflare'};
+
+// Tiles
+export const chooser = {title: w.C1, intro: w.C2, comingLater: w.C6, eachOwnSetup: w.C8, connect: w.C10};
+export const folded = (name: string) => {const [line, change] = dot(w.C9); return {line: fill(line, {destination: name}), change};};
+export function standing(state: PublishState, id: PublishDestinationId, date?: string): string {
+  const [upToDate, notSent, notWritten, attention] = slash(w.C7);
+  if (state === 'in-sync') return fill(dot(upToDate)[0] + ' · ' + dot(upToDate)[1], {date: date ? formatPublishDate(date) : ''}).replace(/ · $/, '');
+  if (state === 'changes') return id === 'local' ? notWritten : notSent;
+  return attention;
+}
+export const copyOf = (place: string) => {const [line, a, b] = dot(w.C11); return {line: fill(line, {place}), publishElsewhere: a, keep: b};};
+const copyParts = dot(w.C11);
+export const copyChoices = {publishElsewhere: copyParts[1], keepPublishing: copyParts[2]};
+
+// A folder on this computer
+const l1 = dot(w.L1), l7 = dot(w.L7), l9 = dot(w.L9), l13 = dot(w.L13), l19 = dot(w.L19);
+export const local = {
+  folderLabel: l1[0], change: l1[1], folderErrors: slash(w.L2), tracked: w.L3, inside: w.L4, noGit: w.L5, note: w.L8,
+  hosted: (n: number, bytes: number) => fill(w.L6, {n, size: formatPublishSize(bytes)}),
+  publish: l7[0], about: (bytes: number) => fill(l7[1], {size: formatPublishSize(bytes)}),
+  steps: l9, stopNote: w.L10, syncedHeadline: w.L11, synced: (date?: string) => fill(w.L12, {when: date ? formatPublishDate(date) : ''}),
+  openFolder: l13[1], launch: w.L14, changesHeadline: w.L15, changes: (date?: string) => fill(w.L16, {date: date ? formatPublishDate(date) : ''}),
+  missingHeadline: w.L17, missing: (folder: string) => fill(w.L18, {folder}), missingButtons: l19, lost: w.L20, unfinished: dash(w.L21),
+};
+const g1 = dot(w.G1), g2 = dot(w.G2), g3 = dot(w.G3), g11 = dot(w.G11), g12 = dot(w.G12), g18 = dot(w.G18), g20 = dot(w.G20), g25 = dot(w.G25), g26 = dot(w.G26);
+const describeChoice = (parts: string[]) => {const rest = parts.slice(1).join(' · '), cut = rest.indexOf('. ');return {label: parts[0], description: cut < 0 ? '' : rest.slice(cut + 2)};};
+export const github = {
+  signInNote: g1[0], signIn: g1[1], afterSignIn: (bytes: number) => fill(g1[2], {size: formatPublishSize(bytes)}),
+  code: {intro: g2[0], copy: g2[1], again: g2[2], cancel: g2[3], waiting: g2[4]},
+  signedIn: (account: string) => fill(g3[0], {account}), otherAccount: g3[1],
+  nameLabel: w.G4, free: (place: string) => fill(w.G5, {place}), accountPage: w.G8, nameRule: w.G9,
+  taken: (place: string, title: string, date: string, isPrivate: boolean) => {
+    const [line, connect, other] = dot(w.G6);
+    const sentence = fill(line.split(' It is ')[0], {place, title, date: formatPublishDate(date)}) + ' It is ' + (isPrivate ? 'private' : 'public') + '.';
+    return {sentence, connect, other};
+  },
+  somethingElse: (place: string) => fill(w.G7, {place}),
+  whoLabel: w.G10, anyone: describeChoice(g11), onlyYou: describeChoice(g12),
+  webLabel: w.G13, webHint: w.G14, visitors: (address: string) => fill(w.G15, {'web page address': address}), privateWebNote: w.G16,
+  webUnavailable: slash(w.G17), publish: g18[0], about: (bytes: number) => fill(g18[1], {size: formatPublishSize(bytes)}), firstNote: w.G19,
+  steps: g20, stopNote: w.G22,
+  syncedHeadline: w.G23, synced: (date?: string) => fill(w.G24, {when: date ? formatPublishDate(date) : ''}),
+  addressRow: {copy: g25[1]}, openOnGithub: g26[0], visibility: (isPrivate: boolean) => (isPrivate ? 'Private' : 'Public'),
+  accessNote: g26[1].split('. ').slice(1).join('. '),
+  webRow: {copy: dash(dot(w.G27).join(' · '))[0].split(' · ')[1], note: dash(w.G27)[1]}, openTour: dot(w.G28)[0].replace(/ \(web page on\)$/, ''),
+  changesHeadline: w.G29, changes: (date?: string) => fill(w.G30, {date: date ? formatPublishDate(date) : ''}), publishChanges: w.G31,
+  offline: (when: string) => fill(w.G32, {when}),
+  refused: {headline: publishProblems['web-page-refused'].headline, sentence: publishProblems['web-page-refused'].sentence, buttons: publishProblems['web-page-refused'].buttons},
+};
+export const makePublic = (address: string) => {const [title, body, buttons] = dash(w.G39); const [yes, no] = dot(buttons); return {title, body: fill(body, {'web page address': address}), yes, no};};
+export const webOn = (address: string, isPrivate: boolean) => {const [title, body, buttons] = dash(w.G41); const [yes, no] = dot(buttons); const cut = body.indexOf(' (private:');
+  return {title, body: fill(cut < 0 ? body : body.slice(0, cut), {'web page address': address}), privateNote: isPrivate && cut >= 0 ? body.slice(cut + 11, -1).trim() : '', yes, no};};
+export const webOff = (address: string) => {const [title, body, buttons] = dash(w.G42); const [yes, no] = dot(buttons); return {title: title, body: fill(body, {'web page address': address}), yes, no};};
+export const stopPublishing = (place: string) => {const [title, body, buttons, remove] = dash(w.G45); const [yes, no] = dot(buttons); return {title, body, yes, no, remove: fill(remove, {place})};};
+
+// Cloudflare, specified for when it is built
+const k2 = dash(w.K2), k4 = dot(w.K4);
+export const cloudflare = {signInNote: w.K1, nameLabel: k2[0], link: (address: string) => fill(k2[1], {address}), note: (n: number, scene: number, bytes: number) => fill(w.K3, {n, size: formatPublishSize(scene || bytes)}), steps: k4, synced: dash(w.K5)};
+
+// Earlier versions
+export const versions = {
+  heading: (count: number) => fill(w.V1, {count}), newest: w.V3, putBack: w.V4, note: w.V5,
+  source: (source: {kind: string; name?: string; publishedAt?: string}): string => {
+    const lines = slash(dash(w.V2)[1]);
+    if (source.kind === 'project-version') return fill(lines[0], {name: source.name ?? ''});
+    if (source.kind === 'unsaved-edits') return lines[1];
+    if (source.kind === 'outside-studio') return lines[2];
+    return fill(lines[3], {date: source.publishedAt ? formatPublishDate(source.publishedAt) : ''});
+  },
+  confirm: (destination: PublishDestinationId, date: string) => {const [title, body, buttons] = dash(destination === 'local' ? w.V7 : w.V6); const [yes, no] = dot(buttons); return {title: fill(title, {date: formatPublishDate(date)}), body: fill(body, {date: formatPublishDate(date)}), yes, no};},
+  earlierHeadline: (destination: PublishDestinationId) => slash(w.V8)[destination === 'local' ? 1 : 0], earlier: (date?: string) => fill(w.V9, {date: date ? formatPublishDate(date) : ''}), publishMine: w.V10, restoreNote: w.V11, noNew: w.V12,
+};
+// States that need a person to act
+export const missing = {headline: w.M1, sentence: (folder: string) => fill(w.M2, {folder}), buttons: dot(w.M3)};
+export const found = {headline: w.M7, sentence: (title: string, date: string) => fill(w.M8, {title, date: formatPublishDate(date)}), place: dot(w.M9), buttons: dot(w.M10), errors: slash(w.M11)};
+export const notHere = {headline: w.M12, sentence: w.M13, buttons: dot(w.M14), where: (folder: string, bytes: number) => fill(w.M15, {folder, size: formatPublishSize(bytes)}).split(' Use a different place…')[0]};
+export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint: w.M22, notAddress: w.M23, notFound: w.M24, found: (title: string) => fill(w.M25, {title}), matches: w.M26, buttons: dot(w.M28), size: (bytes: number) => fill(w.M29, {size: formatPublishSize(bytes)}), different: w.M30, differentButtons: dot(w.M31)};
+export const ahead = {headline: w.M32, sentence: (date: string) => fill(w.M33, {date: formatPublishDate(date)}), buttons: dot(w.M34), note: w.M35, confirm: (date: string) => ({title: fill(w.M36, {date: formatPublishDate(date)}), body: fill(w.M37, {date: formatPublishDate(date)}), buttons: dot(w.M38)})};
+export const signInNeeded = {headline: w.M39, sentence: (date?: string) => fill(w.M40, {date: date ? formatPublishDate(date) : ''})};
+export const moved = {headline: w.M41, sentence: w.M42, plan: dot(w.M43), ok: w.M44, notEmpty: slash(w.M45), buttons: dot(w.M46), note: w.M47, done: (to: string, from: string) => fill(w.M48, {new: to, old: from}), failed: (old: string) => fill(w.M49, {old})};
+const keyed = (text: string): [string, string] => {const cut = text.indexOf(': '); return cut < 0 ? [text, ''] : [text.slice(0, cut), text.slice(cut + 2)];};
+const lDetail = dot(w.L22), gDetail = dash(w.G43);
+export const details = {
+  title: w.D1, elsewhere: w.D3, technical: w.D4, whatWent: w.problemDetails, publishedWith: keyed(lDetail[0])[0],
+  local: {
+    folder: dot(w.L1)[0], open: dot(w.L13)[1], other: dot(w.L19)[2],
+    versions: keyed(lDetail[3])[0], kept: slash(keyed(lDetail[3])[1])[0], notKept: slash(keyed(lDetail[3])[1])[1],
+    size: keyed(lDetail[4])[0], launch: lDetail[5],
+  },
+  github: {
+    account: keyed(dot(gDetail[1])[0])[0], signOut: dot(gDetail[1])[1],
+    who: keyed(dot(gDetail[2])[0])[0], whoChange: dot(gDetail[2])[1],
+    whoPrivate: slash(keyed(dot(gDetail[2])[0])[1])[0].replace(/ \(private\)$/, ''), whoPublic: slash(keyed(dot(gDetail[2])[0])[1])[1].replace(/ \(public\)$/, ''),
+    web: keyed(dot(gDetail[3])[0])[0], webOff: slash(keyed(dot(gDetail[3])[0])[1])[0], haveServe: slash(dot(gDetail[3])[1])[0], turnOff: dot(gDetail[3])[2],
+    servedAt: (address: string) => fill(slash(dot(gDetail[3])[1])[1] ?? '', {address}),
+    folder: dot(gDetail[4])[0], open: dot(gDetail[4])[1], move: dot(gDetail[4])[2],
+    size: keyed(gDetail[5])[0],
+  },
+  cloudflare: {scene: keyed(dash(w.K6)[1])[0], tour: keyed(dash(w.K6)[2])[0], folder: dash(w.K6)[3]},
+};
+// A problem from the status
+export function problemText(code: PublishProblemCode, values: Record<string, PublishValue>) {
+  const entry = publishProblems[code];
+  return {headline: fill(entry.headline, values), sentence: fill(entry.sentence, values), buttons: [...entry.buttons] as string[]};
+}
+export function stepLabel(destination: PublishDestinationId, step: PublishStep, sent?: number, total?: number): string {
+  const parts = destination === 'local' ? local.steps : destination === 'cloudflare' ? cloudflare.steps : github.steps;
+  const index: Record<PublishDestinationId, Partial<Record<PublishStep, number>>> = {
+    local: {checking: 0, building: 1, writing: 2},
+    github: {checking: 0, building: 1, sending: 2, verifying: 4, 'waiting-for-web-page': 5},
+    cloudflare: {checking: 0, building: 1, 'sending-scene-files': 2, sending: 3, verifying: 4},
+  };
+  const label = parts[index[destination][step] ?? 0] ?? '';
+  return step === 'sending' && destination === 'github' && sent !== undefined && total ? label + ' · ' + fill(github.steps[3], {sent: formatPublishSize(sent), total: formatPublishSize(total)}) : label;
+}
+export const closeLabel = w.E8;export const wordingTitle = w.E1;

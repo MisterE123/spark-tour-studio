@@ -1,0 +1,42 @@
+{
+  "label": "after",
+  "errors": [],
+  "browserButtons": [
+    {
+      "name": "New scene",
+      "text": "New scene",
+      "disabled": false
+    }
+  ],
+  "addMenu": [
+    {
+      "name": "New scene…",
+      "disabled": false
+    },
+    {
+      "name": "Capture viewpoint",
+      "disabled": false
+    },
+    {
+      "name": "Information bubble",
+      "disabled": false
+    },
+    {
+      "name": "Object inspector bubble",
+      "disabled": false
+    },
+    {
+      "name": "Scene link bubble",
+      "disabled": false
+    },
+    {
+      "name": "View link bubble",
+      "disabled": false
+    }
+  ],
+  "focusedOnOpen": "A .sog file on this computer",
+  "afterArrowDown": "A SOGS folder on this computer",
+  "afterEnd": "A scene on the web",
+  "httpMessage": "The address must start with https://. Published tours load over HTTPS and cannot load a scene from a plain http:// address.",
+  "focusAfterEscape": "New scene"
+}

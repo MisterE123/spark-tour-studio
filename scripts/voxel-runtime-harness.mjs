@@ -76,10 +76,11 @@ export async function writeTour(root,scenes,edit=project=>project){
 
 /**
  * Serve the viewer with the tour under `root` and open it. The returned page
- * has entered the tour and its runtime is `window.tourRuntime`. A deadline
+ * has entered the tour (unless `enter` is false: the page stays on the welcome
+ * screen) and its runtime is `window.tourRuntime`. A deadline
  * outside the page kills the browser if the check hangs.
  */
-export async function openViewer(root,{viewport={width:1000,height:750},seconds=240,xr=false}={}){
+export async function openViewer(root,{viewport={width:1000,height:750},seconds=240,xr=false,enter=true}={}){
  const viewer=process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist');
  const {server,url}=await startServer({root:viewer,resolve:name=>/^(config|colliders|scan)\//.test(name)?{root,relative:name}:undefined});
  const channel=process.env.SPARK_TEST_BROWSER_CHANNEL;
@@ -93,8 +94,10 @@ export async function openViewer(root,{viewport={width:1000,height:750},seconds=
   page.on('console',message=>{if(message.type()==='warning')warnings.push(message.text());});
   if(xr)await page.addInitScript(xrLayerShim);
   await page.goto(url+'?diagnostics=1&radixBackend=webgpu-gl');
-  await page.getByRole('button',{name:'Enter tour',exact:true}).click();
-  await page.waitForFunction(()=>window.tourRuntime?.ready);
+  if(enter){
+   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+   await page.waitForFunction(()=>window.tourRuntime?.ready);
+  }else await page.waitForFunction(()=>!!window.tourRuntime);
   await page.evaluate(installSteps);
   return {page,url,errors,warnings,close};
  }catch(error){await close();throw error;}

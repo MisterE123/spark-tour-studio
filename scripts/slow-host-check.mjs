@@ -5,8 +5,9 @@
 // It reports how long the scene's collision takes to arrive and confirms what a
 // visitor sees meanwhile: the download starts without a click; a click before
 // it ends marks the mode button as waiting and shows "Getting Free fly ready ·
-// N%"; the mode is entered when it ends; and a visitor who waits first enters
-// at once.
+// N%", and the scene's detail downloads give way to the collision meanwhile;
+// the mode is entered when it ends and detail resumes to the same result; and a
+// visitor who waits first enters at once.
 //
 //   SPARK_TOUR_ROOT   an exported tour's folder (its config, colliders and scene
 //                     files are used; the viewer comes from `dist`, or from
@@ -48,7 +49,9 @@ async function open(){
  await page.waitForFunction(()=>window.tourRuntime?.ready);
  return {context,page,collision,shown:Date.now()};
 }
-const state=page=>page.evaluate(()=>{const r=window.tourRuntime;return {mode:r.mode,collision:r.collisionState,modes:r.active?.modes,progress:r.collisionProgress};});
+const state=page=>page.evaluate(()=>{const r=window.tourRuntime,stats=r.backend.stats;return {mode:r.mode,collision:r.collisionState,modes:r.active?.modes,progress:r.collisionProgress,loading:stats.loading,shown:stats.shown,held:r.mesh?.stream?.loadsHeld};});
+/** Once nothing more is downloading for the view, how much of the scene is shown. */
+const settled=async page=>{await page.waitForFunction(()=>{const r=window.tourRuntime;return r.backend.stats.loading===0&&!r.mesh?.stream?.loadsHeld;},null,{polling:500});await page.waitForTimeout(1500);await page.waitForFunction(()=>window.tourRuntime.backend.stats.loading===0,null,{polling:500});return (await state(page)).shown;};
 
 try{
  // --- A visitor who chooses Free fly the moment the first view is up ---
@@ -61,13 +64,15 @@ try{
   await page.waitForFunction(()=>window.tourRuntime.collisionState!=='none',null,{timeout:15000});
   run.requestedAfterFirstView=collision.requested?Math.round((collision.requested-shown)/100)/10:null;
   assert.ok(collision.requested,'the collision is requested once the first view is shown, without a click');
-  const before=await state(page);run.stateAtClick=before.collision;run.percentAtClick=Math.round((before.progress||0)*100);
+  const before=await state(page);run.stateAtClick=before.collision;run.percentAtClick=Math.round((before.progress||0)*100);run.detailDownloadsAtClick=before.loading;
   const clicked=Date.now();await button.click();
   if(before.collision==='loading'){
    await dock.locator('button[aria-busy="true"]').waitFor({timeout:5000});
    run.notice=(await notice.textContent()).trim();
    assert.match(run.notice,/^Getting Free fly ready · \d+%$/,'the wait is shown');
-   assert.equal((await state(page)).mode,'jumps','still in Viewpoints while it waits');
+   const waiting=await state(page);assert.equal(waiting.mode,'jumps','still in Viewpoints while it waits');
+   assert.equal(waiting.held,true,'detail gives the connection to the collision while the visitor waits');
+   await page.waitForFunction(()=>window.tourRuntime.backend.stats.loading===0||window.tourRuntime.mode==='fly',null,{timeout:20000,polling:200});run.detailDownloadsWhileWaiting=(await state(page)).loading;
    // the percentage moves
    const seen=new Set();for(let i=0;i<40&&(await state(page)).mode!=='fly';i++){const text=await notice.textContent().catch(()=>'');if(text)seen.add(text.trim());await page.waitForTimeout(500);}
    run.noticesSeen=seen.size;
@@ -76,7 +81,8 @@ try{
   run.waitedSeconds=seconds(clicked);run.collisionSecondsAfterFirstView=collision.finished?Math.round((collision.finished-shown)/100)/10:null;run.collisionBytes=collision.bytes;
   await dock.locator('button[aria-busy="true"]').waitFor({state:'detached',timeout:5000});
   assert.equal(await button.getAttribute('aria-pressed'),'true');assert.equal(await notice.count(),0,'the notice goes when the mode is entered');
-  assert.equal((await state(page)).collision,'ready');
+  const entered=await state(page);assert.equal(entered.collision,'ready');assert.equal(entered.held,false,'detail resumes once the collision is in');
+  run.shownOnceSettled=await settled(page);
   report.runs.push({visitor:'clicks at once',...run});await context.close();
  }
  // --- A visitor who looks around first ---
@@ -88,7 +94,10 @@ try{
   await page.waitForFunction(()=>window.tourRuntime.mode==='fly',null,{timeout:5000});
   run.waitedSeconds=seconds(clicked);assert.ok(run.waitedSeconds<2,'with the collision here the mode is entered at once: '+run.waitedSeconds+' s');
   assert.equal(await page.locator('.status').count(),0);
+  run.shownOnceSettled=await settled(page);
   report.runs.push({visitor:'waits first',...run});await context.close();
+  // giving way to the collision costs the view nothing in the end
+  assert.equal(report.runs[0].shownOnceSettled,run.shownOnceSettled,'the visitor who clicked at once ends with the same detail as the one who waited');
  }
  assert.deepEqual(errors,[]);
  console.log('Slow host check passed.',JSON.stringify(report));

@@ -39,6 +39,8 @@ export abstract class SplatAssetGroup extends THREE.Group {
  abstract set maxSh(value:number);
  abstract setMaxSh(degree:number):void;
  abstract invalidateTransform():void;
+ /** Give the line to something the visitor is waiting for: while held, detail downloads in progress are dropped and none start. The view keeps what it has. */
+ holdDetailLoads(_hold:boolean):void{}
  abstract setSelection(volumes:unknown[]):void;
  abstract dispose():void;
  abstract retry():void;

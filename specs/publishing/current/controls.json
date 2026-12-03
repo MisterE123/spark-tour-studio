@@ -1,0 +1,308 @@
+{
+ "export dialog": {
+  "buttons": [
+   "Choose folder & export",
+   "Publishing options",
+   "Cancel"
+  ],
+  "tabs": [],
+  "choices": [],
+  "fields": [
+   "Asset delivery"
+  ],
+  "checkboxes": 0,
+  "links": [],
+  "disclosures": [],
+  "words": 64,
+  "scrolls": 1
+ },
+ "publish: untracked folder (default)": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose folder & export"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Website asset delivery"
+  ],
+  "checkboxes": 1,
+  "links": [],
+  "disclosures": [],
+  "words": 102,
+  "scrolls": 1
+ },
+ "publish: local Git folder": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose website folder…",
+   "Prepare website"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Local website folder",
+   "Website branch",
+   "Website asset delivery"
+  ],
+  "checkboxes": 2,
+  "links": [],
+  "disclosures": [],
+  "words": 126,
+  "scrolls": 1
+ },
+ "publish: GitHub Pages, signed out, new repository open": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose website folder…",
+   "Refresh connection",
+   "Sign in to GitHub",
+   "Create public repository",
+   "Prepare website"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Local website folder",
+   "Website branch",
+   "Website asset delivery",
+   "Repository owner",
+   "New repository name",
+   "Repository visibility",
+   "GitHub repository"
+  ],
+  "checkboxes": 1,
+  "links": [],
+  "disclosures": [
+   "New repository",
+   "Project backup · push saved authoring versions"
+  ],
+  "words": 173,
+  "scrolls": 1.85
+ },
+ "publish: GitHub Pages, ready to prepare": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose website folder…",
+   "Refresh connection",
+   "Sign out",
+   "Create public repository",
+   "Prepare website"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Local website folder",
+   "Website branch",
+   "Website asset delivery",
+   "Repository owner",
+   "New repository name",
+   "Repository visibility",
+   "GitHub repository"
+  ],
+  "checkboxes": 1,
+  "links": [],
+  "disclosures": [
+   "New repository",
+   "Project backup · push saved authoring versions"
+  ],
+  "words": 170,
+  "scrolls": 1.85
+ },
+ "publish: review": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose website folder…",
+   "Refresh connection",
+   "Sign out",
+   "Create public repository",
+   "Prepare website",
+   "Publish locally & push to GitHub",
+   "Discard prepared website"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Local website folder",
+   "Website branch",
+   "Website asset delivery",
+   "Repository owner",
+   "New repository name",
+   "Repository visibility",
+   "GitHub repository"
+  ],
+  "checkboxes": 1,
+  "links": [
+   "tour-author/harbour-tour"
+  ],
+  "disclosures": [
+   "New repository",
+   "Project backup · push saved authoring versions"
+  ],
+  "words": 244,
+  "scrolls": 2.45
+ },
+ "publish: published": {
+  "buttons": [
+   "Refresh tour history",
+   "Close sharing",
+   "Choose website folder…",
+   "Refresh connection",
+   "Sign out",
+   "Create public repository",
+   "Prepare website",
+   "Open website folder",
+   "Check publication"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [
+   "Export an untracked folderA standalone copy to share or host",
+   "Publish to a local Git folderKeep website versions; optional",
+   "Publish locally and push to GitHub PagesKeep local versions "
+  ],
+  "fields": [
+   "Local website folder",
+   "Website branch",
+   "Website asset delivery",
+   "Repository owner",
+   "New repository name",
+   "Repository visibility",
+   "GitHub repository"
+  ],
+  "checkboxes": 1,
+  "links": [
+   "Open tour website ↗",
+   "GitHub Pages settings ↗"
+  ],
+  "disclosures": [
+   "New repository",
+   "Project backup · push saved authoring versions"
+  ],
+  "words": 194,
+  "scrolls": 2.31
+ },
+ "history: not enabled": {
+  "buttons": [
+   "Refresh tour history",
+   "Close tour history",
+   "Enable tour history"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [],
+  "fields": [
+   "Version author name",
+   "Version author email"
+  ],
+  "checkboxes": 0,
+  "links": [],
+  "disclosures": [
+   "Hosting size"
+  ],
+  "words": 64,
+  "scrolls": 1
+ },
+ "history: enabled, repository setup open": {
+  "buttons": [
+   "Refresh tour history",
+   "Close tour history",
+   "Save version",
+   "Opening day12/2/2026, 10:17:48 PM · Tour Author · 9b5ebbd3",
+   "Review changes",
+   "New GitHub repository ↗",
+   "New GitLab repository ↗",
+   "Add remote",
+   "Save author",
+   "Choose git.exe…",
+   "Disable tour history"
+  ],
+  "tabs": [
+   "History",
+   "Publish & sync"
+  ],
+  "choices": [],
+  "fields": [
+   "Version name",
+   "Remote name",
+   "Repository URL",
+   "Version author name",
+   "Version author email"
+  ],
+  "checkboxes": 0,
+  "links": [],
+  "disclosures": [
+   "Repository & remote setup",
+   "Hosting size"
+  ],
+  "words": 143,
+  "scrolls": 1.27
+ },
+ "delivery tab": {
+  "buttons": [
+   "Tour",
+   "Performance",
+   "Delivery",
+   "Close settings",
+   "Validate project"
+  ],
+  "tabs": [],
+  "choices": [],
+  "fields": [
+   "Splat asset base URL",
+   "Collision asset base URL",
+   "Courtyard · URL override"
+  ],
+  "checkboxes": 0,
+  "links": [],
+  "disclosures": [],
+  "words": 67,
+  "scrolls": 1
+ },
+ "folder missing: message after Prepare website": "Error: Error invoking remote method 'site:prepare': Error: ENOENT: no such file or directory, realpath '<tmp>/Harbour tour website'",
+ "remote ahead: message after Prepare website": "Error: Error invoking remote method 'site:prepare': Error: The website has newer remote versions. Fetch and merge them in the published folder before publishing."
+}

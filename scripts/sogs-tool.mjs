@@ -6,7 +6,7 @@ import os from 'node:os';
 import {readFile,getInputFormat,processSource,createChunkDataPool,decimateSource,decimateSourceAdaptive,stackLods,selectLod,writeLodSource,writeSource,WorkerQueue,WebPCodec,logger} from '@playcanvas/splat-transform';
 import {NodeFileSystem,NodeReadFileSystem} from './vendor/sogs-node-fs.ts';
 import {sogsDevice,SogsGpuError} from './sogs-gpu-device.mjs';
-import {reduceSogsLevel,cpuAdaptiveUnavailable,sogsTargetCount,planHeadsetOverview} from './sogs-reduction.mjs';
+import {reduceSogsLevel,cpuAdaptiveUnavailable,sogsTargetCount,planHeadsetOverview,planLevelReuse} from './sogs-reduction.mjs';
 
 WebPCodec.wasmUrl=new URL('./webp.wasm',import.meta.url).href;
 WorkerQueue.workerUrl=new URL('./worker.mjs',import.meta.url).href;
@@ -61,8 +61,42 @@ try{
    else progress(overview.reason==='level-limit'?'Keeping the existing overview because all detail levels are in use.':'Keeping the existing overview because it is already small enough.');
   }
   const memoryBudgetBytes=Math.min(4*1024**3,Math.floor(os.totalmem()*.4));
+  const reuse=new Map(),levelDirectory=path.dirname(config.output);
+  if(effectiveMethod==='adaptive'){
+   const mainTargets=[],unique=new Set([count]);for(const target of targets.slice(0,config.ratios.length))if(!unique.has(target)){unique.add(target);mainTargets.push(target);}
+   const planned=planLevelReuse(count,mainTargets),levelFile=target=>path.join(levelDirectory,`level-${targets.indexOf(target)+1}.ply`);
+   if(planned){
+    const keep=new Map();
+    for(const [target,step] of planned.plan)if(step.via==='generation')keep.set(step.generation,levelFile(target));
+    for(const step of planned.plan.values())if(step.via==='ancestor'&&!keep.has(step.generation))keep.set(step.generation,path.join(levelDirectory,`halving-${step.generation}.tmp.ply`));
+    const temporary=[...keep.values()].filter(file=>!/level-\d+\.ply$/.test(file));
+    const options={memoryBudgetBytes,createDevice,spill:{writeFs,readFs,scratchDir:levelDirectory,remove:file=>fs.unlink(file)}};
+    try{
+     progress(`Building detail level ${targets.indexOf(planned.deepest)+1}: ${planned.deepest.toLocaleString('en-US')} Gaussians`);
+     const onGeneration=async({generation,source:kept})=>{const file=keep.get(generation);if(!file)return;if(kept.meta.numGaussians!==planned.chain[generation-1])throw Error('Unexpected halving generation size.');progress(`Keeping halving generation ${generation}: ${kept.meta.numGaussians.toLocaleString('en-US')} Gaussians`);await writeSource({filename:file,source:kept,pool,outputFormat:'ply',options:{}},writeFs);};
+     const deep=await device.run(async()=>decimateSourceAdaptive(await open(config.source,config.maxSh),pool,{...options,targetCount:planned.deepest,onGeneration}));held.add(deep);
+     if(deep.meta.numGaussians!==planned.deepest)throw Error('The converter did not reach the requested detail count.');
+     await device.run(()=>writeSource({filename:levelFile(planned.deepest),source:deep,pool,outputFormat:'ply',options:{}},writeFs));await deep.close();held.delete(deep);pool.trim(0);
+     reuse.set(targets.indexOf(planned.deepest),{filename:levelFile(planned.deepest),count:planned.deepest});
+     for(const [target,step] of planned.plan){
+      if(step.via!=='generation'){
+       progress(`Building detail level ${targets.indexOf(target)+1}: ${target.toLocaleString('en-US')} Gaussians`);
+       const from=step.via==='ancestor'?keep.get(step.generation):config.source,reduced=await device.run(async()=>decimateSourceAdaptive(await open(from,config.maxSh),pool,{...options,targetCount:target,firstGeneration:step.via==='ancestor'?step.generation+1:1}));held.add(reduced);
+       if(reduced.meta.numGaussians!==target)throw Error('The converter did not reach the requested detail count.');
+       await device.run(()=>writeSource({filename:levelFile(target),source:reduced,pool,outputFormat:'ply',options:{}},writeFs));await reduced.close();held.delete(reduced);pool.trim(0);
+      }
+      reuse.set(targets.indexOf(target),{filename:levelFile(target),count:target});
+     }
+    }catch(error){
+     reuse.clear();
+     if(!cpuAdaptiveUnavailable(error))throw error;
+     if(device.backend==='webgpu')throw new SogsGpuError(error.message);
+    }finally{await Promise.all(temporary.map(file=>fs.unlink(file).catch(()=>{})));}
+   }
+  }
   for(const [index,targetCount] of targets.entries()){
    if(seen.has(targetCount))continue;seen.add(targetCount);
+    const reused=reuse.get(index);if(reused){report.levels.push({level:paths.length,count:reused.count,method:effectiveMethod});paths.push(reused.filename);continue;}
    const isOverview=index>=config.ratios.length;
    const input=isOverview?paths.at(-1):config.source;
    progress(`Building ${isOverview?'headset overview':'detail level '+(index+1)}: ${targetCount.toLocaleString('en-US')} Gaussians`);

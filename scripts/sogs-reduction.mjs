@@ -32,3 +32,20 @@ export async function reduceSogsLevel({method,open,adaptive,uniform,pool,options
   input=await open();return {source:await reduce(),method:effective,fallback};
  }
 }
+
+// Adaptive decimation halves the count each generation (next = n - floor(n/2)) until
+// the target is reached, so deeper levels pass through exactly the counts that the
+// shallower levels end on. These helpers plan how to build all detail levels from one
+// walk instead of restarting every level from the original splats.
+export function halvingChain(count,stop){const chain=[];let n=count;while(n>1){const next=n-Math.floor(n/2);if(next<=stop)break;chain.push(next);n=next;}return chain;}
+export function planLevelReuse(count,targets){
+ if(targets.length<2||targets.some((t,i)=>!(t>=1&&t<count)||(i&&t>=targets[i-1])))return null;
+ const deepest=targets.at(-1),chain=halvingChain(count,deepest),plan=new Map();
+ for(const target of targets.slice(0,-1)){
+  const exact=chain.indexOf(target);
+  if(exact>=0){plan.set(target,{via:'generation',generation:exact+1});continue;}
+  let ancestor=-1;for(let i=0;i<chain.length;i++)if(chain[i]>target)ancestor=i;
+  plan.set(target,ancestor>=0?{via:'ancestor',generation:ancestor+1}:{via:'source'});
+ }
+ return {deepest,chain,plan};
+}

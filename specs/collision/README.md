@@ -76,7 +76,9 @@ geometry.
    walker, flyer, standable-cell search.
 2. Generator in the editor and the saved-file plumbing.
 3. Runtime integration on desktop and in VR, replacing the old system.
-4. Area selection interface and removal of the retired code.
+4. Area selection interface and removal of the retired code. The redesigned Collision panel
+   (status, area, plan, generate, check) is specified and planned in
+   [`panel/`](panel/README.md); its help, manual tests and end-to-end check are `scripts/collision-panel-check.mjs`.
 
 ## Speed work still open
 

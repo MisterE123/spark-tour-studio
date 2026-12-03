@@ -1,3 +1,9 @@
+# Unreleased
+
+- Redesign the Collision tab (formerly Mesh; Tools → Set up collision, formerly Generate collider). A status box says whether collision is ready or has changed since it was generated, and warns, with a link to where it is fixed, when the walking start is outside the area, nothing is inside the area to stand on, or a scene is set for Walk or Free fly with no view inside the area. **Use the whole scene** adds one ordinary box. Shapes are grouped as Walkable area and Left out; a left-out shape always wins, so shapes no longer have an order. A selected box has a Move / Rotate switch and may be tilted; position, rotation and size are under Exact numbers. A plan from above shows the area, the walking start and the camera. Check offers Show collision and Walk from the walking start. The panel never changes the walking start or the scene's modes.
+- Draw the area in the scene with outlines on the ground, a fence at its edge, and the splats outside it dimmed.
+- Fix the Cancel button of a collision job, which could miss its click while the progress text changed.
+
 # 1.26.0
 
 - Fix Walk and Free fly seeming not to respond in a published tour. A scene that opens in Viewpoints now downloads its collision as soon as its first view is on screen, instead of when the visitor first chooses Walk or Free fly. A visitor who chooses one before the download ends sees the button pulse and a notice such as "Getting Free fly ready · 42%", and can go back to Viewpoints. While a visitor waits, the scene's detail downloads give the connection to the collision and resume afterwards. Before, the click showed nothing until the download ended, which took 20 seconds or more for a large scene on a slow host.

@@ -10,6 +10,7 @@ import {TourRuntime} from './runtime';
 import {CollisionJob} from './collision-job';
 import {Button,Field,Vector} from './ui';
 import {Icon} from './icons';
+import {CollisionPlan} from './collision-plan';
 import './collision-editor.css';
 
 type Tool='translate'|'rotate';
@@ -180,7 +181,7 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
   {status.warnings.map(warning=><Warning key={warning.id} text={warning.text} link={warning.link} onOpenTab={onOpenTab}/>)}
 
   <div className="step"><i>{hasArea?'✓':'1'}</i><h3>Area</h3>{hasArea&&<small>{metres(across)} m across</small>}</div>
-  <div className="collision-plan-slot"/>
+  <div className="collision-plan-slot">{runtime&&volumes.length>0&&<CollisionPlan scene={scene} volumes={volumes} runtime={runtime} capsuleHeight={runtime.viewHeight+.1} selected={selected} disabled={locked} onSelect={setSelected}/>}</div>
   <fieldset disabled={locked}>
    {orderShape&&<p className="note warn break" role="status"><Glyph name="warn"/><span>Left-out shapes now always win. “{shapeName(orderShape,scale)}” used to fill part of a left-out shape back in. Check the outline before generating.</span></p>}
    {!volumes.length&&!placing&&<>

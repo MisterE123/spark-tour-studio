@@ -76,3 +76,5 @@
 .collision-editor .help dd{margin:1px 0 0}
 /* what the scene says while a shape is being placed */
 .collision-hint{position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:5;font-size:12px;padding:8px 14px;border:1px solid #ffffff60;border-radius:20px;background:rgba(0,0,0,.5);backdrop-filter:blur(20px) saturate(1.1);white-space:nowrap;pointer-events:none}
+
+.collision-editor .collision-plan-slot:not(:empty){margin:8px 0 4px}

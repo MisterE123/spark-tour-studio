@@ -133,7 +133,7 @@ Existing RAD scenes show guidance until replaced; they are not silently converte
 
 ### Small objects and single-file scenes
 
-For a compact scene, select **Add → Single-file SOG scenes (.sog)** or choose **Single-file SOG** under **Add → PLY scenes**. A standalone archive travels as one file and displays its full-resolution splats once loaded. Its splat count stays fixed as the visitor moves. The entire archive and decoded object must fit on the device. Streamed LoD remains the default PLY option for large environments.
+For a compact scene, choose **New scene → A .sog file on this computer**, or **Single-file SOG** after **New scene → A PLY file to convert**. A standalone archive travels as one file and displays its full-resolution splats once loaded. Its splat count stays fixed as the visitor moves. The entire archive and decoded object must fit on the device. Streamed LoD remains the default PLY option for large environments.
 
 To put an exhibit inside a larger tour, choose **Add → Object inspector bubble**. Attach a local `.sog`, enter an HTTPS archive URL, or choose **Convert object PLY** to queue a conversion directly onto the bubble. The rich-text editor next to the file field supplies the object's story. Opening the bubble pauses the surrounding scene while keeping it in memory for immediate return. Size the object with space for both it and the resident tour. In a browser, drag or pinch the model. In WebXR, use the wrist reader's object controls and point the right controller at the story to scroll.
 

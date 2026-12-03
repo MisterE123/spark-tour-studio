@@ -57,6 +57,8 @@ try{
   await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:group,exact:true}).click();
   await page.getByRole('menuitem',{name:item,exact:true}).click();
  };
+ // Issue #27: one New scene chooser in place of the per-format Add entries.
+ const newScene=async type=>{await menu('Add','New scene…');await page.getByRole('dialog',{name:'New scene',exact:true}).getByRole('button',{name:type}).click();};
  const state=()=>page.evaluate(()=>structuredClone(window.__studioCloseState()));
  const queue=()=>page.evaluate(()=>window.studio.getImportQueue());
  const closeImports=()=>page.getByRole('button',{name:'Close settings',exact:true}).click();
@@ -97,7 +99,7 @@ try{
 
  await choose([projectRoot]);await menu('File','New project');
  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
- await menu('Add','PLY scenes');
+ await newScene(/^A PLY file to convert/);
  const format=page.getByLabel('Output format',{exact:true});
  await expect(format).toHaveValue('streamed');
  await format.selectOption('single');
@@ -127,12 +129,12 @@ try{
  await page.getByTitle('Preview visitor experience',{exact:true}).click();
  checked('The native PLY queue defaults to streaming and produces a rendered single-file SOG when selected.');
 
- await choose([streamedFile]);await menu('Add','SOGS scenes');
+ await choose([streamedFile]);await newScene(/^A SOGS folder on this computer/);
  const streamed=await completed(job=>job.name==='Streamed Gallery');
  assert.match(streamed.result.source,/\/lod-meta\.json$/);
  await closeImports();await selectScene(streamed.result);
  await expect(page.locator('.canvas-badge')).toContainText('Streamed SOG');
- await choose([standaloneFile]);await menu('Add','Single-file SOG scenes (.sog)');
+ await choose([standaloneFile]);await newScene(/^A \.sog file on this computer/);
  const imported=await completed(job=>job.kind==='sog');
  assert.match(imported.detail,/[\d,]+ splats · [\d,.]+ KiB/);
  assert.match(imported.result.source,/\/Standalone%20Gallery\.sog$/);

@@ -23,7 +23,7 @@ See [hosting and loading performance](HOSTING.md) for local gzip delivery, repea
 ## Author a tour
 
 1. **File → New project**: choose an empty project directory, or **File → Open project** to reopen a project/export. Save, Preview and Export remain one-click actions.
-2. Choose **Add → Single-file SOG scenes (.sog)** for a compact scene in one archive. Choose **Add → SOGS scenes** for a folder with `meta.json` or `lod-meta.json`. **Add → PLY scenes** queues conversions to either single-file SOG or streamed LoD. A single file includes every splat and texture in the initial load. Streamed LoD brings in nearby detail as visitors move and is usually a better fit for large properties and mobile devices. **Add → Hosted scene** accepts an HTTPS source.
+2. Choose **New scene** at the foot of the tour browser, or **Add → New scene…**, and pick what the scene is made from: **A .sog file on this computer** for a compact scene in one archive, **A SOGS folder on this computer** for a folder with `meta.json` or `lod-meta.json`, **A PLY file to convert**, which queues conversions to either single-file SOG or streamed LoD, or **A scene on the web**, a `.sog` or SOGS `lod-meta.json` already hosted somewhere. For a scene on the web, Studio checks the address before adding it: that it is a complete `https://` address, that the server answers, that it lets Studio read the scene (CORS, `Access-Control-Allow-Origin`), and that the file is one the viewer renders. Nothing is copied into the project; the scene loads from its address. Addresses on this computer (`http://localhost`, `127.0.0.1`) are accepted for trying a scene out; visitors cannot load them. A single file includes every splat and texture in the initial load. Streamed LoD brings in nearby detail as visitors move and is usually a better fit for large properties and mobile devices. **Add → Hosted scene** accepts an HTTPS source.
 3. Adjust scene orientation/scale under **Splat transform**. Tour coordinates use meters and Y-up. Set names, thumbnails, allowed modes and entry views. **Scene → Background** offers Solid color, Equirectangular panorama and Gaussian splat.
 4. Drag to look, use Free fly with WASD/arrows and Space/E up or Shift/Q down to position the camera, then **Add → Capture viewpoint**. Select Views in the tour browser to choose a view. Its inspector lets you rename, reorder, duplicate, update or delete it. Thumbnails are captured with each saved camera view.
 5. Set the scene transform, then use **Tools → Set up collision** to build collision for Walk and Free fly. See [collision generation](#collision-generation) for the area, detail and walking-start settings.
@@ -192,7 +192,7 @@ Existing RAD scenes remain in project data. Open a copy of the tour and use **Re
 
 ## Import a PLY
 
-Choose **Add → PLY scenes**, set processing mode, LoD reduction and the maximum spherical-harmonics degree, then select **Choose PLY & queue**. Automatic processing prefers GPU and can fall back to CPU. Adaptive reduction preserves more detail where possible and uniform reduction prioritizes conversion time. Degree 3 retains available view-dependent color coefficients and lower limits reduce output size.
+Choose **New scene → A PLY file to convert**, set processing mode, LoD reduction and the maximum spherical-harmonics degree, then select **Choose PLY & queue**. Automatic processing prefers GPU and can fall back to CPU. Adaptive reduction preserves more detail where possible and uniform reduction prioritizes conversion time. Degree 3 retains available view-dependent color coefficients and lower limits reduce output size.
 
 The Radix viewer and its required runtime code are bundled locally in editor previews and exported websites.
 
@@ -233,7 +233,7 @@ See [the versioned preset specification](specs/performance/README.md), [JSON Sch
 
 ## Scene import queue
 
-**Add → SOGS scenes** and **Add → PLY scenes** accept multiple files. SOGS imports validate the manifest and companion textures. PLY conversion settings are kept with each batch and imports run serially to limit memory use.
+**A SOGS folder on this computer** and **A PLY file to convert** in the New scene chooser accept multiple files. SOGS imports validate the manifest and companion textures. PLY conversion settings are kept with each batch and imports run serially to limit memory use.
 
 For a large streamed PLY scene, select **Add headset overview** to give the viewer lower-cost tiers for VR. The converter keeps your finer tiers and can add 210,000- and 90,000-splat tiers. Each new tier reduces the splat count by at least 25%. A single free slot goes to the 90,000-splat tier when it qualifies. Choose six or fewer reduced LoD levels to leave room for an overview. Each added tier takes extra conversion time.
 

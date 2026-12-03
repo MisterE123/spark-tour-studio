@@ -1,0 +1,79 @@
+{
+  "label": "before",
+  "errors": [
+    "prompt() is not supported."
+  ],
+  "browserButtons": [
+    {
+      "name": "Add single-file SOG scenes",
+      "text": ".sog",
+      "disabled": false
+    },
+    {
+      "name": "Add SOGS scenes",
+      "text": "SOGS",
+      "disabled": false
+    },
+    {
+      "name": "RAD import unavailable in Radix",
+      "text": "RAD",
+      "disabled": true
+    },
+    {
+      "name": "Import PLY scenes",
+      "text": "PLY",
+      "disabled": false
+    }
+  ],
+  "addMenu": [
+    {
+      "name": "Single-file SOG scenes (.sog)",
+      "disabled": false
+    },
+    {
+      "name": "SOGS scenes",
+      "disabled": false
+    },
+    {
+      "name": "RAD scenes · unavailable in Radix",
+      "disabled": true
+    },
+    {
+      "name": "PLY scenes",
+      "disabled": false
+    },
+    {
+      "name": "Hosted scene",
+      "disabled": false
+    },
+    {
+      "name": "Capture viewpoint",
+      "disabled": false
+    },
+    {
+      "name": "Information bubble",
+      "disabled": false
+    },
+    {
+      "name": "Object inspector bubble",
+      "disabled": false
+    },
+    {
+      "name": "Scene link bubble",
+      "disabled": false
+    },
+    {
+      "name": "View link bubble",
+      "disabled": false
+    }
+  ],
+  "hostedScene": {
+    "scenesBefore": 1,
+    "scenesAfter": 1,
+    "dialogs": 0,
+    "promptError": "",
+    "pageErrors": [
+      "prompt() is not supported."
+    ]
+  }
+}

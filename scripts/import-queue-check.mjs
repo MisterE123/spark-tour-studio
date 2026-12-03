@@ -17,6 +17,7 @@ try{
  const waitQueue=async predicate=>{const until=Date.now()+120000;while(Date.now()<until){const state=await queue();if(predicate(state))return state;await new Promise(resolve=>setTimeout(resolve,200));}throw Error('Queue did not finish: '+JSON.stringify(await queue()));};
  const choose=files=>app.evaluate(({dialog},files)=>{dialog.showOpenDialog=async(_win,options)=>{globalThis.lastPicker=options;return {filePaths:files,canceled:false};};},files);
  const menu=async(group,label)=>{await page.getByRole('button',{name:group,exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();};
+ const newScene=async type=>{await menu('Add','New scene…');await page.getByRole('dialog',{name:'New scene',exact:true}).getByRole('button',{name:type}).click();};
  const closeQueue=()=>page.getByRole('button',{name:'Close settings',exact:true}).click();
  const job=name=>page.locator('.import-job').filter({has:page.locator('.import-job-heading strong').getByText(name,{exact:true})});
  const sceneCount=()=>page.evaluate(()=>window.tourRuntime.project.scenes.length);
@@ -32,7 +33,7 @@ try{
  assert.deepEqual((await queue()).jobs,retainedBefore,'targeted dismissal preserves every other queued job');assert.equal(await sceneCount(),0,'dismissed scene is not added');assert.deepEqual(await fs.readFile(dismissedRad),valid.rad,'dismissal leaves source files untouched');
  await closeQueue();await page.getByRole('button',{name:'File',exact:true}).click();await expect(page.getByRole('menuitem',{name:'New project',exact:true})).toBeDisabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
 
- await menu('Add','PLY scenes');await page.getByLabel('LoD method',{exact:true}).selectOption('quick');await choose([ply1,ply2]);await page.getByRole('button',{name:'Choose PLY & queue',exact:true}).click();await expect(page.locator('.import-job')).toHaveCount(4);
+ await newScene(/^A PLY file to convert/);await page.getByLabel('LoD method',{exact:true}).selectOption('quick');await choose([ply1,ply2]);await page.getByRole('button',{name:'Choose PLY & queue',exact:true}).click();await expect(page.locator('.import-job')).toHaveCount(4);
  await job('Interior two').getByRole('button',{name:'Cancel',exact:true}).click();await expect(job('Interior two').getByRole('button',{name:'Dismiss',exact:true})).toBeVisible();await job('Interior two').getByRole('button',{name:'Retry',exact:true}).click();await expect(job('Interior two')).toHaveAttribute('data-state','queued');assert.equal(await job('Interior two').getByRole('button',{name:'Dismiss',exact:true}).count(),0);
  await closeQueue();await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();
  await menu('Tools','Import queue');await page.getByRole('button',{name:'Resume queue',exact:true}).click();await waitQueue(state=>!state.activeId&&!state.jobs.some(item=>item.state==='queued'||item.state==='completed'&&!item.acknowledged));

@@ -416,7 +416,7 @@ export class TourRuntime {
    // An author hears of collision that failed even from Viewpoints, where nothing else would say so.
    if(this.editing&&this.collisionState==='failed'&&!this.navigationFailure)this.report('Navigation area: '+this.collisionMessage,true,'navigation');
    this.sceneResourcesReady=true;this.updateScene(this.active!);this.refreshCollisionSelection();if(this.editing)this.setLoading(null);else{completed=total-1;progress('Preparing first view…');this.firstDisplay={mesh};}
-  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=e instanceof Error?e.message:String(e);this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;this.report(`${s.name}: ${message}`,true);}}
+  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;this.report(`${s.name}: ${message}`,true);}}
  }
  get vrScale(){return vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===this.currentViewpoint));}
  private get xrUnit(){return this.rig.scale.x;}
@@ -1638,4 +1638,12 @@ export class TourRuntime {
   try{draw();}finally{scene.remove(overlay);}
  }
  dispose(){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.viewGeometry.clear();this.dead=true;++this.generation;this.renderer.setAnimationLoop(null);this.clearScene();this.routes.dispose();this.collisionView.dispose();for(const child of [...this.overlay.children])releaseUI(child);this.gizmo.dispose();this.observers.disconnect();this.cleanup.forEach(f=>f());for(const c of [...this.hud.children])release(c);this.backend.dispose();this.renderer.domElement.remove();}
+}
+
+// A hosted scene whose address stops answering fails with the browser's bare
+// "Failed to fetch". Say which address, and what to do, instead (#27).
+function hostedSceneFailure(error:unknown,source:string){
+ const raw=error instanceof Error?error.message:String(error);
+ if(!(error instanceof TypeError)||!/fetch|network/i.test(raw))return raw;
+ try{const url=new URL(source,location.href);if(url.origin===location.origin)return raw;return `The scene\u2019s address (${url.host}) does not answer, or does not let this page read it. Check the address and the connection, then retry. (${raw})`;}catch{return raw;}
 }

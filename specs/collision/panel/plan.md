@@ -752,5 +752,6 @@ change the README's table in the same commit.
 ## Open after T9
 
 - The 'Come closer to resize it' hint (README section 3) is not implemented: it needs a screen-size signal from the runtime. Left for the next release; nothing blocks on it.
+- Hovering a row in the panel's shape list should highlight that shape in the plan from above (the plan already calls `setCollisionHover` when its own polygons are hovered, but the rows do not drive the plan's highlight). Left for the next release.
 - authoring-movement-check, editor-warmup-check and xr-polish-check (and the paged-GLB parts of collision-editor-check) still use retired RAD or GLB fixtures; they need a harness rewrite, not a panel change.
 

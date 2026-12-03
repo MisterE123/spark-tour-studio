@@ -199,7 +199,7 @@ export class TourRuntime {
  renderIssue:SceneRenderIssue|null=null;
  getRenderIssueSnapshot=()=>this.renderIssue;
  onStatus=(text:string,error=false)=>{};onScene=(id:string)=>{};onMode=(mode:Mode)=>{};onPage=(page:Page)=>{};onPick=(point:Vec3)=>{};onSelect=(id:string)=>{};onMove=(id:string,point:Vec3)=>{};
- private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private voxels?:VoxelCollision;private loadedCollision?:{collision:VoxelCollision;sourceTransform?:Transform};private readonly collisionView=new VoxelCollisionView(this.overlay);private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
+ private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private voxels?:VoxelCollision;private loadedCollision?:{collision:VoxelCollision;sourceTransform?:Transform};private readonly collisionView=new VoxelCollisionView(this.overlay);private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private adaptiveSettleUntil=0;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
  private colliderSource='';private colliderVisible=false;private transformKey='';colliderTransition:Promise<void>=Promise.resolve();private xrContent=new XRContent();
  private collisionLoad?:{key:string;promise:Promise<void>};private sceneResourcesReady=false;private navigationFailure=false;private statusScope:'scene'|'navigation'='scene';
  /** How the active scene's collision stands, and what to tell the author when it is not in use. */
@@ -289,7 +289,7 @@ export class TourRuntime {
    this.jump(destination.id,false);
    // A scene without Viewpoints still needs a valid body/camera placement.
    if(this.mode!=='jumps')this.setMode(this.mode,true,false);
-   this.fadeUntil=performance.now()+220;return !this.status;
+   this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;return !this.status;
   }
   return this.visitBubble(destination.id);
  }
@@ -320,7 +320,7 @@ export class TourRuntime {
   this.stopFlight();this.routes.cancel();this.cancelTeleport();this.pointerMove.set(0,0,0);this.navigator=undefined;this.thumbnailPending=undefined;this.uncrouch();
   if(feet)this.placeFeet(feet);else{this.rig.position.add(position.clone().sub(eye));this.syncWalker();}
   this.facePoint(target);
-  this.currentViewpoint='';this.onViewpoint('');this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.audio.setViewpoint(undefined,this.base);this.fadeUntil=performance.now()+220;
+  this.currentViewpoint='';this.onViewpoint('');this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.audio.setViewpoint(undefined,this.base);this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;
   const object=this.bubbles.children.find(o=>o.userData.id===id);if(object)this.bubbleOcclusion.delete(object);
   // Directory visits to a link bubble take the visitor to that marker. Its
   // destination activates only when the visitor subsequently selects it.
@@ -444,7 +444,7 @@ export class TourRuntime {
   return point.multiplyScalar(1/views.length);
  }
  private get xrEyeHeight(){return 1.7*this.xrUnit;}
- private syncXRScale(viewId=this.currentViewpoint){const scale=this.renderer.xr.isPresenting?vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)):1;if(scale===this.appliedXRScale)return;scaleTrackedRig(this.rig,this.camera,scale,()=>this.trackedHeadPosition());this.appliedXRScale=scale;this.camera.near=.05/scale;this.lastSafeHead=undefined;this.viewXROffset.copy(this.trackedHeadPosition().sub(this.rig.position)).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;if(this.renderer.xr.isPresenting){this.fadeUntil=performance.now()+220;this.refreshHud(true);}}
+ private syncXRScale(viewId=this.currentViewpoint){const scale=this.renderer.xr.isPresenting?vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)):1;if(scale===this.appliedXRScale)return;scaleTrackedRig(this.rig,this.camera,scale,()=>this.trackedHeadPosition());this.appliedXRScale=scale;this.camera.near=.05/scale;this.lastSafeHead=undefined;this.viewXROffset.copy(this.trackedHeadPosition().sub(this.rig.position)).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;if(this.renderer.xr.isPresenting){this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;this.refreshHud(true);}}
  followSceneLink(link:SceneLink){const scene=this.project?.scenes.find(scene=>scene.id===link.sceneId);if(!scene||link.viewpointId&&!scene.viewpoints.some(view=>view.id===link.viewpointId))return;this.currentPage=null;this.menuOpen=false;void this.selectScene(scene.id,link.viewpointId);}
  openViewDetails(){const view=this.active?.viewpoints.find(view=>view.id===this.currentViewpoint),details=view?.extendedDescription;if(!view)return;this.openContent(details?.enabled?{id:'view-details-'+view.id,title:view.name,html:'',blocks:[{type:'text',text:richTextPlainText(details.richText),richText:details.richText,url:''}],sceneLinks:details.links}:{id:'view-description',title:view.name,html:'',blocks:[{type:'text',text:view.description||'',url:''}]});}
  get objectInspection(){return this.inspection.controls;}
@@ -714,8 +714,13 @@ export class TourRuntime {
   }
   const refresh=(this.renderer.xr.getSession() as (XRSession&{frameRate?:number})|null)?.frameRate,targetFps=xr?(refresh||72):(this.performanceSettings.adaptiveTargetFps??60);
   const observable=this.canObserveScene(suspended)&&!!this.active&&!this.editing&&!this.blocked&&!this.flight&&!this.preparingMode&&this.collisionState!=='loading'&&(xr||!this.menuOpen&&!this.currentPage);
-  const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&opacity>0;
   const stats=this.backend.stats,coverage=stats.guardedCoverageSplats??stats.coarseCoverageSplats??0;
+  // A teleport or a visit puts the visitor somewhere else at once. Until the
+  // stream has caught up, the detail for the old place and for the new one
+  // are both drawn, which can double the work for a couple of seconds. Those
+  // frames say nothing about the budget, so the tuner does not grade them.
+  const now=performance.now(),settling=xr&&now<this.adaptiveSettleUntil&&(now<this.adaptiveSettleUntil-2500||stats.loading>0||stats.shown>stats.selected*1.1);
+  const eligible=observable&&(xr||opacity===0),paused=xr&&observable&&(opacity>0||settling);
   const minimumScale=xr?Math.min(1,coverage/this.adaptiveBaseBudget):0;
   // Coverage alone shows every region at its coarsest level; what lies above
   // it brings the regions in view to full detail. A headset frame is mostly
@@ -731,7 +736,7 @@ export class TourRuntime {
   const context=this.generation+':'+(xr?'xr':'desktop:'+targetFps+':'+this.currentViewpoint);
   this.adaptiveDetail.sample({time,frameMs,targetFps,eligible,paused,minimumScale,focusScale,immersive:xr,context,shownSplats:xr?undefined:stats.shown-(this.mesh?.stats.stationaryDetailSplats??0),budgetSplats:xr?undefined:this.adaptiveDetail.scale*this.adaptiveBaseBudget,holdRecovery:xr&&this.adaptiveRefresh.reduced});
   if(xr){
-   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=(this.adaptiveDetail.xrFocusReleased?minimumScale:focusScale)+1e-6;
+   const atFloor=minimumScale>0&&this.adaptiveDetail.scale<=this.adaptiveDetail.xrRetainedScale(minimumScale,focusScale)+1e-6;
    this.adaptiveRefresh.sample({time,frameMs,context,eligible:eligible&&!paused&&this.backend.stats.loading===0,atFloor});
   }
   this.syncAdaptiveSettings();
@@ -837,7 +842,7 @@ export class TourRuntime {
    if(this.xrLocalYaw===undefined)this.pendingXRHeading=e.y;
    this.xrArrivalOffset=this.xrLocalYaw??0;
    e.y-=this.xrArrivalOffset;
-   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;}animate=animate&&(!xr||this.xrFly);if(xr&&!animate)this.fadeUntil=performance.now()+220;const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight=animate?{start:performance.now(),duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x}:undefined;if(!animate){this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}this.syncWalker();}this.currentViewpoint=id;if(this.active)this.lastViewpoints.set(this.active.id,id);this.onViewpoint(id);this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=(p.description||p.extendedDescription?.enabled)?panel(p.extendedDescription?.enabled?'About this view · '+p.name:p.description!.length>180?p.description!.slice(0,160)+'… · Read more':p.description!,1.8,.4):undefined;if(this.descriptionLabel){this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();this.overlay.add(this.descriptionLabel);}if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);}
+   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;}animate=animate&&(!xr||this.xrFly);if(xr&&!animate)this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight=animate?{start:performance.now(),duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x}:undefined;if(!animate){this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}this.syncWalker();}this.currentViewpoint=id;if(this.active)this.lastViewpoints.set(this.active.id,id);this.onViewpoint(id);this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=(p.description||p.extendedDescription?.enabled)?panel(p.extendedDescription?.enabled?'About this view · '+p.name:p.description!.length>180?p.description!.slice(0,160)+'… · Read more':p.description!,1.8,.4):undefined;if(this.descriptionLabel){this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();this.overlay.add(this.descriptionLabel);}if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);}
 
  /** Go to a viewpoint while walking or flying with collision: to the nearest place there that the mode allows. */
  private jumpInMovement(id:string){
@@ -849,7 +854,7 @@ export class TourRuntime {
   this.jump(id,false,true);
   if(feet)this.placeFeet(feet);
   else if(destination){const current=this.trackedHeadPosition();this.rig.position.add(new THREE.Vector3(destination.x-current.x,destination.y-current.y,destination.z-current.z));this.syncWalker();}
-  this.fadeUntil=performance.now()+220;
+  this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;
  }
  private orbitFrame(){return this.content.getWorldQuaternion(new THREE.Quaternion()).invert();}
  private steerView(pose:{position:number[];rotation:number[]}){if(!this.flight){this.applyViewPose(pose);return;}const point=this.content.localToWorld(new THREE.Vector3(...pose.position)),q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ'))),e=new THREE.Euler().setFromQuaternion(q,'YXZ');if(this.renderer.xr.isPresenting){e.y-=this.xrArrivalOffset;const offset=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);point.x-=offset.x;point.z-=offset.z;point.y-=this.xrEyeHeight;}this.flight.to.copy(point);this.flight.toYaw.setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight.targetPitch=e.x;}
@@ -981,7 +986,7 @@ export class TourRuntime {
      this.routes.cancel();
      if(feet)this.placeFeet(feet);
      else{this.stopFlight();this.navigator=undefined;this.lastSafeHead=undefined;this.rig.position.add(head!.clone().sub(this.trackedHeadPosition()));this.syncWalker();}
-     this.currentViewpoint='';this.onViewpoint('');this.fadeUntil=performance.now()+220;
+     this.currentViewpoint='';this.onViewpoint('');this.fadeUntil=performance.now()+220;this.adaptiveSettleUntil=performance.now()+3000;
     }
    }
   }

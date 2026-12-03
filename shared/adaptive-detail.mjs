@@ -5,7 +5,11 @@
 export class AdaptiveDetailController {
  constructor(){this.scale=1;this.context='';this.resetHistory();}
  reset(initialScale=1){if(!Number.isFinite(initialScale)||initialScale<=0||initialScale>1)throw Error('Initial automatic detail scale must be greater than zero and at most one.');this.context='';this.resetHistory();this.scale=initialScale;return this.scale;}
- resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.desktopGain=undefined;this.xrFocusReleased=false;this.interrupt();}
+ resetHistory(){this.lastChange=-Infinity;this.rejectedDesktopTrial=undefined;this.desktopGain=undefined;this.xrFocusShare=1;this.xrFocusRetries=0;this.xrFocusRaisedAt=-Infinity;this.interrupt();}
+ /** Whether any of the headset's focus detail is being withheld. */
+ get xrFocusReleased(){return this.xrFocusShare<1;}
+ /** The scale a headset holds: the coverage floor plus the share of the focus detail still allowed. */
+ xrRetainedScale(floor,focusFloor){return floor+Math.max(0,focusFloor-floor)*this.xrFocusShare;}
  /** The scale last confirmed by measurement: a trial in progress has not earned its cut yet. */
  get settledScale(){return this.desktopTrial?.scale??this.scale;}
  /** Break frame continuity while preserving accepted detail and prior trial results. */
@@ -86,18 +90,33 @@ export class AdaptiveDetailController {
   // uninterrupted seconds; sustained hold cadence still drains that credit.
   else{this.slowMs=0;this.fastMs=Math.max(0,this.fastMs-observed);}
   let next=this.scale;
-  // Persistent long intervals can relinquish the optional focus detail. A
-  // single slow upload must not drain the reserve. Once the long intervals
-  // pass, allow a gradual retry even on a headset below display cadence.
+  // Persistent long intervals give up focus detail a step at a time: half of
+  // what is held, then the rest. Dropping all of it at once and taking all
+  // of it back once frames were short again made a scene whose coverage
+  // floor is far below its focus budget swing between a bare overview and
+  // full detail every few seconds. A single slow upload must not drain the
+  // reserve. Once the long intervals pass, half the range returns per
+  // decision, even on a headset below display cadence.
   const limit=Math.max(70,5*budget),longFrames=this.average>limit;
   if(focusFloor>floor){
    this.focusPressureMs=longFrames&&frameMs>limit?this.focusPressureMs+observed:0;
-   this.focusRecoveryMs=this.xrFocusReleased&&this.average<limit*.75&&frameMs<limit
+   this.focusRecoveryMs=this.xrFocusShare<1&&this.average<limit*.75&&frameMs<limit
     ?this.focusRecoveryMs+observed:0;
-   if(this.focusPressureMs>=1000)this.xrFocusReleased=true;
-   if(this.focusRecoveryMs>=3500)this.xrFocusReleased=false;
+   if(this.focusPressureMs>=1000){
+    // Detail that had just been given back and could not be kept waits
+    // twice as long before the next try, up to about a minute.
+    if(time-this.xrFocusRaisedAt<20000)this.xrFocusRetries=Math.min(4,this.xrFocusRetries+1);
+    this.xrFocusShare=this.xrFocusShare>.3?this.xrFocusShare/2:0;
+    this.focusPressureMs=0;this.focusRecoveryMs=0;
+   }else if(this.focusRecoveryMs>=3500*2**this.xrFocusRetries){
+    this.xrFocusShare=Math.min(1,this.xrFocusShare+.5);
+    this.xrFocusRaisedAt=time;this.focusRecoveryMs=0;
+   }else if(this.xrFocusRetries>0&&this.xrFocusShare===1&&time-this.xrFocusRaisedAt>=60000){
+    // Full detail that has held for a minute earns back a shorter wait.
+    this.xrFocusRetries--;this.xrFocusRaisedAt=time;
+   }
   }
-  const retained=this.xrFocusReleased?floor:focusFloor;
+  const retained=this.xrRetainedScale(floor,focusFloor);
   if(!holdRecovery&&!longFrames&&this.scale<retained&&time-this.lastChange>=1500){
    // A scene with costly whole-scene coverage may enter at its coarse floor.
    // Admit focus detail over two decisions once tracked timing is available.

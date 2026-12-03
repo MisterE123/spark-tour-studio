@@ -330,3 +330,37 @@ test('retained immersive recovery credit cannot increase quality during sustaine
  drive(30000,85);assert.equal(c.scale,.25);assert.equal(c.fastMs,0,'sustained 85 FPS against 90 Hz drains retained recovery evidence');
  drive(10000,80);assert.equal(c.scale,.175,'sustained overload still reduces detail to mandatory coverage');assert.equal(c.fastMs,0);
 });
+
+test('a headset whose focus detail costs too much backs off by steps and does not swing to the coverage floor and back',()=>{
+ // Coverage far below the focus budget, as in a scene with small overview
+ // tiers: 90,280 of 4,000,000 against a 750,000 focus.
+ const floor=90280/4000000,focus=750000/4000000;
+ // A device model: frame time grows with the detail held above coverage.
+ function run(msAtFloor,msAtFocus,seconds){
+  const c=new AdaptiveDetailController();c.reset(focus);
+  let time=0,lowest=1,raises=0,previous=c.scale;const scales=[];
+  while(time<seconds*1000){
+   const ms=msAtFloor+(msAtFocus-msAtFloor)*(c.scale-floor)/(focus-floor);time+=ms;
+   c.sample({time,frameMs:ms,targetFps:90,eligible:true,immersive:true,minimumScale:floor,focusScale:focus,context:'north'});
+   if(c.scale>previous+1e-9)raises++;
+   previous=c.scale;lowest=Math.min(lowest,c.scale);scales.push(c.scale);
+  }
+  return {c,lowest,raises,final:c.scale,scales};
+ }
+ const half=floor+(focus-floor)/2;
+ // Full focus is too slow (100 ms) and half of it is neither long nor
+ // comfortable (60 ms): the tuner settles at half and stays there.
+ const steady=run(20,100,90);
+ assert.ok(Math.abs(steady.final-half)<1e-9,'half the focus detail is kept');
+ assert.ok(steady.lowest>floor+1e-9,'the bare coverage floor is never shown');
+ assert.equal(steady.raises,0,'detail that cannot be afforded is not taken back');
+ // Full focus is too slow (80 ms) but half is comfortable (45 ms): the tuner
+ // tries full detail again, and waits twice as long after each failed try.
+ const retrying=run(10,80,180);
+ assert.ok(retrying.lowest>=half-1e-9,'a failed retry falls back one step, not to the floor');
+ assert.ok(retrying.raises>=2&&retrying.raises<=12,`retries are spaced out (${retrying.raises} raises in three minutes)`);
+ assert.equal(retrying.c.xrFocusRetries,4,'the wait between retries has reached its cap');
+ // A device that affords the focus detail keeps all of it.
+ const fine=run(15,40,60);
+ assert.equal(fine.final,focus);assert.equal(fine.c.xrFocusShare,1);
+});

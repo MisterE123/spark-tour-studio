@@ -1,5 +1,13 @@
 # Verification results
 
+## Collision panel redesign: T10 verification (2026-12-03)
+
+Retired pending rewrite: these legacy smoke checks fail before testing the panel, on Linux as well as Windows. Neither the Radix Windows action nor another GitHub workflow or npm alias invokes them.
+
+- `authoring-movement-check.mjs`: synthetic RAD is not renderable in Radix; the check also waits on the retired `runtime.world` and reads the retired `runtime.body`. Port to SOGS and validate movement against voxel physics.
+- `editor-warmup-check.mjs`: the held-runtime UI check releases its gate but the synthetic RAD scene still cannot render. Use a SOGS scene to exercise the same startup sequence.
+- `xr-polish-check.mjs`: the synthetic RAD scene cannot render, and the later GLB-collider and alignment UI checks refer to the removed mesh collision path. Rebuild those cases against voxel collision rather than skipping the assertions.
+
 ## v1.22.2 collision coverage overview and traced WebXR head fade (2026-10-27)
 
 - Paged collision visualization previously displayed only the exact local physics window. The editor now overlays the complete saved generation area with three screen-size detail levels and hysteresis. Box/ball transforms, removal volumes and upward extrusion follow saved generation metadata; legacy files fall back to manifest bounds. Distant lines describe generated coverage, not reconstructed distant obstacle surfaces. Exact obstacle meshes remain local. Existing collision files need no regeneration.

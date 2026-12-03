@@ -1,0 +1,3 @@
+On a5bfcb9 (T1+T2+T3 merged), the new xr-home-check.mjs section run before any T3b code: 
+AssertionError: the shell is shown while the scene loads  (false !== true)   [waitingPlaceAndLoadingCard, scripts/xr-home-check.mjs]
+(T3's own card-distance assertions in the same section already pass; the shell and Cancel are what is new.)

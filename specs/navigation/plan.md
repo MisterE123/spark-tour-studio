@@ -23,9 +23,15 @@ copy `specs/navigation/` to the task branch, or merge that branch, so the
 mockup is at hand. Each task is a branch from `main`, or from the branch of
 the task it needs while that has not merged.
 
-The owner's decisions (README section 12) may change T3 (decision 1), T2
-(decision 2), T4 (decision 3) and T5 (decision 4). Each is a few lines; build
-the recommended choice unless he has said otherwise.
+The owner has reviewed the design (README section 15). Decisions 1 to 5 of
+the first review are settled as recommended, so no task waits on them: T3
+keeps the mode when a view is chosen, T2 follows the glass shade and
+branding with white for the current scene, T4 puts Home in More, T5 drops
+the ✕ on the pointer group, and the title screen's `<select>` stays. His
+change to the phone's bottom row (README 5.3) is part of T4. It opens one
+decision (README section 12: does each new scene bring the row up?); T4
+builds the recommended answer (yes) and does not wait for it: the other
+answer is one condition.
 
 ## Working in this repository
 
@@ -61,7 +67,7 @@ the recommended choice unless he has said otherwise.
 | T1 | `scenePreview`: one picture per scene | | Yes (no visible change) |
 | T2 | Scene cards: the scenes panel and sheet | T1 | **Yes: the smallest shippable step that the owner will see (#14)** |
 | T3 | The bottom row: modes and views, desktop and phone | | Yes |
-| T4 | Phone top row and More; guide keeps the rows | T2, T3 | Yes (finishes #19) |
+| T4 | Phone top row and More; guide keeps the rows; the bottom row goes down and its handle brings it back | T2, T3 | Yes (finishes #19) |
 | T5 | Desktop pointer group and help card | | Yes |
 | T6 | Status line sentences | | Yes |
 | T7 | Guide and hint wording | T5 for the hints | Yes |
@@ -78,10 +84,11 @@ T6 ────────────────────┘────�
 
 | File | Tasks | Their parts (identifiers) |
 | --- | --- | --- |
-| `src/viewer.tsx` | T2, T3, T4, T5, T6 | T2: `nav.viewer-scene-picker` and the `onScene` prop. T3: `modes`, `views`, `div.viewer-bottom`, the `{started&&modes}` in Settings, the `onView` prop. T4: the `compact?…MobileTourControls…` condition and its props. T5: `nav.viewer-tools` (the Tour help line) and `NavigationCoach`. T6: the status block (`div.status`, `role="status"`) |
+| `src/viewer.tsx` | T2, T3, T4, T5, T6 | T2: `nav.viewer-scene-picker` and the `onScene` prop. T3: `modes`, `views`, `div.viewer-bottom`, the `{started&&modes}` in Settings, the `onView` prop. T4: the `compact?…MobileTourControls…` condition and its props, and the phone's `rowDown` state. T5: `nav.viewer-tools` (the Tour help line) and `NavigationCoach`. T6: the status block (`div.status`, `role="status"`) |
 | `src/mobile-tour-controls.tsx`, `.css` | T2, T3, T4 | T2: `compact-scene-name` and the `<select>` in the sheet. T3: `compact-viewer-bottom`, `compact-view-switcher`, `mobile-mode-choice`, `mobile-view-list`. T4: the rest (`compact-menu-button`, the sheet) |
 | `src/style.css` | T3, T5, T6 | T3: `.viewer-bottom`, `.viewer-navigation-dock`, `.viewpoints`, `.tour-viewpoint`. T5: `.navigation-coach…`, `.movement-help-reopen`, `.mouse-captured-hint`. T6: `.status` |
-| `src/ui.tsx` | T4, T7 | T4: `TouchPad` (the held state). T7: `ControlHints` |
+| `src/ui.tsx` | T4, T7 | T4: `TouchPad` (a touch on it puts the row down). T7: `ControlHints` |
+| `src/navigation-dock.tsx`, `.css` (new in T3) | T3, T4 | T3: the row. T4: the phone handle and the row's down state |
 | `src/runtime.ts` | T6 | `report`, the strings in `setMode` |
 | `shared/viewpoints.mjs` | T1 | new export only |
 | `shared/onboarding.mjs` | T7 | `guideSteps` strings |
@@ -181,7 +188,8 @@ screen and Retry).
 ### T3. The bottom row: modes and views, desktop and phone
 
 **Objective.** One bottom row with the modes and the views of this scene,
-always on screen, on desktop and phone (README 4.3, 4.4, 5.1, 5.2).
+on screen on desktop and phone (README 4.3, 4.4, 5.1, 5.2); on a phone T4
+then lets it go down behind a handle (README 5.3).
 
 **In scope.**
 - New `src/navigation-dock.tsx` and `.css`: the modes (buttons, or a label
@@ -190,12 +198,15 @@ always on screen, on desktop and phone (README 4.3, 4.4, 5.1, 5.2).
   away-from-a-view form "Views · total", wrap-around), the reel of view
   cards (open from the current-view button, current card centred, stays open
   after a choice, Esc closes). Desktop and phone forms (README 5.1: icon over
-  name, 46 px; landscape 40 px; under 360 px no arrows). Width rules of
-  README 4.1 (under 960, under 780) as media queries.
+  name, 46 px; landscape 40 px; under 380 px, and in landscape under 640 px,
+  no arrows: they leave room for T4's handle; under 360 px mode buttons
+  48 px). Width rules of README 4.1 (under 960, under 780) as media queries.
+  Give the row's `nav` an `id` (T4's handle names it in `aria-controls`) and
+  wrap it in a line that T4 can add the handle to.
 - `src/viewer.tsx`: `div.viewer-bottom` mounts the dock (caption above it as
   today); the phone mounts the same dock instead of `compact-viewer-bottom`;
   remove `{started&&modes}` from Settings → Movement. Choosing a view calls
-  `rt.jump(id)` without first switching to Viewpoints (decision 1; today's
+  `rt.jump(id)` without first switching to Viewpoints (settled by the owner; today's
   phone `onView` does `rt.setMode('jumps')`).
 - Phone caption: the view's name in bold, then its description.
 - `src/mobile-tour-controls.tsx`: remove `compact-viewer-bottom`,
@@ -221,6 +232,7 @@ always on screen, on desktop and phone (README 4.3, 4.4, 5.1, 5.2).
 - Phone 390 × 844 in Walk: the row shows the three modes with Walk chosen,
   the pad and Jump/Crouch above the row, no two of them overlapping (add
   a bounding-box check to `mobile-viewer-check.mjs`; it has none today).
+  Until T4 lands, the phone's row stays up.
 - A scene that offers only Free fly: the row shows "Free fly" as a label, no
   views. Viewpoints only: label, rule, views.
 - With collision still downloading (`slow-host-check.mjs`): the Free fly
@@ -234,11 +246,12 @@ always on screen, on desktop and phone (README 4.3, 4.4, 5.1, 5.2).
 
 ---
 
-### T4. Phone top row and More; the guide keeps the rows
+### T4. Phone top row and More; the guide keeps the rows; the bottom row goes down
 
 **Objective.** The phone's top row is the scene pill and More; More holds
-Home, Help, Settings and Enter VR; the rows stay during the guide; the rows
-fade while a pad is held (README 5.1, section 6).
+Home, Help, Settings and Enter VR; the rows stay during the guide; the
+bottom row goes down when the visitor touches the scene and comes back from
+its handle (README 5.1, 5.3, section 6; the owner's change, README 15).
 
 **In scope.**
 - `src/mobile-tour-controls.tsx` and `.css`: `compact-menu-button` becomes
@@ -249,9 +262,29 @@ fade while a pad is held (README 5.1, section 6).
 - `src/viewer.tsx`: render the phone rows while the guide is open (today
   `!guide` hides them); the guide sits above the bottom row (README 6); the
   caption hides while it is open.
-- `src/ui.tsx`, `TouchPad`: while the pad or an action is held, add a class
-  on `main.viewer` (or a callback) so the rows go to 35 % and return 0.6 s
-  after release.
+- The bottom row goes down (README 5.3), phone layout only, in
+  `src/navigation-dock.tsx` and `.css`:
+  - the handle: a `<button>` after the row's `nav`, 36 × 56 (36 × 50 in
+    landscape), "Movement and views", `aria-expanded`, `aria-controls` the
+    row's `id`, `aria-describedby` a hidden "Now: {mode}" or "Getting
+    {mode} ready"; up: `expand_more`; down: `expand_less` over the mode's
+    icon, and while a mode waits that mode's icon with the pulse, the 2 px
+    bar and `aria-busy`. It does not move: the row keeps its space when down;
+  - down: the row gets `inert` and slides out by its height plus its bottom
+    gap (0.22 s, `cubic-bezier(.4,0,1,1)`), then `visibility:hidden`; up:
+    0.22 s, `cubic-bezier(.2,.8,.2,1)`; none of it under
+    `prefers-reduced-motion`. The caption is hidden and the reel closed
+    while down;
+  - one state, `rowDown`, in `viewer.tsx` (or the dock): set true by a
+    `pointerdown` whose `pointerType` is `touch` or `pen` on the canvas, a
+    bubble, the pad or a pad button (`TouchPad` calls back), unless the
+    guide is open or `document.activeElement` is in the row and matches
+    `:focus-visible`; toggled by the handle; set false on each scene
+    arrival (`onScene` / the end of loading) and when the guide opens. No
+    timer. Mouse and keys never set it.
+  - Remove nothing else: the top row, the pads' places, desktop are
+    unchanged. There is no fading of the rows while a pad is held (the
+    earlier plan's 35 % rule is dropped, not built).
 - Scripts: `scripts/mobile-viewer-check.mjs`, `scripts/walk-controls-check.mjs`,
   `scripts/viewer-onboarding-check.mjs` use "Tour controls" and "Close tour
   controls"; change them to More / the scenes sheet / the dock.
@@ -264,14 +297,44 @@ fade while a pad is held (README 5.1, section 6).
   headset browser) and nothing else.
 - Guide open on a phone: both rows visible, the guide between them, the step
   "Find your next stop" outlines the scene pill.
-- Holding the pad: the rows at 35 %; 0.6 s after release, at 100 %.
+- The bottom row, in `scripts/mobile-viewer-check.mjs`, in a context with
+  `hasTouch: true` and `isMobile: true`, at 390 × 844 and at 844 × 390:
+  - after the scene loads, the handle (`getByRole('button',{name:'Movement
+    and views'})`) has `aria-expanded="true"` and the Walk button is
+    visible;
+  - `page.touchscreen.tap` on an empty part of the canvas: within 400 ms
+    the handle says `false`, the row's `nav` is `inert` and its computed
+    `visibility` is `hidden`, no `.view-caption` is visible, and the handle's
+    box is inside the viewport, at least 36 × 44 (36 × 40 landscape), its
+    bottom at least `env(safe-area-inset-bottom)` (10 px with none) above
+    the bottom edge;
+  - tap the handle: `true` again, Walk clickable, and the handle's box is
+    where it was (±0.5 px);
+  - a touch drag on the pad (`page.touchscreen` or CDP
+    `Input.dispatchTouchEvent`): the row goes down, the pad's and the
+    actions' boxes are the same before and after, and the top row's opacity
+    stays 1 throughout (no fading);
+  - keyboard: focus the handle, Enter → up, Shift+Tab lands in the row;
+    then a `pointerdown` on the canvas leaves the row up;
+  - choose another scene with the row down: on arrival the row is up;
+  - with collision delayed (a `page.route` that holds the collider) and
+    the row down after choosing Free fly: the handle has `aria-busy`, the
+    status says "Getting Free fly ready", and when it is ready the handle
+    shows Free fly and the row is still down;
+  - with `reducedMotion: 'reduce'`, the row's computed `transition-duration`
+    is `0s`;
+  - at 690 × 700 with a mouse (no `hasTouch`): a mouse drag on the canvas
+    leaves the row up; at 1280 × 800 there is no handle;
+  - at 375 × 667 there are no ‹ › arrows and nothing overlaps.
 - Safe areas: with the mockup's insets (top 47, bottom 34; landscape left 47,
   bottom 21) nothing of the rows, pads or sheets is inside an inset. The
   check has no notch today: add one (set the insets as CSS variables in a
   test page, or check on a real phone in T8).
 
 **Checks.** The four standard checks; `node scripts/walk-controls-check.mjs`;
-`node scripts/viewer-onboarding-check.mjs`.
+`node scripts/viewer-onboarding-check.mjs`; `node scripts/slow-host-check.mjs`
+(the waiting state with the row down). Scripts that click a mode on a phone
+after touching the scene must tap the handle first.
 
 ---
 
@@ -287,7 +350,7 @@ Builds on b35f26d.
   (Walk, Free fly; icon only under 960 px) and ? "Help" (`aria-expanded`);
   the help card (title "How to move · {mode}", `ControlHints`, "Show me
   around" → `openGuide`, ✕ "Close help", Esc). No ✕ on the group, no
-  `movement-help-reopen` (decision 4).
+  `movement-help-reopen` (settled: the owner dropped the ✕).
 - The note while captured: "Mouse look Esc to free the cursor", no Release
   button; on the row's line from 1200 px, 70 px up under 1200 px.
 - `src/viewer.tsx`: remove `IconButton icon="help" label="Tour help"` from
@@ -384,7 +447,9 @@ table (the mockup's help card shows them).
 **Objective.** The written help and tests match, and the design is seen on
 real hardware.
 
-**In scope.** `README.md` (the phone paragraph that names "Tour controls"),
+**In scope.** On the real phones below, also the bottom row going down and
+the handle (README 5.3 and its "Not verified" items, with VoiceOver and
+TalkBack). `README.md` (the phone paragraph that names "Tour controls"),
 `MANUAL_TESTS.md` (the phone section), `RELEASE_NOTES.md` (one entry for
 #14 and #19); run `specs/navigation/current/capture.mjs` against the new
 build with `NAV_CAPTURE_OUT=specs/navigation/after` and fix its selectors;
@@ -396,7 +461,8 @@ section 13 ("Not verified" becomes "Verified" where it was).
 **Out of scope.** New features.
 
 **Acceptance.** `after/` holds captures of the states in README section 6;
-`MANUAL_TESTS.md` has steps for the scenes panel and sheet, the bottom row,
+`MANUAL_TESTS.md` has steps for the scenes panel and sheet, the bottom row
+(and, on a phone, its going down and the handle),
 More, the pointer group; the real-device notes are committed.
 
 **Checks.** The four standard checks; every script named above.

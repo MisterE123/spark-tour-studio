@@ -1,7 +1,8 @@
 # Visitor navigation: scenes, movement modes and views
 
-Status: design, December 2026, for the owner's review. Nothing here is
-implemented. Issues #14 (the scene selector) and #19 (the phone layout), with
+Status: design, December 2026, reviewed by the owner (section 15: his
+change to the phone's bottom row and his answers to the decisions, which win
+over any earlier text here). Nothing here is implemented. Issues #14 (the scene selector) and #19 (the phone layout), with
 #15, #16 and #17 (desktop pointer controls and help), which an engineer fixed
 on `main` in b35f26d while this design was made; the design keeps those fixes
 and goes one step further (section 4.5). The implementation plan is `plan.md`.
@@ -21,8 +22,9 @@ Everything sits beside this file and opens offline:
   `node specs/navigation/src/shots.mjs` renders `shots/` and checks the
   mockup (nothing leaves its frame, no label is cut off, the persistent
   pieces do not overlap, phone touch targets are at least 40 px and the
-  bottom row's 44 px, safe areas are kept) in 27 states × 5 frames and at 34
-  more window sizes × 13 states, then clicks through.
+  bottom row's 44 px, safe areas are kept, the phone row and its handle
+  agree) in 30 states × 5 frames and at 34 more window sizes × 15 states,
+  then clicks through, including the phone row going down and coming back.
 - `shots/`: renderings of the mockup, named `{state}-{frame}.jpg`.
 - `current/`: the viewer as it was at 4ce1b2b (before b35f26d), from the
   built viewer with an invented tour, and `current/measurements.json`.
@@ -45,10 +47,12 @@ The redesign, in one sentence per part:
    a panel (desktop) or sheet (phone) of 16:9 cards: picture, number, name,
    "You are here" on the current one. Above 12 scenes a "Find a scene" box
    appears. It replaces the `<select>`.
-2. **Movement modes are always on screen, on phones too.** One bottom row
-   holds the modes (icon and name) and, next to them, the views of this
-   scene. It replaces the phone's mode buttons inside the sheet and the
-   copy of the modes inside Settings.
+2. **Movement modes are one bottom row, on phones too.** One row holds the
+   modes (icon and name) and, next to them, the views of this scene. It
+   replaces the phone's mode buttons inside the sheet and the copy of the
+   modes inside Settings. On desktop it stays on screen; on a phone it goes
+   down when the visitor touches the scene and comes back from a handle that
+   shows the current mode (5.3, the owner's change).
 3. **Views are a stepper with a picture reel.** ‹ current view › in the row;
    the current view opens a reel of view cards above it. It replaces the
    desktop's sideways-scrolling row of every view and the phone's list of
@@ -181,7 +185,8 @@ Each point can be seen in the captures or read in the code named.
 ## 3. Principles
 
 - **What a visitor needs often is on screen; the rest is one tap away.**
-  Modes and views: always. Scenes: one tap. Home, Help, Settings, VR: one
+  Modes and views: always on desktop; on a phone one tap on the handle,
+  which always shows the current mode (5.3). Scenes: one tap. Home, Help, Settings, VR: one
   tap (desktop: always, at the top right).
 - **Each button does one thing**, and one thing has one button.
 - **Pictures where there are pictures.** Every scene and view picture that
@@ -304,7 +309,7 @@ offers Viewpoints and has listed views (today's rule, `listedViewpoints`).
   ("9"); › goes to the first view, ‹ to the last.
 - **Choosing a view keeps the mode.** In Walk or Free fly the visitor is
   carried there and goes on walking or flying (today's desktop behaviour);
-  the phone changes to match. See decision 1.
+  the phone changes to match. Settled by the owner (section 15).
 - **The reel**: the current-view button opens a strip of view cards above
   the row (128 px wide, 16:9, picture and name, the current one outlined), at
   most 900 px wide, scrolling sideways with snap, the current card in the
@@ -345,7 +350,8 @@ the reopen ?. This design keeps those places and simplifies what is there:
 ## 5. Phone layout
 
 Used where `compactQuery` matches; unchanged. Touch targets are at least 44 px
-in the bottom row (40 px in landscape) and at least 40 px elsewhere.
+in the bottom row and its handle (40 px in landscape) and at least 40 px
+elsewhere. The bottom row does not stay on screen: section 5.3.
 
 | Portrait | Scenes | Walking | Small phone, 320 px |
 | --- | --- | --- | --- |
@@ -359,8 +365,9 @@ in the bottom row (40 px in landscape) and at least 40 px elsewhere.
 | More | Top right, 44 px round, ••• (`more_horiz`) | Opens **More** |
 | Status line | Centred, 8 px below the top row | As desktop; its button is 40 px tall |
 | Caption | Above the bottom row | The view's name in bold, then its description, at most 64 px tall (the row has no room for the name) |
-| Bottom row | Bottom centre, 56 px tall | Modes as icon over name, 46 px tall, at least 52 px wide; a rule; ‹, "2 / 9 Views", › (36 × 46 arrows). One mode: its icon and name, not a button |
-| Touch pad and actions | Walk and Free fly, when touch controls are on: pad 82 px at the bottom left, Jump and Crouch (Walk) or Up and Down (Free fly) at the bottom right, both 14 px above the row | Unchanged in behaviour |
+| Bottom row | Bottom centre, 56 px tall, with its handle 4 px to its right (the two are centred together) | Modes as icon over name, 46 px tall, at least 52 px wide; a rule; ‹, "2 / 9 Views", › (36 × 46 arrows). One mode: its icon and name, not a button. Up on arriving in a scene; goes down on a touch on the scene (5.3) |
+| Handle | The row's right end, 36 × 56, glass like the row; it does not move when the row goes down | Up: a down chevron. Down: an up chevron over the current mode's icon. "Movement and views", `aria-expanded` (5.3) |
+| Touch pad and actions | Walk and Free fly, when touch controls are on: pad 82 px at the bottom left, Jump and Crouch (Walk) or Up and Down (Free fly) at the bottom right, both 14 px above the row's line | Unchanged in behaviour. They stay in place whether the row is up or down |
 
 **Scenes sheet**: rises from the bottom edge over a light shade, up to the
 top row; header as desktop with a 44 px ✕; "Find a scene" (from 13 scenes)
@@ -382,13 +389,15 @@ in the lower half.
 the bottom row and pads `max(10px, inset-bottom)` from the bottom, both
 `max(12px, inset-left/right)` from the sides; sheets `max(8px, …)`.
 
-**Small phones** (under 360 px): ‹ and › leave the bottom row (the views
-button remains) and mode buttons narrow to 48 px.
+**Narrow phones**: the row and its handle need 362 px, so under 380 px wide
+‹ and › leave the bottom row (the views button remains and opens the reel;
+this was under 360 px before the handle); under 360 px the mode buttons
+also narrow to 48 px.
 
-**While moving**: as long as the pad or an action button is held, the top
-and bottom rows fade to 35 %; 0.6 s after release they come back. They still
-respond. The pads are hidden while the reel, a sheet, Settings or the guide
-is open.
+**While moving**: nothing fades any more (the owner's change replaced it).
+The touch that starts moving or looking puts the bottom row down (5.3); the
+top row stays as it is. The pads are hidden while the reel, a sheet,
+Settings or the guide is open.
 
 ### 5.2 Landscape
 
@@ -399,7 +408,9 @@ is open.
 - Top row and bottom row as in portrait; the bottom row is 50 px, its
   buttons 40 px.
 - The pad and the actions sit at the bottom corners beside the row
-  (16 px up), not above it.
+  (16 px up), not above it. The handle is at the row's right end, as in
+  portrait; under 640 px wide ‹ and › leave so the row and the handle clear
+  the pad and the actions.
 - **Scenes** is a panel along the left edge, `min(440px, 58%)` wide, full
   height, three columns, filter in the header (150 px); it slides in from the
   left.
@@ -407,23 +418,86 @@ is open.
 - The guide sits at the top right and scrolls if the window is short.
 - With the reel open the caption is hidden.
 
+### 5.3 The bottom row goes down, and comes back when tapped
+
+The owner's change (section 15): "for the navigation design on cell phones,
+lets have the bottom bar move down so its out of the way and come back when
+tapped". It applies to the phone layout, portrait and landscape, and wins
+over anything earlier in this document that says the phone's row is always
+on screen.
+
+| First arrival, row up | Row down, Walk | Row down, small phone | Row down, landscape |
+| --- | --- | --- | --- |
+| ![](shots/arrival-portrait.jpg) | ![](shots/row-down-portrait.jpg) | ![](shots/row-down-small.jpg) | ![](shots/moving-landscape.jpg) |
+
+| Waiting, row down | Waiting, landscape | First arrival, landscape | Row up in Walk |
+| --- | --- | --- | --- |
+| ![](shots/row-down-waiting-portrait.jpg) | ![](shots/row-down-waiting-landscape.jpg) | ![](shots/arrival-landscape.jpg) | ![](shots/walk-portrait.jpg) |
+
+The rule in one line: **up when a scene opens, down when the visitor touches
+the scene, up again from the handle.** Only the visitor's own actions move
+it.
+
+| Question | Rule | Why |
+| --- | --- | --- |
+| What stays visible | The **handle**: one button, 36 × 56 (36 × 50 in landscape), glass like the row, at the row's right end. Up, it shows a down chevron. Down, the row slides out below the screen but keeps its place, so the handle stays exactly where it was and shows an up chevron over the current mode's icon | One button in one place for both directions: the thumb that sent the row away finds it again, and nothing moves under it. The mode icon keeps "how am I moving" on screen (problem 4 of section 2). It sits on the row's line, which already keeps `max(10px, inset-bottom)` from the bottom edge, so it is clear of the home indicator (34 px on the mockup's iPhone, 21 px in landscape) and of the side insets |
+| What brings it back | A tap on the handle (Enter or Space on it). Arriving in a scene. Opening the guide. Nothing else: **not** a tap on empty scene | A tap on the scene already means something: in Walk it walks there, on a bubble it opens the story, a drag looks around. If that tap also raised the row, one tap would do two things; if the first tap only raised the row, it would swallow the visitor's walk or story. "Empty" scene cannot be told from ground the visitor means to walk to |
+| When it goes down | When a touch (pointer type touch or pen) starts on the scene, a bubble, the pad or a pad button. No timer. The handle also puts it down | It leaves at the moment the visitor starts moving or looking, which is what "out of the way" is for, and never while they are reading it; a timer would move something the visitor did not touch. Mouse and keys never lower it, so a narrow desktop window that gets the phone layout keeps its row unless the handle is pressed |
+| First arrival in a tour | Up, as on every arrival, until the first touch on the scene; the visitor then sees it slide down into the handle | The row is the first thing a new visitor sees, with every mode named, and the slide shows where it went. No extra hint, no setting. Each new scene brings it up again because its modes and views may differ (scene 2 of the mockup tour offers Free fly only); the owner may prefer otherwise (section 12) |
+| A mode getting ready | The row stays where it is. Down, the handle shows the waiting mode's icon pulsing (0.8 s, as the mode button) with the 2 px download bar inside its lower edge, `aria-busy`; the status line at the top still says "Getting Free fly ready · 42%". When the mode is ready the handle shows it; the row does not come up by itself | The sentence at the top already tells the visitor; nothing moves that the visitor did not move |
+| A refusal | "Walk isn’t available in this scene." follows a press on a mode, so the row is up and stays up until the next touch on the scene | |
+| A scene that failed, loading | Row and handle hidden, as the row was before; "Try again" is in the status line | |
+| Touch pads | Stay where they are, row up or down. Pressing the pad or a pad button puts the row down. **The rows no longer fade while a pad is held**: this replaces that rule | A control must not move under a thumb that is on it; the space freed below the pads is scene |
+| Caption and reel | Go down with the row; the reel closes. They come back with it (the reel closed) | They belong to the row; a caption floating alone would be the clutter the change removes |
+| Scenes, More, Settings, a bubble's page | They cover the bottom as before; the row's state is kept | |
+| Guide | Opening it brings the row up; the row stays up while it is open (the guide points at it) and afterwards until the next touch on the scene | |
+| Top row | Unchanged: scene name and More stay | The owner asked about the bottom bar |
+| Desktop | Unchanged: the row stays, there is no handle, mouse look still dims the controls (4.5) | The row is not under a thumb, the screen has room, and the owner asked about phones |
+
+**Accessibility.**
+
+- The handle is a `<button>` named "Movement and views", with
+  `aria-expanded` (true while the row is up) and `aria-controls` naming the
+  row (`nav` "Movement and views"), and described (`aria-describedby`) by
+  "Now: Walk" or "Getting Free fly ready". It follows the row in the
+  document, so Shift+Tab from it reaches the views and the modes. Activating
+  it keeps focus on it.
+- Down, the row is `inert` and, once the slide ends, `visibility: hidden`:
+  Tab and a screen reader's swipe never land on a hidden button, and the
+  handle is always in their order where the row was.
+- The row never goes down by itself while a control in it has keyboard
+  focus (`:focus-visible`), and no key lowers it. A tap that focuses a
+  button by touch is not keyboard focus, so the next touch on the scene
+  still lowers the row.
+- Keyboard and screen-reader users therefore always have the row or, one
+  activation away, the handle; the row is never removed from the page.
+
+**Motion.** Down: the row slides by its own height plus its bottom gap and
+fades, 0.22 s, `cubic-bezier(.4,0,1,1)` (it accelerates away). Up: the same
+distance back, 0.22 s, `cubic-bezier(.2,.8,.2,1)` (the sheets' curve; it
+settles). The handle's icons change at once. Reduced motion: no slide and
+no fade; the row is there or not, and the handle's waiting pulse stops (at
+70 %, as the mode button).
+
 ## 6. States
 
 | State | Desktop | Phone | Rendering |
 | --- | --- | --- | --- |
 | Loading a scene | Today's loading screen (`SceneLoading`, unchanged; #24 owns its progress); the top row stays, showing the destination, so the visitor can choose again | Same | `loading-*.jpg` |
-| A scene failed | Status line "Couldn’t open Boat shed." with "Try again", which loads it again (today's Retry). The bottom row is hidden; scene button and tools work | Same, 40 px button | `error-*.jpg` |
+| A scene failed | Status line "Couldn’t open Boat shed." with "Try again", which loads it again (today's Retry). The bottom row is hidden; scene button and tools work | Same, 40 px button; no handle either | `error-*.jpg` |
 | One scene | Scene box is not a button | Scene pill is not a button; More as usual | `one-scene-*.jpg` |
 | One mode | Mode shown, not a button; views as usual | Same | `one-mode-*.jpg`, `viewpoints-only-desktop.jpg` |
 | One mode and no views | The row shows only that mode's name; with views, the name, the rule and the views | Same | `one-mode-*.jpg` |
 | Walk not available | 4.3 | Same | `walk-unavailable-*.jpg` |
-| Getting a mode ready | 4.3 | Same, bar inside the mode button | `waiting-*.jpg` |
-| Guide open | At the top left under the scene button (unchanged), highlighting what it describes; bottom row visible | Above the bottom row; both rows stay and are highlighted in turn; caption hidden meanwhile | `guide-*.jpg` |
+| Getting a mode ready | 4.3 | Same, bar inside the mode button; with the row down, inside the handle (5.3) | `waiting-*.jpg`, `row-down-waiting-*.jpg` |
+| Guide open | At the top left under the scene button (unchanged), highlighting what it describes; bottom row visible | Above the bottom row; opening it brings the row up and it stays up; both rows are highlighted in turn; caption hidden meanwhile | `guide-*.jpg` |
 | Help open | 4.5 | Help is in More and starts the guide | `help-*.jpg` |
 | Settings open | Today's dialog without the mode buttons | Today's sheet without them | `settings-*.jpg` |
-| A bubble's page open | Unchanged; the rows stay behind its shade | Unchanged; both rows hidden while it is open, as today | `page-*.jpg` |
+| A bubble's page open | Unchanged; the rows stay behind its shade | Unchanged; both rows and the handle hidden while it is open, as today. The tap on the bubble put the row down, so it is down afterwards | `page-*.jpg` |
 | Mouse look | 4.5 | — | `moving-desktop.jpg` |
-| Pad held | — | 5.1 | `moving-portrait.jpg` |
+| First arrival | Unchanged | Row up until the first touch on the scene (5.3) | `arrival-*.jpg` (with a note for the reader) |
+| Row down | — | 5.3: handle at the row's end, caption and reel gone, pads in place | `row-down-*.jpg` |
+| Pad held | — | The row is down (the touch on the pad put it there); nothing fades | `moving-portrait.jpg`, `moving-landscape.jpg` |
 | Headset browser | "Enter VR" in the tools | "Enter VR" in More | `fly-*.jpg` |
 | Back from VR | Unchanged ("Resume VR") | Unchanged | |
 
@@ -462,6 +536,7 @@ runtime with `editing` true) are not changed.
 | Phone, visible | {n} / {total} over Views | {name} {n} / {total} |
 | Reel | All views; card: Go to view: {name} | Go to View: {name} (tooltip) |
 | Touch actions | Jump · Crouch; Up · Down (labels Fly up · Fly down) | Jump · Crouch · Fly up · Fly down |
+| Phone, handle | Movement and views (`aria-expanded`); description: Now: {mode} · Getting {mode} ready; tooltip: Movement and views | (none) |
 
 ### Pointer controls and help (desktop)
 
@@ -534,7 +609,9 @@ only the mode buttons leave it. The headset's wrist menu keeps "Tour help"
 | Chevrons | Turn over, 0.15 s | Instant |
 | Card hover | Picture grows 4 %, 0.2 s | None |
 | Pending mode | Pulse 0.8 s; bar grows 0.35 s | No pulse, the button at 70 % |
-| Rows while moving | Opacity 0.2 s | Instant |
+| Desktop rows during mouse look | Opacity 0.2 s | Instant |
+| Phone bottom row down / up | Slides out by its height and fades, 0.22 s, `cubic-bezier(.4,0,1,1)`; back 0.22 s, `cubic-bezier(.2,.8,.2,1)`; hidden at the end (5.3) | No slide, no fade: there or not |
+| Handle while a mode waits | Pulse 0.8 s, as the mode button | No pulse, at 70 % |
 
 Nothing else animates; the scene itself is never covered by motion.
 
@@ -593,7 +670,7 @@ is scrolled into view.
 | --- | --- |
 | #20 VR home environment | "Enter VR" (desktop tools, phone More) is unchanged; nothing in this design is drawn in a headset |
 | #21 Stereo preview cards | Can use `scenePreview(scene)` for the same picture per scene that the 2D cards show; the card's content (picture, number, name, current) is a reasonable model |
-| #23 "Downloading detail" indicator | Not the status line (that is for sentences to read). The free place is the top row: desktop between the scene button and the tools, phone between the scene pill and More. It hides while a panel or sheet is open, and steps back with the rows while moving |
+| #23 "Downloading detail" indicator | Not the status line (that is for sentences to read). The free place is the top row: desktop between the scene button and the tools, phone between the scene pill and More. It hides while a panel or sheet is open, and dims with the rows during mouse look on desktop; on a phone it stays where it is when the bottom row goes down |
 | #24 Progress bars on loading screens | The loading screen is unchanged by this design; #24 owns its bar. The mode button's inner bar (4.3) is this design's and should look like #24's |
 
 ## 11. The mockup
@@ -612,6 +689,12 @@ What it shows and does not:
 - In the mockup's tour, scene 2 offers Free fly only, scene 4 Viewpoints
   only, scene 5 Walk and Free fly without views; "collision still
   downloading" makes Walk and Free fly wait the first time in each scene.
+- In the phone frames every pointer counts as a touch, so a mouse press on
+  the scene, a bubble or the pad puts the row down. The viewer counts only
+  touch and pen. The narrow desktop frame is the desktop layout and has no
+  handle.
+- The first-arrival state carries a dashed note for the reader; it goes
+  when the row goes down.
 
 Fixed while writing this document (commits ff22ca9 and a7f81f6): the guide
 showed three invented steps instead of today's seven, had no Previous button
@@ -625,21 +708,13 @@ status line.
 
 ## 12. Decisions for the owner
 
-1. **Choosing a view while walking or flying.** Recommended: keep the mode
-   and carry the visitor there (desktop today; the phone changes). Other:
-   switch to Viewpoints first (the phone today).
-2. **"Themed cards".** Recommended: the cards follow the glass shade and the
-   brand (logo, name) only, with white for the current scene. Other: use
-   the brand's `themeColor` for "You are here" and the outline; it is today
-   only the browser bar's colour and may be dark or close to the pictures.
-3. **Home on a phone.** Recommended: in More, with Help, Settings and VR.
-   Other: a Home button in the top row beside More (three items in the row).
-4. **The ✕ on the pointer group** that b35f26d kept. Recommended: drop it;
-   the group is two small buttons. Other: keep it, with the reopen ? it
-   brings back.
-5. **The title screen's "Start exploring" `<select>`.** Recommended: leave it
-   for now; the title screen's directory beside it already shows pictures.
-   Other: the same scene cards there, as a later step.
+Decisions 1 to 5 of the first review are settled as recommended (section
+15). The change to the phone's bottom row leaves one open:
+
+1. **Does each new scene bring the phone's bottom row up?** Recommended:
+   yes; the new scene's modes and views may differ, and the visitor's first
+   touch puts it down again. Other: only the first scene of a visit; after
+   that the row stays as the visitor left it. Either is one line in T4.
 
 ## 13. Not verified
 
@@ -659,6 +734,15 @@ status line.
 - Windows high-contrast mode.
 - The hover zoom and the sheet animations on slow phones.
 - Whether 6 s is right for "isn’t available".
+- The phone row going down (5.3) on real phones: whether visitors find the
+  handle and read the slide as "it went there"; whether 36 px is wide
+  enough for a thumb at the screen's right edge; iOS Safari's and Android
+  Chrome's pointer type for touch and pen; the handle beside Android's
+  gesture bar (inset 0, so 10 px from the edge); the 0.22 s slide on a slow
+  phone.
+- VoiceOver and TalkBack with the row down: whether a double-tap on the
+  scene reaches the page as a touch (it would lower the row; the handle is
+  then the next item) and how the handle's expanded state is announced.
 
 ## 14. Awkward
 
@@ -678,3 +762,48 @@ status line.
   the strip over the scene until closed.
 - **Phone guide**: steps that highlight a control inside More (6, 7)
   highlight the ••• button, not the item.
+- **The handle is not centred.** It stays at the row's right end so that it
+  never moves; down, it sits at the bottom right (in portrait Walk, under
+  Crouch) and in landscape right of centre.
+- **The caption goes with the row.** In Viewpoints the visitor's first drag
+  hides the view's name and the author's line about it; one tap brings them
+  back.
+- **The arrows leave earlier.** 360–379 px phones (many Android phones, the
+  375 px iPhones) lose ‹ › to make room for the handle; the views button
+  and the reel remain. At 390 px the row and the handle use 362 of 366 px.
+- **Stepping through views on a phone** now takes a tap on the handle after
+  every look around, because looking puts the row down.
+
+## 15. Owner review
+
+December 2026. This section records the owner's review of the mockup and
+**wins over any earlier text in this document** where they differ.
+
+**His change, in his words:** "for the navigation design on cell phones,
+lets have the bottom bar move down so its out of the way and come back when
+tapped".
+
+Carried through as section 5.3: on phones (the compact layout, portrait and
+landscape) the bottom row is up when a scene opens, goes down when a touch
+starts on the scene, a bubble or the pad, and comes back from a handle at
+its right end that stays in place and shows the current mode. This replaces
+the earlier rule that the rows fade to 35 % while a pad is held, and the
+earlier statement that the modes are always on a phone's screen. Desktop is
+unchanged. Consequences elsewhere: the ‹ › arrows leave under 380 px
+instead of 360 px; landscape under 640 px also drops them; the caption and
+the reel go down with the row; the guide brings the row up; plan task T4
+owns the behaviour.
+
+**His answers to the decisions** ("otherwise defaults are fine"): decisions
+1 to 5 of the first review are settled as recommended:
+
+1. Choosing a view while walking or flying keeps the mode and carries the
+   visitor there (desktop today; the phone changes).
+2. The scene cards follow the glass shade and the branding (logo, name),
+   with white for the current scene; the brand's `themeColor` is not used.
+3. Home is inside More on phones.
+4. The ✕ on the bottom-left pointer group is dropped (and with it the
+   reopen ?).
+5. The welcome screen's "Start exploring" drop-down stays as it is for now.
+
+The one decision this change opens is in section 12.

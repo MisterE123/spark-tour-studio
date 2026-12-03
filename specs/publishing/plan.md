@@ -37,6 +37,31 @@ Later, under issue #2:  CF1 ─▶ CF2 ─▶ CF3 ─▶ CF4   (Cloudflare; need
 - Studio's part ends at the folder or at GitHub. No task adds instructions for, a stored address of, or a request to the author's own server or site.
 - Keep test tours, credentials and build outputs out of Git.
 
+## Publishing speed: write only what changed (owner's note, 3 December)
+
+Today a publish to a folder copies every file. This plan must end that, and
+any other processing of files that did not change. It is part of the
+acceptance of the tasks that write files, not a task at the end.
+
+- **Audit first (start of task D).** Time one publish of a real tour as it is
+  today, stage by stage: validate, build the viewer, copy scene data, Git add
+  and commit, push. List every step that reads or writes a file that did not
+  change. Put the numbers in the pull request and repeat the measurement at
+  the end.
+- **Tasks L and D.** Before any copy, compare each file with what is already
+  in the destination: size and modification time first, a content hash only
+  where those differ or cannot be trusted. Skip what matches. Scene data
+  (SOGS folders, `.sog` archives, collision pairs) is never rewritten while
+  its source is unchanged. The same rule holds in a Git-tracked folder, so Git
+  sees only the changed files.
+- **Task C.** The fingerprint does not read every scene file each time: a
+  file's size, time and stored hash are reused while they still match.
+- **Target.** A publish after changing one bubble's text touches the
+  configuration and nothing else, and takes seconds.
+- **Task K** gains two steps: publishing again with no change makes no new
+  version and copies nothing; publishing after a one-line change copies only
+  that.
+
 ---
 
 ## A. Contract, wording and stand-in bridge

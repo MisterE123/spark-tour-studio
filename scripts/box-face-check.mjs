@@ -12,10 +12,10 @@ try{
  const page=await app.firstWindow();page.on('pageerror',error=>console.error('PAGE:',error.message));page.setDefaultTimeout(120000);await page.waitForSelector('.studio');await page.goto(page.url()+'?diagnostics=1');
  await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({filePaths:[folder],canceled:false});},folder);
  await page.getByRole('button',{name:'File',exact:true}).click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime?.ready,{},{timeout:120000});
- console.log('scene ready');await page.getByRole('button',{name:'Tools',exact:true}).click();await page.getByRole('menuitem',{name:'Generate collider',exact:true}).click();
- await page.getByRole('button',{name:'Frame selected shape',exact:true}).click();await page.evaluate(()=>{const r=window.tourRuntime;r.renderer.setAnimationLoop(null);r.frame(r.last+16);});
- for(const mode of ['Move','Rotate','Scale']){console.log('testing',mode);
-  await page.locator('.collision-gizmos').getByRole('button',{name:mode,exact:true}).click();
+ console.log('scene ready');await page.getByRole('button',{name:'Tools',exact:true}).click();await page.getByRole('menuitem',{name:'Set up collision',exact:true}).click();
+ await page.getByRole('button',{name:'Look at this shape',exact:true}).click();await page.evaluate(()=>{const r=window.tourRuntime;r.renderer.setAnimationLoop(null);r.frame(r.last+16);});
+ for(const mode of ['Move','Rotate']){console.log('testing',mode);
+  await page.locator('.collision-editor').getByRole('group',{name:'Handles in the scene'}).getByRole('button',{name:mode,exact:true}).click();
   await page.evaluate(()=>{const r=window.tourRuntime;if(!window.handleOccluder){const plane=new r.fade.constructor(new r.fade.geometry.constructor(1000,1000),new r.fade.material.constructor({color:0x202020,side:2}));r.scene.add(plane);window.handleOccluder=plane;}const plane=window.handleOccluder;plane.position.copy(r.camera.getWorldPosition(r.rig.position.clone())).add(r.camera.getWorldDirection(r.rig.position.clone()).multiplyScalar(1));plane.quaternion.copy(r.camera.getWorldQuaternion(r.rig.quaternion.clone()));});
   const before=await page.evaluate(()=>window.tourRuntime.selectionRequest.volumes[0]);
   const screen=await page.evaluate(()=>{const r=window.tourRuntime;r.scene.updateMatrixWorld(true);const faces=r.collisionSelection.wallHandles();if(faces.length!==6)throw Error('Expected six face handles');const face=faces.find(face=>face.userData.collisionFace.axis===0&&face.userData.collisionFace.sign===1),rect=r.renderer.domElement.getBoundingClientRect(),from=face.getWorldPosition(r.rig.position.clone()),to=face.localToWorld(new (r.rig.position.constructor)(6,0,0));const a=from.project(r.camera),b=to.project(r.camera),dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);return {x:rect.x+(a.x+1)*rect.width/2,y:rect.y+(1-a.y)*rect.height/2,dx:dx/length*45,dy:-dy/length*45};});

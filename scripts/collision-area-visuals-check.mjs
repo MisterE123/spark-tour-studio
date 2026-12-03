@@ -53,7 +53,8 @@ try{
  };
  await menu('File','Open project');
  await page.waitForFunction(()=>window.tourRuntime?.ready,undefined,{timeout:120000});
- await menu('Tools','Generate collider');
+ await menu('Tools','Set up collision');
+ if(!await page.getByLabel('Collision detail',{exact:true}).isVisible())await page.locator('.collision-editor details > summary').filter({hasText:'Options'}).click();
  await page.getByLabel('Collision detail',{exact:true}).waitFor();
  const actualBackend=await page.evaluate(()=>window.tourRuntime.backend.stats.backend);
  assert.equal(actualBackend,backend,'test runs on the requested renderer');
@@ -148,7 +149,7 @@ try{
   };
   console.log('Checking direct tilted-wall drag and history');
   // Use the actual editor callback so project history is exercised by Undo.
-  await page.locator('.collision-volume > button').filter({hasText:'1. Add box'}).click();
+  await page.locator('.collision-editor .shape-row .row-main').filter({hasText:'37 × 25'}).click();
   await page.getByRole('button',{name:'Rotate',exact:true}).click();
   const xWall=new Vector3(tilted.size[0]/2,0,0).applyEuler(new Euler(...tilted.rotation,'YXZ')).add(new Vector3(...tilted.position));
   await place(xWall.clone().add(new Vector3(14,8,10)).toArray(),xWall.toArray());
@@ -174,7 +175,7 @@ try{
   await clickAt(rim);assert.equal((await selectedShape()).id,'hole');
 
 
-  await page.locator('.collision-volume > button').filter({hasText:'1. Add box'}).click();
+  await page.locator('.collision-editor .shape-row .row-main').filter({hasText:'37 × 25'}).click();
   await page.getByRole('button',{name:'Rotate',exact:true}).click();
   await place([25,14,22],[0,3,-2]);
   for(const axis of ['X','Y','Z']){
@@ -213,14 +214,14 @@ try{
   assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.getMode()),'rotate');
 
   console.log('Checking radial resize');
-  await page.locator('.collision-volume > button').filter({hasText:'5. Add ball'}).click();
+  await page.locator('.collision-editor .shape-row .row-main').filter({hasText:'Ball'}).first().click();
   await place([2,3,13],[-4,1,2]);
   assert.equal(await page.evaluate(()=>window.tourRuntime.gizmo.getMode()),'translate');
   const small=await selectedShape();await resize({ball:true});const larger=await selectedShape();
   assert.ok(larger.size[0]>small.size[0]+.2,'ball resize increases radius');
   assert.ok(distance(larger.position,small.position)<1e-6&&distance(larger.rotation,small.rotation)<1e-6);
   await menu('Edit','Undo');await settle();assert.deepEqual((await selectedShape()).size,small.size);
-  await page.getByRole('button',{name:'Place box',exact:true}).click();
+  await page.getByRole('button',{name:'Add a box to the walkable area',exact:true}).click();
   await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>!!window.tourRuntime.collisionPick),false);
   await page.locator('canvas').first().screenshot({path:path.join(root,'interaction.png')});
 

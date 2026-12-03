@@ -1058,3 +1058,18 @@ Things in the present code or platform that the design has to work around.
   for each task.
 - **The view description label** (`descriptionLabel`) is copied to the head
   every frame: the opposite fault to #22. Out of scope, same family.
+
+## Owner review (3 December 2026)
+
+The owner approved the mockup and every recommendation in "Decisions for the
+owner", with one change:
+
+- **Decision 1, the small-splat home: offer it untested.** The splat kind is
+  built and offered with the gradient and the photo, not held back until it
+  has been measured on a Quest. The plan's splat task is therefore part of
+  the first build. It keeps the size limit and the fallback to the gradient
+  when the splat is slow or fails, and the Quest measurement is still made
+  and recorded, as information for authors, not as a gate.
+
+Where the text above says the splat home waits for a measurement, this
+section wins.

@@ -1,0 +1,35 @@
+{
+ "first": {
+  "frames": 7,
+  "horizontal": 1.5,
+  "dy": -0.264,
+  "distance": 1.5230548250145166,
+  "angle": 9.981829287733165
+ },
+ "turn": {
+  "at02": 89.99999999999999,
+  "at18": 0.4991624607488804
+ },
+ "step": 1.5077437354725238,
+ "lowered": {
+  "dy": -0.25624807320049525,
+  "wasDy": -0.264
+ },
+ "updates": {
+  "same": true,
+  "geometries": {
+   "before": 8,
+   "after": 8
+  },
+  "coverRequests": 2
+ },
+ "done": {
+  "panelVisible": false,
+  "hud": false,
+  "loading": false
+ },
+ "scale": {
+  "unit": 0.5,
+  "apparentWidth": 1.04
+ }
+}

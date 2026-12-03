@@ -1,0 +1,2 @@
+On grok/vr-T2 (0699e11) + wrist-panel export, before the card: node scripts/xr-loading-check.mjs
+AssertionError: frame 0: the card's distance from the head: 30.05099831952343 should be within 0.02 of 1.5   (the old wrist panel is left where the previous scene's wrist was: issue #22)

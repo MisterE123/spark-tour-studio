@@ -224,9 +224,13 @@ Each is a step of `trial.md`:
 | Does audio play in Safari? | Website files answer a range request with the whole file and status 200, which Cloudflare says can break media playback in Safari [S35]. Tour audio uses an audio element (`src/tour-audio.ts`) | 8 |
 | Do S3 credentials derive from the pasted token? | Decides how large files are uploaded | 9 |
 | Does switching on R2 need a payment card? What error does the API give while it is off? | Setup wording | 9 |
-| Does the token's Workers permission suffice to create the account's `workers.dev` name and to attach an own address? | Setup wording and token contents | 4, 12 |
+| Does the token's Workers permission suffice to create the account's `workers.dev` name? (The API schema says yes [S59].) Attaching an own address on a zone is not in the trial, which has no zone; it is in the release gate (plan CF14) | Setup wording and token contents | 4 |
+| Can the account token link be used by the owner, and does it ask for the account? | Connect screen | 3 |
+| Scene files in storage through the Worker against scene files as website files: cold and warm fetch time, range answers, CORS for another origin, from the real viewer | Decision 1, and 4.3 if the trial goes the other way | 9, 10 |
 | Is first view faster than the present host, also on a slow connection? | The point of the exercise | 10 |
-| Can Studio label versions (annotations) and read them back? | Version list on a second computer | 11 |
+| Can Studio label versions (annotations) and read them back? Does a republish after a one-line change send one small bucket? | Version list on a second computer; the "only what changed" target | 11 |
+| Does a rollback switch quickly, and do storage files stay consistent with it? | Put back | 13 |
+| A subdomain of the owner's domain by one CNAME record (Pages), if he chooses | Decision 2 | 12 (optional) |
 
 ### 2.9 "Would storage (R2) be faster?" What a visitor's download goes through
 
@@ -814,7 +818,7 @@ In the `_headers` text sent with each version [S34]:
 | `/*` | `X-Content-Type-Options: nosniff` | As the local server does |
 | Everything else (`index.html`, `config/`, pages, media) | Cloudflare's default, revalidate every time | They change under the same name |
 
-Content types are sent with each file at upload, from the table the local server already uses (`desktop/server.cjs`): `.js` and `.mjs` as JavaScript, `.json`, `.webp`, `.sog` and `.bin` as `application/octet-stream`.
+Content types are sent with each file at upload, from the table the local server already uses (`desktop/server.cjs`): `.js` and `.mjs` as `text/javascript`, `.json` as `application/json`, `.webp` as `image/webp`, `.wasm` as `application/wasm`, `.sog` and `.bin` as `application/octet-stream`, audio and video by their types. (The first draft listed `.json` and `.webp` as `application/octet-stream`; that was a slip, and would have cost `.json` its compression.) Compression then follows from the type [S39]: `application/json`, `text/javascript`, `text/html`, `text/css`, `image/svg+xml` and `application/wasm` are compressed; `image/webp` and `application/octet-stream` are not.
 
 `/_s/` needs the published paths of scene files to differ from the project's: the folder of a scene is published as `_s/<fingerprint>/…`, and the published `sceneUrls` and `collider` entries point there. It is a transformation of the published copy only, uses fields the viewer reads today, and is its own task so that the destination can ship before it. Until then scene files revalidate, as on the present host.
 
@@ -977,6 +981,7 @@ Nothing was run against Cloudflare. By kind:
 | 2.13 | Location of storage, briefly | Location hints, honoured only at first creation; jurisdictions fixed for ever | [S64] |
 | 5, 6 | "Take the tour offline" deleted everything; no management view, no guided setup, no notice | Take down (reversible) and Delete completely in a management view (5.6); guided setup (5.5); the notice (5.7) | Owner's requirements |
 | 10 | One cost table | Free and paid side by side for the three example tours, and what paying buys | [S18] [S19] |
+| 9.2 | `.json` and `.webp` sent as `application/octet-stream` | Their own types, as `desktop/server.cjs` has them | [S39] |
 | Header | A trial script in `trial/` | The script is printed in `trial.md`; no code file is part of this design | — |
 
 Facts the architecture rests on, re-read and unchanged: 25 MiB a website file and 20,000 / 100,000 files a version; 100 / 500 Workers an account; 100,000 Worker requests a day free; website-file requests free and unlimited; Workers custom domains need an active zone; R2 custom domains need a zone in the same account, and a domain elsewhere needs a partial setup, which is Business or Enterprise only; Pages custom domains accept a subdomain by CNAME; `workers.dev` is meant for non-critical sites, its Browser Integrity Check cannot be switched off; R2 prices; 512 MB largest cached file below Enterprise; `.json` not cached by default, `.webp`, `.bin`, `.mp3` cached; `image/webp` and `application/octet-stream` not compressed; Zstandard on Free, Brotli on Pro and Business; S3 keys from the token's ID and the SHA-256 of its value; the template link's keys; range requests to website files answered with the whole file and status 200.

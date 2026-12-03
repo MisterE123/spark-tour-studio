@@ -1,5 +1,15 @@
 # Verification results
 
+## VR home: Quest 3 results for T1, T3 and T3b (2026-12-03)
+
+Tried by the owner on a Quest 3 in Quest Browser, build main `98314c8`, with `?diagnostics=1`. Reported on the agent board (#233 to #235) and recorded here by grokbot in T5a. Everything below was judged by eye in the headset; no measurement was taken.
+
+- **T1, entering VR and the home panel:** entry was smooth. Text at 20 mrad was legible (the floor for body text is therefore 20 mrad, not 24; README section 5 was corrected in T5a). The ring drawn on the floor at 1.6 m was disliked ("a weird circle on the ground"); T5a removes it and keeps only a soft radial falloff. The title panel was judged lacklustre next to the 2D title screen: parity with the 2D home page is wanted (cover treatment, logo and brand line, title and description, Enter tour, Show me around, Settings, the scene cards, the tour's glass shade and colours). T5a does the panel, brand line, cards and footer; the cover treatment, logo image, Settings and Help are listed in its DONE note as T5b and T7.
+- **T3, loading card:** the loading card followed the visitor as designed.
+- **T3b, the waiting place:** arrival in the scene was fine. Cancel on the loading card returned to the VR home. Buttons were chosen by a hand pinch.
+- **Verdict:** all Quest checks for T1, T3 and T3b passed.
+- **Not yet tried on a Quest:** T3b-check, T4 (the failure card), T5a (cards, pager, anchor). The emulated-headset checks for them pass on Techbox (no GPU; framebuffer pixels are not asserted).
+
 ## Collision panel redesign: T10 verification (2026-12-03)
 
 - On Techbox (Windows, hardware WebGPU), the voxel collision editor check passed ten consecutive source runs and five consecutive runs against the isolated unpacked build. The test worker records normalized project/hosting equality and file write times if a recovery prompt appears; it never clicks past the prompt. No prompt occurred. The one older autosave inspected contained unsaved generated collision and authoring changes and was not stale; the cause of the previously reported intermittent prompt was not reproduced, and application autosave behavior was not changed.

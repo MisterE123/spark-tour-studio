@@ -5,7 +5,7 @@ import {releaseUI} from './spatial-ui';
 /** The default gradient, as the plain background of a solid scene (specs/vr-home README sections 4 and 7). */
 export const XR_SHELL_TOP='#22323d';
 export const XR_SHELL_BOTTOM='#0b151d';
-const SPHERE_RADIUS=10,DISC_RADIUS=3,RING_RADIUS=1.6;
+const SPHERE_RADIUS=10,DISC_RADIUS=3;
 
 function floorTexture(){
  const size=512,canvas=document.createElement('canvas');canvas.width=canvas.height=size;
@@ -13,14 +13,12 @@ function floorTexture(){
  const fade=ctx.createRadialGradient(centre,centre,0,centre,centre,centre);
  fade.addColorStop(0,'rgba(150,190,205,.30)');fade.addColorStop(.55,'rgba(150,190,205,.18)');fade.addColorStop(1,'rgba(150,190,205,0)');
  ctx.fillStyle=fade;ctx.fillRect(0,0,size,size);
- ctx.beginPath();ctx.arc(centre,centre,centre*RING_RADIUS/DISC_RADIUS,0,Math.PI*2);
- ctx.strokeStyle='rgba(215,235,243,.62)';ctx.lineWidth=3;ctx.stroke();
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;return map;
 }
 
 /**
- * What surrounds a visitor who is in VR with no scene: the gradient all around and a floor disc
- * with a ring, both centred on the head. It looks the same from every position and heading.
+ * What surrounds a visitor who is in VR with no scene: the gradient all around and a soft floor
+ * glow (a radial falloff, no line), both centred on the head. It looks the same from every position and heading.
  * Drawn in the overlay before every panel (group order below 0), ignoring the scene's depth.
  */
 export class XRShell {

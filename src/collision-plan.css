@@ -1,0 +1,4 @@
+.collision-plan{position:relative;width:100%;max-width:306px;border-radius:5px;background:#0b1512;box-shadow:inset 0 0 0 1px #32443d;overflow:hidden}
+.collision-plan svg{display:block;width:100%;height:auto;max-height:124px;touch-action:manipulation}
+.collision-plan .collision-plan-above{position:absolute;right:5px;bottom:4px;min-height:23px;padding:2px 7px;font-size:11px;line-height:1.2}
+@media (max-width:360px){.collision-plan .collision-plan-above{font-size:10px;padding:2px 4px}}

@@ -7,7 +7,8 @@ plan is `plan.md`. The mockup is `mockup.html`; it opens offline.
 
 - `current/code-map.md`: how VR works today, read from the code at `main`
   4ce1b2b (version 1.26.0), with identifiers.
-- `shots/`: pictures of the mockup, made by `shots/render.mjs`.
+- `shots/`: pictures of the mockup, made by `shots/render.mjs`, which also
+  walks the mockup's flow with real pointer events.
 
 All sizes are in the visitor's own metres (multiply by `xrUnit` in code) and in
 degrees of their view. Text sizes are the font's em height in milliradians:
@@ -209,6 +210,8 @@ detail tuner and the refresh-rate controller work inside scenes.
                     (from a scene)      └────────► waiting place and back
 ```
 
+![The welcome screen with Enter VR](shots/welcome.jpg)
+
 In words:
 
 1. **Welcome screen, flat.** Where immersive VR is available the screen has
@@ -240,7 +243,7 @@ In words:
 
 | Kind | What the visitor stands in | Download | Drawn as | Cost in the headset |
 | --- | --- | --- | --- | --- |
-| **Gradient** (default) | Two colours blending at the horizon, and on the floor a soft disc 6 m across with a thin ring where the panel stands | nothing | `BackgroundLayer.solid` (one inside-out sphere) and one textured disc | two draw calls, one 256 px texture. Holds any refresh rate |
+| **Gradient** (default) | Two colours blending at the horizon, and on the floor a soft disc 6 m across with a thin ring where the panel stands | nothing | the hemisphere blend of `BackgroundLayer.solid` on one inside-out sphere, and one textured disc | two draw calls, one 256 px texture. Holds any refresh rate |
 | **Photosphere** | The author's 360° image all around, at any distance | one image: about 1 to 3 MB at 4096 × 2048, 4 to 12 MB at 8192 × 4096 | `scene.background` with equirectangular mapping, as scene panoramas are | one draw call; about 43 MB of texture memory at 4096 wide, about 170 MB at 8192. Same image for both eyes: it has no depth, which is correct for something far away and makes near things in the photo look large and flat |
 | **Small splat** | A small captured place around the visitor | one `.sog` file, all of it before anything shows | a splat asset through `backend.createAsset`, as scene backgrounds are | **not known to hold frame rate**, see below |
 
@@ -263,8 +266,9 @@ So the splat kind is specified here and built last, behind a measurement
 (plan T11): find the largest single `.sog` that holds the headset's refresh
 rate in the home with the panel shown, at full eye resolution. Only if that
 size is useful is the kind offered to authors, with that size as its stated
-limit. Until then the schema accepts it, the Studio does not offer it, and
-the viewer shows the gradient for it. This is decision 1 for the owner.
+limit. Until then the schema accepts it and the viewer can draw it, which is
+how it is measured, but the Studio does not offer it. This is decision 1 for
+the owner.
 
 ### How the author chooses
 
@@ -296,6 +300,11 @@ For a panorama or a splat the gradient behind it uses the default colours.
 
 A scene's own background is not reused for the home, and the home's is not
 applied to scenes: a scene's background is aligned to that scene.
+
+| | |
+| --- | --- |
+| ![Photosphere](shots/home-photo-24.jpg) | ![Small splat](shots/home-splat-3.jpg) |
+| Photosphere (a drawn stand-in), 24 scenes | Small splat (a drawn stand-in), 3 scenes |
 
 ### Slow, failed, missing
 
@@ -747,6 +756,12 @@ The card is replaced, in the same place, by the failure card:
 ![The loading card, turned to stay in front](shots/loading-follow.jpg)
 ![The failure card](shots/failed.jpg)
 
+Today, for comparison (the mockup's "Today" switch): the panel is left where
+it was put, here eight metres off, while the next scene's first splats arrive
+in the dark.
+
+![Today: the loading panel left behind](shots/loading-today.jpg)
+
 ### How this avoids the present fault
 
 Today the panel's position is a world position worked out once. In the
@@ -909,9 +924,9 @@ Under the surface: one handler that saves a generated preview into `media/`,
 and the stereo capture in the runtime.
 
 Visitor preview in the Studio is a flat window and cannot enter VR, so the
-VR home is not visible there. The section's own preview is a small picture
-of the chosen background (the gradient drawn in CSS, the panorama's or the
-splat's thumbnail).
+VR home cannot be seen there. The Background editor shows the two colours
+and the panorama's picture as it does for a scene; there is no other
+preview. An author checks the home in a headset, from an export.
 
 ## 11. Decisions for the owner
 

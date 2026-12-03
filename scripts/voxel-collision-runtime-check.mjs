@@ -122,7 +122,11 @@ try{
  const display=await page.evaluate(()=>{
   const r=window.tourRuntime,view=r.collisionView,out={hiddenAtFirst:!view.group.visible&&view.quads===0};
   r.setMode('jumps');r.showCollider(true);let frames=0,slowest=0;
-  while(view.quads===0&&frames<600){const started=performance.now();tourSteps.run(1/60);slowest=Math.max(slowest,performance.now()-started);frames++;}
+  // Time the display's own work in each frame, not the whole frame: on a CI runner's software
+  // GPU a single render can take seconds, which says nothing about how the surface is built.
+  const update=view.update.bind(view);view.update=(...args)=>{const started=performance.now();try{return update(...args);}finally{slowest=Math.max(slowest,performance.now()-started);}};
+  while(view.quads===0&&frames<600){tourSteps.run(1/60);frames++;}
+  view.update=update;
   const mesh=view.group.getObjectByName('voxel-collision-surface'),bounds=view.group.getObjectByName('voxel-collision-bounds');
   out.shown={frames,slowest,quads:view.quads,capped:view.capped,mesh:!!mesh,inOverlay:view.group.parent===r.overlay,triangles:mesh?mesh.geometry.index.count/3:0,bounds:!!bounds,transparent:mesh?.material.transparent,textured:!!mesh?.material.map};
   // moving on by more than two metres builds it again around the new place
@@ -134,7 +138,7 @@ try{
  });
  assert.equal(display.hiddenAtFirst,true);assert.ok(display.shown.mesh&&display.shown.inOverlay&&display.shown.bounds&&display.shown.transparent&&display.shown.textured,'a translucent, gridded surface and the edges of the collision area, in the overlay');
  assert.ok(display.shown.quads>500&&display.shown.triangles===display.shown.quads*2,`${display.shown.quads} quads`);assert.equal(display.shown.capped,false);
- assert.ok(display.shown.slowest<250,`no frame stalls while it is built: ${display.shown.slowest} ms`);assert.equal(display.rebuilt.different,true,'built again after moving on');
+ assert.ok(display.shown.slowest<250,`building it never holds a frame for long: ${display.shown.slowest} ms`);assert.equal(display.rebuilt.different,true,'built again after moving on');
  assert.equal(display.thumbnail.stillShown,true);assert.deepEqual(display.hidden,{visible:false,quads:0,mesh:false});
  report.display=display;
 

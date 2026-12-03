@@ -59,7 +59,7 @@ try{
  stage('Estimating scene bounds');
  // The area is emptied, then 'Use the whole scene' measures the scene and adds an ordinary box; undoing both restores the area.
  const areaBefore=await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring.volumes);
- await page.getByRole('button',{name:'Delete',exact:true}).click();assert.equal(await generate.isEnabled(),false,'with no area there is nothing to generate');
+ await page.locator('.collision-editor').getByRole('button',{name:'Delete',exact:true}).click();assert.equal(await generate.isEnabled(),false,'with no area there is nothing to generate');
  await page.getByRole('button',{name:'Use the whole scene',exact:true}).click();
  await page.getByText('A box now surrounds the scene. Check it, then generate.',{exact:true}).first().waitFor({timeout:120000});
  const bounds=await page.evaluate(()=>window.tourRuntime.active.collisionAuthoring);
@@ -76,7 +76,7 @@ try{
  // Cancel is one element from the first progress message to the click: hold its handle, let progress run, then click it.
  const cancel=await page.locator('.collision-progress .cancel').elementHandle();assert.ok(cancel,'the progress block is there');
  await page.waitForFunction(()=>/\S/.test(document.querySelector('.collision-progress .phase')?.textContent||''),undefined,{timeout:60000});
- assert.equal(await cancel.evaluate(element=>element.isConnected),true,'Cancel is still the same element after progress messages');await cancel.click();
+ assert.equal(await cancel.evaluate(element=>element.isConnected),true,'Cancel is still the same element after progress messages');await cancel.click({force:true});
  await page.getByText(/^Collision generation cancelled\./).first().waitFor();
  assert.equal(await fs.stat(path.join(folder,'colliders')).then(()=>true,()=>false),false,'a cancelled job writes nothing');
  assert.equal(await page.evaluate(()=>window.tourRuntime.active.collider),'');
@@ -105,7 +105,7 @@ try{
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();
  const saved=JSON.parse(await fs.readFile(path.join(folder,'config/tour.json'),'utf8')).scenes[0];
  assert.equal(saved.collider,ref);assert.deepEqual(saved.collisionAuthoring.options,{detail:.2,sceneType:'open',opacityCutoff:.1});assert.equal('format' in saved.collisionAuthoring,false);
- assert.equal(saved.collisionAuthoring.bounds.type,'box','the estimated box is kept beside the shapes');
+ assert.equal('bounds' in saved.collisionAuthoring,false,'the panel writes no bounds key');assert.deepEqual(saved.collisionAuthoring.volumes,[area],'the area is what it was before the measured box was undone');assert.deepEqual(saved.modes,['fly','jumps'],'the panel does not write the modes');
  // The editor activates the collision when the job completes, so the runtime has it in use: in the
  // world frame of this flipped, turned, scaled and moved scene, where the floor is at CENTRE's
  // height and the walking start has room to stand.

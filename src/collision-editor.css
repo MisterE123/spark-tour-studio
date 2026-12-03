@@ -64,6 +64,8 @@
 .collision-editor>button.primary,.collision-editor>button:not(.wide):not(.link){width:100%;padding:11px 12px;margin-top:10px}
 .collision-editor .progress{display:grid;gap:8px;font-size:12px;margin:10px 0 2px}
 .collision-editor .progress progress{width:100%;height:5px;accent-color:#a1dbc9}
+/* A fixed box, so a longer or shorter phase name never moves the bar or Cancel under it. */
+.collision-editor .progress .phase{display:block;min-height:2.9em;line-height:1.45;overflow-wrap:anywhere}
 .collision-editor .progress .row{display:flex}
 .collision-editor .progress .row button{font-size:11px;padding:6px 10px;margin-left:auto}
 .collision-editor .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:-4px 0 4px 22px;font-size:11px;color:var(--muted)}

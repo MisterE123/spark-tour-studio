@@ -5,7 +5,7 @@ import {uid} from './model';
 import {CollisionAuthoringSchema,COLLISION_DETAILS,orderMattered} from '../shared/collision-selection.mjs';
 import {areaAcross,duplicateOffset,newShape,shapeName,walkingStart} from '../shared/collision-outline.mjs';
 import {collisionStatus} from '../shared/collision-status.mjs';
-import {automaticVoxelSize,selectionVolumes,selectionWorldBounds,viewpointSeed,voxelCapsule,voxelSizeLabel} from '../shared/voxel-generation.mjs';
+import {automaticVoxelSize,selectionWorldBounds,viewpointSeed,voxelCapsule,voxelSizeLabel} from '../shared/voxel-generation.mjs';
 import {TourRuntime} from './runtime';
 import {CollisionJob} from './collision-job';
 import {Button,Field,Vector} from './ui';
@@ -136,7 +136,8 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
  };
 
  const status=collisionStatus({scene,navigation,collisionState:collision.state,collisionMessage:collision.message,collisionInfo:collision.info,job:state,canStand});
- const shapes=selectionVolumes(CollisionAuthoringSchema.parse({...authoring,scope:'selected',volumes}));
+ // Whatever the shapes are now, however few: the generator's own check is for the button.
+ const shapes=volumes;
  const across=adds.length?areaAcross(adds,scene.transform):0;
  let automatic:number|undefined;try{automatic=automaticVoxelSize(selectionWorldBounds(shapes,scene.transform));}catch{}
  const optionValue=(changes:Partial<CollisionOptions>)=>edit(a=>{Object.assign(a.options,changes);});

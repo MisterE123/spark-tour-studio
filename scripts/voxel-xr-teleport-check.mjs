@@ -44,11 +44,32 @@ try{
  const inside=await page.evaluate(()=>{const r=window.tourRuntime,p=r.walker.position;return {presenting:r.renderer.xr.isPresenting,mode:r.mode,rig:r.rig.position.toArray(),head:r.trackedHeadPosition().toArray(),feet:[p.x,p.y,p.z],unit:r.xrUnit};});
  assert.equal(inside.presenting,true);assert.equal(inside.mode,'explore');near(inside.rig[1],0,.01,'the headset\'s floor is the walking floor');near(inside.head[1],HEAD,.01,'the head at its tracked height');near(inside.head[0],inside.feet[0],.01,'over the feet');near(inside.head[2],inside.feet[2],.01,'z');
  report.inside=inside;
+ // The emulated hand sends the same select events as a real pinch.
+ const handTurn=await page.evaluate(async()=>{
+  const r=window.tourRuntime,source=xr.session.inputSources[0],oldSnap=r.snap,yaw=r.rig.rotation.y;
+  r.snap=true;source.hand=new Map();
+  xr.point(0,[-.30,1.1,2.8],[0,.2,1]);await xr.frames(2);xr.trigger(0,true);
+  xr.point(0,[-.18,1.1,2.8],[0,.2,1]);await xr.frames(3);
+  const right=r.rig.rotation.y-yaw,teleportWhileHeld=!!r.teleportController;
+  await xr.frames(4);const still=r.rig.rotation.y-yaw;
+  xr.trigger(0,false);xr.point(0,[.1,1.1,2.8],[0,.2,1]);await xr.frames(3);
+  const released=r.rig.rotation.y-yaw,teleportAfter=!!r.teleportController;
+  r.turnXR(yaw-r.rig.rotation.y);r.snap=oldSnap;delete source.hand;
+  xr.point(0,[0,-50,0],[0,-1,0]);await xr.frames(2);
+  return {right,still,released,teleportWhileHeld,teleportAfter};
+ });
+ near(handTurn.right,-Math.PI/6,1e-6,'a rightward left-hand pinch drag gives one right snap');
+ near(handTurn.still,handTurn.right,1e-6,'holding still does not repeat');
+ near(handTurn.released,handTurn.right,1e-6,'releasing ends the drag');
+ assert.equal(handTurn.teleportWhileHeld,false);assert.equal(handTurn.teleportAfter,false);report.handTurn=handTurn;
+
 
  // --- The arc onto open floor: aimed a little down, and aimed up, which a straight pointer could not do ---
  const hand=[.2,1.1,2.8],downAim=[0,-.1,-1],down=expectWalk(hand,downAim);
  assert.ok(down.valid&&down.target.y===0,'the core lands this aim on the floor');
- const shownDown=await aim(hand,downAim);
+ await page.evaluate(()=>{xr.session.inputSources[1].hand=new Map();});
+ const shownDown=await aim(hand,downAim); // right-hand pinch still aims the normal teleport arc
+ await page.evaluate(()=>{delete xr.session.inputSources[1].hand;});
  close(shownDown.feet,down.target,.02,'landing of the aim down');close(shownDown.ring,{...down.target,y:down.target.y+.04},.02,'the ring is at the landing');
  assert.equal(shownDown.colour,VALID,'the ring is green');assert.equal(shownDown.arc,true,'the arc is drawn');assert.equal(shownDown.arcColour,VALID,'green');assert.equal(shownDown.arcPoints,down.count,'with the core\'s points');close(shownDown.arcEnd,down.surface,.02,'and ends at the surface');
  const upHand=[1.2,1.1,2.8],upAim=degrees(8,0,-1),up=expectWalk(upHand,upAim);

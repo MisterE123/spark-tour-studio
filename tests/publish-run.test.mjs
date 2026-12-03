@@ -37,7 +37,7 @@ async function fixture(t) {
  const publisher=websites.publisher({git,cache:path.join(base,'cache'),dist,client,run,estimate:async()=>({missing:[]})});
  const controller=publishing.createPublishRun({git,client,publisher,userData,run});
  const seedRemote=async hidden=>{exists=true;privateRepo=hidden;await raw(null,['init','--bare',bare]);};
- return {base,root,project,hosting,controller,creations,remoteHead,url,raw,bare,seedRemote};
+ return {base,root,project,hosting,controller,creations,remoteHead,url,raw,bare,seedRemote,publisher};
 }
 
 for(const visibility of ['private','public'])test('one-step creates '+visibility+' GitHub destination without Pages, then reuses it',async t=>{
@@ -177,4 +177,18 @@ test('online GitHub status checks the recorded branch through GitHub, not the to
  }});
  assert.deepEqual(await method.status({place:{repository:'owner/tour',branch:'release/site'}}),{signedIn:true,account:'owner',private:true,commit});
  assert.deepEqual(calls,['owner/tour','repos/owner/tour/branches/release%2Fsite']);
+});
+
+test('the old two-step publisher can update a folder made by the new publisher',async t=>{
+ const f=await fixture(t),tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ const first=await f.controller.now(tour,{destination:'github',setup:{name:'demo'}});
+ assert.equal(first.state,'in-sync',JSON.stringify(first));
+ f.project.title='Updated from the old workflow';
+ const review=await f.publisher.prepare({...tour,destination:first.folder,mode:'local',pushToGithub:true,repository:'tour-author/demo',branch:'main'});
+ const second=await f.publisher.publish(review.id);
+ assert.equal(second.status,'uploaded',second.error);
+ assert.notEqual(second.commit,first.commit);
+ assert.equal(await f.remoteHead(),second.commit);
+ const repeated=await f.controller.now(tour,{destination:'github',setup:{}});
+ assert.equal(repeated.state,'in-sync',JSON.stringify(repeated));assert.equal(repeated.commit,second.commit);
 });

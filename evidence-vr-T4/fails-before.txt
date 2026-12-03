@@ -1,0 +1,3 @@
+On df5732b (T3b + T3b-check), the new section 7 of scripts/xr-home-check.mjs before any T4 code:
+AssertionError: the failure card is shown   (false !== true)   [waitingPlaceAndLoadingCard, scripts/xr-home-check.mjs]
+(a 404 scene in a session today opens the wrist menu with 'Retry scene' and shows no failure card)

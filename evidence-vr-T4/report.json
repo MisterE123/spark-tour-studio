@@ -1,0 +1,183 @@
+{
+ "waiting": {
+  "shell": true,
+  "card": true,
+  "hitCard": 6,
+  "hitShell": 394,
+  "misses": 0,
+  "atHome": false
+ },
+ "eyes": {
+  "w": 1000,
+  "h": 750,
+  "samples": {
+   "leftEye": [
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     11,
+     21,
+     29
+    ],
+    [
+     34,
+     50,
+     61
+    ]
+   ],
+   "rightEye": [
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     11,
+     21,
+     29
+    ]
+   ]
+  }
+ },
+ "drawn": {
+  "inOverlay": true,
+  "overlayInScene": false,
+  "sceneMeshInOverlay": false,
+  "sceneMeshInContent": true,
+  "contentOrder": 0,
+  "shellGroupOrder": -1,
+  "shellVisible": true,
+  "depthTest": [
+   false,
+   false
+  ],
+  "depthWrite": [
+   false,
+   false
+  ],
+  "inside": 0,
+  "cardInside": true,
+  "radius": 10,
+  "sphereSide": 1,
+  "cardOrder": 1
+ },
+ "first": {
+  "frames": 7,
+  "horizontal": 1.5,
+  "dy": -0.264,
+  "distance": 1.5230548250145166,
+  "angle": 9.981829287733165
+ },
+ "turn": {
+  "at02": 89.99999999999999,
+  "at18": 0.49650520656576097
+ },
+ "step": 1.5089074198470127,
+ "lowered": {
+  "dy": -0.25509801073139715,
+  "wasDy": -0.264
+ },
+ "updates": {
+  "same": true,
+  "geometries": {
+   "before": 11,
+   "after": 11
+  },
+  "coverRequests": 2
+ },
+ "done": {
+  "panelVisible": false,
+  "hud": false,
+  "loading": false,
+  "ready": true,
+  "shell": false,
+  "card": false,
+  "scene": "b",
+  "head": [
+   30,
+   1.1,
+   3
+  ]
+ },
+ "scale": {
+  "unit": 0.5,
+  "apparentWidth": 1.04
+ },
+ "cancel1": {
+  "active": null,
+  "loading": null,
+  "presenting": true,
+  "atHome": true,
+  "panel": true,
+  "shell": true,
+  "card": false,
+  "titleScreen": true
+ },
+ "cancel0": {
+  "active": null,
+  "loading": null,
+  "presenting": true,
+  "atHome": true,
+  "panel": true,
+  "shell": true,
+  "card": false,
+  "titleScreen": true
+ },
+ "failure404": {
+  "shown": true,
+  "visible": true,
+  "menuOpen": false,
+  "hud": false,
+  "loading": false,
+  "shell": true,
+  "labels": [
+   "Back to home",
+   "Try again"
+  ],
+  "failure": {
+   "title": "This scene did not load",
+   "body": "Missing Light could not be loaded. Check your connection and try again.",
+   "unsupported": false
+  },
+  "horizontal": 1.4999999999999998,
+  "restarts": 1,
+  "status": "Missing Light: http://127.0.0.1:64760/scan/missing/lod-meta.json: HTTP 404",
+  "issue": {
+   "unsupported": false,
+   "message": "http://127.0.0.1:64760/scan/missing/lod-meta.json: HTTP 404",
+   "sceneId": "gone"
+  }
+ },
+ "failureUnsupported": {
+  "shown": true,
+  "visible": true,
+  "menuOpen": false,
+  "hud": false,
+  "loading": false,
+  "shell": true,
+  "labels": [
+   "Back to home"
+  ],
+  "failure": {
+   "title": "This scene did not load",
+   "body": "Old Harbour cannot be shown in this viewer.",
+   "unsupported": true
+  },
+  "horizontal": 1.4999999999999993,
+  "restarts": 1,
+  "status": "Old Harbour: RAD rendering is unavailable in the Radix viewer. Your scene and authoring are retained. Replace its splat with SOGS or convert the original PLY.",
+  "issue": {
+   "unsupported": true,
+   "message": "RAD rendering is unavailable in the Radix viewer. Your scene and authoring are retained. Replace its splat with SOGS or convert the original PLY.",
+   "sceneId": "old"
+  }
+ }
+}

@@ -141,6 +141,7 @@ state.aimPoint=(point,hand='right',jitter=0)=>{
  return runtime.hitUI();
 };
 state.aim=(object,hand='right',jitter=0)=>state.aimPoint(object.getWorldPosition(new THREE.Vector3()),hand,jitter);
+state.failureButton=label=>runtime.loadingCard.group.children.find(object=>object.userData.label===label);
 state.button=(label,y)=>runtime.hud.children.find(object=>object.userData.label===label&&(y===undefined||object.position.y===y));
 state.click=(object,hand='right')=>{
  if(!object||state.aim(object,hand)!==object)return false;
@@ -873,10 +874,10 @@ try{
   }),'grip returns from content to the wrist menu');
   const changed=await page.evaluate(()=>test.click(test.runtime.descriptionLabel)&&test.click(test.button('Visit second scene')));
   assert.equal(changed,true,'the right ray follows an authored scene link from the wrist card');
-  await page.waitForFunction(()=>{test.tick();return test.runtime.active?.id==='second'&&!!test.button('Retry scene');},{},{timeout:45000,polling:35});
-  assert.ok(await page.evaluate(()=>!test.runtime.currentPage&&!test.runtime.readingShade.visible&&test.runtime.hudMount==='hand'),'a failed content scene link opens an undimmed retry on the wrist');
+  await page.waitForFunction(()=>{test.tick();return test.runtime.active?.id==='second'&&!!test.failureButton('Try again');},{},{timeout:45000,polling:35});
+  assert.ok(await page.evaluate(()=>!test.runtime.currentPage&&!test.runtime.readingShade.visible&&!test.runtime.menuOpen&&test.runtime.loadingCard.shown),'a failed content scene link shows the failure card (plan T4), undimmed, and leaves the wrist menu shut');
   failSecond=false;
-  assert.ok(await page.evaluate(()=>test.click(test.button('Retry scene'))),'the right ray can retry the linked scene');
+  assert.ok(await page.evaluate(()=>test.click(test.failureButton('Try again'))),'the right ray can retry the linked scene');
   await page.waitForFunction(()=>{test.tick();return test.runtime.active?.id==='second'&&test.runtime.ready;},{},{timeout:45000,polling:35});
   row.afterRecovery=await page.evaluate(()=>test.snapshot());assert.ok(Object.values(row.afterRecovery.identities).every(Boolean));
   assert.ok(await page.evaluate(()=>test.runtime.ready&&!test.runtime.readingShade.visible));

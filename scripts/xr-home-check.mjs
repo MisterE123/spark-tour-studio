@@ -183,7 +183,9 @@ async function waitingPlaceAndLoadingCard(){
  const root=await checkFolder('XR waiting place');
  const a=tourScene('a','Alpha',{modes:['jumps']}),b=tourScene('b','Beta',{modes:['jumps'],position:[30,1.7,3],rotation:[0,Math.PI,0]}),c=tourScene('c','Gamma',{modes:['jumps'],position:[-30,1.7,3]});
  c.vrScale=2;
- await writeTour(root,[a,b,c],project=>{project.title='Saltmarsh Light';project.cover='scan/cover.png';});
+  // plan T4: a scene whose source answers 404, and one the viewer cannot show at all
+  const gone=tourScene('gone','Missing Light',{modes:['jumps']}),old=tourScene('old','Old Harbour',{modes:['jumps']});gone.source='scan/missing/lod-meta.json';old.source='legacy.rad';
+ await writeTour(root,[a,b,c,gone,old],project=>{project.title='Saltmarsh Light';project.cover='scan/cover.png';});
  // a 1 x 1 PNG, served from the scan folder but not held back with the scene
  await fs.writeFile(path.join(root,'scan/cover.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64'));
  const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${label}: ${actual} should be within ${tolerance} of ${expected}`);
@@ -386,6 +388,40 @@ async function waitingPlaceAndLoadingCard(){
    await release();await waitSim(2);const later=await atHome();assert.equal(later.active,null,'a scene that arrives after Cancel is not entered');assert.equal(later.panel,true);
    report['cancel'+hand]=cancelled;
   }
+  // 7. A scene that fails to load in the headset (plan T4): the failure card in the loading card's place, no wrist menu, the shell kept.
+  // Asserted by scene graph, state and rays, not by pixels.
+  await page.evaluate(()=>{const r=window.tourRuntime;window.loadingLog=[];const set=r.setLoading.bind(r);r.setLoading=value=>{window.loadingLog.push(value?value.sceneId:null);return set(value);};
+   window.restarts=0;const restart=r.loadingAttached.restart.bind(r.loadingAttached);r.loadingAttached.restart=()=>{window.restarts++;return restart();};});
+  const failureState=()=>page.evaluate(async()=>{await window.xr.frames(8);const r=window.tourRuntime,card=r.loadingCard,V=r.rig.position.constructor,head=r.trackedHeadPosition(),centre=card.group.getWorldPosition(new V());
+   card.group.updateWorldMatrix(true,true);
+   return {shown:card.shown,visible:card.group.visible,menuOpen:r.menuOpen,hud:r.hud.visible,loading:!!r.loading,shell:r.xrShell.group.visible,
+    labels:card.group.children.filter(child=>child.userData.action).map(child=>child.userData.label).sort(),failure:card.failure??null,
+    horizontal:Math.hypot(centre.x-head.x,centre.z-head.z)/r.rig.scale.x,restarts:window.restarts,status:r.status,issue:r.renderIssue&&{unsupported:r.renderIssue.unsupported,message:r.renderIssue.message,sceneId:r.renderIssue.sceneId}};});
+  const body404='Missing Light could not be loaded. Check your connection and try again.',title='This scene did not load';
+  await page.evaluate(()=>{window.tourRuntime.setHomeVisible(false);window.restarts=0;window.jump=window.tourRuntime.selectScene('gone').catch(error=>({error:String(error)}));});
+  await page.waitForFunction(()=>window.tourRuntime.renderIssue,undefined,{timeout:60000});
+  const f1=await failureState();report.failure404=f1;
+  assert.equal(f1.shown,true,'the failure card is shown');assert.deepEqual(f1.failure,{title,body:body404,unsupported:false});
+  assert.deepEqual(f1.labels,['Back to home','Try again']);assert.equal(f1.menuOpen,false,'the wrist menu does not open');assert.equal(f1.hud,false);assert.equal(f1.shell,true,'the shell is kept');assert.equal(f1.loading,false);
+  near(f1.horizontal,1.5,.02,'the failure card is where the loading card was');assert.equal(f1.restarts,1,'the card is not placed again for the failure (once, for the loading card)');
+  assert.equal(f1.status,'Missing Light: '+f1.issue.message,'the 2D status line keeps the raw message');assert.equal(f1.issue.unsupported,false);
+  await page.screenshot({path:path.join(root,'failure-404.png')});
+  // Try again loads the same scene again
+  await aimAtCard('Try again',1);await page.evaluate(()=>{window.loadingLog.length=0;});await press(1);
+  assert.ok(await page.evaluate(()=>window.loadingLog.includes('gone')||!!window.tourRuntime.loading),'Try again sets loading again');
+  await page.waitForFunction(()=>window.tourRuntime.renderIssue&&window.tourRuntime.loadingCard.failure,undefined,{timeout:60000});
+  const f2=await failureState();assert.deepEqual(f2.labels,['Back to home','Try again'],'the same failure again');
+  // Back to home shows the home
+  await aimAtCard('Back to home',0);await press(0);
+  const home404=await atHome();assert.deepEqual(home404,{active:null,loading:null,presenting:true,atHome:true,panel:true,shell:true,card:false,titleScreen:true},'Back to home after a failed load');
+  // a scene the viewer cannot show: the other sentence and only Back to home
+  await page.evaluate(()=>{window.tourRuntime.setHomeVisible(false);window.restarts=0;window.jump=window.tourRuntime.selectScene('old').catch(error=>({error:String(error)}));});
+  await page.waitForFunction(()=>window.tourRuntime.renderIssue,undefined,{timeout:60000});
+  const f3=await failureState();report.failureUnsupported=f3;
+  assert.deepEqual(f3.failure,{title,body:'Old Harbour cannot be shown in this viewer.',unsupported:true});assert.deepEqual(f3.labels,['Back to home']);assert.equal(f3.menuOpen,false);assert.equal(f3.shell,true);near(f3.horizontal,1.5,.02,'the card is in front of the visitor');
+  assert.equal(f3.issue.unsupported,true);assert.equal(f3.status,'Old Harbour: '+f3.issue.message);
+  await aimAtCard('Back to home',1);await press(1);
+  assert.deepEqual(await atHome(),{active:null,loading:null,presenting:true,atHome:true,panel:true,shell:true,card:false,titleScreen:true});
   assert.deepEqual(viewer.errors,[],'no page errors');
   await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,1));
   console.log(JSON.stringify(report));console.log('XR waiting place and loading card check passed:',root);

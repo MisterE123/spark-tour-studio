@@ -58,7 +58,7 @@ try{
   xr.point(0,[0,-50,0],[0,-1,0]);await xr.frames(2);
   return {right,still,released,teleportWhileHeld,teleportAfter};
  });
- near(handTurn.right,-Math.PI/6,1e-6,'a rightward left-hand pinch drag gives one right snap');
+ near(handTurn.right,Math.PI/6,1e-6,'a rightward left-hand pinch drag gives one left snap');
  near(handTurn.still,handTurn.right,1e-6,'holding still does not repeat');
  near(handTurn.released,handTurn.right,1e-6,'releasing ends the drag');
  assert.equal(handTurn.teleportWhileHeld,false);assert.equal(handTurn.teleportAfter,false);report.handTurn=handTurn;

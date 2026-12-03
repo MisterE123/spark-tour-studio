@@ -104,7 +104,7 @@ export class WristNavigation {
     rt.mode==='jumps'?{label:'Explore a viewpoint',detail:hand+' stick moves within the authored view.'}:{label:'Teleport',detail:'Hold the trigger to aim. Release to move.'},
     {label:modeName[rt.mode]+' controls',detail:rt.mode==='fly'?hand+' stick moves. '+other+' lifts and turns.':rt.mode==='explore'?hand+' stick walks. '+other+' turns.':other+' stick turns in place.'},
     {label:'Wrist menu',detail:'Press grip, select the wrist hamburger, or press the left controller Menu button when supported.'},
-    {label:'Hand turning',detail:'Pinch with your left hand away from a control, then move it left or right to turn.'}
+    {label:'Hand turning',detail:'Pinch with your left hand away from a control, then drag right to look left or left to look right.'}
    ];
   }
   model.footer=footer;

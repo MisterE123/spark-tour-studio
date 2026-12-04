@@ -377,3 +377,40 @@ test('R2 buckets through the API, and /_big/ answered by the version\'s own Work
   const metrics = await api.request('GET', `${a}/r2/metrics`);
   assert.equal(metrics.standard.published.payloadSize, 10);
 });
+
+test('an upload session for a name with no Worker keeps its files apart; they become a Worker\'s only through that session\'s completion token', async () => {
+  const { acct, api, a } = setup();
+  const content = Buffer.from('<h1>tour</h1>');
+  const hash = crypto.createHash('sha256').update(content.toString('base64') + 'html').digest('hex').slice(0, 32);
+  const manifest = { '/index.html': { hash, size: content.length } };
+  const session = await api.request('POST', `${a}/workers/scripts/new-name/assets-upload-session`, { body: { manifest } });
+  const form = new FormData();
+  form.append(hash, new Blob([content.toString('base64')], { type: 'text/html' }), hash);
+  const done = await api.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form });
+  assert.equal(acct.assetStores.has('new-name'), false, 'no Worker, no store of its own');
+  // A Worker made under that name by something else does not get the files.
+  standIn.addWorker(acct.id, 'new-name', { tags: ['production'] });
+  assert.equal(acct.assetStores.get('new-name')?.size || 0, 0);
+  acct.scripts.delete('new-name');
+  // Made with the session's completion token, it does.
+  const meta = new FormData();
+  meta.append('metadata', new Blob([JSON.stringify({ assets: { jwt: done.jwt }, tags: ['3dgs-studio', 'site-standin-0001'] })], { type: 'application/json' }));
+  await api.request('PUT', `${a}/workers/scripts/new-name`, { form: meta });
+  assert.equal(acct.assetStores.get('new-name').get(hash).body.toString(), '<h1>tour</h1>');
+  assert.equal(acct.pendingStores.has('new-name'), false);
+});
+
+test('the plain list of Workers carries no tags; the tags filter still selects by them; writes to untagged Workers are recorded', async () => {
+  const { acct, api, a } = setup();
+  standIn.addWorker(acct.id, 'theirs', { tags: ['production'] });
+  standIn.addWorker(acct.id, 'ours', { tags: ['3dgs-studio', 'site-standin-0002'] });
+  const plain = await api.request('GET', `${a}/workers/scripts`);
+  assert.deepEqual(plain.map((w) => w.id).sort(), ['ours', 'theirs']);
+  assert.ok(plain.every((w) => w.tags === undefined));
+  assert.deepEqual((await api.request('GET', `${a}/workers/scripts?tags=3dgs-studio:yes`)).map((w) => w.id), ['ours']);
+  const from = standIn.foreignWrites.length;
+  await api.request('POST', `${a}/workers/scripts/ours/subdomain`, { body: { enabled: true } });
+  assert.equal(standIn.foreignWrites.length, from, 'a write to a tagged Worker is not recorded');
+  await api.request('POST', `${a}/workers/scripts/theirs/subdomain`, { body: { enabled: true } });
+  assert.deepEqual(standIn.foreignWrites.splice(from).map((w) => `${w.method} ${w.name}`), ['POST theirs']);
+});

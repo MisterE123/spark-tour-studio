@@ -236,6 +236,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const found = config.foundTour ?? {title: 'Harbour tour', publishedAt: sampleDate, versions: 3,
         sameTour: true, private: true, webPage: {state: 'off'}, bytes: 400e6} satisfies FoundPublishedTour;
       if (values.confirm !== 'connect') return {found: structuredClone(found)};
+      if (current === 'cloudflare') { statuses.cloudflare.links = [{kind: 'web', address: values.address, button: 'copy-link'}]; statuses.cloudflare.state = 'changes'; return snapshot(); }
       current = 'github';
       const entry = statuses.github;
       entry.private = found.private;

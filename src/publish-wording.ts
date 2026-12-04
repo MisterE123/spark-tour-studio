@@ -387,6 +387,26 @@ export const cloudflareProblems = {
       "Replace it"
     ]
   },
+  // `different-tour` when it comes from Cloudflare's storage (values {bucket, name}): the large files of another
+  // Studio tour of the same name are there; the tour's own address may hold nothing.
+  "different-tour-storage": {
+    "headline": "That name already holds another tour's large files",
+    "sentence": "Cloudflare's storage for {name} holds the large files of another tour published from Studio. If you publish there, this tour takes that storage over, and the other tour's large files there may be removed once no version uses them.",
+    "buttons": [
+      "Choose another name",
+      "Replace it"
+    ]
+  },
+  // `holds-something-else` with `replaced: true` (no K row; plan CF6 safety): something appeared under the name
+  // between Studio's last check and the create, and Cloudflare may have replaced it. The address was not switched on.
+  "holds-something-else-replaced": {
+    "headline": "Something appeared under this name while Studio was publishing",
+    "sentence": "Something named {name} appeared in this Cloudflare account while Studio was creating the tour there, and Cloudflare may have replaced it with this tour. That cannot be undone. Studio did not switch the address on. Check {name} in Cloudflare before you publish again.",
+    "buttons": [
+      "Open in Cloudflare ↗",
+      "Choose another name"
+    ]
+  },
   "no-permission": {
     "headline": "This Cloudflare token can't change the tour",
     "sentence": "It is not allowed to {publish websites / use storage}. Create a new token; the Cloudflare page has the right permissions chosen.",
@@ -492,8 +512,15 @@ export const cloudflareProblems = {
 } as const;
 
 export type CloudflareProblemCode = keyof typeof cloudflareProblems;
+// The wording key of a Cloudflare problem: some codes have a variant chosen by their values.
+export function cloudflareProblemKey(code: string, values: Readonly<Record<string, unknown>> = {}): string {
+  if (code === 'too-many-files' && values.plan === 'any') return 'too-many-files-any-plan';
+  if (code === 'holds-something-else' && values.replaced === true) return 'holds-something-else-replaced';
+  if (code === 'different-tour' && typeof values.bucket === 'string' && values.bucket) return 'different-tour-storage';
+  return code;
+}
 export function cloudflareProblem(code: string, values: Readonly<Record<string, unknown>> = {}) {
-  const key = code === 'too-many-files' && values.plan === 'any' ? 'too-many-files-any-plan' : code;
+  const key = cloudflareProblemKey(code, values);
   return Object.hasOwn(cloudflareProblems, key) ? cloudflareProblems[key as CloudflareProblemCode]
     : Object.hasOwn(publishProblems, code) ? publishProblems[code as keyof typeof publishProblems] : publishProblems.unexpected;
 }
@@ -638,6 +665,10 @@ export const cloudflareLines = {
   // 5.6 and 10: when each thing stops costing money.
   stopsCosting: 'Taking a tour down stops visits at once; it costs nothing while down, except storage beyond the free 10 GB. Deleting a tour stops everything it used at once. The paid plan is charged until you cancel it in Cloudflare, to the end of the billing period.',
   stopPayingTitle: 'Stop paying…',
+  // The tile's tag: Cloudflare publishing is built on the experimental branch (README 15) and not yet released.
+  experimental: 'Experimental',
+  // storage-holds-something-else: the storage page in the dashboard, to see what is there.
+  openStorage: "Open Cloudflare's storage ↗",
 } as const;
 
 // K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).

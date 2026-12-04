@@ -31,17 +31,32 @@ function createPublishRun(options){
    try{return await adapter.checkSetup({setup:{...setup,projectRoot:root},place:saved.places[destination],root});}
    catch(error){return {problems:[problem(code(error),error)]};}
   },
+  // Earlier versions, put back and delete earlier versions, one shape for every destination (issue #31):
+  // listPublishedVersions -> {kept, versions:[{id, publishedAt, fingerprint, newest, live?, title?}]}, newest first.
+  // The Cloudflare destination takes positional arguments (versions(place), rollback(root,id), deleteVersions(root,{running}));
+  // the others take the contract's object. `running` is true while a publish runs: put back and delete wait for it.
   async listPublishedVersions({destination,root}={}){
    const adapter=method(destination);
-   if(!adapter?.versions)return {kept:false};
-   const saved=await record.readRecord(root);
-   return adapter.versions({place:saved.places[destination]});
+   if(!adapter?.versions)return {kept:false,versions:[]};
+   const place=(await record.readRecord(root)).places[destination];
+   return versionList(destination==='cloudflare'?await adapter.versions(place):await adapter.versions({place}));
   },
-  async putBack(id,{destination,root,tour,progress}={}){
+  async putBack(id,{destination,root,tour,progress,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.rollback)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
-   const saved=await record.readRecord(root);
-   return adapter.rollback({place:saved.places[destination],id,tour,progress});
+   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   try{
+    if(destination==='cloudflare')return await adapter.rollback(root,String(id||''));
+    const saved=await record.readRecord(root);
+    return await adapter.rollback({place:saved.places[destination],id,tour:tour||{root},progress});
+   }catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
+  },
+  async deleteEarlierVersions({destination,root,running=false}={}){
+   const adapter=method(destination);
+   if(!adapter?.deleteVersions)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
+   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   try{return {state:'done',...await adapter.deleteVersions(root,{running:false})};}
+   catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
   async now(tour,{destination,setup,confirm=[],progress=()=>{}}){
    const adapter=method(destination);
@@ -61,8 +76,8 @@ function createPublishRun(options){
     const context={tour:snapshot,setup,place,confirm,config:preflight.config,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
-    report('uploading',destination==='local'?'Writing the folder.':'Sending the saved version.');
-    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':'Confirming the final GitHub update.');}});
+    report('uploading',destination==='local'?'Writing the folder.':destination==='cloudflare'?'Sending to Cloudflare.':'Sending the saved version.');
+    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':destination==='cloudflare'?'Putting it online.':'Confirming the final GitHub update.');}});
     active.final=true;
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
@@ -89,6 +104,13 @@ function createPublishRun(options){
   },
  };
 }
+// Any destination's list of earlier versions in the one shape above.
+function versionList(found){
+ if(found?.kept===false)return {kept:false,versions:[]};
+ const list=Array.isArray(found)?found:Array.isArray(found?.versions)?found.versions:[];
+ const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
+ return {kept:true,versions};
+}
 // The built site as a listing (path, source file, size, time, type) for destinations without a website folder.
 const listing=(...args)=>require('./publish-listing.cjs').buildListing(...args);
-module.exports={createPublishRun,listing};
+module.exports={createPublishRun,listing,versionList};

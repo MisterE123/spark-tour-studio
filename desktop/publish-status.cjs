@@ -23,8 +23,10 @@ async function status(options){
  const out={current:null,state:'never',links:[],checked:false};
  try{
   const saved=await record.readRecord(projectRoot);
-  if(!saved.current)return out;
-  const name=saved.current,place=saved.places[name];out.current=name;
+  const name=options.destination??saved.current,place=name?saved.places[name]:null;
+  if(!place)return out;
+  out.current=name;
+  out.includeHosted=place.includeHosted===true;
   if(await record.isCopy({projectRoot,record:saved}))out.copyOf={place:saved.publishedFrom};
   const found=await record.findFolder({projectRoot,place:name,userData,git,run}).catch(()=>({folder:''}));
   if(found.folder)out.folder=found.folder;
@@ -38,6 +40,8 @@ async function status(options){
   if(name==='local'&&place.folder)out.links.push({kind:'folder',address:found.folder||place.folder,button:'open-folder'});
   if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(place.accountName)out.account=place.accountName;}
   const last=place.last;
+  // Cloudflare: the size and file count of the last published version, from the listing it was sent from.
+  if(name==='cloudflare'&&Number.isFinite(last?.bytes))out.size={bytes:last.bytes,hostedFiles:0,hostedBytes:0,...(Number.isFinite(last.files)?{files:last.files}:{})};
   if(last.publishedAt||last.revision)out.last={id:last.revision,publishedAt:last.publishedAt};
   // Where the project is against the record.
   let state='in-sync';

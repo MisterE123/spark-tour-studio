@@ -8,7 +8,7 @@ import {Button} from './ui';
 import {Icon} from './icons';
 import * as cf from './cloudflare-panel-text';
 import * as text from './publish-panel-text';
-import {cloudflareSignUp} from './publish-wording';
+import {cloudflareProblemKey, cloudflareSignUp} from './publish-wording';
 import {estimate, recommend, type Answers, type CardKind} from './cloudflare-recommend';
 
 // The Cloudflare destination inside the publish panel (specs/publishing/cloudflare/README.md 5.2 to 5.7; plan CF9 and CF10).
@@ -201,13 +201,14 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const s = status;
 
   // ---- Problems (README 5.4; cloudflareProblems and K31) ----
-  const nameProblem = s.state === 'problem' && s.problem && ['account-address-needed', 'holds-something-else', 'not-allowed'].includes(s.problem.code);
+  const problemKey = s.problem ? cloudflareProblemKey(s.problem.code, s.problem.values) : '';
+  const nameProblem = s.state === 'problem' && s.problem && ['account-address-needed', 'holds-something-else', 'not-allowed', 'storage-holds-something-else'].includes(problemKey);
   if (s.state === 'problem' && s.problem && !dismissed && !nameProblem) {
-    const code = s.problem.code as string, values = s.problem.values;
+    const code = problemKey, values = s.problem.values;
     const p = cf.problem(code, values);
     const own: Record<string, () => void | Promise<void>> = {
       again: () => publishWith(), check: () => publishWith(), connect: () => setView('connect'), elsewhere: chooseElsewhere, dismiss: () => setDismissed(true),
-      plans: () => dashboard('workers-plans'), r2: () => dashboard('r2'), tours: () => setView('tours'), openTour: () => openExternal(webAddress),
+      plans: () => dashboard('workers-plans'), r2: () => dashboard('r2'), tokens: () => dashboard('api-tokens'), worker: () => dashboard('worker', String(values.name ?? '')), tours: () => setView('tours'), openTour: () => openExternal(webAddress),
       asNew: () => publishWith(['publish-as-new']), replace: () => publishWith(['different-tour']), rename: () => setDismissed(true),
       checkLive: () => run(async () => {
         const result = await bridge.checkPublishedAgain?.();
@@ -216,10 +217,10 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       }),
     };
     const map: Record<string, (string | null)[]> = {
-      'sign-in-needed': ['connect'], 'different-tour': ['rename', 'replace'], 'no-permission': ['connect', 'elsewhere'],
-      'too-many-files': values.plan === 'any' ? ['elsewhere'] : ['plans', 'check', 'elsewhere'], 'too-many-workers': ['tours', 'plans', 'elsewhere'],
+      'sign-in-needed': ['connect'], 'different-tour': ['rename', 'replace'], 'different-tour-storage': ['rename', 'replace'], 'holds-something-else-replaced': ['worker', 'rename'], 'no-permission': ['connect', 'elsewhere'],
+      'too-many-files': values.plan === 'any' ? ['elsewhere'] : ['plans', 'check', 'elsewhere'], 'too-many-files-any-plan': ['elsewhere'], 'too-many-workers': ['tours', 'plans', 'elsewhere'],
       'rate-limited': ['again', 'dismiss'], 'place-gone': ['asNew', 'elsewhere'], 'not-showing': ['checkLive', 'openTour'], 'file-too-large': [null, 'elsewhere'],
-      'no-answer': ['again'], 'storage-off': ['r2', 'check'], 'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'],
+      'no-answer': ['again'], 'storage-off': ['r2', 'check'], 'storage-keys-refused': ['connect', 'elsewhere'], 'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'],
       'files-missing': ['check'], 'looks-private': ['check'], 'took-too-long': ['again'], unexpected: ['again'],
     };
     const list = (map[code] ?? []).map((id, index) => id ? {label: p.buttons[index] ?? '', run: own[id], primary: index === (map[code]![0] ? 0 : 1)} : null)
@@ -229,13 +230,17 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       {Array.isArray((values as Record<string, unknown>).files) && <ul className="cf-instructions">{((values as Record<string, unknown>).files as {path?: string; bytes?: number}[]).slice(0, 20).map(file =>
         <li key={String(file.path)}>{String(file.path)}{typeof file.bytes === 'number' ? ' · ' + cf.formatPublishSize(file.bytes) : ''}</li>)}</ul>}
       {s.problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{s.problem.technical}</pre></details>}
-      {actions(list)}{linkRow}{extras}</div>;
+      {actions(list)}
+      {code === 'storage-keys-refused' && <p className="publish-muted"><button className="publish-link" onClick={() => dashboard('api-tokens')}>{cf.dashboardLabel('api-tokens')}</button></p>}
+      {code === 'storage-off' && <p className="publish-muted"><button className="publish-link" onClick={chooseElsewhere}>{cf.details.elsewhere}</button></p>}
+      {linkRow}{extras}</div>;
   }
 
   // ---- Not published yet: the guided setup, then the name (README 5.5, 5.2 step 5) ----
-  if (s.state === 'never' || nameProblem) {
+  // "Choose another name" after a failed first publish goes back to the name.
+  if (s.state === 'never' || nameProblem || dismissed && s.state === 'problem' && !s.last) {
     const firstTour = !tours || tours.workers.mine === 0;
-    if (!guideDone && firstTour && !nameProblem) {
+    if (!guideDone && firstTour && !nameProblem && !dismissed) {
       const c = card === 'free' ? cf.cards.free : card === 'storage' ? cf.cards.storage : card === 'paid' ? cf.cards.paid : null;
       const todo = card === 'paid' ? 'paid' : card === 'storage' ? 'storage' : 'nothing';
       const setup = c ? c.setup + (rec.ownAddress ? cf.cards.own.suffix : '') : '';
@@ -279,7 +284,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     const address = check?.address || (nameOk ? 'https://' + name + '.…workers.dev/' : '');
     const problemCode: string = nameProblem ? s.problem!.code : '';
     const line = !nameOk ? cf.setup.rule : state === 'not-allowed' ? cf.setup.rule : state === 'holds-something-else' ? cf.setup.somethingElse
-      : problemCode && problemCode !== 'account-address-needed' && !state ? cf.problem(problemCode, s.problem!.values).sentence : '';
+      : problemCode === 'storage-holds-something-else' ? (name === s.problem!.values.name ? cf.problem(problemCode, s.problem!.values).sentence : '')
+        : problemCode && problemCode !== 'account-address-needed' && !state ? cf.problem(problemCode, s.problem!.values).sentence : '';
     const needsAccount = !!check?.needsAccountAddress || problemCode === 'account-address-needed';
     const accountOk = !needsAccount || NAME.test(accountAddress);
     const large = facts.largeFiles ?? 0;
@@ -287,14 +293,14 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       {connected && <p className="publish-muted cf-connected"><Icon name="check_circle" size={16} /> {cf.connect.connected(connected.account.name ?? connected.account.id)} · <button className="publish-link" onClick={() => setConfirm({kind: 'disconnect'})}>{cf.connect.otherAccount}</button></p>}
       <label className="field"><span>{cf.setup.nameLabel}</span><input value={name} aria-invalid={!!line} spellCheck={false} onChange={event => setName(event.target.value.toLowerCase())} /></label>
       {nameOk && address && <p className="publish-muted">{cf.setup.link(address)}</p>}
-      {line ? <p className="publish-problem-line" role="alert">{line}</p>
+      {line ? <p className="publish-problem-line" role="alert">{line}{problemCode === 'storage-holds-something-else' && <> <button className="publish-link" onClick={() => dashboard('r2')}>{cf.openStorage}</button></>}</p>
         : state === 'free' ? <p className="publish-muted" role="status">{cf.setup.free(address)}</p>
-          : state === 'holds-this-tour' ? <div className="publish-note"><p role="status">{cf.setup.holdsThis(address, check?.title ?? '', check?.date ?? '')}</p><div className="publish-actions"><Button onClick={() => { void run(async () => { await bridge.attachPublished({address, folder: '', confirm: 'connect'}); }); }}>{cf.setup.connectThat}</Button><span className="publish-muted">{cf.setup.orOther}</span></div></div> : null}
+          : state === 'holds-this-tour' ? <div className="publish-note"><p role="status">{cf.setup.holdsThis(address, check?.title ?? '', check?.date ?? '')}</p><div className="publish-actions"><Button onClick={() => { void run(() => bridge.attachPublished({address, folder: '', confirm: 'connect'})); }}>{cf.setup.connectThat}</Button><span className="publish-muted">{cf.setup.orOther}</span></div></div> : null}
       {needsAccount && <><label className="field"><span>{cf.setup.accountLabel}</span><input value={accountAddress} spellCheck={false} onChange={event => setAccountAddress(event.target.value.toLowerCase())} /></label>
         <p className="publish-muted">{cf.setup.accountNote.replace('{this name}', accountAddress || '…')}</p>{accountAddress && !NAME.test(accountAddress) && <p className="publish-problem-line" role="alert">{cf.setup.rule}</p>}</>}
       <p className="publish-muted">{large > 0 ? cf.setup.someLarge(large, facts.largeBytes ?? 0) : cf.setup.allWeb}</p>
       <p className="publish-muted">{cf.setup.public}</p>
-      <div className="publish-actions"><Button primary disabled={busy || !nameOk || !accountOk || state === 'not-allowed' || state === 'holds-something-else'} onClick={() => { void publishWith(); }}>{text.github.publish}</Button><span className="publish-muted">{text.github.about(facts.bytes)}</span></div>
+      <div className="publish-actions"><Button primary disabled={busy || !nameOk || !accountOk || state === 'not-allowed' || state === 'holds-something-else' || problemCode === 'storage-holds-something-else' && name === s.problem!.values.name} onClick={() => { void publishWith(); }}>{text.github.publish}</Button><span className="publish-muted">{text.github.about(facts.bytes)}</span></div>
       <p className="publish-muted">{text.github.firstNote}</p>
       {otherDestination && <p className="publish-muted">{cf.guide.staysWhereItIs}</p>}
     </div>;
@@ -361,7 +367,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { headline.current?.focus(); }, [page]);
   const t = cf.tours;
-  const costs = useMemo(() => list?.state === 'tours' ? estimate(list.tours.map(tour => ({name: tour.name, files: tour.files, storageBytes: tour.bytes})), list.workers) : null, [list]);
+  const costs = useMemo(() => list?.state === 'tours' ? estimate(list.tours.map(tour => ({name: tour.name, files: tour.files, storageBytes: tour.storageBytes})), list.workers) : null, [list]);
   const head = (title: string) => <h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>;
   const back = <div className="publish-actions"><Button onClick={onBack}>{'← ' + t.back}</Button></div>;
 
@@ -392,6 +398,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
     <div className="publish-card cf-account"><dl className="publish-details">
       <div className="publish-detail-row"><dt>{rows[0]}</dt><dd>{list.account.name ?? list.account.id}</dd></div>
       <div className="publish-detail-row"><dt>{rows[1]}</dt><dd>{t.workers(list.workers.count, list.workers.limit, list.workers.mine)}</dd></div>
+      {list.storage && <div className="publish-detail-row"><dt>{rows[2]}</dt><dd>{t.storageUsed(list.storage.bytes)}</dd></div>}
       <div className="publish-detail-row"><dt>{rows[3]}</dt><dd>{t.paid(costs!.needsPaid.length)}</dd></div>
       </dl><p><strong>{t.estimated(costs!.total)}</strong></p>
       <p className="publish-muted">{t.assumptions}</p>
@@ -402,7 +409,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
       const cost = costs!.perTour[tour.name] ?? 0;
       let box: React.ReactNode = null;
       if (open) {
-        const c = open.kind === 'take-down' ? {...cf.takeDown(tour.title, tour.address), type: ''} : open.kind === 'delete-versions' ? {...cf.deleteVersions(tour.earlierVersions, tour.title), type: ''} : cf.deleteTour(tour.title, tour.address, tour.earlierVersions, tour.name);
+        const c = open.kind === 'take-down' ? {...cf.takeDown(tour.title, tour.address), type: ''} : open.kind === 'delete-versions' ? {...cf.deleteVersions(tour.earlierVersions, tour.title, tour.earlierStorageBytes), type: ''} : cf.deleteTour(tour.title, tour.address, tour.earlierVersions, tour.name, tour.storageBytes);
         const needsName = open.kind === 'delete';
         box = <div className="cf-confirm" role="group" aria-label={c.title}><h3>{c.title}</h3><p className="publish-muted">{c.body}</p>
           {needsName && <label className="field"><span>{c.type}</span><input autoFocus value={typed} spellCheck={false} onChange={event => setTyped(event.target.value)} /></label>}
@@ -415,7 +422,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
         <div className="publish-address cf-tour-address"><Icon name="link" size={16} /><span>{tour.address}</span>
           <button className="publish-copy-button" onClick={() => { void copy(tour.address); }}><Icon name={copied === tour.address ? 'check_circle' : 'content_copy'} size={15} />{t.copy}</button>
           <button className="publish-copy-button" disabled={!tour.online} onClick={() => openExternal(tour.address)}>{t.open}</button></div>
-        <p className="publish-muted">{[tour.files !== undefined ? t.size(tour.files, tour.bytes) : '', t.versions(tour.earlierVersions, tour.publishedAt)].filter(Boolean).join(' · ')}</p>
+        <p className="publish-muted">{[tour.files !== undefined ? t.size(tour.files, tour.bytes) : '', tour.storageBytes ? t.inStorage(tour.storageBytes) : '', t.versions(tour.earlierVersions, tour.publishedAt)].filter(Boolean).join(' · ')}</p>
         {!open && <div className="publish-actions">{tour.online ? <Button disabled={working} onClick={() => setConfirm({kind: 'take-down', tour})}>{t.takeDown}</Button> : <Button disabled={working} onClick={() => { void act(tour, 'online'); }}>{t.online}</Button>}
           <Button disabled={working || tour.earlierVersions === 0} onClick={() => setConfirm({kind: 'delete-versions', tour})}>{t.deleteVersions}</Button>
           <button className="danger" disabled={working} onClick={() => { setTyped(''); setConfirm({kind: 'delete', tour}); }}>{t.deleteAll}</button></div>}

@@ -240,7 +240,8 @@ async function cloudflareChecks() {
 
   // Tiles: the Cloudflare tile has no "Coming later" and the new sentence (C5 of README 6.1).
   { const page = await openCf({current: null, cloudflareAvailable: true});
-    await check(page, 'cf-01-tiles', {has: ["The tour gets a fast web address on Cloudflare's network"], not: ['Coming later']});
+    await check(page, 'cf-01-tiles', {has: ["The tour gets a fast web address on Cloudflare's network", 'Experimental'], not: ['Coming later']});
+    assert.match(await page.locator('.publish-tile').nth(2).innerText(), /Experimental/, 'the Cloudflare tile is marked experimental');
     await page.close(); }
 
   // Connect: K1, the reach line, K7, the 7-day instruction, K8, K9, K10.
@@ -414,7 +415,7 @@ async function cloudflareChecks() {
     const problemValues = code === 'too-many-files-any-plan' ? {...values, plan: 'any'} : values;
     const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code, values: problemValues, technical: 'detail'}})}}));
     // A problem with the name is shown where the name is typed (README 5.4: "(setup line)").
-    const atName = ['account-address-needed', 'holds-something-else', 'not-allowed'].includes(code);
+    const atName = ['account-address-needed', 'holds-something-else', 'not-allowed', 'storage-holds-something-else'].includes(code);
     const info = await check(page, 'cf-30-problem-' + code, {view: atName ? 'setup' : 'problem'});
     assert.ok(!/GitHub/.test(info.text), code + ': no GitHub words');
     await page.close();
@@ -437,6 +438,76 @@ async function cloudflareChecks() {
     await button(page, 'Check again').click();
     await page.waitForSelector('[data-cf-view=synced]');
     assert.ok((await calls(page)).includes('checkPublishedAgain'));
+    await page.close(); }
+
+  // Storage (R2) problems with their dashboard links, and the storage summary before publishing (README 5.2 step 5, 5.4).
+  { const large = [{path: 'scenes/harbour/harbour.sog', bytes: 1.8e9}, {path: 'scenes/quay/quay.sog', bytes: 1.2e9}];
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'storage-off', values: {n: 2, count: 2, bytes: 3e9, files: large}}, size: {bytes: 4.2e9, hostedFiles: 0, hostedBytes: 0, files: 6482, largeFiles: 2, largeBytes: 3e9}})}}));
+    await check(page, 'cf-60-storage-off', {view: 'problem', primary: 'Switch on storage in Cloudflare ↗', has: ["Cloudflare's storage is not switched on for this account", '2 files in this tour are larger than 25 MB', 'Storage & databases → R2 → Overview', 'scenes/harbour/harbour.sog · 1.8 GB', 'Check again', 'Publish somewhere else…']});
+    await button(page, 'Switch on storage in Cloudflare ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'r2');
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'storage-keys-refused', values: {}}})}}));
+    await check(page, 'cf-61-storage-keys-refused', {view: 'problem', primary: 'Connect again', has: ["Cloudflare's storage did not accept this token", 'Publish somewhere else…', 'Open Cloudflare to create a token ↗']});
+    await button(page, 'Open Cloudflare to create a token ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'api-tokens');
+    await button(page, 'Connect again').click();
+    await page.waitForSelector('[data-cf-view=connect]');
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {state: 'problem', links: [], problem: {code: 'storage-holds-something-else', values: {bucket: 'harbour-tour-files', name: 'harbour-tour'}}}}}));
+    await page.waitForSelector('[data-cf-view=setup]');
+    await page.locator('[data-cf-view=setup] input').first().fill('harbour-tour');
+    await page.waitForTimeout(450);
+    await check(page, 'cf-62-storage-holds-something-else', {view: 'setup', has: ["Cloudflare's storage already holds something under this tour's name", "Open Cloudflare's storage ↗"]});
+    assert.ok(await page.locator('.publish-panel button.primary').isDisabled(), 'cannot publish under that name');
+    await button(page, "Open Cloudflare's storage ↗").click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'r2');
+    await page.locator('[data-cf-view=setup] input').first().fill('harbour-tour-2');
+    await page.waitForTimeout(450);
+    assert.ok(!(await text(page)).includes("already holds something under this tour's name"), 'another name clears the line');
+    assert.ok(await page.locator('.publish-panel button.primary').isEnabled(), 'another name can be published');
+    await page.close(); }
+  // holds-something-else with replaced: true (something appeared under the name in the last instant): said plainly, with the link to it.
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {state: 'problem', links: [], problem: {code: 'holds-something-else', values: {name: 'harbour-tour', replaced: true}}}}}));
+    await check(page, 'cf-67-replaced', {view: 'problem', primary: 'Open in Cloudflare ↗', has: ['Something appeared under this name while Studio was publishing', 'Something named harbour-tour appeared', 'Cloudflare may have replaced it with this tour', 'Studio did not switch the address on.', 'Choose another name'], not: ['Studio changes nothing there', 'already used for something else']});
+    await button(page, 'Open in Cloudflare ↗').click();
+    const opened = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args;
+    assert.equal(opened[0], 'worker');
+    assert.equal(opened[1]?.worker, 'harbour-tour', 'the link goes to that name in Cloudflare');
+    await button(page, 'Choose another name').click();
+    await check(page, 'cf-67-replaced-choose-name', {view: 'setup'});
+    await page.close(); }
+  // different-tour, from the Worker and from the storage bucket: each reads right; Replace it confirms by name.
+  for (const [name, values, has, not] of [
+    ['cf-68-different-tour-worker', {name: 'harbour-tour'}, ['That name already holds a different tour', 'harbour-tour holds another tour published from Studio.', 'this tour replaces it online'], ["large files"]],
+    ['cf-69-different-tour-storage', {bucket: 'harbour-tour-files', name: 'harbour-tour'}, ["That name already holds another tour's large files", "Cloudflare's storage for harbour-tour holds the large files of another tour published from Studio.", 'takes that storage over'], ['Its earlier versions are kept', 'harbour-tour-files']],
+  ]) {
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'different-tour', values}})}}));
+    await check(page, name, {view: 'problem', primary: 'Choose another name', has: [...has, 'Replace it'], not});
+    await button(page, 'Replace it').click();
+    await page.waitForFunction(() => window.harness.calls.some(c => c.call === 'publishNow'));
+    const request = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow'))).at(-1).args.at(-1);
+    assert.deepEqual(request.confirm, ['different-tour'], name + ': Replace it confirms the replacement by name');
+    await page.close();
+  }
+
+  // Your tours with what each keeps in storage (K49, K51, K53, K54 with their storage parts).
+  { const stored = {...tours, storage: {bytes: 3.4e9}, tours: tours.tours.map((tour, i) => i === 1 ? {...tour, storageBytes: 3.4e9, earlierStorageBytes: 1.1e9} : tour)};
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: stored}, statuses: {cloudflare: cfPublished('in-sync')}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Your tours on Cloudflare…').click();
+    await check(page, 'cf-63-tours-storage', {view: 'tours', has: ['3.4 GB of 10 GB free storage used', "3.4 GB in Cloudflare's storage"]});
+    const mill = page.locator('.cf-tour', {hasText: 'Mill yard'});
+    await mill.locator('button', {hasText: 'Delete earlier versions…'}).click();
+    await check(page, 'cf-64-delete-versions-storage', {view: 'tours', has: ['1.1 GB of files in storage that only they used are deleted.']});
+    await page.locator('.cf-confirm button', {hasText: 'Cancel'}).click();
+    await mill.locator('button', {hasText: 'Delete completely…'}).click();
+    await check(page, 'cf-65-delete-storage', {view: 'tours', has: ["its 9 earlier versions, and 3.4 GB of files in Cloudflare's storage"]});
+    await page.locator('.cf-confirm button', {hasText: 'Cancel'}).click();
+    // A tour the list says nothing about in storage keeps the shorter sentences.
+    await page.locator('.cf-tour', {hasText: 'Harbour tour'}).locator('button', {hasText: 'Delete completely…'}).click();
+    await check(page, 'cf-66-delete-no-storage', {view: 'tours', not: ["of files in Cloudflare's storage"]});
     await page.close(); }
 
   // Details (K6), Disconnect (K38), Stop publishing (K30), Technical details (K40), About this setup (K50 again).

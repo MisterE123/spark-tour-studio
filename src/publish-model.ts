@@ -5,7 +5,7 @@ export type PublishState = 'never' | 'in-sync' | 'changes' | 'earlier-published'
   | 'folder-missing' | 'not-set-up-here' | 'updated-elsewhere' | 'sign-in-needed';
 export type PublishWebPageState = 'off' | 'on' | 'behind' | 'refused' | 'failed';
 export type PublishGitDetection = 'plain' | 'tracked' | 'inside-larger-repository' | 'tracked-no-git';
-export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'publish-as-new';
+export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'publish-as-new' | 'keep-copy-destination';
 export type PublishStep = 'checking' | 'building' | 'writing' | 'sending' | 'verifying'
   | 'waiting-for-web-page' | 'sending-scene-files' | 'downloading';
 export type PublishValue = string | number;
@@ -20,6 +20,7 @@ export interface PublishProgress {
   step: PublishStep;
   index: number;
   of: number;
+  canStop?: boolean;
   sentBytes?: number;
   totalBytes?: number;
   /** Cloudflare: files sent of those asked for, and a wait Cloudflare asked for, in seconds (K4, K19). */
@@ -47,6 +48,7 @@ export interface PublishStatus {
   state: PublishState;
   links: PublishLink[];
   folder?: string;
+  includeHosted?: boolean;
   tracked?: PublishGitDetection;
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};
@@ -95,6 +97,8 @@ export interface PublishedVersion {
   publishedAt: string;
   source: {kind: 'project-version'; name: string}
     | {kind: 'unsaved-edits' | 'outside-studio'}
+    /** Published by Studio from a project the desktop cannot name (Cloudflare and local folder lists): no source line. */
+    | {kind: 'studio'}
     | {kind: 'put-back'; publishedAt: string};
   newest: boolean;
 }
@@ -184,9 +188,15 @@ export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 
 export interface CloudflareTour {
   name: string; title: string; address: string; online: boolean; publishedAt: string;
   earlierVersions: number; files?: number; bytes?: number;
+  /** What the tour keeps in Cloudflare's storage (K49), when the list knows it. */
+  storageBytes?: number;
+  /** What only its earlier versions use in storage, deleted with them (K53), when the list knows it. */
+  earlierStorageBytes?: number;
 }
 export interface CloudflareTours {
   state: 'tours'; account: CloudflareAccount; workers: {count: number; mine: number; limit: number}; tours: CloudflareTour[];
+  /** Cloudflare's storage used on the account (K51), when the list knows it. */
+  storage?: {bytes: number};
 }
 export type CloudflareTourResult = {done: true; how: CloudflareTourAction}
   | {done: false; reason: 'confirm' | 'not-studio' | 'not-found'}

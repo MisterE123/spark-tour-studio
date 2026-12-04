@@ -477,8 +477,16 @@ async function sceneCards(){
   const geometry=await page.evaluate(()=>{
    const r=window.tourRuntime,V=r.rig.position.constructor,cards=r.xrHome.group.children.filter(c=>c.userData.card);
    r.overlay.updateMatrixWorld(true);
+   let panelMeshes=0,panelMaterials=0;
+   r.xrHome.group.traverseVisible(obj=>{
+    if(!obj.isMesh)return;
+    const mats=Array.isArray(obj.material)?obj.material:[obj.material];
+    const drawn=mats.filter(m=>m&&m.visible!==false);
+    if(!drawn.length)return;
+    panelMeshes++;panelMaterials+=drawn.length;
+   });
    return {unit:r.xrUnit,cards:cards.map(c=>{const p=c.getWorldPosition(new V()),s=c.getWorldScale(new V());return {id:c.userData.sceneId,width:c.geometry.parameters.width*s.x,height:c.geometry.parameters.height*s.y,local:c.position.toArray(),world:p.toArray()};}),
-    model:{page:r.xrHome.model.page,pages:r.xrHome.model.pageCount,height:r.xrHome.model.height},shown:r.xrHome.shown,meshes:r.xrHome.group.children.length,calls:r.renderer.info.render.calls};
+    model:{page:r.xrHome.model.page,pages:r.xrHome.model.pageCount,height:r.xrHome.model.height},shown:r.xrHome.shown,meshes:r.xrHome.group.children.length,panelMeshes,panelMaterials,calls:r.renderer.info.render.calls};
   });
   report.geometry=geometry;
   assert.equal(geometry.cards.length,6);assert.ok(geometry.cards.every(c=>Math.abs(c.width-.385)<.001),'each card mesh is 0.385 m wide: '+geometry.cards.map(c=>c.width));
@@ -488,7 +496,10 @@ async function sceneCards(){
   }
   assert.equal(geometry.model.pages,2);assert.ok(geometry.model.height>1.15&&geometry.model.height<1.35,'two rows and a header that fits a one-line description (exact heights are in tests/xr-home.test.mjs): '+geometry.model.height);
   assert.deepEqual((({descriptionLines,descriptionSize,descriptionWidth,descriptionScrolls,descriptionScroll,descriptionVisible,...rest})=>rest)(geometry.shown),{brand:'Example Heritage Trust',title:'Saltmarsh Light',description:'A walk around the lighthouse station.',footer:'Photographs by the Trust',studio:true,heading:{left:'Choose a scene',right:'7 scenes'},pager:'1 / 2'},'brand, title, description, heading, pager and credit are on the panel');
-  assert.ok(geometry.calls<=40,'draw calls with a full page (read from the last frame, which varies by a pass or two): '+geometry.calls);
+  // The panel's own cost: meshes drawn in the home group (one mesh per card, plus the glass, description, Enter tour, Exit VR and the pager). A real upper bound, not the renderer's last-frame total, which varies by backend.
+  assert.ok(geometry.panelMeshes<=16,'drawn meshes with a full page (the panel\'s own cost, not the renderer\'s last-frame total): '+geometry.panelMeshes);
+  assert.ok(geometry.panelMaterials<=16,'drawn materials with a full page (the panel\'s own cost): '+geometry.panelMaterials);
+  console.log('full-page panel cost: '+geometry.panelMeshes+' meshes, '+geometry.panelMaterials+' materials (renderer last-frame calls, not asserted: '+geometry.calls+')');
   // only the two thumbnails (and the start scene's cover: its own preview is absent) are requested
   assert.deepEqual([...new Set(images)].sort(),['cover.png','one.png','two.png'],'image requests: thumbnails of the shown scenes, and the cover for the starting scene');
   report.eyesPage1=await eyes('vr-home-cards-page1',page,root);await shot('page-after-cards');

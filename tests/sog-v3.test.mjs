@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
 import {zipSync,strToU8} from 'fflate';
 import {inspectSogMeta,inspectSogLod,MAX_SOG_PALETTE} from '../shared/sog-metadata.mjs';
@@ -27,7 +27,7 @@ const {outputFiles:[runtime]}=await build({
 });
 const runtimeFile=fileURLToPath(new URL(`./.sog-v3-runtime-${process.pid}.mjs`,import.meta.url));
 await fs.writeFile(runtimeFile,runtime.contents);
-const radix=await import(runtimeFile).finally(()=>fs.rm(runtimeFile,{force:true}));
+const radix=await import(pathToFileURL(runtimeFile).href).finally(()=>fs.rm(runtimeFile,{force:true}));
 
 test('SOG metadata of versions 1, 2 and 3 is checked by each version\'s rules',async()=>{
  const v2=json(sogLodFixture().files['0_0/meta.json']),{files}=await sogV3LodFixture(),v3=json(files['0_0/meta.json']),coarse=json(files['2_0/meta.json']);

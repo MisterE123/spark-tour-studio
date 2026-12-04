@@ -188,8 +188,9 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   if(head!==result.commit)throw blocked('upload-interrupted','GitHub did not confirm the new version.');
   return {head,address:site.config.url||'https://github.com/'+site.config.repository};
  }
+ const history=require('./github-history.cjs').githubHistory({git,client,network,run,userData});
  return {describe,checkSetup,status,preflight,build,upload,verify,discard:site=>publisher.discard(site.review.id),
-  versions:undefined,rollback:undefined,attach,inspectAttach};
+  ...history,attach,inspectAttach};
 }
 
 module.exports={githubMethod,describe,problem,attachRepository};

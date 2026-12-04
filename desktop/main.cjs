@@ -1,5 +1,5 @@
 const {app,BrowserWindow,dialog,ipcMain,shell}=require('electron');const fs=require('node:fs/promises');const path=require('node:path');const crypto=require('node:crypto');const {startServer,contained}=require('./server.cjs');const {exportTour,sourcePath,atomicJson,radMeta}=require('./export.cjs');
-const {assetReference}=require('./asset-paths.cjs');const {ImportActivity}=require('./import-activity.cjs');const {radCompanion}=require('./export.cjs');
+const {assetReference,localReference}=require('./asset-paths.cjs');const {ImportActivity}=require('./import-activity.cjs');const {radCompanion}=require('./export.cjs');
 const {SourceRegistry}=require('./source-registry.cjs');
 // Preserve the original profile and Chromium storage when the display name changes.
 const profileRoot=process.env.SPARK_TEST==='1'&&process.env.SPARK_TEST_PROFILE?path.resolve(process.env.SPARK_TEST_PROFILE):path.join(app.getPath('appData'),'spark-tour-studio');
@@ -22,7 +22,7 @@ async function registerSource(owner,info,filename,prefix='imports/'+crypto.rando
 function requireIdleImports(){if(imports?.hasWork()||imports?.active)throw Error("Finish or cancel scene imports first.");}
 const {convertPly}=require('./converter.cjs');
 const {convertPlyToSogs,conversionOptions}=require('./sogs-converter.cjs');
-const {sogFiles,describeArchive,describeModel}=require('./sogs.cjs');
+const {sogFiles,sceneBounds,describeArchive,describeModel}=require('./sogs.cjs');
 const {extractSogZip,isZip}=require('./sogs-zip.cjs');
 const sogsTools=app.isPackaged?path.join(process.resourcesPath,'sogs-tools'):path.join(__dirname,'..','sogs-tools');
 const dist=app.isPackaged?path.join(process.resourcesPath,'viewer'):path.join(__dirname,'..','dist');
@@ -44,9 +44,10 @@ const {WAIT_FOR_PUBLISH}=require('./publish-run.cjs');let publishing=()=>false;
 function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Invalid editor caller.');if(busy&&!['project:autosave','conversion:cancel','imports:get','imports:action','github:cancel-login','github:device-page','github:copy-code','publish:stop','asset:collision-log'].includes(name))throw Error(publishing()&&name.startsWith('publish:')?WAIT_FOR_PUBLISH:'Another operation is already running.');return fn(...args);});}
 app.whenReady().then(async()=>{
  const model=await import('../shared/project.mjs');
+ const {frameStartingView}=await import('../shared/scene-view.mjs');
  const {createRecovery}=await import('../shared/recovery.mjs');
  imports=new (require('./import-queue.cjs').ImportQueue)((input,progress,id)=>{
-  let cancelled=false,task;const owner=resourceImports.capture({projectOnly:true});if(input.root!==owner.root)throw Error('The import belongs to a different project.');
+  let cancelled=false,task,sceneFile;const owner=resourceImports.capture({projectOnly:true});if(input.root!==owner.root)throw Error('The import belongs to a different project.');
   if(input.kind==='ply')task=convertPlyToSogs({source:input.source,projectRoot:input.root,tools:sogsTools,...input.options,progress});
   else if(input.kind==='sog'||input.kind==='sogs'){
    const abort=new AbortController(),archiveOnly=input.kind==='sog';
@@ -58,12 +59,12 @@ app.whenReady().then(async()=>{
      progress('Opening the zip…');
      const extracted=await extractSogZip({source:input.source,projectRoot:input.root,signal:abort.signal,progress});
      try{registrationOwner.assertCurrent();}catch(error){await extracted.discard();throw error;}
-     ({graph,reference:ref}=extracted);
+     ({graph,reference:ref}=extracted);sceneFile=path.join(input.root,...localReference(ref).path.split('/'));
      if(extracted.license)kept=` Kept the zip's ${extracted.license} (the scene's title, author, source and license) with it in ${extracted.folder}.`;
     }else{
      progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
      graph=await sogFiles(input.source,{signal:abort.signal,archiveOnly});
-     ref=await registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
+     ref=await registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);sceneFile=input.source;
     }
     if(graph.bytes!==undefined)progress(describeArchive(graph)+kept);
     else if(graph.format==='sog-lod')progress(`Validated ${graph.lodLevels} detail levels and their companion files${describeModel(graph.model)}.${kept}`);
@@ -73,9 +74,20 @@ app.whenReady().then(async()=>{
   }
   // Kept for future Radix RAD parity, but no new RAD job can be queued below.
   else task={cancel:()=>{cancelled=true;},promise:(async()=>{progress('Checking RAD and companion chunks\u2026');const meta=await radMeta(input.source);const dir=path.dirname(input.source);for(const chunk of meta.chunks){const file=chunk.filename?(await radCompanion(input.source,chunk.filename)).source:input.source;const stat=await fs.stat(file);if(stat.size<chunk.offset+chunk.bytes)throw Error('Incomplete RAD chunk: '+path.basename(file));}if(cancelled)throw Error('Cancelled');const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};return registerSource(registrationOwner,{dir,kind:'rad'},path.basename(input.source),'imports/'+id);})()};
-  return {cancel:()=>{cancelled=true;task.cancel();},promise:task.promise.then(ref=>{
+  return {cancel:()=>{cancelled=true;task.cancel();},promise:task.promise.then(async ref=>{
    owner.assertCurrent();
-   return input.objectTarget?{source:ref}:model.newScene(input.replaceSceneId||id,input.name,ref);
+   if(input.objectTarget)return {source:ref};
+   // The first view is chosen from the scene's own bounds (issue #43). A
+   // replacement carries it too; the editor only uses it where the scene still
+   // has the untouched generic starting view.
+   const scene=model.newScene(input.replaceSceneId||id,input.name,ref);
+   if(input.kind!=='rad'){
+    const file=sceneFile||path.join(input.root,...localReference(ref).path.split('/'));
+    const bounds=await sceneBounds(file).catch(error=>{diagnostic('scene-bounds-error',{message:String(error)});return undefined;});
+    owner.assertCurrent();if(cancelled)throw Error('Cancelled');
+    frameStartingView(scene,bounds);
+   }
+   return scene;
   })};
  },state=>{if(win&&!win.isDestroyed())win.webContents.send('import-queue',state);});
  handle('imports:get',()=>imports.snapshot());

@@ -37,7 +37,7 @@ import {TourAudio} from './tour-audio';
 import {ViewNavigation,listedViewpoints,sceneThumbnail} from '../shared/viewpoints.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
-import {orderedModes} from './tour-navigation';
+import {modeName,orderedModes} from './tour-navigation';
 import {createWristPanel} from './wrist-panel';
 import {XRAttached,type XRHead} from './xr-attached';
 import {XRLoadingCard,LOADING_CARD} from './xr-loading-card';
@@ -210,7 +210,7 @@ export class TourRuntime {
  getLoadingSnapshot=()=>this.loading;
  renderIssue:SceneRenderIssue|null=null;
  getRenderIssueSnapshot=()=>this.renderIssue;
- onStatus=(text:string,error=false)=>{};onScene=(id:string)=>{};onMode=(mode:Mode)=>{};onPage=(page:Page)=>{};onPick=(point:Vec3)=>{};onSelect=(id:string)=>{};onMove=(id:string,point:Vec3)=>{};
+ onStatus=(text:string,error=false,notice?:{kind:'scene'|'refusal';text:string})=>{};onScene=(id:string)=>{};onMode=(mode:Mode)=>{};onPage=(page:Page)=>{};onPick=(point:Vec3)=>{};onSelect=(id:string)=>{};onMove=(id:string,point:Vec3)=>{};
  private backgroundLayer:BackgroundLayer;private mesh?:SplatAssetGroup;private voxels?:VoxelCollision;private loadedCollision?:{collision:VoxelCollision;sourceTransform?:Transform};private readonly collisionView=new VoxelCollisionView(this.overlay);private generation=0;private dead=false;private keys=new Set<string>();private observers:ResizeObserver;private cleanup:(()=>void)[]=[];private ray=new THREE.Raycaster();private touch=new THREE.Vector2();private pointerMove=new THREE.Vector3();private last=0;private crouched=false;private touchCrouch=false;private touchLift=0;private jumpRequested=false;private turnReady=true;private status='';private currentPage:Page|null=null;private selected?:THREE.Object3D;private fade:THREE.Mesh;private fadeUntil=0;private adaptiveSettleUntil=0;private adaptiveRelocated=false;private controllers:THREE.XRTargetRaySpace[]=[];private pendingPick=false;
  private colliderSource='';private colliderVisible=false;private transformKey='';colliderTransition:Promise<void>=Promise.resolve();private xrContent=new XRContent();
  private collisionLoad?:{key:string;promise:Promise<void>};private sceneResourcesReady=false;private navigationFailure=false;private statusScope:'scene'|'navigation'='scene';
@@ -402,7 +402,20 @@ export class TourRuntime {
   this.loadingCard.tick(performance.now());
   this.loadingAttached.place(this.rig,this.xrHead,dt,suspended);
  }
- private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error&&!this.renderIssue)this.menuOpen=true;this.refreshHud(error);}}
+ private report(text:string,error=false,scope:'scene'|'navigation'='scene',visitorText?:string){
+  this.statusScope=scope;
+  const notice=visitorText&&!this.editing?{kind:scope==='navigation'?'refusal' as const:'scene' as const,text:visitorText}:undefined;
+  if(scope==='navigation'){
+   this.navigationFailure=error;
+   if(this.wristNavigation.pending)this.wristNavigation.problem=text;
+   this.onStatus(text,false,notice);
+   if(this.renderer.xr.isPresenting)this.refreshHud();
+   return;
+  }
+  if(error){this.firstDisplay=undefined;this.setLoading(null);}
+  this.status=text;this.onStatus(text,error,notice);
+  if(this.renderer.xr.isPresenting){if(error&&!this.renderIssue)this.menuOpen=true;this.refreshHud(error);}
+ }
  private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
@@ -467,7 +480,7 @@ export class TourRuntime {
    // An author hears of collision that failed even from Viewpoints, where nothing else would say so.
    if(this.editing&&this.collisionState==='failed'&&!this.navigationFailure)this.report('Navigation area: '+this.collisionMessage,true,'navigation');
    this.sceneResourcesReady=true;this.updateScene(this.active!);this.refreshCollisionSelection();if(this.editing)this.setLoading(null);else{completed=total-1;progress('Preparing first view…');this.firstDisplay={mesh};}
-  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;this.report(`${s.name}: ${message}`,true);}}
+  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;console.warn('Scene '+s.id+' failed to open:',sceneUrl(s,this.hosting,this.base),e);this.report(`${s.name}: ${message}`,true,'scene',`Couldn’t open ${s.name}.`);}}
  }
  get vrScale(){return vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===this.currentViewpoint));}
  private get xrUnit(){return this.rig.scale.x;}
@@ -903,7 +916,7 @@ export class TourRuntime {
   this.authoringSurfacePicking=true;
   if(this.editing===editing){this.audio.setSuspended(editing);return;}if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}this.stopFlight();if(!editing&&this.navigator){const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position)),rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03){this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');}}this.editing=editing;if(!editing&&this.active&&this.resourcesAvailable){this.audio.setScene(this.active.audio,this.base);this.audio.setViewpoint(this.active.viewpoints.find(view=>view.id===this.currentViewpoint)?.audio,this.base);}this.audio.setSuspended(editing);}
  setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false,anyMode=false){
-  if(!this.active||!anyMode&&!this.active.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation');return;}
+  if(!this.active||!anyMode&&!this.active.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation',modeName[mode]+' isn’t available in this scene.');return;}
   this.navigationFailure=false;
   // Collision is usually here already: it is fetched with a scene that opens in Walk or Free fly, and
   // behind the first view of one that opens in Viewpoints. A visitor who is quicker than the download
@@ -914,13 +927,13 @@ export class TourRuntime {
   }
   if(mode==='jumps'){++this.modeRequest;this.setPreparing();}
   if(mode===this.mode&&!reset){this.preferredMode=mode;this.report('');this.refreshHud();return;}
-  if(mode!=='jumps'&&!this.editing&&this.collisionState==='failed'){this.report('Navigation area: '+(this.collisionMessage||'Collision data is unavailable.'),true,'navigation');return;}
+  if(mode!=='jumps'&&!this.editing&&this.collisionState==='failed'){this.report('Navigation area: '+(this.collisionMessage||'Collision data is unavailable.'),true,'navigation',modeName[mode]+' isn’t available in this scene.');return;}
   if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
   this.pointerMove.set(0,0,0);this.stopFlight();this.haltWalker();this.routes.cancel();this.cancelTeleport();this.jumpRequested=false;this.navigator?.takeControl();
   const previousView=this.currentViewpoint;
   if(mode==='explore'){
    // Why there is nothing to walk on (stale, or from before voxels) is the author's to act on; a visitor is told only that Walk is off.
-   if(!this.voxels){this.report(!this.collisionMessage?'Walk needs collision, and this scene has none.':this.editing?'Walk is unavailable. '+this.collisionMessage:'Walk is unavailable in this scene.',true,'navigation');return;}
+   if(!this.voxels){this.report(!this.collisionMessage?'Walk needs collision, and this scene has none.':this.editing?'Walk is unavailable. '+this.collisionMessage:'Walk is unavailable in this scene.',true,'navigation','Walk isn’t available in this scene.');return;}
    this.syncXRScale('');
    // Stand near the head, or at the walking start when arriving in the scene; the walking
    // start also serves when there is nowhere to stand near the head.
@@ -928,7 +941,7 @@ export class TourRuntime {
    const eye=this.trackedHeadPosition();
    let feet=this.standingPlace(walkingStart&&fallback?fallback:eye);
    if(!feet&&fallback)feet=this.standingPlace(fallback);
-   if(!feet){this.syncXRScale(previousView);this.report('No valid walking position nearby or at the walking start.',true,'navigation');return;}
+   if(!feet){this.syncXRScale(previousView);this.report('No valid walking position nearby or at the walking start.',true,'navigation','There’s no room to stand here. Choose a view, then try Walk again.');return;}
    this.uncrouch();this.placeFeet(feet);this.currentViewpoint='';this.onViewpoint('');
   }else if(mode==='fly'){
    this.syncXRScale('');
@@ -936,7 +949,7 @@ export class TourRuntime {
    // A visitor's camera has to be clear of collision; one that clips a surface is moved off it.
    // An author flies anywhere.
    const voxels=this.editing?undefined:this.voxels,destination=voxels?findClearSphere(voxels,eye.x,eye.y,eye.z,this.flyRadius):eye;
-   if(!destination){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Free fly.',true,'navigation');return;}
+   if(!destination){this.syncXRScale(previousView);this.report('Choose a view inside the navigable area before entering Free fly.',true,'navigation','There’s no room to fly from here. Choose a view, then try Free fly again.');return;}
    this.rig.position.add(new THREE.Vector3(destination.x-eye.x,destination.y-eye.y,destination.z-eye.z));
    this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');
   }else{this.uncrouch();this.lastSafeHead=undefined;}

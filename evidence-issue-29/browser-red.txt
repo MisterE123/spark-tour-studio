@@ -1,0 +1,35 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: issue #29 items failing:
+1 the VR home has none of the scene: the VR home has no collision, no bubbles and no scene | + actual - expected |  |   { | +   active: 'arena',
+3 the whole description is shown, wrapped at 20 mrad, and the panel grows with it: the panel records the lines of the description
+2 Home in the VR menu keeps the session: Home asks no question |  | true !== false | 
+3b a long description is paged, never cut: it needs pages: undefined
++ actual - expected
+
++ [
++   "1 the VR home has none of the scene: the VR home has no collision, no bubbles and no scene | + actual - expected |  |   { | +   active: 'arena',",
++   '3 the whole description is shown, wrapped at 20 mrad, and the panel grows with it: the panel records the lines of the description',
++   '2 Home in the VR menu keeps the session: Home asks no question |  | true !== false | ',
++   '3b a long description is paged, never cut: it needs pages: undefined'
++ ]
+- []
+
+    at releaseBlockers (file:///D:/Gaussian%20Splatting%20Projects/software/SparkJS_Tour-grok-issue-29/scripts/xr-home-check.mjs:678:9)
+    at async file:///D:/Gaussian%20Splatting%20Projects/software/SparkJS_Tour-grok-issue-29/scripts/xr-home-check.mjs:18:43 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: [
+    "1 the VR home has none of the scene: the VR home has no collision, no bubbles and no scene | + actual - expected |  |   { | +   active: 'arena',",
+    '3 the whole description is shown, wrapped at 20 mrad, and the panel grows with it: the panel records the lines of the description',
+    '2 Home in the VR menu keeps the session: Home asks no question |  | true !== false | ',
+    '3b a long description is paged, never cut: it needs pages: undefined'
+  ],
+  expected: [],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.21.0

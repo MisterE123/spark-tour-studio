@@ -367,6 +367,8 @@ export class TourRuntime {
  unload(){this.pendingDestination=undefined;++this.generation;this.clearScene();this.active=null;this.applyScenePerformance();this.status='';this.scene.getObjectByName('empty-grid')!.visible=true;}
  private setLoading(value:SceneLoadState|null){if(value)this.interruptFrameObservation();this.loading=value;this.onLoading(value);for(const listener of this.loadingListeners)listener();if(this.renderer.xr.isPresenting){this.syncLoadingCard();this.refreshHud();}}
  /** The card follows the loading state: built for a scene's first state, changed in place after that, gone with it. */
+ /** Home in the wrist menu (issue #29): leave the scene, keep the session, and go to the VR home at once. */
+ returnToXRHome(){this.dismissWristMenu();this.cancelLoading();}
  /** Cancel on the loading card: forget the load in flight, leave no scene, and go to the VR home. The session goes on. */
  cancelLoading(){
   this.unload();
@@ -522,7 +524,10 @@ export class TourRuntime {
  /** The shell and the title panel while a session is at the home; both are hidden otherwise. */
  private updateXRHome(dt:number){
   // The waiting place (T3b): while a scene loads in a session the shell is all there is, with the loading card. The arriving scene stays visible to the backend (an invisible Radix asset is neither composed nor presented, so `firstDisplay` could not be met); the shell is drawn over it.
-  const home=this.atXRHome,waiting=!home&&this.renderer.xr.isPresenting&&(!!this.loading||this.loadingCard.shown);
+  const home=this.atXRHome;
+  // The VR home has none of a scene's interactive parts (issue #29): a scene left behind by the 2D page's Home does not come into the headset with its collision, bubbles or teleport.
+  if(home&&(this.active||this.mesh||this.voxels))this.unload();
+  const waiting=!home&&this.renderer.xr.isPresenting&&(!!this.loading||this.loadingCard.shown);
   this.xrShell.group.visible=home||waiting;
   if(!home){this.xrHome.group.visible=false;if(!waiting)return;}
   const grid=this.scene.getObjectByName('empty-grid');if(grid)grid.visible=false;
@@ -544,13 +549,16 @@ export class TourRuntime {
   const turning:XRInputSource[]=[];
   for(const source of sticks){
    const controller=this.controllers.find(item=>item.userData.inputSource===source);
-   let onCards=false;
-   if(controller?.visible&&this.xrHome.group.visible){this.controllerRay(controller);onCards=XRHome.onCards(this.hitUI(controller));}
-   // a push that has paged stays a paging push until the stick is let go: the next page may have nothing under the ray
-   if(!onCards&&this.cardSticksReady.get(source)!==false){turning.push(source);continue;}
-   const x=source.gamepad?.axes[2]??0;
-   if(Math.abs(x)>.6&&this.cardSticksReady.get(source)!==false){this.xrHome.turnPage(x>0?1:-1);this.cardSticksReady.set(source,false);}
-   if(Math.abs(x)<.2)this.cardSticksReady.set(source,true);
+   let onCards=false,onText=false;
+   if(controller?.visible&&this.xrHome.group.visible){this.controllerRay(controller);const hit=this.hitUI(controller);onCards=XRHome.onCards(hit);onText=XRHome.onDescription(hit)&&this.xrHome.scrolls;}
+   const ready=this.cardSticksReady.get(source)!==false;
+   // a push that has paged the cards stays a paging push until the stick is let go: the next page may have nothing under the ray
+   if(!onCards&&!onText&&ready){turning.push(source);continue;}
+   const x=source.gamepad?.axes[2]??0,y=source.gamepad?.axes[3]??0;
+   // sideways on the cards pages the cards; up or down on a description that scrolls scrolls it smoothly, faster the further the stick is pushed (Back and More do a window at a time for a hand)
+   if(ready&&onCards&&Math.abs(x)>.6){this.xrHome.turnPage(x>0?1:-1);this.cardSticksReady.set(source,false);}
+   else if(ready&&onText&&Math.abs(y)>.2)this.xrHome.scrollWith(Math.sign(y)*(Math.abs(y)-.2)/.8*8,dt);
+   if(Math.abs(x)<.2&&Math.abs(y)<.2)this.cardSticksReady.set(source,true);
   }
   const {turn}=xrMotion(turning,this.mode,this.swapSticks);
   if(this.snap){if(Math.abs(turn)>.6&&this.turnReady){this.turnXR(-Math.sign(turn)*Math.PI/6);this.turnReady=false;}if(Math.abs(turn)<.2)this.turnReady=true;}
@@ -1193,7 +1201,7 @@ export class TourRuntime {
    return;
   }
   this.held.set(controller,{target:hit||null,ray:this.ray.ray.clone()});
-  if(!hit&&!this.menuOpen&&this.mode!=='jumps'&&!this.loading&&!this.status&&!this.blocked&&!this.collisionMovementBlocked){if(this.teleportController&&this.teleportController!==controller)this.cancelTeleport();this.teleportController=controller;this.comfortShield.reset();this.updateTeleport();}
+  if(!hit&&!this.atXRHome&&!this.menuOpen&&this.mode!=='jumps'&&!this.loading&&!this.status&&!this.blocked&&!this.collisionMovementBlocked){if(this.teleportController&&this.teleportController!==controller)this.cancelTeleport();this.teleportController=controller;this.comfortShield.reset();this.updateTeleport();}
  }
  private triggerEnd(controller:THREE.XRTargetRaySpace){
   if(this.leftPinchTurn?.controller===controller)this.leftPinchTurn=undefined;
@@ -1391,7 +1399,8 @@ export class TourRuntime {
    selectScene:id=>{this.dismissWristMenu();void this.selectScene(id);},
    retryScene:()=>{const dest=this.pendingDestination;if(dest){this.dismissWristMenu();void this.selectScene(dest.id,dest.viewpoint);}},
    resume:resume?()=>this.openContent(resume):undefined,
-   exit:async home=>{if(await this.exitXR()&&home)this.onWristHome?.();}
+   home:()=>this.returnToXRHome(),
+    exit:async()=>{await this.exitXR();}
   },!this.status&&this.currentXRSessionIssue?'xr':this.statusScope);
   createWristPanel(this.hud,model);
  }

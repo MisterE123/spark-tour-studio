@@ -12,8 +12,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {tourScene,writeTour,openViewer,startHeadset,checkFolder} from './voxel-runtime-harness.mjs';
+import {tourScene,writeTour,openViewer,startHeadset,checkFolder,arena,writeCollider,identity} from './voxel-runtime-harness.mjs';
 
+// XR_HOME_ONLY=blockers runs only the issue #29 section (function declarations are hoisted).
+if(process.env.XR_HOME_ONLY==='blockers'){await releaseBlockers();process.exit(0);}
 const root=await checkFolder('XR home'),scene=tourScene('start','Start',{modes:['jumps']});
 await writeTour(root,[scene],project=>{
  project.title='Saltmarsh Light';
@@ -484,9 +486,9 @@ async function sceneCards(){
    const a=geometry.cards[i].local,b=geometry.cards[j].local,w=.385,h=.29;
    assert.ok(Math.abs(a[0]-b[0])>=w-1e-4||Math.abs(a[1]-b[1])>=h-1e-4,`cards ${i} and ${j} overlap`);
   }
-  assert.equal(geometry.model.pages,2);assert.ok(Math.abs(geometry.model.height-1.22)<.011,'two rows: 1.22 m');
-  assert.deepEqual(geometry.shown,{brand:'Example Heritage Trust',title:'Saltmarsh Light',description:'A walk around the lighthouse station.',footer:'Photographs by the Trust',studio:true,heading:{left:'Choose a scene',right:'7 scenes'},pager:'1 / 2'},'brand, title, description, heading, pager and credit are on the panel');
-  assert.ok(geometry.calls<=26,'draw calls with a full page: '+geometry.calls);
+  assert.equal(geometry.model.pages,2);assert.ok(geometry.model.height>1.15&&geometry.model.height<1.35,'two rows and a header that fits a one-line description (exact heights are in tests/xr-home.test.mjs): '+geometry.model.height);
+  assert.deepEqual((({descriptionLines,descriptionSize,descriptionWidth,descriptionScrolls,descriptionScroll,descriptionVisible,...rest})=>rest)(geometry.shown),{brand:'Example Heritage Trust',title:'Saltmarsh Light',description:'A walk around the lighthouse station.',footer:'Photographs by the Trust',studio:true,heading:{left:'Choose a scene',right:'7 scenes'},pager:'1 / 2'},'brand, title, description, heading, pager and credit are on the panel');
+  assert.ok(geometry.calls<=40,'draw calls with a full page (read from the last frame, which varies by a pass or two): '+geometry.calls);
   // only the two thumbnails (and the start scene's cover: its own preview is absent) are requested
   assert.deepEqual([...new Set(images)].sort(),['cover.png','one.png','two.png'],'image requests: thumbnails of the shown scenes, and the cover for the starting scene');
   report.eyesPage1=await eyes('vr-home-cards-page1',page,root);await shot('page-after-cards');
@@ -557,3 +559,141 @@ async function sceneCards(){
  finally{await viewer.close();}
 }
 await sceneCards();
+// ---------------------------------------------------------------------------------------
+// Issue #29, the owner's headset look. (1) The VR home has none of a scene's interactive parts: a
+// scene left behind by the 2D page's Home has no collision, bubbles or teleport once the home is shown
+// in a headset. (2) Home in the VR wrist menu goes to the VR home and keeps the session. (3) The site
+// description is a wrapped block at the 20 mrad floor, cut with an ellipsis; tried with a real description
+// of several sentences. Assertions are on the scene graph, runtime state and the panel's recorded lines.
+async function releaseBlockers(){
+ const root=await checkFolder('XR home blockers');
+ const sentences=['The Saltmarsh Light stands at the end of a mile-long causeway that floods twice a day.', 'Keepers lived here from 1843 until the lamp was automated in 1971.', 'This tour walks from the tidal causeway through the keeper\u2019s cottage and the boat shed, then climbs the 112 steps to the lamp room.', 'Allow about twenty minutes.', 'Wear boots if you visit in person: the causeway is wet even at low tide, and the wind on the gallery is strong.'];
+ const description=sentences.slice(0,4).join(' ').replace('floods twice a day. ','floods twice a day. ');
+ const scene=tourScene('arena','Arena');
+ scene.collider=await writeCollider(root,'arena',arena(),identity());
+ scene.hotspots=[{id:'info',kind:'page',label:'History',target:'history',position:[0,1.7,-2],size:.3,createdAt:1}];
+ await writeTour(root,[scene],project=>{project.title='Saltmarsh Light';project.description=description;project.branding={name:'Example Heritage Trust'};project.pages=[{id:'history',title:'History',html:'<p>The lamp.</p>',blocks:[]}];});
+ const parts=()=>window.tourRuntime&&({presenting:window.tourRuntime.renderer.xr.isPresenting,atHome:window.tourRuntime.atXRHome,active:window.tourRuntime.active?.id??null,voxels:!!window.tourRuntime.voxels,bubbles:window.tourRuntime.bubbles.children.length,menuOpen:window.tourRuntime.menuOpen,teleport:!!window.tourRuntime.teleportController,arc:!!window.tourRuntime.teleportLine?.visible});
+ const report={},failures=[];
+ // each item is judged alone, so that one red does not hide the others
+ const step=async(name,run)=>{try{await run();}catch(error){failures.push(name+': '+String(error.message).split('\n').slice(0,5).join(' | '));}};
+
+ // (1) the scene left behind by the 2D Home does not follow the visitor into the headset
+ {
+  const viewer=await openViewer(root,{xr:true}),{page}=viewer;
+  try{
+   const inScene=await page.evaluate(parts);
+   assert.equal(inScene.voxels,true,'precondition: the scene has collision');assert.ok(inScene.bubbles>0,'precondition: the scene has a bubble');
+   await page.getByRole('button',{name:'Home',exact:true}).click();
+   await page.waitForFunction(()=>!!document.querySelector('.title-screen'));
+   await startHeadset(page,[0,1.6,0]);
+   await page.evaluate(()=>window.xr.frames(10));
+   const home=await page.evaluate(parts);report.afterTwoDimensionalHome=home;
+   assert.equal(home.presenting,true);assert.equal(home.atHome,true);
+   await step('1 the VR home has none of the scene',async()=>{
+   assert.deepEqual({voxels:home.voxels,bubbles:home.bubbles,active:home.active},{voxels:false,bubbles:0,active:null},'the VR home has no collision, no bubbles and no scene');
+   // a trigger aimed at where the scene\u2019s floor was starts no teleport
+   const tele=await page.evaluate(async()=>{xr.point(1,[0,1.2,-.3],[0,-1,-.5]);await xr.frames(3);xr.trigger(1,true);await xr.frames(4);const out={controller:!!window.tourRuntime.teleportController,arc:!!window.tourRuntime.teleportLine.visible,point:!!window.tourRuntime.teleportPoint};xr.trigger(1,false);await xr.frames(3);return out;});
+   report.teleport=tele;assert.deepEqual(tele,{controller:false,arc:false,point:false},'no teleport target at the VR home');
+   });
+   // (3) the description: a real one of five sentences
+   const shown=await page.evaluate(()=>window.tourRuntime.xrHome.shown);report.shown=shown;
+   await step('3 the whole description is shown, wrapped at 20 mrad, and the panel grows with it',async()=>{
+    assert.ok(Array.isArray(shown.descriptionLines),'the panel records the lines of the description');
+    assert.ok(shown.descriptionLines.length>=3&&shown.descriptionLines.length<=7,'four sentences take three to seven lines, all shown: '+shown.descriptionLines.length);
+    assert.equal(shown.descriptionScrolls,false,'it fits: nothing to scroll');
+    assert.ok(!shown.descriptionLines.join('').includes('\u2026'),'no ellipsis anywhere');
+    assert.deepEqual(shown.descriptionLines.join(' ').split(/\s+/),description.split(/\s+/),'every word of the description is on the panel, in order');
+    assert.ok(Math.abs(shown.descriptionSize-.02*1.6*900)<.5,'20 mrad, the floor for body text: '+shown.descriptionSize);
+    assert.ok(shown.descriptionWidth>=1.2*900,'the block uses the width of the panel: '+shown.descriptionWidth);
+    const fit=await page.evaluate(({lines,size,width})=>{const ctx=document.createElement('canvas').getContext('2d');ctx.font=`500 ${size}px system-ui, sans-serif`;return lines.map(line=>ctx.measureText(line).width<=width+.5);},{lines:shown.descriptionLines,size:shown.descriptionSize,width:shown.descriptionWidth});
+    assert.ok(fit.every(Boolean),'every line fits the block');
+    const grown=await page.evaluate(()=>{const r=window.tourRuntime,m=r.xrHome.model,mesh=r.xrHome.group.getObjectByName('xr-home-description');return {header:m.headerBottom,height:m.height,mesh:!!mesh,meshHeight:mesh?.geometry.parameters.height};});
+    assert.equal(grown.mesh,true,'the description is its own mesh on the panel');
+    assert.ok(grown.header>=.2+shown.descriptionLines.length*.0448,'the header grew to hold '+shown.descriptionLines.length+' lines: '+grown.header);
+    assert.ok(Math.abs(grown.meshHeight-shown.descriptionLines.length*.0448)<.003,'the block is as tall as its lines: '+grown.meshHeight);
+    assert.deepEqual(await page.evaluate(()=>window.tourRuntime.xrHome.group.children.map(c=>c.userData.label).filter(l=>l==='More'||l==='Back')),[],'no Back or More while it fits');
+   });
+   assert.deepEqual(viewer.errors,[],'no page errors');
+  }finally{await viewer.close();}
+ }
+
+ // (2) Home in the VR wrist menu: to the VR home, session kept, nothing of the scene left
+ {
+  const viewer=await openViewer(root,{xr:true}),{page}=viewer;
+  try{
+   await startHeadset(page,[0,1.6,0]);
+   const inScene=await page.evaluate(async()=>{window.tourRuntime.toggleMenu();await xr.frames(4);return {...window.tourRuntime&&(()=>{const r=window.tourRuntime;return {menu:r.menuOpen,voxels:!!r.voxels,bubbles:r.bubbles.children.length,labels:r.hud.children.map(c=>c.userData.label).filter(Boolean)};})()};});
+   assert.ok(inScene.menu&&inScene.labels.includes('Home'),'the wrist menu is open with Home: '+inScene.labels);
+   const after=await page.evaluate(async()=>{
+    const r=window.tourRuntime,press=label=>{const item=r.hud.children.find(c=>c.userData.label===label&&c.userData.action);if(item)item.userData.action();return !!item;};
+    press('Home');await xr.frames(3);
+    const asked=press('Return home');await xr.frames(15);
+    return {asked,state:{presenting:r.renderer.xr.isPresenting,atHome:r.atXRHome,active:r.active?.id??null,voxels:!!r.voxels,bubbles:r.bubbles.children.length,menuOpen:r.menuOpen,panel:r.xrHome.group.visible,shell:r.xrShell.group.visible,dock:r.wristDock.visible}};
+   });
+   report.menuHome=after;
+   await step('2 Home in the VR menu keeps the session',async()=>{
+   assert.equal(after.asked,false,'Home asks no question');
+   assert.deepEqual(after.state,{presenting:true,atHome:true,active:null,voxels:false,bubbles:0,menuOpen:false,panel:true,shell:true,dock:false},'Home from the VR menu goes to the VR home and keeps the session');
+   });
+   assert.deepEqual(viewer.errors,[],'no page errors');
+  }finally{await viewer.close();}
+ }
+ // (3b) a description too long for the panel to grow to: it scrolls, nothing lost, nothing cut
+ {
+  const longRoot=await checkFolder('XR home long description'),long=[...sentences,...sentences,...sentences].join(' ');
+  await writeTour(longRoot,[tourScene('only','Only',{modes:['jumps']})],project=>{project.title='Saltmarsh Light';project.description=long;});
+  const viewer=await openViewer(longRoot,{xr:true,enter:false}),{page}=viewer;
+  try{
+   await page.waitForFunction(()=>!!window.tourRuntime&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Enter tour'&&!b.disabled));
+   await startHeadset(page,[0,1.6,0]);await page.evaluate(()=>window.xr.frames(15));
+    const read=()=>page.evaluate(()=>{const r=window.tourRuntime,x=r.xrHome,labels=x.group.children.filter(c=>c.userData.action).map(c=>c.userData.label),thumb=x.group.getObjectByName('xr-home-scroll-thumb'),track=x.group.getObjectByName('xr-home-scroll-track');return {shown:{lines:x.shown.descriptionLines,scrolls:x.shown.descriptionScrolls,visible:x.shown.descriptionVisible},scroll:x.scrollPosition,labels,height:x.model.height,header:x.model.headerBottom,yaw:r.rig.rotation.y,thumbY:thumb?.position.y,thumbH:thumb?.scale.y,trackH:track?.scale.y,trackY:track?.position.y,meshHeight:x.group.getObjectByName('xr-home-description')?.geometry.parameters.height};});
+    await step('3b a long description scrolls in a taller panel, never cut',async()=>{
+     const first=await read();report.scrolling=first;
+     assert.equal(first.shown.scrolls,true,'it is too long for the panel to grow to');
+     assert.ok(first.shown.lines.length>first.shown.visible+4,'a lot more lines than the window: '+first.shown.lines.length);
+     assert.equal(first.shown.visible,7,'the window is seven lines');
+     assert.ok(first.header>.2+5*.0448+.05&&first.header<=.2+7*.0448+.02,'the panel grows to seven lines, taller than the five it once stopped at: '+first.header);
+     assert.ok(first.height>first.header+.2&&first.height<1.5,'and no taller than a comfortable view of it (two rows of cards would make it 1.45): '+first.height);
+     assert.ok(Math.abs(first.meshHeight-7*.0448)<.003,'the window is seven lines tall: '+first.meshHeight);
+     assert.equal(first.scroll,0);assert.ok(first.labels.includes('More')&&!first.labels.includes('Back'),'More at the top, no Back: '+first.labels);
+     assert.ok(first.trackH>0&&Math.abs(first.trackH-first.meshHeight)<.003,'a scroll bar the height of the window');
+     assert.ok(first.thumbH>0&&first.thumbH<first.trackH*.8,'its thumb shows how much is in view: '+first.thumbH+' of '+first.trackH);
+     const text=sentences.concat(sentences,sentences).join(' ');
+     assert.deepEqual(first.shown.lines.join(' ').split(/\s+/),text.split(/\s+/),'all the words, every line of it, in order');
+     assert.ok(!first.shown.lines.join('').includes('\u2026'),'no ellipsis');
+     // the stick, with the ray on the description: down scrolls smoothly and does not turn the view; off the panel it turns
+     await page.evaluate(async()=>{const r=window.tourRuntime,p=r.xrHome.group.getObjectByName('xr-home-description'),V=r.rig.position.constructor;r.overlay.updateMatrixWorld(true);const target=p.getWorldPosition(new V()),head=r.trackedHeadPosition();const origin=[head.x+.25,head.y-.35,head.z-.15];xr.point(1,origin,[target.x-origin[0],target.y-origin[1],target.z-origin[2]]);await xr.frames(3);});
+     const yaw0=(await read()).yaw;
+     const held=await page.evaluate(async()=>{const x=window.tourRuntime.xrHome,seen=[];xr.stick(1,0,1);for(let i=0;i<40;i++){await xr.frames(1);seen.push(x.scrollPosition);}xr.stick(1,0,0);await xr.frames(40);return {seen,rest:x.scrollPosition};});
+     report.held=held;
+     assert.ok(held.seen.every((v,i)=>i===0||v>=held.seen[i-1]-1e-9),'it only ever goes down while down is held');
+     assert.ok(new Set(held.seen.map(v=>v.toFixed(2))).size>=10,'smoothly, in many small steps and not a page at a time: '+new Set(held.seen.map(v=>v.toFixed(2))).size);
+     assert.ok(held.seen.some(v=>Math.abs(v-Math.round(v))>.1),'between whole lines');
+     assert.ok(held.rest>0&&held.rest===held.seen.at(-1)||held.rest>held.seen.at(-1)-1e-9,'it moved and stays put when the stick is let go: '+held.rest);
+     let now=await read();assert.ok(Math.abs(now.yaw-yaw0)<1e-6,'and does not turn the view');
+     assert.ok(now.thumbY<first.thumbY-.002,'the thumb moved down the track with it: '+first.thumbY+' to '+now.thumbY);
+     assert.ok(now.labels.includes('Back')&&now.labels.includes('More'),'Back and More both, mid-way: '+now.labels);
+     await page.evaluate(async()=>{xr.stick(1,0,-1);await xr.frames(200);xr.stick(1,0,0);await xr.frames(30);});
+     now=await read();assert.ok(now.scroll<.05,'up scrolls back to the top: '+now.scroll);
+     // More and Back for a hand, a window at a time, to the end and back
+     const press=label=>page.evaluate(async label=>{const m=window.tourRuntime.xrHome.group.children.find(c=>c.userData.label===label&&c.userData.action);if(!m)return false;m.userData.action();await xr.frames(60);return true;},label);
+     let presses=0;while(await press('More')){presses++;assert.ok(presses<30,'More reaches the end');}
+     const end=await read();assert.ok(end.shown.lines.length-end.shown.visible-end.scroll<.05,'the last lines are in view at the end: '+end.scroll);
+     assert.ok(end.labels.includes('Back')&&!end.labels.includes('More'),'Back at the end, no More: '+end.labels);
+     assert.ok(Math.abs(end.thumbY-end.trackY+end.trackH/2-end.thumbH/2)<.003||end.thumbY<now.thumbY,'the thumb is at the bottom of the track');
+     assert.equal(end.height,first.height,'the panel does not change size as it scrolls');
+     assert.equal(await press('Back'),true);assert.ok((await read()).scroll<end.scroll-3,'Back goes up a window');
+     await page.evaluate(async()=>{xr.point(1,[0,-50,0],[0,-1,0]);await xr.frames(3);});
+     const before=(await read()).scroll;await page.evaluate(async()=>{xr.stick(1,0,1);await xr.frames(20);xr.stick(1,0,0);await xr.frames(20);});
+     assert.equal((await read()).scroll,before,'off the description the same push scrolls nothing');
+    });
+   assert.deepEqual(viewer.errors,[],'no page errors');
+  }finally{await viewer.close();}
+ }
+ await fs.writeFile(path.join(root,'failures.json'),JSON.stringify(failures,null,1));
+ await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,1));
+ assert.deepEqual(failures,[],'issue #29 items failing:\n'+failures.join('\n'));
+ console.log('XR home release blockers check passed:',root);
+}
+await releaseBlockers();

@@ -425,9 +425,6 @@ try {
   assert.equal((await state()).offset, reader.offset);
   assert.equal((await state()).shade, true);
   await click('Tour menu');
-  await click('Home');
-  includes((await state()).menu, 'Stay in VR', 'Return home');
-  await click('Stay in VR');
   await click('Exit VR');
   includes((await state()).menu, 'Stay in VR');
   await click('Stay in VR');

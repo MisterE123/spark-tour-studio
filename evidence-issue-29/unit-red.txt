@@ -1,0 +1,14 @@
+﻿ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66.346
+
+✖ failing tests:
+
+test at tests\xr-home.test.mjs:1:1
+✖ tests\xr-home.test.mjs (58.422ms)
+  'test failed'

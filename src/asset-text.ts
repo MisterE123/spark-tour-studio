@@ -65,6 +65,8 @@ export const assetWording = {
   "A58": "Scene files keep the name of their file or folder.",
   "A59": "A scene needs its files. Use Replace scene files… to change them.",
   "A60": "A scene uses these files. Delete the scene in the Scenes tab first.",
+  "A61": "Adding the chosen files to the project…",
+  "A62": "Moving the files to the Recycle Bin…",
   "R1": "REMOVE FROM TOUR",
   "R2": "Remove “{name}” from the tour?",
   "R3": "It is used in {n} places. Each one loses it:",
@@ -246,6 +248,9 @@ export const assetText = {
   /** A54/A55: the first read of sizes and missing files for an open project; the chips show "…" meanwhile. */
   reading: {
     line: w.A54,
+    /** A61/A62: what the status bar says while files are copied in or moved to the Recycle Bin. */
+    adding: w.A61,
+    deleting: w.A62,
     failed: part('A55', 0),
     retry: part('A55', 1),
     notUsed: fillAsset(part('A4', 1), {n: '…'}),

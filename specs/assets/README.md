@@ -725,6 +725,8 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A58 | Scene files, Rename off | Scene files keep the name of their file or folder. |
 | A59 | Scene files, Remove from tour off | A scene needs its files. Use Replace scene files… to change them. |
 | A60 | Scene files, Delete off | A scene uses these files. Delete the scene in the Scenes tab first. |
+| A61 | Adding, while the files are copied (status bar, with a turning ring) | Adding the chosen files to the project… |
+| A62 | Deleting, while the files are moved (status bar, with a turning ring) | Moving the files to the Recycle Bin… |
 
 ### 8.5 Remove and delete confirmations
 

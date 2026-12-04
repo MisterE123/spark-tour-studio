@@ -137,8 +137,11 @@ try{
  await expect(deleteDialog).toContainText(assetText.del.sentence(922e3));
  await expect(deleteDialog.getByRole('button',{name:assetText.del.keep(3),exact:true})).toBeFocused();
  await page.screenshot({path:path.join(out,'delete-all.png')});
+ await page.evaluate(()=>{window.__addDelay=700;});
  await deleteDialog.getByRole('button',{name:assetText.del.confirm(2),exact:true}).click();
+ await expect(status).toHaveText(assetText.reading.deleting);
  await expect(status).toHaveText(assetText.messages.deleted(2,922e3));
+ await page.evaluate(()=>{window.__addDelay=0;});
  const trash=await page.evaluate(()=>window.__trash);
  assert.equal(trash.length,1);
  assert.deepEqual([...trash[0].refs].sort(),[ANCHOR,SKETCH].sort(),'only files no Undo step uses are sent');
@@ -210,9 +213,14 @@ try{
  await page.screenshot({path:path.join(out,'large.png')});
 
  // Add files: they arrive under Not used, selected.
- await page.evaluate(()=>{window.__disk['media/net-loft.jpg']={bytes:2.9e6,where:'project'};window.__nextAdd=[{ref:'media/net-loft.jpg',name:'Net loft interior'}];});
+ await page.evaluate(()=>{window.__disk['media/net-loft.jpg']={bytes:2.9e6,where:'project'};window.__nextAdd=[{ref:'media/net-loft.jpg',name:'Net loft interior'}];window.__addDelay=2000;});
  await browserPanel.getByRole('button',{name:assetText.add,exact:true}).click();
+ // State audit: while the files are copied, the status bar turns and says so (A61).
+ await expect(status).toHaveText(assetText.reading.adding);
+ await expect(page.locator('.statusbar .loading-ring')).toBeVisible();
+ await page.locator('.statusbar').screenshot({path:path.join(out,'adding.png')});
  await expect(status).toHaveText(assetText.messages.added(1));
+ await page.evaluate(()=>{window.__addDelay=0;});
  await expect(row('Net loft interior')).toHaveAttribute('aria-selected','true');
  await expect(browserPanel.locator('.asset-chips button.active')).toHaveText(assetText.chips.notUsed(1));
  assert.equal(await page.evaluate(()=>window.__addKinds),undefined,'Add files offers every kind');

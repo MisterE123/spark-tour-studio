@@ -4,6 +4,7 @@
 // tour, Delete, Delete all not used, Find file, Show in folder, Add files, and their confirmations.
 // Every change to the tour is one `change` (one Undo step). Files are deleted only by the desktop's asset:trash, after
 // the confirmation, and never a file the Undo/Redo history or the recovery copy still uses (`keep`).
+import {problemText} from './problem-text';
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Icon} from './icons';
 import type {AddedAsset,AssetAddKind,AssetAddResult,Hosting,Project} from './model';
@@ -47,7 +48,7 @@ export function flashAssetPlace(key:string){
 }
 
 type Dialog={kind:'remove';ref:string}|{kind:'delete';refs:string[]};
-type Transaction=<T>(read:()=>Promise<T>,apply:(value:NonNullable<T>)=>void)=>Promise<boolean>;
+type Transaction=<T>(read:()=>Promise<T>,apply:(value:NonNullable<T>)=>void,label?:string)=>Promise<boolean>;
 export interface AssetManagerOptions {
  project:Project;hosting:Hosting;path:string;base:string;revision:number;publishTo?:string|null;
  undo:React.RefObject<Project[]>;redo:React.RefObject<Project[]>;hostingOf:(project:Project)=>Hosting|undefined;recovery?:Project|null;
@@ -56,7 +57,7 @@ export interface AssetManagerOptions {
  change:(fn:(project:Project)=>void)=>void;
  /** Runs a desktop read, then applies its answer if the project is still the same (the editor's importResource). */
  transaction:Transaction;
- run:(fn:()=>Promise<void>)=>Promise<unknown>;
+ run:(fn:()=>Promise<void>,label?:string)=>Promise<unknown>;
  locked:boolean;busy:boolean;setStatus:(text:string)=>void;
  scope:string;setScope:(scope:'assets')=>void;showBrowser:()=>void;openInspector:()=>void;
  jump:(place:AssetPlace)=>void;openObject:(ref:string,name:string)=>void;
@@ -122,7 +123,7 @@ export function useAssetManager(o:AssetManagerOptions){
 
  const reveal=(target:AssetItem)=>{
   const studio=window.studio;if(!studio?.revealAsset||target.web||target.missing)return;
-  void studio.revealAsset(target.ref).catch(error=>setStatus(error instanceof Error?error.message:String(error)));
+  void studio.revealAsset(target.ref).catch(error=>setStatus(problemText(error)));
  };
  const find=(target:AssetItem)=>{
   const studio=window.studio;if(!studio?.findAsset)return;
@@ -154,7 +155,7 @@ export function useAssetManager(o:AssetManagerOptions){
    setStatus(assetText.messages.replaced(oldName,n));
    setSelected(chosen.ref);
    void facts.refresh();
-  });
+  },assetText.reading.adding);
  };
  const askRemove=(target:AssetItem)=>{if(target.group==='scenes'){setStatus(sceneReasons.remove);return;}if(locked||!target.places.length)return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'remove',ref:target.ref});};
  const askDelete=(targets:AssetItem[])=>{const list=targets.filter(t=>!t.places.length&&!t.web&&t.group!=='scenes');if(locked||busy||!loaded||!list.length||(list.length===1&&list[0].undoKeep))return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'delete',refs:list.map(t=>t.ref)});};
@@ -190,7 +191,7 @@ export function useAssetManager(o:AssetManagerOptions){
    if(result.kept.length&&!result.deleted.length&&!result.failed.length)parts.push(assetText.del.kept(result.kept.length));
    if(parts.length)setStatus(parts.join(' '));
    await facts.refresh();
-  }).finally(()=>closeDialog());
+  },assetText.reading.deleting).finally(()=>closeDialog());
  };
  const addFiles=()=>{
   const studio=window.studio;if(!studio?.addAssets||busy)return;
@@ -201,7 +202,7 @@ export function useAssetManager(o:AssetManagerOptions){
    if(parts.length)setStatus(parts.join(' '));
    if(ok.length){setView(v=>({...v,filter:'unused',query:''}));select(ok[0].ref);focusRow(ok[0].ref);}
    bump();void facts.refresh();
-  });
+  },assetText.reading.adding);
  };
 
  const sceneOf=(target:AssetItem)=>target.places[0]?.sceneId||'';

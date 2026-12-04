@@ -66,8 +66,8 @@ export async function standIn(page,project=tour(),extra={},only=false){
    },
    revealAsset:async ref=>{window.__reveal.push(ref);},
    importImageFile:async(file,named)=>{const ref='media/'+file.name.toLowerCase().replace(/[^a-z0-9.]+/g,'-');window.__disk[ref]={bytes:file.size,where:'project'};return named?{ref,name:file.name.replace(/\.[^.]+$/,'')}:ref;},
-   trashAssets:async(p,h,refs,keep)=>{window.__trash.push({refs,keep});const deleted=refs.filter(ref=>!keep.includes(ref));for(const ref of deleted)window.__disk[ref].gone=true;return {deleted,forgotten:deleted.filter(r=>r.startsWith('imports/')),kept:refs.filter(ref=>keep.includes(ref)),failed:[],bytes:deleted.filter(r=>r.startsWith('media/')).reduce((s,r)=>s+window.__disk[r].bytes,0)};},
-   addAssets:async kinds=>{window.__addKinds=kinds;const next=window.__nextAdd;window.__nextAdd=[];return next;},
+   trashAssets:async(p,h,refs,keep)=>{if(window.__addDelay)await new Promise(resolve=>setTimeout(resolve,window.__addDelay));window.__trash.push({refs,keep});const deleted=refs.filter(ref=>!keep.includes(ref));for(const ref of deleted)window.__disk[ref].gone=true;return {deleted,forgotten:deleted.filter(r=>r.startsWith('imports/')),kept:refs.filter(ref=>keep.includes(ref)),failed:[],bytes:deleted.filter(r=>r.startsWith('media/')).reduce((s,r)=>s+window.__disk[r].bytes,0)};},
+   addAssets:async kinds=>{window.__addKinds=kinds;if(window.__addDelay)await new Promise(resolve=>setTimeout(resolve,window.__addDelay));const next=window.__nextAdd;window.__nextAdd=[];return next;},
    findAsset:async ref=>{window.__disk[ref].missing=false;window.__disk[ref].folder+=' (moved)';return {ref,same:false,fact:{bytes:window.__disk[ref].bytes,missing:false,where:'linked',folder:window.__disk[ref].folder}};},
   };
   window.__opened=0;

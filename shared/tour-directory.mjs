@@ -1,5 +1,5 @@
 import {bubbleLabel,bubbleType} from './bubbles.mjs';
-import {listedViewpoints,sceneThumbnail} from './viewpoints.mjs';
+import {listedViewpoints,scenePicture} from './viewpoints.mjs';
 import {richTextPlainText} from './rich-text.mjs';
 
 // Stable scene/object IDs are the navigation target. Search never fetches scan
@@ -8,7 +8,7 @@ export function tourDirectory(project){
  const scenes=[],places=[];
  for(const scene of project?.scenes||[]){
   const entry=(kind,id,label,description='',thumbnail='')=>({kind,id,sceneId:scene.id,sceneName:scene.name,label,description,thumbnail});
-  scenes.push(entry('scene',scene.id,scene.name,'',sceneThumbnail(scene)));
+  scenes.push(entry('scene',scene.id,scene.name,'',scenePicture(scene)));
   for(const view of listedViewpoints(scene))places.push(entry('viewpoint',view.id,view.name,view.description||'',view.thumbnail||''));
   for(const bubble of scene.hotspots){
    const page=bubble.kind==='page'?project.pages.find(p=>p.id===bubble.target):undefined;

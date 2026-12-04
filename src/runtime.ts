@@ -36,7 +36,7 @@ import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
-import {ViewNavigation,listedViewpoints,sceneThumbnail} from '../shared/viewpoints.mjs';
+import {ViewNavigation,listedViewpoints,scenePicture} from '../shared/viewpoints.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
 import {modeName,orderedModes} from './tour-navigation';
@@ -427,7 +427,7 @@ export class TourRuntime {
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
   const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
   const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
-  const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(sceneThumbnail(s)||'')||fallbackCover;
+  const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(scenePicture(s))||fallbackCover;
   let completed=0,priorPhase='',priorCompleted=-1;
   const progress=(phase:string)=>{
    if(token!==this.generation||this.dead||phase===priorPhase&&completed===priorCompleted)return;

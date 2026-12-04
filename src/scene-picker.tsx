@@ -1,10 +1,9 @@
 import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {resolveBranding} from '../shared/branding.mjs';
-import {scenePreview} from '../shared/viewpoints.mjs';
+import {scenePictureUrl} from '../shared/viewpoints.mjs';
 import {Icon} from './icons';
 import type {Project, TourScene} from './model';
 import {brandUrl} from './tour-branding';
-import {tourThumbnailUrl} from './tour-navigation';
 import './scene-picker.css';
 
 interface PickerProps {
@@ -110,7 +109,7 @@ export function ScenePicker({project, scene, base, compact, open, onOpenChange, 
     <ul ref={grid} className="scene-cards">
      {matches.map(({item, number}) => {
       const here = item.id === scene.id;
-      const image = tourThumbnailUrl(scenePreview(item), base);
+      const image = scenePictureUrl(item, base);
       return <li key={item.id}><button className="scene-card" aria-current={here || undefined}
        aria-label={item.name + ', scene ' + number + ' of ' + scenes.length + (here ? ', you are here' : '')}
        onClick={() => {onOpenChange(false); if (!here) onScene(item.id);}}>

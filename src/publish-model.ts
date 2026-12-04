@@ -20,6 +20,7 @@ export interface PublishProgress {
   step: PublishStep;
   index: number;
   of: number;
+  canStop?: boolean;
   sentBytes?: number;
   totalBytes?: number;
 }

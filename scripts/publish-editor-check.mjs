@@ -1,0 +1,97 @@
+// Drives actual authoring Electron IPC and the publishing backend, with a disposable GitHub stand-in.
+import {_electron as electron,expect} from '@playwright/test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {createRequire} from 'node:module';
+import {blankProject,newScene} from '../shared/project.mjs';
+import {radFixture} from '../tests/fixtures.mjs';
+
+const require=createRequire(import.meta.url),gitTools=require('../desktop/git.cjs'),git=await gitTools.findGit();
+assert.ok(git);
+const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-publish-editor-')),folder=path.join(root,'Tour'),bare=path.join(root,'github.git');
+await fs.mkdir(path.join(folder,'config'),{recursive:true});
+const project=blankProject();project.title='Publishing test';project.scenes=[newScene('scene','Scene','scene.rad')];project.startScene='scene';
+const {rad,chunk}=radFixture('scene.radc');
+await fs.writeFile(path.join(folder,'scene.rad'),rad);
+await fs.writeFile(path.join(folder,'scene.radc'),chunk);
+await fs.writeFile(path.join(folder,'config/tour.json'),JSON.stringify(project));
+await fs.writeFile(path.join(folder,'config/hosting.json'),JSON.stringify({assetBaseUrl:'./',sceneUrls:{}}));
+await gitTools.runGit(git.executable,null,['init','--bare','-b','main',bare]);
+const app=await electron.launch({
+ args:['.','--disable-background-timer-throttling','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader'],
+ env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000,
+});
+try{
+ await app.evaluate(({app,dialog,shell},{root,folder,bare})=>{
+  const get=name=>process.mainModule.require(app.getAppPath()+'/desktop/'+name);
+  const git=get('git.cjs'),gh=get('github.cjs'),site=get('site-publish.cjs'),publish=get('publish-run.cjs');
+  const repo='tour-author/publishing-test',url='https://github.com/'+repo,documents=app.getPath.bind(app);
+  app.getPath=key=>key==='documents'?root:documents(key);
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
+  shell.openExternal=async()=>{throw Error('Unexpected external link in fixture');};
+  let exists=false,privateRepo=true;
+  const account={available:true,authenticated:true,login:'tour-author',version:'fixture'};
+  const info=()=>({name:repo,url,private:privateRepo,canPush:true,canManagePages:true,defaultBranch:'main'});
+  const realRun=git.runGit;
+  const run=async(exe,where,args,opts)=>{
+    if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
+    return realRun(exe,where,args.map(arg=>arg===url+'.git'?bare:arg),opts);
+  };
+  const client={
+   authState:async()=>account,
+   repository:async name=>{if(name!==repo||!exists)throw Object.assign(Error('Not found'),{status:404});return info();},
+   createRepository:async args=>{if(args.owner!=='tour-author'||args.name!=='publishing-test')throw Error('Unexpected repository');exists=true;privateRepo=args.visibility==='private';return info();},
+   api:async endpoint=>{
+    const exe=(await git.findGit()).executable;
+    if(endpoint.endsWith('/branches/main'))return {commit:{sha:(await realRun(exe,bare,['rev-parse','main'])).output.trim()}};
+    if(endpoint.includes('/contents/config/site-publication.json?ref=')){const head=endpoint.split('=').at(-1),result=await realRun(exe,bare,['show',head+':config/site-publication.json']);return {content:Buffer.from(result.output).toString('base64')};}
+    throw Error('Unexpected API call: '+endpoint);
+   },
+   pages:async()=>{throw Error('Pages must not be touched by the panel preview');},
+  };
+  gh.findGh=async()=>({executable:process.execPath,version:'fixture'});
+  gh.client=()=>client;
+  const createPublisher=site.publisher;
+  site.publisher=options=>createPublisher({...options,gh:undefined,launcher:undefined,client,run});
+  const createPublishRun=publish.createPublishRun;
+  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run});
+ },{root,folder,bare});
+ const page=await app.firstWindow();page.setDefaultTimeout(15000);
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const enter=async()=>{await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();await expect(page.getByText(/Signed in to GitHub as tour-author/)).toBeVisible();};
+ await expect(button('Publish')).toBeDisabled();
+ await button('File').click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
+ await expect(button('Publish')).toBeEnabled();await button('Publish').click();
+ await expect(page.locator('.publish-panel')).toBeVisible();
+ await expect(page.locator('.publish-tile:disabled')).toHaveCount(2);
+ await enter();
+ const start=page.locator('.publish-panel').getByRole('button',{name:'Publish',exact:true});
+ await expect(start).toBeEnabled();await start.click();
+ await expect(page.getByText('https://github.com/tour-author/publishing-test',{exact:true})).toBeVisible({timeout:120000});
+ const marker=async()=>JSON.parse((await gitTools.runGit(git.executable,bare,['show','main:config/site-publication.json'])).output);
+ assert.equal((await marker()).title,project.title);
+ assert.match((await marker()).revision,/^[0-9a-f-]{36}$/);
+ await page.keyboard.press('Escape');await expect(page.locator('.publish-panel')).toHaveCount(0);
+ await expect(button('Publish')).toBeFocused();
+ await expect(button('Export tour')).toBeVisible();
+ await button('File').click();await page.getByRole('menuitem',{name:'Publish tour…',exact:true}).click();
+ await expect(page.locator('.publish-panel')).toBeVisible();
+ const first=await marker();
+ await page.keyboard.press('Escape');
+ await button('Tools').click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Renamed after the first publish');
+ await button('Close settings').click();
+ await button('Publish').click();
+ await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();
+ await page.locator('.publish-panel').getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'On GitHub and up to date',exact:true})).toBeVisible({timeout:120000});
+ const second=await marker();
+ assert.equal(second.siteId,first.siteId);
+ assert.notEqual(second.revision,first.revision);
+ assert.equal(second.title,'Renamed after the first publish');
+ assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2');
+ console.log('PASS editor toolbar and File menu, one-step GitHub publish, renamed tour republish to the original repository, and legacy export retained');
+} finally {await app.close();}

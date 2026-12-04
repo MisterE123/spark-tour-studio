@@ -1,4 +1,5 @@
-// The asset manager's state and actions (issue #42, specs/assets/README.md section 4, plan.md T5): the inventory, the
+// The asset manager's state and actions (issue #42, specs/assets/README.md section 4, plan.md T5): the inventory (with
+// the scenes' own files, whose actions are the scene's: Replace scene files…, Find scene files…, Go to scene), the
 // Assets tab's view (kept while the author visits other tabs), the selection, rename in place, Replace, Remove from
 // tour, Delete, Delete all not used, Find file, Show in folder, Add files, and their confirmations.
 // Every change to the tour is one `change` (one Undo step). Files are deleted only by the desktop's asset:trash, after
@@ -16,7 +17,7 @@ import type {AssetFieldEnv} from './asset-field';
 import {assetGroup,assetPlaces,defaultAssetName,nameClash,removeReference,replaceReference,setAssetName,type AssetGroup,type AssetPlace} from '../shared/assets.mjs';
 
 /** The file dialog's kinds for Replace and for an asset field's "Add a new … file…" (README 4.5: the same kind only). */
-export const addKinds:Record<AssetGroup,AssetAddKind[]|undefined>={objects:['object'],images:['image'],sounds:['sound'],videos:['video'],docs:['page','document'],bgsplats:['background'],old:undefined};
+export const addKinds:Record<AssetGroup,AssetAddKind[]|undefined>={scenes:undefined,objects:['object'],images:['image'],sounds:['sound'],videos:['video'],docs:['page','document'],bgsplats:['background'],old:undefined};
 /** Whether an added file can take the place of an asset of `group` (A44 otherwise). */
 export function fitsGroup(group:AssetGroup,ref:string){
  if(group==='objects')return /\.sog$/i.test(ref);
@@ -27,11 +28,12 @@ const added=(result:AssetAddResult):result is AddedAsset=>'ref' in result&&!!res
 
 /**
  * After a jump (README 4.6): the field that holds the place (`data-asset-place`, put on each asset field) is opened
- * if a closed section hides it, scrolled into view and flashes once. A place inside rich text flashes its block.
- * The inspector renders after the jump, so this looks for the field for a moment.
+ * if a closed section hides it, scrolled into view and flashes once. A place inside rich text flashes its block; a
+ * scene's collision flashes the scene's Scene files line. The inspector renders after the jump, so this looks for
+ * the field for a moment.
  */
 export function flashAssetPlace(key:string){
- const keys=[key,key.replace(/:text:\d+$/,'')];
+ const keys=[key,key.replace(/:text:\d+$/,''),key.replace(/:collider$/,':source')];
  const started=performance.now();
  const look=()=>{
   const field=keys.map(k=>document.querySelector<HTMLElement>(`[data-asset-place="${CSS.escape(k)}"]`)).find(Boolean);
@@ -58,6 +60,8 @@ export interface AssetManagerOptions {
  locked:boolean;busy:boolean;setStatus:(text:string)=>void;
  scope:string;setScope:(scope:'assets')=>void;showBrowser:()=>void;openInspector:()=>void;
  jump:(place:AssetPlace)=>void;openObject:(ref:string,name:string)=>void;
+ /** The scene's own actions for its files (Scene files group): the editor's Replace scene files… and Find scene files…. */
+ scenes:{replace:(sceneId:string)=>void;find:(sceneId:string,ref:string)=>void;replacing:(sceneId:string)=>boolean};
 }
 
 export function useAssetManager(o:AssetManagerOptions){
@@ -85,6 +89,7 @@ export function useAssetManager(o:AssetManagerOptions){
  const items=buildInventory({project,hosting,facts:facts.facts,pending:s.pending,known,keep:history.refs,names:s.names,publishTo});
  const loaded=!!facts.facts;
  const item=items.find(i=>i.ref===selected);
+ const sceneReasons=assetText.sceneFiles.reasons;
  const empty=!items.length;
 
  const focusRow=(ref:string)=>window.requestAnimationFrame(()=>document.querySelector<HTMLElement>(`.asset-list [data-asset-ref="${CSS.escape(ref)}"]`)?.focus());
@@ -95,6 +100,7 @@ export function useAssetManager(o:AssetManagerOptions){
  const startRename=(ref:string)=>{
   if(locked)return;
   const target=items.find(i=>i.ref===ref);if(!target)return;
+  if(target.group==='scenes'){setStatus(sceneReasons.rename);return;}
   o.showBrowser();o.setScope('assets');
   setView(v=>{const shown=visibleAssets(items,v).some(i=>i.ref===ref);return {...v,query:shown?v.query:'',filter:shown?v.filter:target.places.length?'all':'unused',collapsed:{...v.collapsed,[target.group]:false}};});
   setSelected(ref);setRenaming(ref);
@@ -150,9 +156,9 @@ export function useAssetManager(o:AssetManagerOptions){
    void facts.refresh();
   });
  };
- const askRemove=(target:AssetItem)=>{if(locked||!target.places.length)return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'remove',ref:target.ref});};
- const askDelete=(targets:AssetItem[])=>{const list=targets.filter(t=>!t.places.length&&!t.web);if(locked||busy||!list.length||(list.length===1&&list[0].undoKeep))return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'delete',refs:list.map(t=>t.ref)});};
- const removeOrDelete=(target:AssetItem)=>target.places.length?askRemove(target):askDelete([target]);
+ const askRemove=(target:AssetItem)=>{if(target.group==='scenes'){setStatus(sceneReasons.remove);return;}if(locked||!target.places.length)return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'remove',ref:target.ref});};
+ const askDelete=(targets:AssetItem[])=>{const list=targets.filter(t=>!t.places.length&&!t.web&&t.group!=='scenes');if(locked||busy||!loaded||!list.length||(list.length===1&&list[0].undoKeep))return;opener.current=document.activeElement as HTMLElement|null;setDialog({kind:'delete',refs:list.map(t=>t.ref)});};
+ const removeOrDelete=(target:AssetItem)=>target.group==='scenes'?setStatus(sceneReasons.delete):target.places.length?askRemove(target):askDelete([target]);
  const closeDialog=(focusTo?:string)=>{
   setDialog(null);
   window.requestAnimationFrame(()=>{
@@ -198,8 +204,24 @@ export function useAssetManager(o:AssetManagerOptions){
   });
  };
 
+ const sceneOf=(target:AssetItem)=>target.places[0]?.sceneId||'';
+ const findScene=(target:AssetItem)=>o.scenes.find(sceneOf(target),target.ref);
+ const replaceScene=(target:AssetItem)=>{if(!locked&&!busy)o.scenes.replace(sceneOf(target));};
+ const goToScene=(target:AssetItem)=>{const place=target.places[0];if(place)o.jump(place);};
+ const replaceSceneOff=(target:AssetItem)=>locked||busy||!path||o.scenes.replacing(sceneOf(target));
  const menuFor=(target:AssetItem):RowMenuEntry[]=>{
   const m=assetText.menu,n=target.places.length;
+  // README 4.2: a scene's files are the scene's; Rename, Remove and Delete are off, each with its reason.
+  if(target.group==='scenes')return [
+   ...(target.missing?[{label:assetText.scenes.menu.findFiles,icon:'folder_open' as const,disabled:busy,run:()=>findScene(target)},{separator:true as const}]:[]),
+   {label:assetText.scenes.replaceFiles,icon:'refresh',disabled:replaceSceneOff(target),reason:o.scenes.replacing(sceneOf(target))?assetText.scenes.reasons.replacing:undefined,run:()=>replaceScene(target)},
+   {label:m.reveal,icon:'folder_open',disabled:target.web||target.missing||busy,reason:target.web?m.reasons.web:target.missing?cantFind:undefined,run:()=>reveal(target)},
+   {label:assetText.sceneFiles.goTo,icon:'chevron_right',run:()=>goToScene(target)},
+   {separator:true},
+   {label:m.rename,icon:'edit',shortcut:m.shortcuts.rename,disabled:true,reason:sceneReasons.rename,run:()=>{}},
+   {label:m.remove,icon:'delete',disabled:true,reason:sceneReasons.remove,run:()=>{}},
+   {label:m.delete,icon:'delete',danger:true,disabled:true,reason:sceneReasons.delete,run:()=>{}},
+  ];
   return [
    ...(target.missing?[{label:m.findFile,icon:'folder_open' as const,disabled:busy,run:()=>find(target)},{separator:true as const}]:[]),
    {label:m.rename,icon:'edit',shortcut:m.shortcuts.rename,disabled:locked,run:()=>startRename(target.ref)},
@@ -211,13 +233,14 @@ export function useAssetManager(o:AssetManagerOptions){
     :{label:m.delete,icon:'delete',shortcut:m.shortcuts.delete,danger:true,disabled:locked||busy||target.undoKeep||target.web,reason:target.undoKeep?m.reasons.undo:undefined,run:()=>askDelete([target])},
   ];
  };
- const actions:AssetActions={replace,rename:t=>startRename(t.ref),reveal,find,remove:askRemove,del:t=>askDelete([t]),jump:o.jump,openObject:t=>o.openObject(t.ref,t.name)};
+ const actions:AssetActions={replace,rename:t=>startRename(t.ref),reveal,find,remove:askRemove,del:t=>askDelete([t]),jump:o.jump,openObject:t=>o.openObject(t.ref,t.name),
+  findScene,replaceScene,goToScene,replaceSceneOff,replacingScene:t=>o.scenes.replacing(sceneOf(t))};
 
  // Show in Assets (an asset field's name, a finished import): the tab, with the asset visible and selected.
  const show=(ref:string)=>{
   const target=items.find(i=>i.ref===ref);if(!target)return;
   o.showBrowser();o.setScope('assets');
-  setView(v=>{const shown=visibleAssets(items,v).some(i=>i.ref===ref);return {...v,query:shown?v.query:'',filter:shown?v.filter:target.places.length?'all':'unused',collapsed:{...v.collapsed,[target.group]:false}};});
+  setView(v=>{const shown=visibleAssets(items,v,loaded).some(i=>i.ref===ref);return {...v,query:shown?v.query:'',filter:shown?v.filter:target.places.length?'all':'unused',collapsed:{...v.collapsed,[target.group]:false}};});
   select(ref);focusRow(ref);
  };
  // Validate project's Show in Assets (A51): the tab, on the Missing chip, with the files checked again.
@@ -232,12 +255,13 @@ export function useAssetManager(o:AssetManagerOptions){
   for(const [ref,name] of s.names)if(used.has(ref)&&!p.assetNames?.[ref])setAssetName(p,ref,name);
  };
 
- const counts=assetCounts(items),filter=effectiveFilter(view.filter,counts);
- const deletable=visibleAssets(items,view).filter(i=>!i.places.length&&!i.web);
+ const counts=assetCounts(items),filter=effectiveFilter(view.filter,counts,loaded);
+ const deletable=visibleAssets(items,view,loaded).filter(i=>!i.places.length&&!i.web);
  const list=<AssetList items={items} view={view} setView={setView} selected={selected} renaming={renaming} base={base} loaded={loaded} empty={empty}
+  reading={facts.reading} failed={facts.failed} retry={()=>void facts.refresh()}
   menuFor={menuFor} onSelect={select} onDelete={removeOrDelete} onRename={startRename} rename={rename} endRename={endRename}/>;
  const footer=filter==='unused'
-  ?<button type="button" className="icon-button icon-with-label" disabled={locked||busy||!deletable.some(i=>!i.undoKeep)} onClick={()=>askDelete(deletable)}><Icon name="delete"/>{assetText.deleteAllUnused}</button>
+  ?<button type="button" className="icon-button icon-with-label" disabled={locked||busy||!loaded||!deletable.some(i=>!i.undoKeep)} onClick={()=>askDelete(deletable)}><Icon name="delete"/>{assetText.deleteAllUnused}</button>
   :<button type="button" className="icon-button icon-with-label" title={assetText.addTip} disabled={!path||busy} onClick={addFiles}><Icon name="add"/>{assetText.add}</button>;
  const inspector=<AssetInspector item={item} project={project} base={base} publishTo={publishTo} locked={locked} busy={busy} actions={actions}/>;
  let dialogs:React.ReactNode=null;

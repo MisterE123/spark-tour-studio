@@ -17,5 +17,6 @@ export function AssetGlyph({name,size=20,className=''}:{name:AssetGlyphName;size
 }
 
 /** The icon of each group of the Assets tab (README 4.2). A custom HTML page uses `code`. */
-export const groupGlyphs:Record<AssetGroup,AssetGlyphName>={objects:'view_in_ar',images:'image',sounds:'volume_up',videos:'video',docs:'doc',bgsplats:'panorama',old:'image_arrow_up'};
-export const glyphFor=(group:AssetGroup,ref='')=>group==='docs'&&/\.html?(?:[?#]|$)/i.test(ref)?'code' as const:groupGlyphs[group];
+export const groupGlyphs:Record<AssetGroup,AssetGlyphName>={scenes:'photo',objects:'view_in_ar',images:'image',sounds:'volume_up',videos:'video',docs:'doc',bgsplats:'panorama',old:'image_arrow_up'};
+export const glyphFor=(group:AssetGroup,ref='')=>group==='docs'&&/\.html?(?:[?#]|$)/i.test(ref)?'code' as const
+ :group==='scenes'&&/\.(?:voxel\.json|collision\.json|glb)(?:[?#]|$)/i.test(ref)?'directions_walk' as const:groupGlyphs[group];

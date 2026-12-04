@@ -6,6 +6,8 @@ import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} fro
 import type {AssetFact,Hosting,Project,TourScene} from './model';
 import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import {sceneFiles} from '../shared/assets.mjs';
+import {sogEntryType,splatEntryName} from '../shared/splat-format.mjs';
+import {sceneFileName as assetFileName} from './asset-inventory';
 import {Icon} from './icons';
 import {RowMoreButton,rowRoleProps,useRowMenu,type RowMenuEntry} from './row-menu';
 import {assetText} from './asset-text';
@@ -17,29 +19,31 @@ const DRAG_SLOP=4,TOUCH_HOLD_MS=300,EDGE=28;
 
 /** A scene's own files (README 4.2): the splat reference, whether it is on the web, and what the disk says. */
 export interface SceneFileState {ref:string;web:boolean;fact?:AssetFact}
-/** Scene id → its splat; `refresh` reads the disk again (after Find scene files…). */
-export interface SceneFilesState {files:Record<string,SceneFileState>;refresh:()=>void}
+/** Scene id → its splat; `refresh` reads the disk again (after Find scene files…); `reading` until the first answer for the open project. */
+export interface SceneFilesState {files:Record<string,SceneFileState>;refresh:()=>void;reading:boolean}
 
 /**
  * The splat of every scene with its facts from the desktop (`asset:facts`, T2): read when the scenes' files change,
- * when the window regains focus and on `refresh`. No file is read, only its size and whether it is there.
+ * when the window regains focus and on `refresh`. No file is read, only its size and whether it is there. Until the
+ * first answer for the open project nothing has facts (so no scene looks missing); later reads keep the last answer.
  */
 export function useSceneFiles(project:Project,hosting:Hosting,path:string):SceneFilesState{
  const list=useMemo(()=>{try{return sceneFiles(project,hosting).filter(file=>file.field==='source');}catch{return [];}},[project.scenes,hosting]);
  const key=list.map(file=>file.sceneId+'\n'+file.ref).join('\n');
- const [facts,setFacts]=useState<Record<string,AssetFact>>({}),[tick,setTick]=useState(0);
+ const [state,setState]=useState<{path:string;facts:Record<string,AssetFact>|null}>({path,facts:null}),[tick,setTick]=useState(0);
  const live=useRef({project,hosting,list});live.current={project,hosting,list};
+ const facts=useMemo(()=>state.path===path&&state.facts||{},[state,path]);
  useEffect(()=>{
   const refs=live.current.list.filter(file=>!file.web).map(file=>file.ref),studio=window.studio;
-  if(!path||!refs.length||typeof studio?.assetFacts!=='function'){setFacts({});return;}
+  if(!path||!refs.length||typeof studio?.assetFacts!=='function'){setState({path,facts:{}});return;}
   let current=true;
-  Promise.resolve(studio.assetFacts(live.current.project,live.current.hosting,refs)).then(result=>{if(current&&result?.refs)setFacts(result.refs);},()=>{});
+  Promise.resolve(studio.assetFacts(live.current.project,live.current.hosting,refs)).then(result=>{if(current&&result?.refs)setState({path,facts:result.refs});},()=>{});
   return ()=>{current=false;};
  },[key,path,tick]);
  useEffect(()=>{const again=()=>setTick(n=>n+1);window.addEventListener('focus',again);return ()=>window.removeEventListener('focus',again);},[]);
  const refresh=useCallback(()=>setTick(n=>n+1),[]);
  const files=useMemo(()=>Object.fromEntries(list.map(file=>[file.sceneId,{ref:file.ref,web:file.web,fact:file.web?undefined:facts[file.ref]}])),[list,facts]);
- return {files,refresh};
+ return {files,refresh,reading:!!path&&!(state.path===path&&state.facts)};
 }
 
 /** What the list asks the editor to do. Each tour change is one undoable step there. */
@@ -52,7 +56,8 @@ export interface SceneActions {
  /** Returns the copy's id; the list then renames it in place. */
  duplicate:(id:string)=>string|undefined;
  replace:(id:string)=>void;
- find:(id:string)=>void;
+ /** Find scene files…: the splat, or `ref` (its collision, from the Assets tab). */
+ find:(id:string,ref?:string)=>void;
  /** Absent when the desktop cannot show files (the item is hidden). */
  reveal?:(id:string)=>void;
  /** Opens the delete confirmation. */
@@ -322,13 +327,19 @@ export function sceneFileName(ref:string):string{
  try{return decodeURIComponent(name);}catch{return name;}
 }
 
+/** The name the Assets tab gives the splat (README 4.2): a folder Studio named with an id shows the scene's name, a linked one its own folder's. */
+function shownSceneFileName(ref:string,scene:string,fact?:AssetFact){
+ const entry=sogEntryType(splatEntryName(ref)||'');
+ return scene?assetFileName(ref,entry==='lod'||entry==='meta'||entry==='archive'?entry:'rad',scene,fact):sceneFileName(ref);
+}
+
 /** S16: the Scene inspector's read-only line: name · kind · size, then where (and the Missing pill). */
-export function SceneFilesLine({file,kind}:{file?:SceneFileState;kind:string}){
+export function SceneFilesLine({file,kind,reading=false,place:key,scene=''}:{file?:SceneFileState;kind:string;reading?:boolean;place?:string;scene?:string}){
  if(!file)return null;
  const fact=file.fact,where=assetText.inspector.where;
  const place=file.web?where.web:fact?.where==='linked'&&fact.folder?where.linked(fact.folder):fact?where.project:'';
- const rest=text.filesLine('',kind,fact?.bytes,'');
- return <p className="scene-files-line"><b>{sceneFileName(file.ref)}</b>{rest?' · '+rest:''}
+ const rest=text.filesLine('',kind,fact?.bytes,'')+(reading&&!fact&&!file.web?' · …':'');
+ return <p className="scene-files-line" data-asset-place={key}><b>{shownSceneFileName(file.ref,scene,fact)}</b>{rest?' · '+rest:''}
   {(place||fact?.missing)&&<><br/><span className="muted">{fact?.missing&&<span className="scene-pill missing">{assetText.pills.missing}</span>}{place}</span></>}</p>;
 }
 

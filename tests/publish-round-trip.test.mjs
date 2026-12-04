@@ -2,6 +2,7 @@
 // API answered from it). Publish a new project to GitHub; on another computer (another profile, a copy of the project, no
 // publishing record) "Connect this project to it" finds it and downloads it; the project then matches what is published
 // and can publish an update. A tour published by an earlier Studio is refused as that, not as a sign-in.
+// Issue #47: connecting from an empty project opens the tour as the project; an unrelated project is never connected silently.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs/promises';
@@ -133,4 +134,133 @@ test('a tour published by an earlier Studio is refused as that, with what to do;
     error => error.publishCode === 'published-by-earlier' && /earlier version of Studio/.test(error.message) && /again from its project/.test(error.message));
   await assert.rejects(second.method.attach({root: second.root, address: f.repository}), error => error.publishCode === 'published-by-earlier');
   assert.deepEqual((await records.readRecord(second.root)).places, {}, 'nothing was connected');
+});
+
+// Issue #47: recovering a published tour ends with that tour as the open, editable project, and an unrelated project is
+// never connected to it without the explicit choice. A tour with scenes, views, bubbles and pictures.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+async function richTour(root) {
+  const {addContentBubble} = await import('../shared/authoring.mjs');
+  const project = blankProject(); project.title = 'Harbour';
+  project.scenes = [newScene('quay', 'Quay', 'https://example.invalid/quay.sog'), newScene('hall', 'Hall', 'https://example.invalid/hall.sog')];
+  project.startScene = 'quay';
+  for (const [i, scene] of project.scenes.entries()) scene.viewpoints.push({id: 'window', name: 'Window ' + i, position: [1, 1.7, 0], rotation: [0, 0.5, 0]});
+  addContentBubble(project, 'quay', 'boats', [0, 1, 0]); addContentBubble(project, 'quay', 'crane', [1, 1, 0]); addContentBubble(project, 'hall', 'clock', [0, 2, 0]);
+  project.pages[0].blocks.push({type: 'image', text: 'Boats at dawn', url: 'media/boats.png'});
+  project.cover = 'media/cover.png';
+  await fs.mkdir(path.join(root, 'media'), {recursive: true});
+  await fs.writeFile(path.join(root, 'media', 'cover.png'), PNG); await fs.writeFile(path.join(root, 'media', 'boats.png'), PNG);
+  return project;
+}
+const recover = require('../desktop/publish-recover.cjs');
+const summary = project => ({title: project.title, scenes: project.scenes.map(s => s.id), views: project.scenes.map(s => s.viewpoints.length), bubbles: project.scenes.map(s => s.hotspots.length), cover: project.cover});
+
+async function publishedRich(t) {
+  const f = await standIn(t);
+  const first = await f.computer('first');
+  const project = await richTour(first.root);
+  const events = [];
+  const published = await first.controller.now(tourOf(first.root, project), {destination: 'github', setup: {name: 'harbour'}, progress: event => events.push(event)});
+  assert.equal(published.state, 'in-sync', JSON.stringify(published));
+  return {f, first, project, events, head: (await f.raw(f.bare, ['rev-parse', 'refs/heads/main'])).output.trim(), siteId: (await records.readRecord(first.root)).places.github.siteId};
+}
+
+test('Sending to GitHub reports {sent} of {total} in bytes on a small publish, and the panel shows it', async t => {
+  const {events} = await publishedRich(t);
+  const counted = events.filter(e => e.step === 'uploading' && Number.isFinite(e.totalBytes));
+  assert.ok(counted.length >= 2, JSON.stringify(events.filter(e => e.step === 'uploading')));
+  assert.ok(counted[0].totalBytes > 0); assert.equal(counted[0].sentBytes, 0);
+  assert.equal(counted.at(-1).sentBytes, counted.at(-1).totalBytes, 'ends with everything sent');
+  const {registerHooks} = await import('node:module');
+  const hook = registerHooks({resolve(specifier, context, next) { if (/^\.\/[\w-]+$/.test(specifier) && /\/src\/[\w-]+\.ts$/.test(context.parentURL ?? '')) return next(specifier + '.ts', context); return next(specifier, context); }});
+  const {progressFrom} = await import('../src/editor-publish-map.ts');
+  const text = await import('../src/publish-panel-text.ts');
+  hook.deregister();
+  const shown = progressFrom('github', counted.at(-1));
+  assert.equal(shown.step, 'sending'); assert.equal(shown.totalBytes, counted.at(-1).totalBytes);
+  assert.match(text.stepLabel('github', shown.step, shown.sentBytes, shown.totalBytes), /^Sending to GitHub · .+ of .+$/);
+});
+
+test('connecting from a new, empty project opens the published tour as the project; it matches and publishes an update', async t => {
+  const {f, project, head, siteId} = await publishedRich(t);
+  const second = await f.computer('second');
+  const empty = blankProject();
+  await fs.mkdir(path.join(second.root, 'config'), {recursive: true});
+  await fs.writeFile(path.join(second.root, 'config', 'tour.json'), JSON.stringify(empty));
+  await fs.writeFile(path.join(second.root, 'autosave.json'), '{}');
+  const plan = await second.method.inspectAttach({address: f.repository, place: {}});
+  assert.equal(await recover.relationTo({root: second.root, project: empty, hosting: {assetBaseUrl: './', sceneUrls: {}}, plan}), 'empty');
+  assert.ok(recover.allowed('empty', 'open-here')); assert.ok(!recover.allowed('empty', 'connect'));
+  const connected = await second.method.attach({root: second.root, address: f.repository, confirm: plan, bring: true, clearRecovery: async root => fs.rm(path.join(root, 'autosave.json'), {force: true})});
+  assert.equal(connected.projectRoot, await fs.realpath(second.root));
+  // The open project is now the recovered tour: scenes, views, bubbles and pictures.
+  const opened = await recover.readProject(second.root);
+  assert.deepEqual(summary(opened.project), summary(project));
+  assert.ok(opened.project.pages.some(page => page.blocks.some(block => block.url === 'media/boats.png')));
+  for (const picture of ['media/cover.png', 'media/boats.png']) assert.deepEqual(await fs.readFile(path.join(second.root, picture)), PNG);
+  await assert.rejects(fs.stat(path.join(second.root, 'autosave.json')), {code: 'ENOENT'}, 'the empty project\'s autosave does not come back');
+  await assert.rejects(fs.stat(path.join(second.root, 'config', 'site-publication.json')), {code: 'ENOENT'});
+  await assert.rejects(fs.stat(path.join(second.root, '.git')), {code: 'ENOENT'});
+  const place = (await records.readRecord(second.root)).places.github;
+  assert.equal(place.siteId, siteId); assert.equal(place.last.commit, head);
+  const status = await publishStatus.status({projectRoot: second.root, project: opened.project, hosting: opened.hosting, sources: {}, userData: second.userData, git: f.git, run: f.run});
+  assert.equal(status.state, 'in-sync', JSON.stringify(status));
+  // An update publishes on top of the published history, as the same tour.
+  opened.project.title = 'Harbour, updated';
+  const update = await second.controller.now(tourOf(second.root, opened.project), {destination: 'github', setup: {}});
+  assert.equal(update.state, 'in-sync', JSON.stringify(update));
+  assert.equal((await f.raw(f.bare, ['rev-parse', 'refs/heads/main~1'])).output.trim(), head);
+  assert.equal(JSON.parse((await f.raw(f.bare, ['show', 'main:config/site-publication.json'])).output).siteId, siteId);
+  assert.equal(JSON.parse((await f.raw(f.bare, ['show', 'main:config/tour.json'])).output).title, 'Harbour, updated');
+});
+
+test('an unrelated project is never connected silently: the published tour opens in a new folder; connecting anyway is a separate choice', async t => {
+  const {f, project, head, siteId} = await publishedRich(t);
+  const second = await f.computer('second');
+  const other = blankProject(); other.title = 'Garden'; other.scenes = [newScene('lawn', 'Lawn', 'https://example.invalid/lawn.sog')]; other.startScene = 'lawn';
+  await fs.mkdir(path.join(second.root, 'config'), {recursive: true});
+  await fs.writeFile(path.join(second.root, 'config', 'tour.json'), JSON.stringify(other));
+  const plan = await second.method.inspectAttach({address: f.repository, place: {}});
+  assert.equal(await recover.relationTo({root: second.root, project: other, hosting: {assetBaseUrl: './', sceneUrls: {}}, plan}), 'different');
+  assert.ok(!recover.allowed('different', 'connect'), 'plain Connect is not offered for another tour');
+  assert.ok(!recover.allowed('different', 'open-here'), 'another tour is never overwritten');
+  assert.ok(recover.allowed('different', 'connect-anyway'));
+  // Open the downloaded tour: a new project folder next to this one, named after the tour.
+  const folder = await recover.newProjectFolder(second.root, plan.title);
+  assert.equal(path.dirname(folder), path.dirname(await fs.realpath(second.root))); assert.equal(path.basename(folder), 'Harbour');
+  assert.equal(path.basename(await recover.newProjectFolder(second.root, plan.title)), 'Harbour (2)', 'an existing folder is never reused');
+  const connected = await second.method.attach({root: folder, address: f.repository, confirm: plan, bring: true});
+  assert.equal(connected.projectRoot, folder); assert.equal(path.basename(connected.folder), 'Harbour website');
+  assert.deepEqual(summary((await recover.readProject(folder)).project), summary(project));
+  assert.equal((await records.readRecord(folder)).places.github.siteId, siteId);
+  // The unrelated project is untouched and still not connected to anything.
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(second.root, 'config', 'tour.json'), 'utf8')), other);
+  assert.deepEqual((await records.readRecord(second.root)).places, {});
+  assert.equal((await f.raw(f.bare, ['rev-parse', 'refs/heads/main'])).output.trim(), head, 'nothing was published');
+  // A copy of the tour's own project is recognised as the same tour by what was published.
+  const copy = await f.computer('copy');
+  await fs.cp(path.join(f.base, 'first', 'Tour', 'media'), path.join(copy.root, 'media'), {recursive: true});
+  assert.equal(await recover.relationTo({root: copy.root, project, hosting: {assetBaseUrl: './', sceneUrls: {}}, plan}), 'same');
+});
+
+test('first setup with the project inside another Git work tree is refused before anything is created; a retry reuses an empty repository', async t => {
+  const f = await standIn(t);
+  const outer = path.join(f.base, 'outer');
+  await fs.mkdir(outer); await f.raw(outer, ['init', '-b', 'main']);
+  const project = blankProject(); project.title = 'Harbour'; project.scenes = [newScene('quay', 'Quay', 'https://example.invalid/quay.sog')]; project.startScene = 'quay';
+  const inside = await f.computer('outer/inside');
+  const created = [], create = f.client.createRepository;
+  f.client.createRepository = async spec => { created.push(spec); return create(spec); };
+  const refused = await inside.controller.now(tourOf(inside.root, project), {destination: 'github', setup: {name: 'harbour'}});
+  assert.equal(refused.state, 'failed'); assert.equal(refused.problems[0].code, 'website-inside-git', JSON.stringify(refused));
+  assert.equal(await fs.realpath(refused.problems[0].values.folder), await fs.realpath(outer));
+  assert.deepEqual(created, [], 'nothing was created on GitHub');
+  // A setup that failed after creating the repository: the retry uses that empty repository and creates nothing.
+  const elsewhere = await f.computer('elsewhere');
+  const prepare = elsewhere.publisher.prepare;let failures = 1;
+  elsewhere.publisher.prepare = async (...args) => { if (failures-- > 0) throw Error('The network dropped.'); return prepare(...args); };
+  const first = await elsewhere.controller.now(tourOf(elsewhere.root, project), {destination: 'github', setup: {name: 'harbour'}});
+  assert.equal(first.state, 'failed'); assert.equal(created.length, 1, 'the repository was created before the failure');
+  const retry = await elsewhere.controller.now(tourOf(elsewhere.root, project), {destination: 'github', setup: {name: 'harbour'}});
+  assert.equal(retry.state, 'in-sync', JSON.stringify(retry)); assert.equal(created.length, 1, 'the empty repository was reused');
 });

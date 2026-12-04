@@ -16,7 +16,9 @@ function visibleBranding(project={}){const b=project.branding&&typeof project.br
  name:text(b.name),website:normalizeBrandingWebUrl(b.website),logo:safeUrl(b.logo),footer:typeof b.footer==='string'?b.footer:'',showStudioCredit:b.showStudioCredit!==false
 };}
 function glassVars(appearance){const shade=Number.isFinite(appearance?.glassShade)?Math.min(1,Math.max(0,appearance.glassShade)):.26,alpha=value=>Math.round(value*1000)/1000;return `--glass:rgba(0,0,0,${alpha(shade*.46)});--glass-strong:rgba(0,0,0,${alpha(shade)});--panel:rgba(0,0,0,${alpha(shade*.92)})`;}
-function coverUrl(project){const direct=safeUrl(project?.cover);if(direct)return direct;const scenes=Array.isArray(project?.scenes)?project.scenes:[];const start=scenes.find(s=>s.id===project.startScene)||scenes[0];if(!start)return '';const custom=start.thumbnailMode==='custom'||(!start.thumbnailMode&&start.thumbnail);const thumb=custom?start.thumbnail:(Array.isArray(start.viewpoints)?start.viewpoints.find(v=>v.id===start.entry)?.thumbnail:'')||'';return safeUrl(thumb);}
+// `startPicture`: the starting scene's picture from shared/viewpoints.mjs scenePicture (issue #44), so the welcome
+// shell shows what the viewer's welcome shows. Without it (older callers), the same rule is followed here.
+function coverUrl(project,startPicture){const direct=safeUrl(project?.cover);if(direct)return direct;if(typeof startPicture==='string')return safeUrl(startPicture);const scenes=Array.isArray(project?.scenes)?project.scenes:[];const start=scenes.find(s=>s.id===project.startScene)||scenes[0];if(!start)return '';const custom=start.thumbnailMode==='custom'||(!start.thumbnailMode&&start.thumbnail);const views=Array.isArray(start.viewpoints)?start.viewpoints:[];const thumb=(custom&&start.thumbnail)||views.find(v=>v.id===start.entry)?.thumbnail||views.find(v=>v.listed!==false&&v.thumbnail)?.thumbnail||'';return safeUrl(thumb);}
 function linkedHtml(value){return linkifyDescription(value).map(part=>part.type==='link'?`<a href="${escapeHtml(part.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(part.text)}</a>`:escapeHtml(part.text)).join('');}
 const welcomeCss=[
  'html{color-scheme:dark}html,body{margin:0;background:linear-gradient(145deg,#aaa,#656565);color:#f5f5f5;font-family:Inter,"Segoe UI",system-ui,sans-serif}',
@@ -47,7 +49,7 @@ const welcomeCss=[
  '@media(max-width:1100px){#tour-welcome .title-copy{padding:35px}}',
  '@media(max-width:700px){#tour-welcome .title-screen{grid-template-columns:1fr;align-items:start;padding:20px;gap:18px;grid-template-rows:auto auto;overflow:auto}#tour-welcome .title-copy{padding:35px 28px;align-self:start;max-height:none;overflow:visible}#tour-welcome .title-copy h1{font-size:48px}}'
 ].join('');
-function welcomeMarkup(project){const brand=visibleBranding(project),title=typeof project?.title==='string'?project.title:'',description=typeof project?.description==='string'?project.description:'',cover=coverUrl(project),art=cover?` style="background-image:${cssUrl(cover)}"`:'',orbs=cover?'':'<div class="orb orb-one"></div><div class="orb orb-two"></div><div class="orbit"></div>';
+function welcomeMarkup(project,startPicture){const brand=visibleBranding(project),title=typeof project?.title==='string'?project.title:'',description=typeof project?.description==='string'?project.description:'',cover=coverUrl(project,startPicture),art=cover?` style="background-image:${cssUrl(cover)}"`:'',orbs=cover?'':'<div class="orb orb-one"></div><div class="orb orb-two"></div><div class="orbit"></div>';
  let identity='';if(brand.name||brand.logo){const inner=(brand.logo?`<img class="tour-brand-logo" src="${escapeHtml(brand.logo)}" alt="${escapeHtml(brand.name?brand.name+' logo':'Tour logo')}">`:'')+(brand.name?`<span>${escapeHtml(brand.name)}</span>`:'');identity=`<div class="tour-identity">${brand.website?`<a href="${escapeHtml(brand.website)}" target="_blank" rel="noopener noreferrer">${inner}</a>`:`<div>${inner}</div>`}</div>`;}
  const footer=(brand.footer||brand.showStudioCredit)?`<footer class="tour-footer">${brand.footer?`<p>${linkedHtml(brand.footer)}</p>`:''}${brand.showStudioCredit?`<a class="studio-credit" href="${studioCreditUrl}" target="_blank" rel="noopener noreferrer">made with 3DGS Perspectives Studio</a>`:''}</footer>`:'';
  const noscript=text(title)||tourBranding(project).title;
@@ -63,7 +65,7 @@ function brandedHead(project){const b=tourBranding(project),tags=[`<title>${esca
  tags.push(`<style id="tour-welcome-css">${welcomeCss}</style>`);
  return tags.join('\n');
 }
-function brandIndexHtml(html,project){const head=brandedHead(project),welcome=welcomeMarkup(project);
+function brandIndexHtml(html,project,{startPicture}={}){const head=brandedHead(project),welcome=welcomeMarkup(project,startPicture);
  if(!/<head\b/i.test(html))html=`<!doctype html><html><head></head><body>${html}</body></html>`;
  html=html.replace(/(<head\b[^>]*>)([\s\S]*?)(<\/head\s*>)/i,(_all,open,content,close)=>{
   const cleaned=content.replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi,'').replace(/<style\b[^>]*\bid=["']tour-welcome-css["'][^>]*>[\s\S]*?<\/style\s*>/gi,'').replace(/<meta\b[^>]*>/gi,tag=>/\b(?:name|property)\s*=\s*["'](?:description|theme-color|generator|og:[^"']*|twitter:[^"']*)["']/i.test(tag)?'':tag).replace(/<link\b[^>]*>/gi,tag=>/\brel\s*=\s*["'](?:canonical|(?:shortcut\s+)?icon|apple-touch-icon(?:-precomposed)?)["']/i.test(tag)?'':tag);

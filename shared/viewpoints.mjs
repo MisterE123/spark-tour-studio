@@ -11,9 +11,33 @@ export function sceneThumbnail(scene){return scene.thumbnailMode==='custom'||(!s
  * @returns {T[]}
  */
 export function listedViewpoints(scene){return scene?.viewpoints.filter(view=>view.listed!==false)||[];}
-export function scenePreview(scene) {
- const viewpoints = listedViewpoints(scene);
- return sceneThumbnail({...scene, viewpoints}) || viewpoints.find(view => view.thumbnail)?.thumbnail || '';
+/**
+ * The one picture visitors see for a scene (issue #44): the welcome page's scene list, the Scenes panel,
+ * the VR home and wrist cards, the loading cover and the shared image all use it.
+ * A custom picture (or an older tour's thumbnail without a mode), else the starting view's stored picture,
+ * listed or not (the visitor arrives there), else the first listed view's picture, else none.
+ * @param {{thumbnail?:string,thumbnailMode?:string,entry?:string,viewpoints?:{id:string,listed?:boolean,thumbnail?:string}[]}|null|undefined} scene
+ * @returns {string}
+ */
+export function scenePicture(scene) {
+ if (!scene) return '';
+ const custom = scene.thumbnailMode === 'custom' || (!scene.thumbnailMode && scene.thumbnail);
+ if (custom && scene.thumbnail) return scene.thumbnail;
+ const views = scene.viewpoints || [];
+ return views.find(view => view.id === scene.entry)?.thumbnail || views.find(view => view.listed !== false && view.thumbnail)?.thumbnail || '';
+}
+/** Older name of scenePicture. */
+export const scenePreview = scenePicture;
+/**
+ * The address of a scene's picture, resolved against the tour's base (the folder of index.html), as every
+ * visitor surface does; '' when there is none or it cannot be read as an address.
+ * @param {Parameters<typeof scenePicture>[0]} scene
+ * @param {string} base
+ */
+export function scenePictureUrl(scene, base) {
+ const reference = scenePicture(scene);
+ if (!reference) return '';
+ try { return new URL(reference, base).href; } catch { return ''; }
 }
 const rad=THREE.MathUtils.degToRad,clamp=THREE.MathUtils.clamp;
 export class ViewNavigation {

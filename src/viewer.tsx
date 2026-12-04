@@ -3,7 +3,7 @@ import {LinkedDescription} from './linked-description';
 import {TourIdentity,TourFooter,useTourDocumentBranding} from './tour-branding';
 import {ScenePicker} from './scene-picker';
 import {ViewerPerformance} from './performance-editor';
-import {sceneThumbnail} from '../shared/viewpoints.mjs';
+import {scenePicture} from '../shared/viewpoints.mjs';
 import {tourPerformanceSettings} from '../shared/performance.mjs';
 import {glassVariables} from '../shared/appearance.mjs';
 import {guideStorageKey} from '../shared/onboarding.mjs';
@@ -123,7 +123,7 @@ function Viewer(){
  const emptyState=!project&&!!loadError;
  const showWelcome=!started&&(!!project||emptyState);
  useLayoutEffect(()=>{const shell=document.getElementById('tour-welcome');if(!shell||!(project||emptyState))return;shell.style.pointerEvents='none';shell.hidden=true;shell.remove();},[project,emptyState]);
- const titleImage=project?.cover||(current?sceneThumbnail(current):'');
+ const titleImage=project?.cover||scenePicture(current);
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
  const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setScenesOpen(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);

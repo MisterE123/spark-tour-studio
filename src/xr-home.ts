@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {glassVariables} from '../shared/appearance.mjs';
 import {resolveBranding} from '../shared/branding.mjs';
 import {HOME_PAD,HOME_WIDTH,HEADING_HEIGHT,DESCRIPTION_TOP,DESCRIPTION_LINE,DESCRIPTION_MAX_LINES,clampScroll,creditLine,describe,homeModel,maxScroll,pageOf,scrollThumb} from '../shared/xr-home.mjs';
-import {sceneThumbnail} from '../shared/viewpoints.mjs';
+import {scenePicture} from '../shared/viewpoints.mjs';
 import type {Project} from './model';
 import {releaseUI} from './spatial-ui';
 import {tourThumbnailUrl} from './tour-navigation';
@@ -103,7 +103,7 @@ export class XRHome {
   const scenes=JSON.stringify([project.scenes.map(scene=>[scene.id,scene.name]),project.startScene,context.left,context.visited]);
   if(scenes!==this.scenesKey){this.scenesKey=scenes;this.page=pageOf(project.scenes.map(scene=>scene.id),context.left,project.startScene);}
   const brand=resolveBranding(project),glassShade=project.appearance?.glassShade;
-  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>sceneThumbnail(scene)),scenes,this.page]);
+  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),scenes,this.page]);
   if(key===this.key&&this.group.children.length)return true;
   this.key=key;this.rebuild();
   return true;
@@ -122,7 +122,7 @@ export class XRHome {
 
  private cardPreview(sceneId:string,index:number){
   const project=this.project!,scene=project.scenes.find(item=>item.id===sceneId);
-  const own=scene?sceneThumbnail(scene):'';
+  const own=scenePicture(scene);
   // a starting scene without a preview of its own shows the tour's cover
   const reference=own||(sceneId===project.startScene?project.cover||'':'');
   return tourThumbnailUrl(reference,this.context.base);

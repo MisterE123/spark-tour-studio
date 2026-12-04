@@ -24,17 +24,21 @@ function createPublishRun(options){
  const method=destination=>methods.get(destination);
  return {
   stop(){if(!active)return false;if(active.waitingForPage){active.controller.abort(stopped());return true;}if(active.final)return false;active.controller.abort(stopped());return true;},
-  async setWebPage(on,{root,confirm,progress}={}){
+  async setWebPage(on,{root,confirm,progress=()=>{}}={}){
    const adapter=method('github');
    if(!adapter?.setWebPage)return {state:'failed',problems:[problem('service-says','This destination cannot change the web page.')]};
    const saved=await record.readRecord(root);
-   return adapter.setWebPage(on,{place:saved.places.github,root,confirm,progress});
+   const controller=new AbortController();
+   active={controller,final:true};
+   try{return await adapter.setWebPage(on,{place:saved.places.github,root,confirm,signal:controller.signal,progress:text=>progress({step:'waiting',text,canStop:!!active.waitingForPage}),onPagesWait(){active.waitingForPage=true;}});}
+   catch(error){return {state:'failed',problems:[problem(code(error),error)]};}
+   finally{active=null;}
   },
-  async webPageAvailable(root,{setup}={}){
+  async webPageAvailable(root,{setup,tour,signal}={}){
    const adapter=method('github');
    if(!adapter?.available)return {available:false,reason:'This destination cannot serve a web page.'};
    const saved=await record.readRecord(root);
-   return adapter.available({setup,place:saved.places.github,tour:{root}});
+   return adapter.available({setup,place:saved.places.github,tour:{...tour,root},signal});
   },
   async checkSetup(root,{destination,setup}){
    const adapter=method(destination);

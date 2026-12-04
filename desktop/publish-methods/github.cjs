@@ -285,14 +285,21 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
  async function setWebPage(on,{place={},root,confirm=[],signal,progress,onPagesWait}={}){
   if(!place.repository)throw blocked('place-gone','Studio can\'t find the tour on GitHub any more.');
   const address='https://github.com/'+place.repository;
+  if(!client)throw blocked('no-permission','Sign in to GitHub to change the web page.');
   if(!on){
-   await client.disablePages(place.repository,{signal});
+   if(place.webPage){
+    const site=await client.pages(place.repository);
+    if(site&&(site.build_type==='workflow'||site.source?.branch&&site.source.branch!==(place.branch||'main')||site.source?.path&&site.source.path!=='/'))throw blocked('file-in-the-way','This repository already serves a different web page.');
+    await client.disablePages(place.repository,{signal});
+   }
    if(root){
     const saved=await record.readRecord(root);
-    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:false,webAddress:''},{publishedFrom:root});
+    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:false,webAddress:'',last:saved.places.github.last?.status==='setup-needed'?{...saved.places.github.last,status:'built',error:''}:saved.places.github.last},{publishedFrom:root});
    }
    return {state:'in-sync',webPage:'off',address,links:[repoLink(address)]};
   }
+  const pages=await available({place,signal});
+  if(!pages.available)throw blocked('service-says',pages.reason);
   const makePublic=Array.isArray(confirm)&&confirm.includes('make-public');
   let info=await client.repository(place.repository,{signal});
   let visibilityChanged=false;
@@ -309,7 +316,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    catch(error){if(!(signal?.aborted||error?.name==='AbortError'))throw error;}
    if(root){
     const saved=await record.readRecord(root);
-    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:true,webAddress,private:info.private},{publishedFrom:root});
+    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:true,webAddress,private:info.private,last:saved.places.github.last?.status==='setup-needed'?{...saved.places.github.last,status:'built',error:''}:saved.places.github.last},{publishedFrom:root});
    }
    return {state:'in-sync',webPage:read.shows?'on':'behind',address,webAddress,private:info.private,visibilityChanged,links:[repoLink(address),webLink(webAddress)]};
   }catch(error){

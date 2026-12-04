@@ -76,7 +76,7 @@ export interface PublishNameCheck {
   title?: string;
   date?: string;
   private?: boolean;
-  webPage?: {available: boolean; reason?: 'size' | 'permission' | 'different-site'};
+  webPage?: {available: boolean; reason?: string};
 }
 export interface PublishSetupCheckByDestination {
   local: PublishFolderCheck;

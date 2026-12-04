@@ -127,6 +127,29 @@ for (const id of Object.keys(names)) {
   await shot(out, 'connect-found-after-sign-in');
   await out.close();
 }
+// Issue #47: what Connect offers depends on the open project. This tour: Connect. An empty project: Download and open.
+// Another tour: both are named, the main action opens the downloaded tour, and connecting this project is a separate choice.
+{
+  const found = relation => ({title: 'Harbour tour', publishedAt: date, versions: 3, sameTour: false, hasProjectIdentity: false, private: true, webPage: {state: 'off'}, bytes: 4e8, relation, projectTitle: 'Garden'});
+  const cases = [['same', 'Connect', 'It matches this project.'], ['empty', 'Download and open', 'This project is empty.'], ['different', 'Open the downloaded tour', 'This project ("Garden") is a different tour from "Harbour tour".']];
+  for (const [relation, primary, line] of cases) {
+    const page = await open({current: null, foundTour: found(relation)});
+    await page.getByRole('button', {name: 'Already published from another computer? Connect this project to it.'}).click();
+    await dialog(page).locator('.publish-card input').fill('https://github.com/tour-author/harbour-tour');
+    await dialog(page).getByRole('button', {name: 'Find it', exact: true}).click();
+    await page.waitForSelector('.publish-card [role=status]');
+    const info = await inspect(page, 'connect-found-' + relation);
+    assert.ok(info.text.includes(line), relation + ': ' + info.text);
+    assert.equal(await dialog(page).locator('.publish-card button.primary').innerText(), primary, relation + ': the main action');
+    const anyway = dialog(page).getByRole('button', {name: 'Connect this project anyway', exact: true});
+    assert.equal(await anyway.count(), relation === 'different' ? 1 : 0, relation + ': connecting another tour is only an explicit, separate choice');
+    await dialog(page).locator('.publish-card button.primary').click();
+    await page.waitForFunction(() => !document.querySelector('.publish-card'));
+    const choice = await page.evaluate(() => window.harness.calls.filter(c => c.call.startsWith('attachPublished:')).map(c => c.call));
+    assert.deepEqual(choice, ['attachPublished:' + {same: 'connect', empty: 'open-here', different: 'open-new'}[relation]]);
+    await page.close();
+  }
+}
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {
   const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'sign-in-needed'}}, afterSignIn: {state: 'in-sync'}});

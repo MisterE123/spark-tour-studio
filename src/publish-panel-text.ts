@@ -98,7 +98,11 @@ export const versions = {
 export const missing = {headline: w.M1, sentence: (folder: string) => fill(w.M2, {folder}), buttons: dot(w.M3)};
 export const found = {headline: w.M7, sentence: (title: string, date: string) => fill(w.M8, {title, date: formatPublishDate(date)}), place: dot(w.M9), buttons: dot(w.M10), errors: slash(w.M11)};
 export const notHere = {headline: w.M12, sentence: w.M13, buttons: dot(w.M14), where: (folder: string, bytes: number) => fill(w.M15, {folder, size: formatPublishSize(bytes)}).split(' Use a different place…')[0]};
-export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint: w.M22, notAddress: w.M23, notFound: w.M24, found: (title: string) => fill(w.M25, {title}), matches: w.M26, buttons: dot(w.M28), size: (bytes: number) => fill(w.M29, {size: formatPublishSize(bytes)}), different: w.M30, differentButtons: dot(w.M31)};
+export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint: w.M22, notAddress: w.M23, notFound: w.M24, found: (title: string) => fill(w.M25, {title}), matches: w.M26, buttons: dot(w.M28), size: (bytes: number) => fill(w.M29, {size: formatPublishSize(bytes)}),
+  // Issue #47: the open project against the tour found: another tour (named both), or an empty project the tour is put into.
+  different: (project: string, title: string) => fill(w.M30, {project, title}), differentButtons: dot(w.M31),
+  empty: (title: string) => fill(w.M50, {title}), emptyButtons: dot(w.M51),
+  opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website})};
 export const ahead = {headline: w.M32, sentence: (date: string) => fill(w.M33, {date: formatPublishDate(date)}), buttons: dot(w.M34), note: w.M35, confirm: (date: string) => ({title: fill(w.M36, {date: formatPublishDate(date)}), body: fill(w.M37, {date: formatPublishDate(date)}), buttons: dot(w.M38)})};
 export const signInNeeded = {headline: w.M39, sentence: (date?: string) => fill(w.M40, {date: date ? formatPublishDate(date) : ''})};
 export const moved = {headline: w.M41, sentence: w.M42, plan: dot(w.M43), ok: w.M44, notEmpty: slash(w.M45), buttons: dot(w.M46), note: w.M47, done: (to: string, from: string) => fill(w.M48, {new: to, old: from}), failed: (old: string) => fill(w.M49, {old})};

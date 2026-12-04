@@ -244,10 +244,10 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       entry.state = 'changes';
       return snapshot();
     },
-    attachPublished: (async (values: {address: string; folder: string; confirm?: 'connect'}) => {
+    attachPublished: (async (values: {address: string; folder: string; confirm?: 'connect' | 'open-here' | 'open-new' | 'connect-anyway'}) => {
       const found = config.foundTour ?? {title: 'Harbour tour', publishedAt: sampleDate, versions: 3,
         sameTour: true, private: true, webPage: {state: 'off'}, bytes: 400e6} satisfies FoundPublishedTour;
-      if (values.confirm !== 'connect') {
+      if (!values.confirm) {
         log('attachPublished', values.address);
         const refusal = attachErrors.shift();
         if (refusal) throw Object.assign(Error(refusal.message), {code: refusal.code, technical: refusal.technical ?? ''});
@@ -261,7 +261,9 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       entry.webPage = structuredClone(found.webPage);
       entry.links = [{kind: 'repository', address: values.address || demoRepo, button: 'copy-address'}];
       if (entry.webPage?.address) entry.links.push({kind: 'web', address: entry.webPage.address, button: 'copy-link'});
-      entry.state = 'changes';
+      log('attachPublished:' + values.confirm, values.address);
+      // Opening the downloaded tour (issue #47) makes it the project: it matches what is published.
+      entry.state = values.confirm === 'open-here' || values.confirm === 'open-new' ? 'in-sync' : 'changes';
       return snapshot();
     }) as PublishBridge['attachPublished'],
     async planMovePublishFolder() {

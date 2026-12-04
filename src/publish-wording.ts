@@ -127,8 +127,8 @@ export const publishWording = {
   "M27": "On GitHub: {place} · private / public · Last published · Earlier versions · Web page: Off / {address} · Website folder (Change…)",
   "M28": "Connect · Back",
   "M29": "Connecting downloads the published tour (about {size}). Nothing on GitHub changes until you publish.",
-  "M30": "This is a different tour. If you connect, publishing from this project will replace it. Its versions are kept.",
-  "M31": "Back · Connect anyway",
+  "M30": "This project (\"{project}\") is a different tour from \"{title}\". Studio puts \"{title}\" in a new project folder next to this one and opens it there. Connecting this project instead makes publishing from it replace \"{title}\" on GitHub; its versions are kept.",
+  "M31": "Open the downloaded tour · Connect this project anyway · Back",
   "M32": "The tour on GitHub was updated from somewhere else",
   "M33": "A newer version was sent on {date}, not from this computer. Your project here does not include those changes.",
   "M34": "Publish my version… · Leave it as it is",
@@ -147,6 +147,9 @@ export const publishWording = {
   "M47": "The old folder is left where it is. You can delete it yourself afterwards.",
   "M48": "The website folder is now at {new}. The old folder is still at {old}. Show old folder",
   "M49": "The move did not finish, so Studio is still using {old}. Nothing was lost.",
+  "M50": "This project is empty. Studio puts \"{title}\" in this project's folder and opens it here.",
+  "M51": "Download and open · Back",
+  "M52": "Studio downloaded \"{title}\" from GitHub and opened it. The project is at {folder}. Its website folder is at {website}.",
   "D1": "Details",
   "D2": "Scene files: Included with the tour · Host them somewhere else… / Loaded from {address} · Change…",
   "D3": "Publish somewhere else…",
@@ -306,6 +309,13 @@ export const publishProblems = {
     "sentence": "There is not enough free space on {drive} to build the website (about {size} needed).",
     "buttons": [
       "Move the website folder…",
+      "Try again"
+    ]
+  },
+  "website-inside-git": {
+    "headline": "The project folder is inside a folder Git already tracks",
+    "sentence": "Studio puts the website folder next to the project folder, and that place is inside {folder}, which Git already tracks. Nothing was created on GitHub. Move the project folder out of {folder}, then try again.",
+    "buttons": [
       "Try again"
     ]
   },

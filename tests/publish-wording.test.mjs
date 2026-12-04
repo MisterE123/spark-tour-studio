@@ -40,7 +40,7 @@ test('plain wording keeps implementation terms within their documented exception
     ...Object.entries(publishWording),
     ...Object.entries(publishProblems).map(([code, {headline, sentence, buttons}]) => [code, [headline, sentence, ...buttons].join(' ')]),
   ];
-  const gitAllowed = new Set(['L3', 'L4', 'L5', 'L22', 'M11', 'gitMissingLinks', 'git-missing', 'git-old', 'private-in-history']);
+  const gitAllowed = new Set(['L3', 'L4', 'L5', 'L22', 'M11', 'gitMissingLinks', 'git-missing', 'git-old', 'private-in-history', 'website-inside-git']);
   const repoAddress = new Set(['G25', 'M22', 'M23']);
   for (const [id, message] of messages) {
     assert.doesNotMatch(message, /\b(?:git clone|git pull|crontab|webhook|deploy key|ssh)\b/i, id);

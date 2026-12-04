@@ -231,6 +231,72 @@ for (const id of Object.keys(names)) {
   await shot(page, 'github-small-window');
   await page.close();
 }
+// Scene files hosted somewhere else (README 5.16, D14 to D17): the panel says before publishing how many scenes load from where
+// they are hosted and are not sent, and how many are still sent because their files were not found there.
+{
+  const fromAddress = '2 of 3 scenes load from where you host them and are not sent with the tour.';
+  const stillSent = '1 of 3 scenes set to load from where you host them are still sent with the tour, because Studio has not found their files there. Check them in Scene files.';
+  const sceneFiles = {total: 3, fromAddress: 2, notFound: 1, hostedFiles: 2};
+  for (const [id, state] of [['local', 'never'], ['github', 'never'], ['local', 'changes'], ['github', 'changes'], ['cloudflare', 'changes']]) {
+    const status = state === 'never' ? {sceneFiles, ...(id === 'local' ? {size: {bytes: 4e8, hostedFiles: 2, hostedBytes: 0}} : {})} : {...published(id), state, sceneFiles};
+    const page = await open({current: id, cloudflareAvailable: true, statuses: {[id]: status}, folderCheck: {state: 'empty', tracked: 'plain'}, githubName: {state: 'free'}});
+    await page.waitForTimeout(300);
+    const info = await inspect(page, 'scene-files-' + id + '-' + state);
+    assert.ok(info.text.includes(fromAddress), id + '/' + state + ': D16 ' + info.text);
+    assert.ok(info.text.includes(stillSent), id + '/' + state + ': D17');
+    summary['scene-files/' + id + '/' + state] = info.headline;
+    if (id === 'local' && state === 'never') {
+      // Also download (L6) gives the folder every file, so nothing is left out and D16 is not said.
+      await page.locator('.publish-check input').check();
+      const ticked = await dialog(page).innerText();
+      assert.ok(!ticked.includes(fromAddress), 'local with Also download: no D16');
+      assert.ok(ticked.includes(stillSent), 'local with Also download: D17 stays');
+      await shot(page, 'scene-files-local-also-download');
+    }
+    await page.close();
+  }
+  // Nothing hosted: no line at all.
+  const plain = await open({current: 'local', statuses: {local: {...published('local'), state: 'changes'}}});
+  assert.equal(await plain.locator('.publish-scene-files').count(), 0, 'no scene files line without hosting');
+  await plain.close();
+  // The Scene files screen: where the files are (D15), all found (D8), some found (D9 and D14), and Done for a partial result.
+  const screen = async (name, sceneCheck) => {
+    const page = await browser.newPage({viewport: {width: 1200, height: 900}});
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base + '/scripts/publish-panel-harness.html?options=' + encodeURIComponent(JSON.stringify({sceneCheck})));
+    await page.waitForSelector('[role=dialog] h2');
+    const text0 = await page.locator('[role=dialog]').innerText();
+    assert.ok(text0.includes('The scene files are in the project folder, in its imports folder. Upload that folder as it is into the folder at the address, so every file keeps its place.'), name + ': D15');
+    const done = page.getByRole('button', {name: 'Done', exact: true});
+    assert.ok(await done.isDisabled(), name + ': Done waits for a check');
+    await page.getByRole('button', {name: 'Check scene files', exact: true}).click();
+    await page.waitForSelector('.scene-files-check');
+    const text = await page.locator('[role=dialog]').innerText();
+    assert.doesNotMatch(text, /\{\w+\}/, name + ': no unfilled placeholder');
+    await page.locator('[role=dialog]').screenshot({path: path.join(out, 'scene-files-screen-' + name + '.png')});
+    return {page, text, done};
+  };
+  {
+    const {page, text, done} = await screen('all-found', {found: ['a.sog', 'b.sog', 'c.sog'], missing: [], bytesSaved: 3e8, scenes: {found: 3, total: 3}});
+    assert.ok(text.includes('Studio found all 3 scene files there. They will not be sent with the tour (saves 300 MB).'), 'D8');
+    assert.ok(await done.isEnabled(), 'Done after everything was found');
+    await page.close();
+  }
+  {
+    const {page, text, done} = await screen('some-found', {found: ['a.sog', 'b.sog'], missing: ['c.sog'], bytesSaved: 2e8, scenes: {found: 2, total: 3}});
+    assert.ok(text.includes('Studio could not find 1 of 3 scene files there: c.sog. Check the address, or upload them first.'), 'D9');
+    assert.ok(text.includes('2 of 3 scenes are there. They will load from that address and are not sent with the tour (saves 200 MB). The other scenes are still sent with the tour.'), 'D14');
+    assert.ok(await done.isEnabled(), 'Done with some scenes found: the others are sent');
+    await done.click();
+    assert.deepEqual(await page.evaluate(() => window.harness.applied), {assetBaseUrl: 'https://files.example.com/tour/', sceneUrls: {}});
+    await page.close();
+  }
+  {
+    const {page, done} = await screen('none-found', {found: ['a.sog'], missing: ['a-chunk.webp', 'b.sog', 'c.sog'], bytesSaved: 0, scenes: {found: 0, total: 3}});
+    assert.ok(await done.isDisabled(), 'Done stays off when no scene was found whole');
+    await page.close();
+  }
+}
 }
 await cloudflareChecks();
 await browser.close();

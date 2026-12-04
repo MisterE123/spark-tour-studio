@@ -61,7 +61,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{p
    // The tour's size for the Cloudflare guide (K41, K3a, K3b): estimated once per opening; a failed preflight's storage summary replaces the large-file part.
    let storage:DesktopStorage|null=null;
    const estimateOf=(p:Project,h:Hosting)=>{
-    if(estimate.current?.project!==p||estimate.current.hosting!==h)estimate.current={project:p,hosting:h,promise:desktop.estimateWebsite(p,h,false)};
+    if(estimate.current?.project!==p||estimate.current.hosting!==h)estimate.current={project:p,hosting:h,promise:desktop.estimateWebsite(p,h)};
     return estimate.current.promise.catch(()=>null);
    };
    const sizeOf=async(p:Project,h:Hosting,recorded:PublishStatus['size'],never:boolean)=>{
@@ -79,7 +79,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{p
      if(account&&account.available===false)signInMissing.current=true;
      const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
-     const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
+     const result:PublishStatus={...(hasRecord?raw:{links:[]}),...(raw.sceneFiles?{sceneFiles:raw.sceneFiles}:{}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated)result.account=account.login;
      // A build without the GitHub sign-in tool can't sign in: say so (as Tour history does) instead of offering a sign-in that fails.
      if(selected==='github'&&signInMissing.current&&!result.account&&(result.state==='never'||result.state==='sign-in-needed')){result.state='problem';result.problem=generic('no-github-support');}
@@ -88,7 +88,8 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{p
        const value=await estimateOf(p,h);
        if(value) {
          const hosted=new Set(p.scenes.flatMap(scene=>[splatReference(h.sceneUrls[scene.id]||scene.source,h,!!h.sceneUrls[scene.id]),scene.background?.type==='splat'?splatReference(scene.background.source,h):'',collisionReference(scene.collider,h)]).filter(ref=>/^https?:/i.test(ref)));
-         result.size={bytes:value.bytes,hostedFiles:hosted.size,hostedBytes:0};
+         // What the published tour loads from the internet: the desktop counts only scene files found where they are hosted (README 5.16).
+         result.size={bytes:value.bytes,hostedFiles:raw.sceneFiles?raw.sceneFiles.hostedFiles:hosted.size,hostedBytes:0};
        }
      }
      if(keepCopyDestination.current)delete result.copyOf;

@@ -227,7 +227,7 @@ function localMethod(options={}){
   await fs.mkdir(staging);
   const includeHosted=setup.includeHosted??place.includeHosted??false;
   progress?.('Building the website.');
-  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:tour.root,sources:tour.sources||{},destination:staging,dist:opts.dist,launcher:opts.launcher,portable:includeHosted,omitSplats:false,progress,signal,includeLauncher:true});
+  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:tour.root,sources:tour.sources||{},destination:staging,dist:opts.dist,launcher:opts.launcher,portable:includeHosted,progress,signal,includeLauncher:true});
   const managed=await listExport(staging);
   if(!managed.includes(MARKER))managed.push(MARKER);
   managed.sort();

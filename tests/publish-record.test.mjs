@@ -88,8 +88,8 @@ test('malformed, empty and hostile files are "never published" and never throw',
  for(const text of hostile){const root=await temp('record bad');await fs.writeFile(recordFile(root),text);const read=await record.readRecord(root);assert.equal(read.version,2);assert.ok(['','github','local'].includes(read.current));
   for(const place of Object.values(read.places)){assert.ok(!('folder' in place)||place.folder===''||path.isAbsolute(place.folder));assert.ok(!place.webAddress||place.webAddress.startsWith('https://'));assert.ok(!place.webAddress?.includes('@'));assert.ok(!place.destination||path.isAbsolute(place.destination));assert.ok(!place.siteId||/^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(place.siteId));assert.ok(Number.isSafeInteger(place.last.bytes)&&place.last.bytes>=0);}
  }
- const none=await temp('record none');assert.deepEqual(await record.readRecord(none),{version:2,current:'',places:{},publishedFrom:''});
- assert.deepEqual(await record.readRecord(path.join(none,'missing')),{version:2,current:'',places:{},publishedFrom:''});
+ const none=await temp('record none');assert.deepEqual(await record.readRecord(none),{version:2,current:'',places:{},publishedFrom:'',sceneFiles:[]});
+ assert.deepEqual(await record.readRecord(path.join(none,'missing')),{version:2,current:'',places:{},publishedFrom:'',sceneFiles:[]});
  const directory=await temp('record dir');await fs.mkdir(recordFile(directory));assert.equal((await record.readRecord(directory)).current,'');
 });
 test('credentials in last.error never reach the record file',async()=>{

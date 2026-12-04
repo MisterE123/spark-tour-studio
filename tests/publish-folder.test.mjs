@@ -87,3 +87,40 @@ test('interruption during copy, verification, or before switch preserves old lin
   assert.deepEqual((await fs.readdir(opts.base)).sort(),['profile','project','website']);
  }
 });
+
+const {githubMethod,attachRepository}=require('../desktop/publish-methods/github.cjs');
+test('GitHub attach reads the published branch and identity without any write calls',async()=>{
+ const marker={format:'spark-tour-site',version:1,siteId:id.siteId,files:['index.html']};
+ const revision='1'.repeat(40),calls=[];
+ const toBlob=value=>({encoding:'base64',content:Buffer.from(JSON.stringify(value)).toString('base64')});
+ const client={
+  authState:async()=>({authenticated:true}),
+  repository:async()=>({name:'museum/tour',defaultBranch:'main',private:true,canPush:true}),
+  pages:async()=>({source:{branch:'gh-pages'},html_url:'https://museum.github.io/tour/'}),
+  api:async(endpoint,{method='GET'}={})=>{
+   assert.equal(method,'GET');calls.push(endpoint);
+   if(endpoint.includes('site-publication'))return toBlob(marker);
+   if(endpoint.includes('config/tour.json'))return toBlob({title:'Museum Tour'});
+   if(endpoint.includes('/commits/'))return {commit:{committer:{date:'2026-12-04T00:00:00Z'}}};
+   return {size:400};
+  },
+ };
+ const network=async(_,args)=>{assert.equal(args[0],'ls-remote');return {output:revision+'\trefs/heads/gh-pages\n'};};
+ const adapter=githubMethod({git,client,network});
+ const different=await adapter.inspectAttach({address:'https://museum.github.io/tour/',place:{siteId:'other-site-id'}});
+ assert.equal(different.sameTour,false);assert.equal(different.hasProjectIdentity,true);
+ assert.equal(different.branch,'gh-pages');assert.equal(different.title,'Museum Tour');assert.equal(different.private,true);
+ assert.equal(different.revision,revision);assert.equal(different.estimateBytes,409600);assert.equal(different.webPage,true);
+ assert.ok(calls.some(s=>s.includes('?ref='+revision)));
+ assert.equal((await adapter.inspectAttach({address:'git@github.com:museum/tour.git',place:id})).sameTour,true);
+ assert.equal(attachRepository('https://github.com/museum/tour'),'museum/tour');
+ assert.throws(()=>attachRepository('https://museum.github.io/tour/subpage'));
+ await assert.rejects(githubMethod({git,network,client:{...client,repository:async()=>({canPush:false})}}).inspectAttach({address:'museum/tour'}),refusal('no-permission'));
+ await assert.rejects(githubMethod({git,network,client:{...client,api:async()=>toBlob({format:'other'})}}).inspectAttach({address:'museum/tour'}),refusal('file-in-the-way'));
+});
+test('move refuses dirty working trees before writing',async t=>{
+ const opts=await fixture(t);
+ await fs.writeFile(path.join(opts.source,'index.html'),'a hand edit');
+ await assert.rejects(move(opts),refusal('folder-changed'));
+ await assert.rejects(fs.stat(opts.target),{code:'ENOENT'});
+});

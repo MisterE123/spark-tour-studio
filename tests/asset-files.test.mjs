@@ -40,12 +40,22 @@ async function fixture(){
 }
 function bin(root){const moved=[];return {moved,trashItem:async file=>{const to=path.join(root,'..',path.basename(root)+'-bin-'+moved.length);await fs.rename(file,to);moved.push(file);}};}
 
+test('facts: a streamed SOG folder (lod-meta.json) gives its detail levels and its largest file',async()=>{
+ const root=await temp('studio-lod-'),project=blankProject();
+ await fs.mkdir(path.join(root,'assets','sogs','x'),{recursive:true});
+ await fs.writeFile(path.join(root,'assets','sogs','x','lod-meta.json'),JSON.stringify({lodLevels:5,filenames:['0_0/meta.json']}));
+ await put(root,'assets/sogs/x/0_0/means.webp',400);await put(root,'assets/sogs/x/0_1/means.webp',150);
+ project.scenes=[newScene('hall','Hall','assets/sogs/x/lod-meta.json')];project.startScene='hall';
+ const fact=(await files.assetFacts({projectRoot:root,project,hosting:{assetBaseUrl:'./',sceneUrls:{}},sources:{},cache:files.createSizeCache()})).refs['assets/sogs/x/lod-meta.json'];
+ assert.equal(fact.levels,5);assert.equal(fact.largest,400);assert.ok(fact.bytes>550);
+});
+
 test('facts: sizes (a SOG folder summed), missing, linked and web, without reading any file',async()=>{
  const {root,outside,sources,project,hosting}=await fixture(),cache=files.createSizeCache();
  const facts=await files.assetFacts({projectRoot:root,project,hosting,sources,cache});
- assert.deepEqual(facts.refs['assets/converted/s1/meta.json'],{bytes:100,missing:false,where:'project',folder:path.join(root,'assets','converted','s1')});
- assert.deepEqual(facts.refs['media/cover.png'],{bytes:5,missing:false,where:'project',folder:path.join(root,'media')});
- assert.deepEqual(facts.refs['imports/a1/song.mp3'],{bytes:7,missing:false,where:'linked',folder:outside});
+ assert.deepEqual(facts.refs['assets/converted/s1/meta.json'],{bytes:100,missing:false,where:'project',folder:path.join(root,'assets','converted','s1'),largest:90});
+ assert.deepEqual(facts.refs['media/cover.png'],{bytes:5,missing:false,where:'project',folder:path.join(root,'media'),largest:5});
+ assert.deepEqual(facts.refs['imports/a1/song.mp3'],{bytes:7,missing:false,where:'linked',folder:outside,largest:7});
  assert.equal(facts.refs['imports/o1/lens.sog'].missing,true);assert.equal(facts.refs['imports/o1/lens.sog'].where,'linked');
  assert.deepEqual(facts.refs['https://sounds.example/gulls.mp3'],{bytes:null,missing:false,where:'web'});
  // Asked-for references the tour does not use yet (just added) get facts too.
@@ -183,7 +193,7 @@ test('Find file: a linked file gets its folder record changed; a project file is
  await assert.rejects(files.findFile({projectRoot:root,sources,ref:'imports/o1/lens.sog',file:path.join(found,'other.sog'),update}),/lens\.sog/);
  const result=await files.findFile({projectRoot:root,sources,ref:'imports/o1/lens.sog',file:path.join(found,'lens.sog'),update});
  assert.deepEqual(updates,['imports/o1']);assert.equal(sources['imports/o1'].dir,found);assert.equal(sources['imports/o1'].kind,'sogs');
- assert.deepEqual(result,{ref:'imports/o1/lens.sog',same:false,fact:{bytes:21,missing:false,where:'linked',folder:found}});
+ assert.deepEqual(result,{ref:'imports/o1/lens.sog',same:false,fact:{bytes:21,missing:false,where:'linked',folder:found,largest:21}});
  const same=await files.findFile({projectRoot:root,sources,ref:'imports/o1/lens.sog',file:path.join(found,'lens.sog'),update});
  assert.equal(same.same,true);assert.equal(updates.length,1);
  // In the project: the chosen picture is copied to the missing path.

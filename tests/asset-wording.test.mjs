@@ -30,6 +30,7 @@ test('every ID of README section 8 is in assetWording, exactly as written', () =
 const samples = {
   name: 'Harbour lens', scene: 'Harbour Gate', label: 'The lens', folder: 'E:\\Scans', place: 'Harbour Gate › Scene sound',
   fileName: 'lens', next: 'Fish Market Hall', where: 'In the project folder', kind: 'Object', group: 'objects',
+  size: '38.4 MB', usedBy: 'Used by Harbour Gate',
   n: 2, shown: 3, total: 7, number: 4, bytes: 38_400_000, percent: 62, views: 9, bubbles: 3, others: 2,
   expanded: true, state: {start: true, missing: true}, links: [{scene: 'Harbour Gate', label: 'To the market'}],
 };
@@ -153,4 +154,20 @@ test('the pieces read as the README sentences', () => {
   assert.equal(t.field.row('lens', 38_400_000, 0), 'lens · 38.4 MB · Not used');
   assert.equal(t.field.addNew('Object'), 'Add a new object file…');
   assert.equal(fillAsset('{n} and {n}', {n: [1, 2]}), '1 and 2');
+});
+
+test('the Scene files group and the reading state read as the README sentences', () => {
+  const t = assetText;
+  assert.equal(t.groups.scenes, 'Scene files');
+  assert.equal(assetGroups[0], 'scenes');
+  assert.equal(t.sceneFiles.streamed(5), 'Streamed SOG · 5 detail levels');
+  assert.equal(t.sceneFiles.streamed(1), 'Streamed SOG · 1 detail level');
+  assert.equal(t.sceneFiles.streamed(0), 'Streamed SOG');
+  assert.equal(t.sceneFiles.usedBy('Harbour Gate', 1), 'Used by Harbour Gate');
+  assert.equal(t.sceneFiles.usedBy('Harbour Gate', 2), 'Used by 2 scenes');
+  assert.equal(t.sceneFiles.detail('Single-file SOG', '900 MB', 'Used by Harbour Gate'), 'Single-file SOG · 900 MB · Used by Harbour Gate');
+  assert.equal(t.sceneFiles.collisionName('Harbour Gate'), 'Harbour Gate collision');
+  assert.equal(t.reading.line, 'Reading file sizes…');
+  assert.equal(t.reading.notUsed, 'Not used …');
+  assert.equal(t.reading.retry, 'Try again');
 });

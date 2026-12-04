@@ -8,8 +8,11 @@ import {publicationPages,generatedContentId} from './authoring.mjs';
 import {normalizeContentReference,normalizeContentResource,isContentNavigationReference} from './rich-text.mjs';
 import {brandingReferences} from './branding.mjs';
 
-/** The groups of the Assets tab, in their order (README 4.2); `assetGroups` in src/asset-text.ts has the same ids. */
-export const ASSET_GROUPS=['objects','images','sounds','videos','docs','bgsplats','old'];
+/**
+ * The groups of the Assets tab, in their order (README 4.2); `assetGroups` in src/asset-text.ts has the same ids.
+ * `scenes` holds the scenes' own files (`sceneFiles`), listed by the Assets tab but never edited by the functions here.
+ */
+export const ASSET_GROUPS=['scenes','objects','images','sounds','videos','docs','bgsplats','old'];
 /** The background a removed background splat or panorama leaves: the editor's own "Solid color" default. */
 export const PLAIN_BACKGROUND={type:'solid',color:'#0b151d'};
 const NAME_LIMIT=200;
@@ -111,7 +114,7 @@ function walkPlaces(p,hosting,emit){
 
 /**
  * Every asset of the tour, in the order the tour first uses it: `{ref, group, web, places}`. A scene's own splat
- * and collision are not assets (see `sceneFiles`). The place keys are stable strings
+ * and collision are not here (see `sceneFiles`): the Assets tab lists them in their own group, managed by the scene. The place keys are stable strings
  * (`branding:logo`, `cover`, `scene:{scene}:background|picture|sound`, `view:{scene}:{view}:sound`,
  * `view:{scene}:{view}:text:{n}`, `page:{page}:object|html`, `page:{page}:block:{i}`, `page:{page}:block:{i}:text:{n}`);
  * a page's places also carry the scene and bubble that open it, if any.

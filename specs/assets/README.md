@@ -286,10 +286,12 @@ like Scenes, so it shows no scene name under the tabs.
 
 ### 4.2 What an asset is, for the author
 
-**An asset is a file the tour uses that is not a scene's own files.** A
-scene's splat and its collision belong to the scene and are managed from
-the scene's menu ("Replace scene files…", "Show in folder"). Everything
-else is an asset, once, however many places use it. A SOG folder or a custom
+**An asset is a file the tour uses**, once, however many places use it.
+A scene's own files (its splat and its collision) are listed too, in the
+first group, Scene files, but they belong to the scene: they are changed
+with "Replace scene files…" and go when the scene is deleted, never from
+the Assets tab (owner's request after the first build: *"I don't know that
+it knows to list ssogs or other scene files as assets"*). A SOG folder or a custom
 HTML page with its folder counts as one asset (its size is the folder's).
 Web addresses are assets too (kind as their extension says, size unknown,
 never "missing": Studio does not fetch them to check).
@@ -298,6 +300,7 @@ Groups, in this order, each with its count, collapsible:
 
 | Group | Contains | Icon / picture |
 | --- | --- | --- |
+| Scene files | each scene's splat (streamed SOG folder, SOG folder or single `.sog`) and its collision, "Used by {scene}"; a hosted scene's address (On the web) | the scene's picture / `directions_walk` |
 | Objects | single-file `.sog` objects of inspector bubbles | `view_in_ar` |
 | Images | cover, scene pictures, logo, browser icon, share image, panoramas, bubble images, rich-text images | the picture itself |
 | Sounds | scene and view sounds, audio files linked in content | `volume_up` |
@@ -306,9 +309,18 @@ Groups, in this order, each with its count, collapsible:
 | Background splats | `.sog`/SOGS used as a scene background | `panorama` |
 | Old scene files | **only under the "Not used" filter**: splats no longer used by any scene (after Replace or Delete scene) | `image_arrow_up` |
 
+A Scene files row shows its name (the file or folder name; a folder Studio
+named itself shows the scene's name, and a collision "{scene} collision"),
+its kind (A52), its total size and "Used by {scene}". Its menu and the
+inspector offer Find scene files… (when missing), Replace scene files…,
+Show in folder and Go to scene; Rename, Remove from tour and Delete are
+there but off, each with its one-line reason (A58–A60). Search, All,
+Missing and the count include the group; Not used does not. "Too large for
+GitHub" goes by the largest single file of a folder.
+
 Old scene files appear only under Not used because that is the only time an
 author needs to see them as files: to free the space. Scene files in use are
-the scenes themselves.
+listed under Scene files.
 
 ### 4.3 What a row shows
 
@@ -350,7 +362,14 @@ Under the Not used filter it becomes **Delete all not used…**.
 Sizes, Missing and Linked are read by the desktop side when the tab or the
 asset field's chooser opens and when the window regains focus (one `stat`
 per file, folders summed once and cached by modification time, as
-`createHashCache` does for hashes): cheap, no file is read.
+`createHashCache` does for hashes; a streamed SOG's lod-meta.json is read
+for its level count). The rows show at once with their names; until the
+first answer for an open project the list says "Reading file sizes…"
+(polite live region), the count line is busy, the Not used and Missing
+chips show "…" and cannot be chosen, and nothing can be deleted in bulk, so
+no number looks final and no file looks missing. Later reads (focus, after
+Add, Delete, Find) are quiet and keep the list. A failed first read says
+so, with Try again (A55). The scene list's Missing pill waits the same way.
 
 ### 4.4 The Asset inspector
 
@@ -437,7 +456,8 @@ keeps its filter, search and selection (as the other tabs keep theirs).
 - **Missing**: the row has the red pill; the inspector says where it was
   and offers Find file…. Validate project and publishing still report it,
   now with "Show in Assets". The Missing chip appears whenever there is
-  one. A missing scene file appears on the scene row (5.4), not in Assets.
+  one. A missing scene file appears on the scene row (5.4) and in Scene
+  files.
 
 ### 4.8 Names
 
@@ -634,7 +654,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A2 | Inspector tab | Asset |
 | A3 | Search placeholder and label | Search assets |
 | A4 | Chips | All · Not used {n} · Missing {n} |
-| A5 | Group headings | Objects · Images · Sounds · Videos · Pages and documents · Background splats · Old scene files |
+| A5 | Group headings | Scene files · Objects · Images · Sounds · Videos · Pages and documents · Background splats · Old scene files |
 | A6 | Group heading button (accessible) | {group}, {n}, collapse / expand |
 | A7 | Row detail | {size} · {n} places / 1 place / Not used |
 | A8 | Row detail, web | On the web · {n} places |
@@ -646,6 +666,11 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A14 | No match | No asset has that name. |
 | A15 | "…" button (accessible) | More for {name} |
 | A16 | Kinds | Object · Image · Sound · Video · Page · Document · Background splat · Scene files |
+| A52 | Kinds, scene files | Streamed SOG · {n} detail levels · Single-file SOG · SOG folder · Collision |
+| A53 | Row detail, scene files | {kind} · {size} · Used by {scene} / Used by {n} scenes |
+| A54 | Reading, under the chips | Reading file sizes… |
+| A55 | Reading failed | Studio couldn't read the file sizes. · Try again |
+| A56 | Scene file in a folder Studio named | {scene} / {scene} collision |
 
 ### 8.2 Asset inspector
 
@@ -679,6 +704,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A37 | Show in folder | disabled for web: "This file is on the web" |
 | A38 | Remove from tour… | Delete; only when in use |
 | A39 | Delete… | Delete; only when not used; disabled when Undo can bring it back: "Undo can still bring this back. It can be deleted after you close the project." |
+| A57 | Go to scene | scene files only, with Find scene files… (S8), Replace scene files… and Show in folder |
 
 ### 8.4 Asset messages
 
@@ -696,6 +722,9 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A49 | Deleted | Deleted {n} files ({size}) — they are in the Recycle Bin. |
 | A50 | Empty list | No assets yet. Pictures, sounds, videos and objects you add to scenes, bubbles and branding appear here, with where each is used. |
 | A51 | Missing, in Validate project | {n} files are missing. · Show in Assets |
+| A58 | Scene files, Rename off | Scene files keep the name of their file or folder. |
+| A59 | Scene files, Remove from tour off | A scene needs its files. Use Replace scene files… to change them. |
+| A60 | Scene files, Delete off | A scene uses these files. Delete the scene in the Scenes tab first. |
 
 ### 8.5 Remove and delete confirmations
 

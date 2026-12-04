@@ -1,10 +1,10 @@
-export type AssetGroup='objects'|'images'|'sounds'|'videos'|'docs'|'bgsplats'|'old';
+export type AssetGroup='scenes'|'objects'|'images'|'sounds'|'videos'|'docs'|'bgsplats'|'old';
 /** What kind of place uses an asset; `node` says which rich-text part (an image, or a link mark). */
-export type AssetPlaceKind='branding'|'cover'|'background-splat'|'background-panorama'|'scene-picture'|'scene-sound'|'view-sound'|'view-text'|'object'|'html'|'block'|'block-text';
+export type AssetPlaceKind='branding'|'cover'|'background-splat'|'background-panorama'|'scene-picture'|'scene-sound'|'view-sound'|'view-text'|'object'|'html'|'block'|'block-text'|'scene-splat'|'scene-collision';
 export type AssetPlace={
  /** Stable: `branding:{logo|favicon|socialImage}`, `cover`, `scene:{scene}:{background|picture|sound}`,
   * `view:{scene}:{view}:sound`, `view:{scene}:{view}:text:{n}`, `page:{page}:{object|html}`, `page:{page}:block:{i}`,
-  * `page:{page}:block:{i}:text:{n}`. */
+  * `page:{page}:block:{i}:text:{n}`; a scene's own files (the Assets tab's Scene files): `scene:{scene}:source|collider`. */
  key:string;
  kind:AssetPlaceKind;
  /** The field that holds the reference: `logo`, `cover`, `thumbnail`, `background.source`, `audio.source`, `objectSog`, `html`, `url`, `richText`, `extendedDescription.richText`. */

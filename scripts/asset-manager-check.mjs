@@ -1,6 +1,9 @@
 // Editor in a browser with a stand-in desktop bridge (no Electron): the Assets tab and the Asset inspector of issue #42
 // (specs/assets/README.md section 4, plan.md T5). An invented harbour walk: an object used by three bubbles, a logo
-// used as logo and browser icon, a missing linked picture, a 148 MB object, two files no part of the tour uses.
+// used as logo and browser icon, a missing linked picture, a 148 MB object, two files no part of the tour uses; the
+// disk's first answer arrives late, as on a large project ("Reading file sizes…"). Then a seven-scene tour of 3.3 GB:
+// the Scene files group (streamed, single-file, SOG folder, collision, on the web, missing), its actions and the
+// ones it does not offer, and a first read that fails (Try again).
 //   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/asset-manager-check.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -9,6 +12,7 @@ import {chromium,expect} from '@playwright/test';
 import {createServer} from 'vite';
 import {assetText} from '../src/asset-text.ts';
 import {MB,LENS,LENS_NEW,SKETCH,ANCHOR,standIn,openTour} from './asset-check-fixture.mjs';
+import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
 
 const out=path.resolve('test-output','asset-manager-'+Date.now());
 await fs.mkdir(out,{recursive:true});
@@ -26,18 +30,48 @@ try{
  await page.goto(origin+'/editor.html?radixBackend=webgpu-gl');
  const status=page.locator('.statusbar').getByRole('status');
  const open=()=>openTour(page);
- await open();
  const browserPanel=page.locator('aside.scene-sidebar'),inspector=page.locator('aside.inspector');
- await browserPanel.getByRole('tab',{name:assetText.tab,exact:true}).click();
  const list=browserPanel.getByRole('listbox',{name:assetText.tab,exact:true});
  const row=name=>list.getByRole('option').filter({has:page.locator('strong',{hasText:new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')})});
  const heads=()=>browserPanel.locator('.asset-group-head').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
+ const reading=browserPanel.locator('.asset-reading'),count=browserPanel.locator('.browser-count');
 
- // Groups, counts and chips: the tour's files by kind; the two files no part of the tour uses are under Not used.
+ // Reading (README 4.3): the disk answers late. Rows show at once by name with "…" for sizes; the list says it is
+ // reading; the count line is busy; Not used and Missing show "…" and cannot be chosen.
+ await page.evaluate(()=>{window.__factsDelay=1500;});
+ await open();
+ await browserPanel.getByRole('tab',{name:assetText.tab,exact:true}).click();
+ await expect(reading).toHaveText(assetText.reading.line);
+ await expect(reading).toHaveAttribute('aria-live','polite');
+ await expect(count).toHaveAttribute('aria-busy','true');
+ await expect(row('lighthouse-lens')).toContainText('… · 3 places');
+ await expect(row('s1.sog')).toContainText(assetText.sceneFiles.detail(assetText.sceneFiles.single,'…',assetText.sceneFiles.usedBy('Lighthouse Gallery',1)));
+ assert.deepEqual(await browserPanel.locator('.asset-chips button').allTextContents(),[assetText.chips.all,assetText.reading.notUsed,assetText.reading.missing]);
+ await expect(browserPanel.getByRole('button',{name:assetText.reading.notUsed,exact:true})).toBeDisabled();
+ await expect(browserPanel.getByRole('button',{name:assetText.reading.missing,exact:true})).toBeDisabled();
+ assert.equal(await list.locator('.pill.missing').count(),0,'nothing looks missing while reading');
+ await page.screenshot({path:path.join(out,'reading.png')});
+ // The answer: the line clears, the count is no longer busy, the chips have their numbers.
+ await expect(reading).toHaveText('');
+ await expect(count).not.toHaveAttribute('aria-busy','true');
+ await page.evaluate(()=>{window.__factsDelay=0;});
+
+ // Groups, counts and chips: the scenes' own files first, then the tour's files by kind; the two files no part of
+ // the tour uses are under Not used.
  await expect(row('lighthouse-lens')).toContainText('38.4 MB · 3 places');
- assert.deepEqual(await heads(),[assetText.groupToggle('objects',3,true),assetText.groupToggle('images',4,true),assetText.groupToggle('sounds',1,true)]);
+ assert.deepEqual(await heads(),[assetText.groupToggle('scenes',3,true),assetText.groupToggle('objects',3,true),assetText.groupToggle('images',4,true),assetText.groupToggle('sounds',1,true)]);
  assert.deepEqual(await browserPanel.locator('.asset-chips button').allTextContents(),[assetText.chips.all,assetText.chips.notUsed(2),assetText.chips.missing(1)]);
- await expect(browserPanel.locator('.browser-count')).toHaveText(assetText.count(8,8));
+ await expect(count).toHaveText(assetText.count(11,11));
+ await expect(row('s1.sog')).toContainText(assetText.sceneFiles.detail(assetText.sceneFiles.single,'900 MB',assetText.sceneFiles.usedBy('Lighthouse Gallery',1)));
+ // A later read (the window regains focus) is quiet: no reading line, the sizes stay.
+ await page.evaluate(()=>{window.__factsDelay=800;const before=window.__factsAsked;window.dispatchEvent(new Event('focus'));window.__before=before;});
+ await page.waitForTimeout(300);
+ await expect(reading).toHaveText('');
+ await expect(row('lighthouse-lens')).toContainText('38.4 MB · 3 places');
+ await expect(browserPanel.locator('.asset-chips button')).toHaveText([assetText.chips.all,assetText.chips.notUsed(2),assetText.chips.missing(1)]);
+ assert.ok(await page.evaluate(()=>window.__factsAsked>window.__before),'focus asked the disk again');
+ await page.waitForTimeout(700);
+ await page.evaluate(()=>{window.__factsDelay=0;});
  await expect(row('Harbour crest')).toContainText('41 KB · 2 places');
  await expect(row('Tide table, 1902').locator('.pill.missing')).toHaveText(assetText.pills.missing);
  // Cloudflare: no size warning in the list.
@@ -222,5 +256,143 @@ try{
  await page.screenshot({path:path.join(out,'many.png')});
 
  assert.deepEqual(errors,[],'no page errors');
+
+ // Seven scenes, 3.3 GB: the Scene files group (README 4.2). The first read fails once: the list says so, with Try again.
+ const seven=await context.newPage(),sevenErrors=[];
+ seven.on('pageerror',error=>sevenErrors.push(error.message));
+ seven.on('dialog',dialog=>void dialog.accept());
+ const id=n=>`0b7c9a52-5f4e-4a43-9d7a-3c1f2b8e6d${String(n).padStart(2,'0')}`;
+ const scenes=[
+  ['g1','Lighthouse Gallery',`imports/${id(1)}/lod-meta.json`,`colliders/${id(11)}/scene.voxel.json`],
+  ['g2','Harbour Gate',`imports/${id(2)}/harbour-gate.sog`,''],
+  ['g3','Ropewalk Workshop',`assets/sogs/${id(3)}/lod-meta.json`,`colliders/${id(13)}/scene.voxel.json`],
+  ['g4','Customs House',`imports/${id(4)}/customs-house.sog`,''],
+  ['g5','Fish Market Hall',`assets/converted/${id(5)}/meta.json`,''],
+  ['g6','Net Loft','https://scenes.example.org/harbour/net-loft/lod-meta.json',''],
+  ['g7','Harbour Master’s Office',`imports/${id(7)}/lod-meta.json`,''],
+ ];
+ const sevenTour=blankProject();sevenTour.title='Harbour Heritage Walk, seven scenes';
+ for(const [sid,name,source,collider] of scenes){const scene=newScene(sid,name,source);scene.collider=collider;sevenTour.scenes.push(scene);}
+ sevenTour.startScene='g1';
+ const OLD=`assets/sogs/${id(9)}/lod-meta.json`;
+ const sevenDisk={
+  [scenes[0][2]]:{bytes:1.12e9,largest:41*MB,levels:5,where:'linked',folder:'E:\\Scans\\Lighthouse gallery SOGS',scene:true},
+  [scenes[0][3]]:{bytes:6.2*MB,largest:4*MB,where:'project',folder:'C:\\Tours\\Harbour walk\\colliders\\'+id(11),scene:true},
+  [scenes[1][2]]:{bytes:182*MB,where:'linked',folder:'E:\\Scans',scene:true},
+  [scenes[2][2]]:{bytes:640*MB,largest:38*MB,levels:4,where:'project',folder:'C:\\Tours\\Harbour walk\\assets\\sogs\\'+id(3),scene:true},
+  [scenes[2][3]]:{bytes:3.1*MB,largest:2*MB,where:'project',folder:'C:\\Tours\\Harbour walk\\colliders\\'+id(13),scene:true},
+  [scenes[3][2]]:{bytes:96*MB,where:'linked',folder:'E:\\Scans 2024\\Customs house',missing:true,scene:true},
+  [scenes[4][2]]:{bytes:410*MB,largest:52*MB,where:'project',folder:'C:\\Tours\\Harbour walk\\assets\\converted\\'+id(5),scene:true},
+  [scenes[6][2]]:{bytes:880*MB,largest:44*MB,levels:6,where:'linked',folder:'E:\\Scans\\Harbour masters office',scene:true},
+  [OLD]:{bytes:350*MB,where:'project'},
+ };
+ await standIn(seven,ProjectSchema.parse(sevenTour),sevenDisk,true);
+ await seven.goto(origin+'/editor.html?radixBackend=webgpu-gl');
+ await seven.evaluate(()=>{window.__publishTo='github';window.__factsFail=1;});
+ await openTour(seven);
+ const panel=seven.locator('aside.scene-sidebar'),side=seven.locator('aside.inspector'),sevenStatus=seven.locator('.statusbar').getByRole('status');
+ await panel.getByRole('tab',{name:assetText.tab,exact:true}).click();
+ const sevenList=panel.getByRole('listbox',{name:assetText.tab,exact:true});
+ const sevenRow=name=>sevenList.getByRole('option').filter({has:seven.locator('strong',{hasText:new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')})});
+ const failedLine=panel.locator('.asset-reading');
+ await expect(failedLine).toContainText(assetText.reading.failed);
+ await expect(panel.locator('.asset-chips button')).toHaveText([assetText.chips.all,assetText.reading.notUsed,assetText.reading.missing]);
+ await seven.screenshot({path:path.join(out,'reading-failed.png')});
+ await failedLine.getByRole('button',{name:assetText.reading.retry,exact:true}).click();
+ await expect(failedLine).toHaveText('');
+
+ // Nine rows: seven scenes' files and two collisions, named by file or folder (a folder Studio named with an id by
+ // its scene); kind, size and "Used by"; Missing; On the web; Too large for GitHub only for a file over 100 MB.
+ await expect(panel.locator('.asset-group-head').first()).toHaveAttribute('aria-label',assetText.groupToggle('scenes',9,true));
+ const sf=assetText.sceneFiles,used=name=>sf.usedBy(name,1);
+ const expected=[
+  ['Lighthouse gallery SOGS',sf.detail(sf.streamed(5),'1.1 GB',used('Lighthouse Gallery'))],
+  [sf.collisionName('Lighthouse Gallery'),sf.detail(sf.collision,'6.2 MB',used('Lighthouse Gallery'))],
+  ['harbour-gate.sog',sf.detail(sf.single,'182 MB',used('Harbour Gate'))],
+  ['Ropewalk Workshop',sf.detail(sf.streamed(4),'640 MB',used('Ropewalk Workshop'))],
+  [sf.collisionName('Ropewalk Workshop'),sf.detail(sf.collision,'3.1 MB',used('Ropewalk Workshop'))],
+  ['customs-house.sog',sf.detail(sf.single,'',used('Customs House'))],
+  ['Fish Market Hall',sf.detail(sf.folder,'410 MB',used('Fish Market Hall'))],
+  ['net-loft',sf.detail(sf.streamed(0),assetText.web,used('Net Loft'))],
+  ['Harbour masters office',sf.detail(sf.streamed(6),'880 MB',used('Harbour Master’s Office'))],
+ ];
+ for(const [name,detail] of expected)await expect(sevenRow(name).locator('.line2')).toContainText(detail);
+ await expect(sevenRow('customs-house.sog').locator('.pill.missing')).toHaveText(assetText.pills.missing);
+ await expect(sevenRow('harbour-gate.sog').locator('.pill.large')).toHaveText(assetText.pills.tooLarge);
+ assert.equal(await sevenList.locator('.pill.large').count(),1,'a streamed folder of 1.1 GB with no file over 100 MB is fine for GitHub');
+ // Count and chips: All and Missing include the group; Not used is only the old scene file.
+ await expect(panel.locator('.asset-chips button')).toHaveText([assetText.chips.all,assetText.chips.notUsed(1),assetText.chips.missing(1)]);
+ await expect(panel.locator('.browser-count')).toHaveText(assetText.count(9,9));
+ await seven.screenshot({path:path.join(out,'scene-files.png')});
+ // Search finds scene files.
+ await panel.getByRole('searchbox',{name:assetText.search}).fill('ropewalk');
+ await expect(sevenList.getByRole('option')).toHaveCount(2);
+ await panel.getByRole('searchbox',{name:assetText.search}).fill('');
+ // Not used: the old scene file, under Old scene files; the scenes' files are not there.
+ await panel.getByRole('button',{name:assetText.chips.notUsed(1),exact:true}).click();
+ await expect(panel.locator('.asset-group-head')).toHaveText([assetText.groups.old+'1']);
+ await panel.getByRole('button',{name:assetText.chips.all,exact:true}).click();
+
+ // The row menu: the scene's actions; Rename, Remove from tour and Delete are off, each with its reason.
+ // Scrolled into view first: a scroll that lands after the menu opens closes it, as it should.
+ await sevenRow('Lighthouse gallery SOGS').scrollIntoViewIfNeeded();await seven.waitForTimeout(100);
+ await sevenRow('Lighthouse gallery SOGS').click({button:'right'});
+ const sceneMenu=seven.getByRole('menu',{name:'Lighthouse gallery SOGS',exact:true});
+ await expect(sceneMenu.getByRole('menuitem')).toHaveCount(6);
+ const items=await sceneMenu.getByRole('menuitem').evaluateAll(items=>items.map(i=>[i.getAttribute('aria-label')||i.textContent,i.getAttribute('aria-disabled')==='true'||i.disabled,i.getAttribute('aria-description')||'']));
+ assert.deepEqual(items.map(i=>i[0]),[assetText.scenes.replaceFiles,assetText.menu.reveal,sf.goTo,assetText.menu.rename,assetText.menu.remove,assetText.menu.delete]);
+ assert.deepEqual(items.map(i=>i[1]),[false,false,false,true,true,true]);
+ assert.deepEqual(items.slice(3).map(i=>i[2]),[sf.reasons.rename,sf.reasons.remove,sf.reasons.delete]);
+ await seven.screenshot({path:path.join(out,'scene-file-menu.png')});
+ await sceneMenu.getByRole('menuitem',{name:assetText.menu.reveal,exact:true}).click();
+ assert.deepEqual(await seven.evaluate(()=>window.__reveal),[scenes[0][2]]);
+ // Delete and F2 on a scene file only say why not.
+ await sevenRow('Lighthouse gallery SOGS').press('Delete');
+ await expect(sevenStatus).toHaveText(sf.reasons.delete);
+ await expect(seven.getByRole('dialog')).toHaveCount(0);
+ await sevenRow('Lighthouse gallery SOGS').press('F2');
+ await expect(sevenStatus).toHaveText(sf.reasons.rename);
+ await expect(sevenList.getByRole('textbox')).toHaveCount(0);
+
+ // The inspector: kind, size, where; Used in; Replace scene files…, Show in folder, Go to scene; Rename and Delete off.
+ await expect(side.getByRole('heading',{name:'Lighthouse gallery SOGS',exact:true})).toBeVisible();
+ await expect(side.locator('.asset-facts')).toContainText(sf.streamed(5));
+ await expect(side.locator('.asset-facts')).toContainText(assetText.inspector.where.linked('E:\\Scans\\Lighthouse gallery SOGS'));
+ await expect(side.getByRole('button',{name:assetText.inspector.buttons.rename,exact:true})).toBeDisabled();
+ await expect(side.getByRole('button',{name:assetText.inspector.buttons.delete,exact:true})).toBeDisabled();
+ await expect(side.getByRole('button',{name:assetText.inspector.buttons.delete,exact:true})).toHaveAttribute('title',sf.reasons.delete);
+ await seven.screenshot({path:path.join(out,'scene-file-inspector.png')});
+ // Go to scene: the Scenes tab, that scene selected, its Scene inspector.
+ await side.getByRole('button',{name:sf.goTo,exact:true}).click();
+ await expect(panel.getByRole('tab',{name:'Scenes',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(seven.locator('.workspace-toolbar')).toContainText('Lighthouse Gallery');
+ await expect(side.locator('.scene-files-line')).toBeVisible();
+
+ // A hosted scene: On the web, its address, no size, Show in folder off.
+ await panel.getByRole('tab',{name:assetText.tab,exact:true}).click();
+ await sevenRow('net-loft').click();
+ await side.getByRole('button',{name:assetText.inspectorTab,exact:true}).click();
+ await expect(side.locator('.asset-facts')).toContainText(assetText.inspector.where.web);
+ await expect(side.locator('.asset-address')).toHaveText(scenes[5][2]);
+ await expect(side.locator('.asset-facts')).not.toContainText(assetText.inspector.labels.size);
+ await expect(side.getByRole('button',{name:assetText.inspector.buttons.reveal,exact:true})).toBeDisabled();
+
+ // A missing scene file: on the Missing chip; Find scene files… first in its menu and in the inspector.
+ await panel.getByRole('button',{name:assetText.chips.missing(1),exact:true}).click();
+ await expect(sevenList.getByRole('option')).toHaveCount(1);
+ await sevenRow('customs-house.sog').click({button:'right'});
+ const missingMenu=seven.getByRole('menu',{name:'customs-house.sog',exact:true});
+ await expect(missingMenu.getByRole('menuitem').first()).toHaveAccessibleName(assetText.scenes.menu.findFiles);
+ await seven.keyboard.press('Escape');
+ await expect(side.locator('.asset-state.missing')).toContainText(assetText.inspector.missing('E:\\Scans 2024\\Customs house'));
+ await seven.screenshot({path:path.join(out,'scene-file-missing.png')});
+ await side.getByRole('button',{name:assetText.scenes.menu.findFiles,exact:true}).click();
+ await expect(sevenStatus).toHaveText(assetText.messages.found('Customs House'));
+ await expect(panel.locator('.asset-chips button')).toHaveText([assetText.chips.all,assetText.chips.notUsed(1)]);
+ // The scene list's Missing pill follows (it reads the same facts).
+ await panel.getByRole('tab',{name:'Scenes',exact:true}).click();
+ await expect(panel.locator('.scene-list .scene-pill.missing')).toHaveCount(0);
+ assert.deepEqual(sevenErrors,[],'no page errors (seven scenes)');
+
  console.log(`asset manager check ok (240 rows in ${Math.round(ms.ms)} ms); pictures in ${out}`);
 }finally{await browser?.close();await server.close();}

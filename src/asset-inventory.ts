@@ -1,11 +1,13 @@
-// The Assets tab's list (issue #42, specs/assets/README.md 4.2-4.7): T1's inventory of the tour (`assetPlaces`) joined
-// with T2's facts from the disk (`asset:facts`: sizes, missing, where, and the files no part of the tour uses), the
+// The Assets tab's list (issue #42, specs/assets/README.md 4.2-4.7): the scenes' own files (`sceneFiles`, the Scene
+// files group), T1's inventory of the tour (`assetPlaces`) joined with T2's facts from the disk (`asset:facts`: sizes, missing, where, and the files no part of the tour uses), the
 // names shown in Studio, and the files Undo can still bring back. Shared by the Assets tab, the Asset inspector and
 // the asset fields, so they all list the same things under the same names.
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {AssetFact,AssetFacts,Hosting,Project} from './model';
 import {assetGroup,assetPlaces,listedNames,sceneFiles,type AssetGroup,type AssetPlace} from '../shared/assets.mjs';
 import {allReferences} from '../shared/project.mjs';
+import {sogEntryType,splatEntryName} from '../shared/splat-format.mjs';
+import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import {bubbleLabel,bubbleType} from '../shared/bubbles.mjs';
 import {assetText,type RemoveLine} from './asset-text';
 import type {AssetGlyphName} from './asset-icons';
@@ -30,7 +32,10 @@ export interface AssetItem {
  tooLarge:boolean;
  /** Not used now, and a step of Undo/Redo (or the recovery copy) still uses it: it is kept (A24). */
  undoKeep:boolean;
+ /** Scene files only: what the file is, "Used by {scene}" (A53), and the (first) scene's picture for the row. */
+ scene?:{kind:SceneFileKind;usedBy:string;picture?:string};
 }
+export type SceneFileKind='lod'|'meta'|'archive'|'rad'|'collision';
 /** A file that left the tour (or was added) after the disk last answered: listed as Not used until it answers again. */
 export interface PendingAsset {group:AssetGroup;since:number}
 
@@ -82,15 +87,49 @@ const keptBy=(ref:string,unit:string|undefined,keep:ReadonlySet<string>)=>{
  return false;
 };
 
-/** The Assets tab's items: used ones from the tour, then the files the disk says no part of the tour uses, then pending ones. */
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const lastName=(path:string)=>path.split(/[\\/]/).filter(Boolean).at(-1)||'';
+/**
+ * A scene file's name (README 4.2): its file or folder name (a linked SOG folder's own folder, once the disk says
+ * where it is); a folder Studio named with an id shows the scene's name instead, a collision "{scene} collision".
+ */
+export function sceneFileName(ref:string,kind:SceneFileKind,sceneName:string,fact?:AssetFact):string{
+ const parts=ref.split(/[?#]/)[0].split('/').filter(Boolean).map(part=>{try{return decodeURIComponent(part);}catch{return part;}});
+ const folderKind=kind==='lod'||kind==='meta';
+ let name=(folderKind&&parts.length>1?parts.at(-2):parts.at(-1))||ref;
+ if(folderKind&&fact?.where==='linked'&&fact.folder&&UUID.test(name))name=lastName(fact.folder)||name;
+ const studioNamed=UUID.test(name)||UUID.test(parts.at(-2)||'')&&/^scene\./i.test(name);
+ if(!studioNamed||!sceneName)return name;
+ return kind==='collision'?assetText.sceneFiles.collisionName(sceneName):assetText.sceneFiles.name(sceneName);
+}
+const sceneFileKind=(ref:string,field:'source'|'collider'):SceneFileKind=>field==='collider'?'collision':(sogEntryType(splatEntryName(ref)||'') as SceneFileKind|undefined)||'rad';
+
+/**
+ * The Assets tab's items: the scenes' own files, the used ones from the tour, then the files the disk says no part of
+ * the tour uses, then pending ones.
+ */
 export function buildInventory({project,hosting,facts,pending,known,keep,names:given,publishTo}:{project:Project;hosting:Hosting;facts:AssetFacts|null;pending:ReadonlyMap<string,PendingAsset>;known:ReadonlyMap<string,AssetGroup>;keep:ReadonlySet<string>;names:ReadonlyMap<string,string>;publishTo?:string|null}):AssetItem[]{
- const rows:Omit<AssetItem,'name'>[]=[],seen=new Set<string>();
+ const rows:Omit<AssetItem,'name'>[]=[],seen=new Set<string>(),sceneNames=new Map<string,string>();
+ // GitHub's limit is per file: a folder is too large when its largest file is.
  const state=(group:AssetGroup,fact:AssetFact|undefined)=>({
   missing:!!fact?.missing,
-  tooLarge:publishTo==='github'&&group!=='old'&&(fact?.bytes??0)>GITHUB_FILE_LIMIT,
+  tooLarge:publishTo==='github'&&group!=='old'&&(fact?.largest??fact?.bytes??0)>GITHUB_FILE_LIMIT,
  });
+ let files:ReturnType<typeof sceneFiles>=[];try{files=sceneFiles(project,hosting);}catch{}
+ for(const file of files){
+  const scene=project.scenes.find(s=>s.id===file.sceneId);if(!scene)continue;
+  const place:AssetPlace={key:`scene:${scene.id}:${file.field}`,kind:file.field==='source'?'scene-splat':'scene-collision',sceneId:scene.id,field:file.field};
+  const row=rows.find(r=>r.ref===file.ref);
+  if(row){if(!row.places.some(p=>p.key===place.key))row.places.push(place);continue;}
+  const fact=file.web?undefined:facts?.refs[file.ref],kind=sceneFileKind(file.ref,file.field);
+  let picture:string|undefined;if(kind!=='collision')try{picture=sceneThumbnail(scene)||undefined;}catch{}
+  rows.push({ref:file.ref,group:'scenes',web:file.web,places:[place],fact,...state('scenes',fact),undoKeep:false,scene:{kind,usedBy:'',...(picture?{picture}:{})}});
+  seen.add(file.ref);sceneNames.set(file.ref,sceneFileName(file.ref,kind,scene.name,fact));
+ }
  for(const entry of assetPlaces(project,hosting)){
-  const fact=facts?.refs[entry.ref];
+  const fact=facts?.refs[entry.ref],row=rows.find(r=>r.ref===entry.ref);
+  // A scene's splat also used as a background elsewhere stays one row, in Scene files.
+  if(row){row.places.push(...entry.places);continue;}
   rows.push({ref:entry.ref,group:entry.group,web:entry.web,places:entry.places,fact,...state(entry.group,fact),undoKeep:false});seen.add(entry.ref);
  }
  for(const file of facts?.notUsed||[]){
@@ -104,8 +143,12 @@ export function buildInventory({project,hosting,facts,pending,known,keep,names:g
   const fact=facts?.refs[ref];
   rows.push({ref,group:item.group,web:isWeb(ref),places:[],fact,...state(item.group,fact),undoKeep:keptBy(ref,undefined,keep)});
  }
- const names=listedNames(namedProject(project,Object.fromEntries(given)),rows);
- return rows.map(row=>({...row,name:names.get(row.ref)||row.ref}));
+ for(const row of rows)if(row.scene){
+  const ids=[...new Set(row.places.filter(p=>p.kind==='scene-splat'||p.kind==='scene-collision').map(p=>p.sceneId))];
+  row.scene.usedBy=assetText.sceneFiles.usedBy(project.scenes.find(s=>s.id===ids[0])?.name||'',ids.length);
+ }
+ const names=listedNames(namedProject(project,Object.fromEntries(given)),rows.filter(row=>row.group!=='scenes'));
+ return rows.map(row=>({...row,name:sceneNames.get(row.ref)||names.get(row.ref)||row.ref}));
 }
 /** The project with the names of added files that are not in the tour yet (they are written into it when first used). */
 export function namedProject(project:Project,pendingNames:Record<string,string>):Project{
@@ -122,6 +165,7 @@ export function placeText(project:Project,place:AssetPlace):string{
  switch(place.kind){
   case 'branding':return place.field==='logo'?p.logo:place.field==='favicon'?p.favicon:p.socialImage;
   case 'cover':return p.cover;
+  case 'scene-splat':case 'scene-collision':return sceneName;
   case 'background-splat':case 'background-panorama':return p.background(sceneName);
   case 'scene-picture':return p.scenePicture(sceneName);
   case 'scene-sound':return p.sceneSound(sceneName);
@@ -140,6 +184,8 @@ export function placeText(project:Project,place:AssetPlace):string{
 export function placeGlyph(project:Project,place:AssetPlace):AssetGlyphName{
  switch(place.kind){
   case 'branding':case 'cover':return 'settings';
+  case 'scene-splat':return 'photo';
+  case 'scene-collision':return 'directions_walk';
   case 'background-splat':case 'background-panorama':return 'panorama';
   case 'scene-picture':return 'image';
   case 'scene-sound':return 'volume_up';
@@ -168,8 +214,18 @@ export function removeLineKind(place:AssetPlace):RemoveLine{
  }
 }
 
-/** A16, with the file's extension: "Object (.sog)". */
-export function kindText(item:Pick<AssetItem,'ref'|'group'|'places'>):string{
+/** A16, with the file's extension: "Object (.sog)"; a scene file as A52 says: "Streamed SOG · 5 detail levels". */
+export function kindText(item:Pick<AssetItem,'ref'|'group'|'places'|'scene'|'fact'>):string{
+ if(item.scene){
+  const t=assetText.sceneFiles;
+  switch(item.scene.kind){
+   case 'lod':return t.streamed(item.fact?.levels||0);
+   case 'meta':return t.folder;
+   case 'archive':return t.single;
+   case 'collision':return t.collision;
+   default:return assetText.kinds.sceneFiles;
+  }
+ }
  const page=item.places.some(p=>p.kind==='html')||(item.group==='docs'&&/\.html?$/i.test(item.ref));
  const kind=page?assetText.kinds.page:assetText.groupKinds[item.group];
  const ext=/\.([a-z0-9]+)(?:[?#].*)?$/i.exec(item.ref.split('/').at(-1)||'')?.[1]?.toLowerCase();
@@ -186,21 +242,26 @@ export function shortFolder(folder:string,max=34):string{
 /**
  * The disk's facts for the tour, read when a project is open: again when the tour's files change, when the window
  * regains focus and on `refresh()` (after Add files, Delete and Find file). One `stat` per file; nothing is read.
+ * `reading` is true until the first answer for the open project (README 4.3: the list says so, and no number
+ * looks final); later reads are quiet and keep the last answer. `failed`: that first read failed (Try again).
  */
 export function useAssetFacts({project,hosting,path}:{project:Project;hosting:Hosting;path:string}){
- const [state,setState]=useState<{facts:AssetFacts|null;answered:number}>({facts:null,answered:0});
+ const [state,setState]=useState<{facts:AssetFacts|null;answered:number;failed:boolean}>({facts:null,answered:0,failed:false});
  const asked=useRef(0),live=useRef({project,hosting,path});live.current={project,hosting,path};
  const refresh=useCallback(async()=>{
   const studio=window.studio,{project,hosting,path}=live.current;
   if(!path||typeof studio?.assetFacts!=='function')return;
   const id=++asked.current;
-  try{const facts=await studio.assetFacts(project,hosting);if(id===asked.current&&live.current.path===path&&facts)setState({facts,answered:id});}
-  catch{/* the list keeps its last answer; sizes show "…" until one arrives */}
+  setState(s=>s.failed?{...s,failed:false}:s);
+  try{const facts=await studio.assetFacts(project,hosting);if(id===asked.current&&live.current.path===path&&facts)setState({facts,answered:id,failed:false});}
+  // The list keeps its last answer; without one, it says the read failed.
+  catch{if(id===asked.current&&live.current.path===path)setState(s=>s.facts?s:{...s,failed:true});}
  },[]);
  // The set of files the tour uses: a change there (a file added, replaced or removed, Undo) asks again.
  let key='';try{key=path+'\n'+[...new Set(allReferences(project,hosting))].sort().join('\n');}catch{key=path+'\n'+JSON.stringify(project.pages.map(p=>p.objectSog))}
- useEffect(()=>{setState({facts:null,answered:asked.current});},[path]);
+ useEffect(()=>{setState({facts:null,answered:asked.current,failed:false});},[path]);
  useEffect(()=>{if(!path)return;const timer=window.setTimeout(()=>void refresh(),200);return()=>window.clearTimeout(timer);},[key,refresh]);
  useEffect(()=>{const focus=()=>void refresh();window.addEventListener('focus',focus);return()=>window.removeEventListener('focus',focus);},[refresh]);
- return {facts:state.facts,answered:state.answered,asked:()=>asked.current,refresh};
+ const reading=!!path&&!state.facts&&!state.failed&&typeof window.studio?.assetFacts==='function';
+ return {facts:state.facts,answered:state.answered,reading,failed:!state.facts&&state.failed,asked:()=>asked.current,refresh};
 }

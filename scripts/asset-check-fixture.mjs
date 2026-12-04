@@ -25,7 +25,7 @@ export function tour(){
  p.assetNames={[CREST]:'Harbour crest',[TIDE]:'Tide table, 1902'};
  return ProjectSchema.parse(p);
 }
-// What the disk holds (the stand-in for asset:facts). Scene files are not assets; they are listed so nothing calls them missing.
+// What the disk holds (the stand-in for asset:facts). Scene files (`scene: true`) are listed under Scene files, never as Not used.
 export const disk={
  [LENS]:{bytes:38.4*MB,where:'linked',folder:'D:\\Scans\\Objects'},[TELESCOPE]:{bytes:148*MB,where:'linked',folder:'D:\\Scans\\Objects'},
  [TIDE]:{bytes:3.8*MB,where:'linked',folder:'D:\\Archive\\Tide tables',missing:true},[CREST]:{bytes:41e3,where:'project'},[COVER]:{bytes:2.4*MB,where:'project'},
@@ -34,11 +34,14 @@ export const disk={
  ...Object.fromEntries(['s1','s2','s3'].map(id=>[`imports/scene-${id}/${id}.sog`,{bytes:900*MB,where:'linked',folder:'D:\\Scans',scene:true}])),
 };
 
-/** Installs the stand-in bridge in `page` before the editor loads. */
-export async function standIn(page,project=tour()){
+/**
+ * Installs the stand-in bridge in `page` before the editor loads. `extra` adds files to the disk (`only`: they are the disk). `window.__factsDelay`
+ * (ms) makes asset:facts slow, as on a large project; `window.__factsFail` (a count) makes that many of the Assets tab's reads fail.
+ */
+export async function standIn(page,project=tour(),extra={},only=false){
  await page.addInitScript(({project,disk,later})=>{
   const hosting={assetBaseUrl:'./',sceneUrls:{}};
-  window.__disk=disk;window.__publishTo='cloudflare';window.__trash=[];window.__reveal=[];window.__nextAdd=[];window.__many=0;window.__project=project;
+  window.__disk=disk;window.__factsDelay=0;window.__factsFail=0;window.__factsAsked=0;window.__publishTo='cloudflare';window.__trash=[];window.__reveal=[];window.__nextAdd=[];window.__many=0;window.__project=project;
   // As the desktop: every string of the tour (not the keys of assetNames) protects the file it names.
   const used=p=>JSON.stringify({...p,assetNames:undefined});
   const notUsed=p=>{
@@ -52,9 +55,13 @@ export async function standIn(page,project=tour()){
    listRecentProjects:async()=>[],
    openProject:async()=>({project:window.__project,hosting,path:'C:\\Tours\\Harbour walk '+(++window.__opened),base:location.href}),
    getPublishStatus:async()=>({current:window.__publishTo,state:'in-sync',links:[]}),
-   assetFacts:async p=>{
+   assetFacts:async(p,h,asked)=>{
+    window.__factsAsked++;
+    if(window.__factsDelay)await new Promise(resolve=>setTimeout(resolve,window.__factsDelay));
+    // Only the Assets tab's read fails (the scene list asks for its own refs).
+    if(!asked&&window.__factsFail>0){window.__factsFail--;throw Error('The disk did not answer.');}
     const text=used(p),refs={};
-    for(const [ref,file] of Object.entries(window.__disk))if(text.includes(ref)&&!file.gone)refs[ref]={bytes:file.missing?null:file.bytes,missing:!!file.missing,where:file.where,folder:file.folder};
+    for(const [ref,file] of Object.entries(window.__disk))if(text.includes(ref)&&!file.gone)refs[ref]={bytes:file.missing?null:file.bytes,missing:!!file.missing,where:file.where,folder:file.folder,...(file.levels?{levels:file.levels}:{}),...(file.largest?{largest:file.largest}:{})};
     return {refs,notUsed:notUsed(p)};
    },
    revealAsset:async ref=>{window.__reveal.push(ref);},
@@ -65,7 +72,7 @@ export async function standIn(page,project=tour()){
   };
   window.__opened=0;
   window.studio=new Proxy(known,{get:(target,key)=>key in target?target[key]:typeof key==='string'&&/^on[A-Z]/.test(key)?()=>()=>{}:async()=>undefined});
- },{project,disk,later:[LENS_NEW]});
+ },{project,disk:only?extra:{...disk,...extra},later:[LENS_NEW]});
 }
 /** File › Open project, answered by the stand-in. */
 export async function openTour(page){

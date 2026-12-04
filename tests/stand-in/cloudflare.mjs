@@ -390,7 +390,8 @@ export async function startStandIn(options = {}) {
       const ctx = { req, res, body, url, params: m.slice(1).map(decodeURIComponent), bearer };
       if (r.permission === 'session') return r.handler(ctx);
       const token = bearer && tokens.get(bearer);
-      if (!token || token.status !== 'active') {
+      // An expired token is refused on every route, as a revoked one is (CF2 wiring).
+      if (!token || token.status !== 'active' || (token.expiresOn && Date.parse(token.expiresOn) <= now())) {
         if (path === '/user/tokens/verify' || /\/tokens\/verify$/.test(path)) return err(res, 401, 1000, 'Invalid API Token');
         return err(res, 401, 10000, 'Authentication error');
       }

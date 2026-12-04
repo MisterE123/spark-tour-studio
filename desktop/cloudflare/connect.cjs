@@ -300,8 +300,9 @@ function createConnection({ store, network, createClient = api.createClient, now
 
   /**
    * use(fn, { expectedAccountId, signal, client: clientOptions }) -> { state: 'connected', value } | state
-   * For the other Cloudflare modules: runs fn(client, { accountId }) with a client holding
-   * the stored token. A token that has expired, or that Cloudflare refuses (401, confirmed
+   * For the other Cloudflare modules: runs fn(client, { accountId, accountName }) with a
+   * client holding the stored token (and nothing secret in the second argument). The token's
+   * ID is redacted too: it is the access key ID of the token's S3 credentials. A token that has expired, or that Cloudflare refuses (401, confirmed
    * by a verify call), gives `connect` instead of an error, and is removed from this
    * computer. Other errors are rethrown redacted.
    */
@@ -310,10 +311,10 @@ function createConnection({ store, network, createClient = api.createClient, now
     if (local.state !== 'connected') return local;
     const saved = store.load();
     if (!saved) return status({ expectedAccountId });
-    const secrets = [saved.token, ...(clientOptions.secrets || [])];
+    const secrets = [saved.token, saved.tokenId, ...(clientOptions.secrets || [])].filter((s) => typeof s === 'string' && s);
     const client = open(saved.token, { ...clientOptions, secrets });
     try {
-      const value = await fn(client, { accountId: saved.accountId });
+      const value = await fn(client, { accountId: saved.accountId, accountName: saved.accountName ?? null });
       return { state: 'connected', value };
     } catch (error) {
       if (error instanceof api.CloudflareError && error.code === 'sign-in-needed') {

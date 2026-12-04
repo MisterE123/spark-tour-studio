@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { startStandIn } from './stand-in/cloudflare.mjs';
-import { makeTour } from './cloudflare-tour-fixture.mjs';
+import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { createPublishRun } = require('../desktop/publish-run.cjs');
@@ -22,19 +22,19 @@ test.after(() => standIn.close());
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 // One tour project, one Cloudflare account and token, and Studio's pieces wired as main.cjs does.
-async function setup({ account = {}, chunks = 6, connected = true } = {}) {
+async function setup({ account = {}, chunks = 6, connected = true, cf = {} } = {}) {
   const t = await makeTour({ chunks });
   const acct = standIn.addAccount({ name: 'Private Account Name', subdomain: `sub${Math.random().toString(36).slice(2, 8)}`, ...account });
   const tok = standIn.addToken({ accounts: [acct.id] });
   const logs = [];
   const state = { connected };
-  const connection = async () => (state.connected ? { token: tok.value, accountId: acct.id, accountName: acct.name, tokenId: tok.id } : null);
+  const connection = fakeConnection({ token: tok.value, accountId: acct.id, accountName: acct.name, tokenId: tok.id, network: standIn.network, connected: () => state.connected });
   const methodFor = (userData) => cloudflareMethod({
     userData,
     cloudflare: {
-      connection, network: standIn.network, cache: path.join(userData, 'site-staging'), dist: t.dist,
+      connection, cache: path.join(userData, 'site-staging'), dist: t.dist,
       sleep: async () => {}, apiSleep: async () => {}, verifyTimeoutMs: 50, verifyEveryMs: 1,
-      hasher: createHasher({ threads: 0 }), log: (l) => logs.push(l),
+      hasher: createHasher({ threads: 0 }), log: (l) => logs.push(l), ...cf,
     },
   });
   const method = methodFor(t.userData);
@@ -243,7 +243,7 @@ test('offline status returns the last known state without a request and without 
   const status = await s.statusOf(false);
   assert.equal(status.state, 'in-sync');
   assert.equal(standIn.requests.length, before);
-  const broken = cloudflareMethod({ userData: s.t.userData, cloudflare: { connection: async () => { throw new Error('keychain locked'); } } });
+  const broken = cloudflareMethod({ userData: s.t.userData, cloudflare: { connection: { status: () => { throw new Error('keychain locked'); }, use: async () => { throw new Error('keychain locked'); } } } });
   const quiet = await publishStatus.status({ projectRoot: s.t.root, project: s.t.project, hosting: s.t.hosting, sources: {}, online: false, userData: s.t.userData, localStatus: ({ place }) => broken.localStatus({ place }) });
   assert.equal(quiet.state, 'sign-in-needed');
 });
@@ -314,4 +314,37 @@ test('forget: Stop publishing forgets the link and changes nothing on Cloudflare
   assert.equal((await record.readRecord(s.t.root)).places.cloudflare, undefined);
   assert.equal(standIn.requests.length, before);
   assert.ok(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour'));
+});
+
+test('verify: the first wait is at most 20 s, then not-showing; Check again looks once more and sends nothing', async () => {
+  const time = { now: 1_000_000, slept: 0 };
+  const cf = { clock: () => time.now, sleep: async (ms) => { time.slept += ms; time.now += ms; }, verifyTimeoutMs: 120_000, verifyEveryMs: 5_000 };
+  const s = await setup({ cf });
+  assert.equal((await s.publish()).state, 'in-sync');
+  s.t.project.title = 'Renamed tour';
+  const host = standIn.tourHost(s.acct.id, 'harbour-tour');
+  standIn.inject({ host, path: '/config/site-publication.json' }, { status: 404, body: 'Not found' }, { times: 1000 });
+  try {
+    time.slept = 0;
+    const pending = await s.publish();
+    assert.equal(pending.state, 'problem');
+    assert.equal(pending.problems[0].code, 'not-showing');
+    assert.equal(pending.problems[0].values.address, address(s.acct, 'harbour-tour'));
+    assert.equal(time.slept, 20_000, 'asked for 120 s, waited 20 s');
+    time.slept = 0;
+    const still = await s.method.checkLive(s.t.root);
+    assert.equal(still.state, 'problem');
+    assert.equal(still.problems[0].code, 'not-showing');
+    assert.ok(time.slept <= 20_000);
+  } finally {
+    standIn.switches.clear();
+  }
+  const before = standIn.requests.length;
+  const again = await s.method.checkLive(s.t.root);
+  assert.equal(again.state, 'in-sync');
+  assert.deepEqual(again.links, [{ kind: 'web', address: address(s.acct, 'harbour-tour'), button: 'copy-link' }]);
+  assert.ok(!standIn.requests.slice(before).some((r) => WRITES.has(r.method)), 'Check again sends nothing');
+  // Signed out: Check again says so instead of failing.
+  s.state.connected = false;
+  assert.equal((await s.method.checkLive(s.t.root)).state, 'sign-in-needed');
 });

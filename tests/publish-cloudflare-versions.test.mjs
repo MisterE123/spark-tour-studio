@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startStandIn } from './stand-in/cloudflare.mjs';
-import { makeTour } from './cloudflare-tour-fixture.mjs';
+import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 
 const require = createRequire(import.meta.url);
 const { createPublishRun } = require('../desktop/publish-run.cjs');
@@ -26,7 +26,7 @@ async function setup() {
   const method = cloudflareMethod({
     userData: t.userData,
     cloudflare: {
-      connection: async () => ({ token: tok.value, accountId: acct.id, accountName: 'A' }), network: standIn.network,
+      connection: fakeConnection({ token: tok.value, accountId: acct.id, accountName: 'A', network: standIn.network }),
       cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async () => {},
       verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }),
     },

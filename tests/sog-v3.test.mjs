@@ -129,15 +129,32 @@ test('a version 3 streamed folder and .sog archive pass the importer checks',asy
  await assert.rejects(sogFiles(path.join(dir,'lod-meta.json')),/"splat-of-the-future", which Studio does not know how to draw/);
 });
 
+// The same archive as a ZIP64 writer lays it out: every size and offset in the
+// ZIP64 extra field, and the ZIP64 end records before the classic one.
+function toZip64(zip){
+ const bytes=Buffer.from(zip),end=bytes.lastIndexOf(Buffer.from([0x50,0x4b,5,6])),count=bytes.readUInt16LE(end+10),start=bytes.readUInt32LE(end+16),entries=[];
+ for(let pos=start,n=0;n<count;n++){
+  const name=bytes.readUInt16LE(pos+28),extra=bytes.readUInt16LE(pos+30),comment=bytes.readUInt16LE(pos+32),head=Buffer.from(bytes.subarray(pos,pos+46));
+  const field=Buffer.alloc(28);field.writeUInt16LE(1,0);field.writeUInt16LE(24,2);field.writeBigUInt64LE(BigInt(head.readUInt32LE(24)),4);field.writeBigUInt64LE(BigInt(head.readUInt32LE(20)),12);field.writeBigUInt64LE(BigInt(head.readUInt32LE(42)),20);
+  for(const at of [20,24,42])head.writeUInt32LE(0xffffffff,at);head.writeUInt16LE(extra+28,30);
+  entries.push(Buffer.concat([head,bytes.subarray(pos+46,pos+46+name),field,bytes.subarray(pos+46+name,pos+46+name+extra+comment)]));pos+=46+name+extra+comment;
+ }
+ const directory=Buffer.concat(entries),record=Buffer.alloc(56),locator=Buffer.alloc(20),classic=Buffer.alloc(22);
+ record.writeUInt32LE(0x06064b50,0);record.writeBigUInt64LE(44n,4);record.writeUInt16LE(45,12);record.writeUInt16LE(45,14);record.writeBigUInt64LE(BigInt(count),24);record.writeBigUInt64LE(BigInt(count),32);record.writeBigUInt64LE(BigInt(directory.length),40);record.writeBigUInt64LE(BigInt(start),48);
+ locator.writeUInt32LE(0x07064b50,0);locator.writeBigUInt64LE(BigInt(start+directory.length),8);locator.writeUInt32LE(1,16);
+ classic.writeUInt32LE(0x06054b50,0);classic.writeUInt16LE(0xffff,8);classic.writeUInt16LE(0xffff,10);classic.writeUInt32LE(0xffffffff,12);classic.writeUInt32LE(0xffffffff,16);
+ return Buffer.concat([bytes.subarray(0,start),directory,record,locator,classic]);
+}
+
 const LICENSE='Title: Fixture Hall\nAuthor: Test Author\nSource: https://superspl.at/view?id=fixture\nLicense: CC-BY 4.0\nLicense URL: https://creativecommons.org/licenses/by/4.0/\nRequirements: Credit the author.\n';
 
-test('a downloaded streamed SOG zip is found, extracted into the project and imported with its licence',async t=>{
+test('a downloaded streamed SOG zip, classic or ZIP64, is found, extracted into the project and imported with its licence',async t=>{
  const dir=await temporary(t),project=path.join(dir,'project'),{files}=await sogV3LodFixture();await fs.mkdir(project);
  for(const [layout,entries] of [
   ['top level',{...files,'license.txt':strToU8(LICENSE)}],
   ['one folder down',{...Object.fromEntries(Object.entries(files).map(([name,data])=>['Fixture Hall/'+name,data])),'license.txt':strToU8(LICENSE),'__MACOSX/Fixture Hall/._lod-meta.json':strToU8('x')}],
  ]){
-  const zip=path.join(dir,layout+'.zip');await fs.writeFile(zip,zipSync(entries));
+  const zip=path.join(dir,layout+'.zip');await fs.writeFile(zip,layout==='one folder down'?toZip64(zipSync(entries)):zipSync(entries));
   const messages=[],result=await extractSogZip({source:zip,projectRoot:project,progress:text=>messages.push(text)});
   assert.match(result.reference,/^assets\/sogs\/[0-9a-f-]{36}\/lod-meta\.json$/,layout);
   assert.equal(result.graph.format,'sog-lod');assert.equal(result.graph.model,'antialiased');assert.equal(result.license,'license.txt');

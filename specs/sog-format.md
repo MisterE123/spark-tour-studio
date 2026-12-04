@@ -130,3 +130,18 @@ says a renderer without that profile must clamp opacity to 1.
   - Blind data, `extras` and `comments` are kept with the files but not used.
 - Studio's bundled converter (splat-transform 3.10.3) writes version 2, with
   `model` when the source PLY records anti-aliased training.
+
+## Downloaded zips
+
+A scene downloaded as a `.zip` (superspl.at hands out streamed SOGs this way)
+can be chosen wherever a SOG folder can (`desktop/sogs-zip.cjs`). Studio looks
+for `lod-meta.json`, else `meta.json`, else one `.sog`, at the top of the zip
+or one folder down, and refuses a zip with none, or with two of the same kind,
+in a sentence. It extracts that folder (classic or ZIP64 archives) into
+`assets/sogs/<id>/` of the project, refusing traversal, absolute and drive
+names, names that differ only in case, symbolic links, entries over 2 GB or
+expanding more than 1000 times, more than 100,000 files or 64 GB, more than the
+free space, and entries whose CRC does not match. The extracted entry then goes
+through the same checks as a chosen folder. A `license.txt` beside the scene,
+or at the top of the zip, is kept with it and named in the import log;
+nothing reads it yet.

@@ -75,9 +75,10 @@ async function entryDataStart(handle,entry,name,directoryOffset){
  return start;
 }
 // The central directory of a ZIP file: entry name -> {method, compressed,
-// size, offset, symlink}. Shared by .sog archives and downloaded .zip folders.
-// ZIP64, split and encrypted archives are refused; every name must be a plain
-// relative path that stays inside its folder.
+// crc, size, offset}. Shared by .sog archives and downloaded .zip folders.
+// ZIP64 is read (archives over 4 GB or 65,535 files, and writers that always
+// use it); split and encrypted archives and symbolic links are refused, and
+// every name must be a plain relative path that stays inside its folder.
 async function zipDirectory(handle,size,{maxEntries=8192,maxDirectory=8*1024*1024,label='SOG archive'}={}){
  const tail=Buffer.alloc(Math.min(size,65557));
  await handle.read(tail,0,tail.length,size-tail.length);
@@ -86,8 +87,13 @@ async function zipDirectory(handle,size,{maxEntries=8192,maxDirectory=8*1024*102
   if(tail.readUInt32LE(i)===0x06054b50&&i+22+tail.readUInt16LE(i+20)===tail.length){end=i;break;}
  }
  if(end<0||tail.readUInt16LE(end+4)||tail.readUInt16LE(end+6))throw Error(`Invalid ${label}.`);
- const entries=tail.readUInt16LE(end+10),length=tail.readUInt32LE(end+12),offset=tail.readUInt32LE(end+16);
- if(entries===0xffff||length===0xffffffff||offset===0xffffffff||end>=20&&tail.readUInt32LE(end-20)===0x07064b50)throw Error(`This ${label} uses the ZIP64 format (over 4 GB or 65,535 files), which Studio cannot open. Extract it with your file manager and choose the extracted files.`);
+ let entries=tail.readUInt16LE(end+10),length=tail.readUInt32LE(end+12),offset=tail.readUInt32LE(end+16);
+ if(end>=20&&tail.readUInt32LE(end-20)===0x07064b50){
+  // ZIP64 end of central directory locator, then its record
+  const record=Buffer.alloc(56),at=Number(tail.readBigUInt64LE(end-12));
+  if(tail.readUInt32LE(end-16)||tail.readUInt32LE(end-4)!==1||at+56>size||(await handle.read(record,0,56,at)).bytesRead!==56||record.readUInt32LE(0)!==0x06064b50||record.readUInt32LE(16)||record.readUInt32LE(20))throw Error(`Invalid ${label}.`);
+  entries=Number(record.readBigUInt64LE(32));length=Number(record.readBigUInt64LE(40));offset=Number(record.readBigUInt64LE(48));
+ }
  if(!entries||entries>maxEntries||length>maxDirectory||offset+length>size)throw Error(`Unsupported ${label} directory.`);
  const directory=Buffer.alloc(length);
  if((await handle.read(directory,0,length,offset)).bytesRead!==length)throw Error(`Truncated ${label}.`);
@@ -108,6 +114,15 @@ async function zipDirectory(handle,size,{maxEntries=8192,maxDirectory=8*1024*102
    if(privateStateFile(name)||names.has(name)||folded.has(key)||/[:<>"|?*]/.test(name))throw Error(`Unsafe or duplicate ${label} entry.`);
    if(symlink)throw Error(`This ${label} contains a symbolic link (${name}), which Studio does not extract.`);
    const entry={method:directory.readUInt16LE(pos+10),crc:directory.readUInt32LE(pos+16),compressed:directory.readUInt32LE(pos+20),size:directory.readUInt32LE(pos+24),offset:directory.readUInt32LE(pos+42)};
+   if(entry.size===0xffffffff||entry.compressed===0xffffffff||entry.offset===0xffffffff){
+    // ZIP64 extended information: the saturated fields, in this order
+    let field=pos+46+nameLength,found=false;
+    for(const limit=field+extra;field+4<=limit;field+=4+directory.readUInt16LE(field+2))if(directory.readUInt16LE(field)===1){
+     let at=field+4;const take=()=>{if(at+8>field+4+directory.readUInt16LE(field+2))throw Error(`Invalid ${label} entry.`);const value=Number(directory.readBigUInt64LE(at));at+=8;return value;};
+     if(entry.size===0xffffffff)entry.size=take();if(entry.compressed===0xffffffff)entry.compressed=take();if(entry.offset===0xffffffff)entry.offset=take();found=true;break;
+    }
+    if(!found)throw Error(`Invalid ${label} entry.`);
+   }
    if(![0,8].includes(entry.method)||entry.offset+30+entry.compressed>offset)throw Error(`Unsupported or truncated ${label} entry.`);
    names.set(name,entry);folded.add(key);
   }else if(symlink)throw Error(`This ${label} contains a symbolic link (${name}), which Studio does not extract.`);

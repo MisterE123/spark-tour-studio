@@ -208,6 +208,8 @@ test('incremental local publishing retains textures across repeats, then publish
  p.title='Text only change';
  const text=await perform();
  assert.notEqual(text.commit,repeat.commit);
+ const marker=()=>fs.readFile(path.join(destination,'config/site-publication.json'));
+ const previousMarker=await marker();
  const original=path.join(scan,'fine','means_l.webp'),file=path.join(destination,'scan','fine','means_l.webp');
  const before=await fs.stat(original),bytes=await fs.readFile(original);
  bytes[bytes.length-1]^=1;
@@ -216,8 +218,21 @@ test('incremental local publishing retains textures across repeats, then publish
  const replaced=await perform();
  assert.notEqual(replaced.commit,text.commit);
  assert.deepEqual(await fs.readFile(file),bytes);
+ const updatedMarker=await marker(),previous=JSON.parse(previousMarker),updated=JSON.parse(updatedMarker);
+ assert.equal(updated.source.fingerprint,previous.source.fingerprint,'the size-based source fingerprint stays unchanged');
+ assert.notEqual(updated.revision,previous.revision,'different published bytes require a different revision');
+ assert.equal(updated.siteId,previous.siteId);
+ const record=await require('../desktop/publish-record.cjs').readRecord(working);
+ assert.equal(record.places.local.last.revision,updated.revision);
+ const {readSiteVersion}=require('../desktop/site-version.cjs');
+ const hosted=body=>readSiteVersion('https://tour-author.github.io/test/',updated,{
+  account:'tour-author',transport:async()=>({status:200,body:[body]}),
+ });
+ assert.equal((await hosted(previousMarker)).reason,'other-version');
+ assert.equal((await hosted(updatedMarker)).shows,true);
  assert.deepEqual(sizes,[0,15,15,14]);
  const unchanged=await perform();
  assert.equal(unchanged.commit,replaced.commit);
+ assert.deepEqual(await marker(),updatedMarker);
  assert.deepEqual(sizes,[0,15,15,14,15]);
 });

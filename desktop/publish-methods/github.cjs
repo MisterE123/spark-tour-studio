@@ -98,7 +98,9 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   return {auth,repository,same:place.repository?.toLowerCase()===repository.toLowerCase(),branch:(place.repository?.toLowerCase()===repository.toLowerCase())?place.branch||'main':'main'};
  }
   const inspectAttach=readAttachPlan({git,client,refs});
- async function attach({root,address,confirm,progress=()=>{},signal}={}){
+ // `bring` (issue #47): the published tour also becomes the project at `root` (an empty project, or a new folder for it),
+ // which then matches the published version. Without it, only the website folder is connected to this project.
+ async function attach({root,address,confirm,bring=false,clearRecovery,progress=()=>{},signal}={}){
   const fs=require('node:fs/promises'),{attachFolder}=require('../publish-folder.cjs');
   const project=await record.readRecord(root),old=project.places.github||{};
   const plan=await inspectAttach({address,place:old,signal});
@@ -122,10 +124,12 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
    if(origin.toLowerCase()!==plan.repository.toLowerCase()||branch!==plan.branch)throw blocked('file-in-the-way','That folder has another Git remote or branch. Studio did not change it.');
   }
   const publishedFrom=await fs.realpath(root);
-  const last={...(plan.sameTour?old.last:null),commit:plan.revision,revision:plan.publishedRevision||'',publishedAt:plan.publishedAt,fingerprint:plan.sourceFingerprint,status:'built',url:plan.webAddress||'https://github.com/'+plan.repository};
+  let brought=null;
+  if(bring){progress('Opening the published tour as the project.');brought=await require('../publish-recover.cjs').bringTour({root,website:result.folder,clearRecovery});}
+  const last={...(plan.sameTour?old.last:null),commit:plan.revision,revision:plan.publishedRevision||'',publishedAt:plan.publishedAt,fingerprint:brought?.fingerprint||plan.sourceFingerprint,...(brought?{builtAt:brought.builtAt}:{}),status:'built',url:plan.webAddress||'https://github.com/'+plan.repository};
   await record.rememberFolder(userData,plan.siteId,result.folder);
   await record.writePlace(root,'github',{siteId:plan.siteId,repository:plan.repository,branch:plan.branch,private:plan.private,webPage:plan.webPage,webAddress:plan.webAddress,destination:result.folder,includeHosted:plan.sameTour&&old.includeHosted,last},{publishedFrom});
-  return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false};
+  return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false,...(brought?{projectRoot:publishedFrom,files:brought.files}:{})};
  }
 
 async function checkSetup({setup={},place={},fingerprint,signal}={}) {
@@ -210,6 +214,17 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   let commit,updatedAt;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
   return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{}};
  }
+ // The Git work tree the automatic website folder would be inside, if any; nothing when a folder is chosen or found.
+ async function trackedParent({tour,setup={},place={},config}){
+  if(setup.folder||!git)return '';
+  if(place.repository&&place.repository.toLowerCase()===config.repository.toLowerCase()){
+   const found=await record.findFolder({projectRoot:tour.root,place:'github',userData,git,run}).catch(()=>null);
+   if(found?.folder)return '';
+  }
+  const parent=path.dirname(await require('node:fs/promises').realpath(tour.root));
+  const top=await run(git.executable,parent,['rev-parse','--show-toplevel'],{allowFailure:true});
+  return !top.code&&top.output.trim()?path.resolve(top.output.trim()):'';
+ }
  async function preflight(tour, { setup, place, signal }={}) {
   const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
   const problems=[];
@@ -227,6 +242,12 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    if(signal?.aborted)throw signal.reason;
    problems.push(problem(error.publishCode||'service-says',error));return null;
   });
+  // Issue #47: the website folder goes next to the project. If that place is inside a folder Git already tracks,
+  // say so now, before anything is created on GitHub.
+  if(config){
+   const tracked=await trackedParent({tour,setup,place,config}).catch(()=>'');
+   if(tracked)problems.push(problem('website-inside-git',null,{values:{folder:tracked},technical:'Choose a publishing folder outside an existing parent Git repository: '+tracked}));
+  }
   if(config&&wantWebPage(setup,place)){
    const pages=await available({setup,place,tour,signal}).catch(error=>{problems.push(problem(error.publishCode||'service-says',error));return null;});
    if(pages&&!pages.available)problems.push(problem('service-says',pages.reason));

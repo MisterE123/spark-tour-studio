@@ -8,10 +8,10 @@ import * as cfText from './cloudflare-panel-text';
 import {createPublishLog,scrub,took} from './publish-log';
 import {progressFrom,setupCheckFrom,sizeFrom,versionsFrom,type DesktopCheck,type DesktopProgress,type DesktopProblem,type DesktopStorage,type DesktopVersions} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
-import type {EditorBridge,Hosting,Project} from './model';
+import type {EditorBridge,Hosting,Project,Snapshot} from './model';
 import type {GithubState} from './git-model';
 import {attachError,noEmail,signInLine,signInProblem} from './github-sign-in';
-import type {SceneReadinessLine,CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
+import type {AttachChoice,SceneReadinessLine,CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
 
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
@@ -32,7 +32,7 @@ type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudf
   detachPublishCopy():Promise<void>;
   findPublishFolder(destination:ActiveDestination):Promise<FindPublishFolderResult>;
   usePublishFolder(destination:ActiveDestination,folder:string):Promise<void>;
-  attachPublished(address:string,connect:boolean,destination?:'cloudflare'):Promise<{ok:boolean;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
+  attachPublished(address:string,connect:boolean,destination?:'cloudflare',options?:{project:Project;hosting:Hosting;how?:AttachChoice}):Promise<{ok:boolean;relation?:FoundPublishedTour['relation'];projectTitle?:string;snapshot?:Snapshot;projectRoot?:string;folder?:string;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
   planMovePublishFolder():Promise<PublishMovePlan|null>;
   movePublishFolder(target:string):Promise<{from:string;to:string}>;
   openGithubPublishFolder():Promise<void>;
@@ -52,7 +52,9 @@ const issue=(problem?:DesktopProblem):PublishProblem=>problem&&known(problem.cod
 export async function readSavedPublishStatus(project:Project,hosting:Hosting){
  return (window.studio as PublishDesktop|undefined)?.getPublishStatus(project,hosting,{online:false});
 }
-export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onLog,onShowScene}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void;onLog?:(line:string)=>void;onShowScene?:(sceneId:string)=>void}){
+// onOpenProject (issue #47): the recovered tour, now the open project, goes to the editor as Open project does; notice says
+// where it was put and is shown in the panel that opens for it. confirmLeave asks before another project replaces unsaved work.
+export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onLog,onShowScene,onOpenProject,confirmLeave,notice}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void;onLog?:(line:string)=>void;onShowScene?:(sceneId:string)=>void;onOpenProject?:(snapshot:Snapshot,notice:string)=>void;confirmLeave?:()=>boolean;notice?:string}){
  const desktop=window.studio as PublishDesktop;
  // Read at the time of a failure, so a new function from the editor does not remake the bridge.
  const logTo=useRef(onLog);logTo.current=onLog;
@@ -150,7 +152,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
       return result;
     },
    };
-   const attach=async(options:{address:string;confirm?:'connect'}):Promise<PublishStatus|{found:FoundPublishedTour}>=>{
+   const attach=async(options:{address:string;confirm?:AttachChoice}):Promise<PublishStatus|{found:FoundPublishedTour}>=>{
     if(current.current==='cloudflare'){
      // Cloudflare: connect this project to a tour found by its link (K39); the desktop checks Studio's marks.
      const r=await desktop.attachPublished(options.address,options.confirm==='connect','cloudflare');
@@ -158,7 +160,9 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      if(!options.confirm)return unsupported();
      const status=await load(project,hosting,true);onStatus(status);return status;
     }
-    const r=await desktop.attachPublished(options.address,options.confirm==='connect');
+    // A new project folder replaces the open project: ask first when it has unsaved changes.
+    if(options.confirm==='open-new'&&confirmLeave&&!confirmLeave())return last.current??await load(project,hosting,false);
+    const r=await desktop.attachPublished(options.address,!!options.confirm,undefined,{project,hosting,...(options.confirm?{how:options.confirm}:{})});
     if(!r.ok){
      const refusal=attachError(r);
      // The reason goes to the editor log too (issue #45), without token or e-mail.
@@ -166,8 +170,14 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      logTo.current?.(line);
      throw refusal;
     }
+    if(options.confirm&&r.snapshot){
+     // The published tour is now the open project (issue #47): the editor opens it; the panel opens again for it.
+     const words=panelText.connect.opened(r.title||options.address,r.projectRoot||'',r.folder||'');
+     logTo.current?.(words);onOpenProject?.(r.snapshot,words);
+     current.current='github';return last.current??{current:'github',state:'never',links:[],destinations};
+    }
     if(options.confirm){current.current='github';const status=await load(project,hosting,false);onStatus(status);return status;}
-    return {found:{title:r.title||options.address,publishedAt:r.publishedAt||'',versions:r.versions??0,sameTour:r.sameTour===true,hasProjectIdentity:r.hasProjectIdentity,private:r.private===true,webPage:r.webPage?{state:'on',address:r.webAddress}:{state:'off'},bytes:r.estimateBytes??0}};
+    return {found:{relation:r.relation,projectTitle:r.projectTitle,title:r.title||options.address,publishedAt:r.publishedAt||'',versions:r.versions??0,sameTour:r.sameTour===true,hasProjectIdentity:r.hasProjectIdentity,private:r.private===true,webPage:r.webPage?{state:'on',address:r.webAddress}:{state:'off'},bytes:r.estimateBytes??0}};
    };
    const withWebResult=(status:PublishStatus,result:DesktopResult):PublishStatus=>{
     if(!result.webPage)return status;
@@ -301,7 +311,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
  };
  if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
  return <>
-   <PublishPanel bridge={bridge} onShowScene={onShowScene} project={project} hosting={hosting} githubPages forgetDestinations={['cloudflare']} signOut={signOut} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   <PublishPanel bridge={bridge} notice={notice} onShowScene={onShowScene} project={project} hosting={hosting} githubPages forgetDestinations={['cloudflare']} signOut={signOut} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
    {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
    {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
  </>;

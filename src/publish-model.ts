@@ -127,7 +127,14 @@ export interface FoundPublishedTour {
   webPage: PublishStatus['webPage'];
   bytes: number;
   hasProjectIdentity?: boolean;
+  /** Issue #47: how the open project relates to the tour found: this tour, an empty new project, or another tour. */
+  relation?: 'same' | 'empty' | 'different';
+  /** The open project's title, to name both tours when they differ. */
+  projectTitle?: string;
 }
+/** What to do with a tour found: connect this project to it, put it into this empty project and open it, put it in a
+ * new project folder and open it, or (explicitly) connect this other project to it. */
+export type AttachChoice = 'connect' | 'open-here' | 'open-new' | 'connect-anyway';
 export interface PublishMovePlan {from: string; to: string; neededBytes: number; freeBytes: number; ok: boolean; message?: string; reason?: 'other-files' | 'no-space' | 'inside-project' | 'inside-larger-repository'}
 export interface SceneFilesHostValues {address: string; collisionAddress?: string; scenes?: Record<string, string>}
 export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number; scenes?: {found: number; total: number}}
@@ -147,7 +154,7 @@ export interface PublishBridge extends CloudflareBridge {
   findPublishFolder(): Promise<FindPublishFolderResult>;
   usePublishFolder(folder: string): Promise<PublishStatus>;
   attachPublished(options: {address: string; folder: string; confirm?: never}): Promise<{found: FoundPublishedTour}>;
-  attachPublished(options: {address: string; folder: string; confirm: 'connect'}): Promise<PublishStatus>;
+  attachPublished(options: {address: string; folder: string; confirm: AttachChoice}): Promise<PublishStatus>;
   planMovePublishFolder(): Promise<PublishMovePlan | null>;
   movePublishFolder(target: string): Promise<{from: string; to: string}>;
   openPublishFolder(which: 'current' | 'old'): Promise<void>;

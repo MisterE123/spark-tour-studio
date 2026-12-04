@@ -945,6 +945,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | `looks-private` | Studio stopped before uploading | {file} looks like it contains a password or key. Nothing was uploaded. Take it out of the tour, then publish again. | Check again |
 | `private-in-history` | Studio stopped before uploading | These files are private and are in the website folder's earlier versions: {files}. Nothing was uploaded. Removing them needs a separate tool; see Technical details. | Open website folder |
 | `no-space` | Not enough free space | There is not enough free space on {drive} to build the website (about {size} needed). | Move the website folder… · Try again |
+| `website-inside-git` | The project folder is inside a folder Git already tracks | Studio puts the website folder next to the project folder, and that place is inside {folder}, which Git already tracks. Nothing was created on GitHub. Move the project folder out of {folder}, then try again. | Try again |
 | `git-missing` | Publishing to GitHub needs Git for Windows | A free tool Studio uses to send tours to GitHub and keep earlier versions. Install it with the default choices, then come back here. | Get Git for Windows ↗ · Check again |
 | `git-missing` links | | Already installed somewhere unusual? Choose git.exe… · A folder on this computer needs nothing installed. Choose that instead | |
 | `git-old` | Git on this computer is too old | Studio needs Git 2.30 or newer. Install the current Git for Windows, then come back here. | Get Git for Windows ↗ · Check again |
@@ -993,8 +994,8 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M27 | Found, facts | On GitHub: {place} · private / public · Last published · Earlier versions · Web page: Off / {address} · Website folder (**Change…**) |
 | M28 | Buttons | Connect · Back |
 | M29 | Hint | Connecting downloads the published tour (about {size}). Nothing on GitHub changes until you publish. |
-| M30 | Found, different tour | This is a different tour. If you connect, publishing from this project will replace it. Its versions are kept. |
-| M31 | Buttons for M30 | Back · Connect anyway |
+| M30 | Found, different tour | This project ("{project}") is a different tour from "{title}". Studio puts "{title}" in a new project folder next to this one and opens it there. Connecting this project instead makes publishing from it replace "{title}" on GitHub; its versions are kept. |
+| M31 | Buttons for M30 | Open the downloaded tour · Connect this project anyway · Back |
 | M32 | Updated elsewhere, headline | The tour on GitHub was updated from somewhere else |
 | M33 | Sentence | A newer version was sent on {date}, not from this computer. Your project here does not include those changes. |
 | M34 | Buttons | Publish my version… · Leave it as it is |
@@ -1013,6 +1014,9 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M47 | Hint | The old folder is left where it is. You can delete it yourself afterwards. |
 | M48 | After | The website folder is now at {new}. The old folder is still at {old}. Show old folder |
 | M49 | Move failed | The move did not finish, so Studio is still using {old}. Nothing was lost. |
+| M50 | Found, empty project | This project is empty. Studio puts "{title}" in this project's folder and opens it here. |
+| M51 | Buttons for M50 | Download and open · Back |
+| M52 | After opening the downloaded tour | Studio downloaded "{title}" from GitHub and opened it. The project is at {folder}. Its website folder is at {website}. |
 
 ### 6.7 Scene files, Tour history, Cloudflare
 

@@ -212,22 +212,36 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
   return {from:result.oldFolder,to:result.folder};
  }));
  // GitHub (publishing E) inspects first and connects second; Cloudflare (K39) goes through its own destination.
- handle('publish:attach',(address,connect,destination)=>destination==='cloudflare'?attachCloudflare(address,connect):historyTask(async({root,git})=>{
-  const gh=await getGh(),adapter=require('./publish-methods/github.cjs').githubMethod({git,gh,client:gh?githubTools.client(gh):undefined,userData:app.getPath('userData')});
-  try{
-   if(connect!==true){
-    inspectedPublishTour=undefined;
-    const ctx=await recoveryContext(root,git,'github');
-    const plan=await adapter.inspectAttach({address,place:ctx.record,signal:AbortSignal.timeout(25000)});
-    inspectedPublishTour={root,address,plan};return {ok:true,...plan};
-   }
-   if(inspectedPublishTour?.root!==root||inspectedPublishTour.address!==address)throw Error('Find the published tour first.');
-   const result=await adapter.attach({root,address,confirm:inspectedPublishTour.plan,signal:AbortSignal.timeout(900000)});
-   if(result.needsConfirmation)throw Error('The published tour changed. Find it again before connecting.');
-   inspectedPublishTour=undefined;publicationFolders.add(path.resolve(result.folder));
-   return {ok:true,...result};
-  }catch(error){return recoveryError(error);}
- }));
+ // Issue #47: Find says how the open project relates to the published tour (same, empty, different); the choice that
+ // follows must fit it. "open-here" and "open-new" make the published tour the open project and return it to the editor.
+ handle('publish:attach',async(address,connect,destination,options={})=>{
+  if(destination==='cloudflare')return attachCloudflare(address,connect);
+  const result=await historyTask(async({root,git})=>{
+   const gh=await getGh(),adapter=require('./publish-methods/github.cjs').githubMethod({git,gh,client:gh?githubTools.client(gh):undefined,userData:app.getPath('userData')});
+   const recover=require('./publish-recover.cjs');
+   try{
+    if(connect!==true){
+     inspectedPublishTour=undefined;
+     const ctx=await recoveryContext(root,git,'github');
+     const plan=await adapter.inspectAttach({address,place:ctx.record,signal:AbortSignal.timeout(25000)});
+     let project=null,hosting=null;try{project=model.ProjectSchema.parse(options?.project);hosting=model.HostingSchema.parse(options?.hosting);}catch{}
+     const relation=await recover.relationTo({root,project,hosting,sources,plan});
+     inspectedPublishTour={root,address,plan,relation};return {ok:true,...plan,relation,projectTitle:String(project?.title||'').slice(0,120)};
+    }
+    if(inspectedPublishTour?.root!==root||inspectedPublishTour.address!==address)throw Error('Find the published tour first.');
+    const how=String(options?.how||'connect'),{relation}=inspectedPublishTour;
+    if(!recover.allowed(relation,how))throw Error(relation==='different'?'This project is a different tour. Open the downloaded tour, or choose to connect this project anyway.':'Find the published tour again before connecting.');
+    const target=how==='open-new'?await recover.newProjectFolder(root,inspectedPublishTour.plan.title):root;
+    const result=await adapter.attach({root:target,address,confirm:inspectedPublishTour.plan,bring:how==='open-here'||how==='open-new',clearRecovery:how==='open-here'?clearRecovery:undefined,signal:AbortSignal.timeout(900000)});
+    if(result.needsConfirmation)throw Error('The published tour changed. Find it again before connecting.');
+    inspectedPublishTour=undefined;publicationFolders.add(path.resolve(result.folder));
+    return {ok:true,...result};
+   }catch(error){return recoveryError(error);}
+  });
+  // The recovered tour is now the open project, by the same steps as Open project.
+  if(result?.ok&&result.projectRoot)return {...result,snapshot:await openProjectAt(result.projectRoot)};
+  return result;
+ });
  handle('publish:open-website',()=>historyTask(async({root,git})=>{
   const {folder:source}=await publishRecords.findFolder({projectRoot:root,place:'github',userData:app.getPath('userData'),git});
   if(!source)throw Error('Find the website folder first.');return shell.openPath(source);

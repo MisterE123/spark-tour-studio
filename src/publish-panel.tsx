@@ -3,6 +3,7 @@ import type {Hosting, Project} from './model';
 import type {
   FoundPublishedTour, PublishBridge, PublishConfirmation, PublishDestinationId, PublishMovePlan, PublishNameCheck, PublishProblem,
   PublishProgress, PublishRequest, PublishStatus, PublishedVersion, SceneReadinessLine,
+  AttachChoice,
 } from './publish-model';
 import {Button, Field} from './ui';
 import {Icon, IconButton} from './icons';
@@ -30,6 +31,8 @@ export interface PublishPanelProps {
   chooseLocalFolder?: () => Promise<string|null>;
   /** Signs in to GitHub (the code flow); the bridge of task A has no call for it. */
   signIn?: () => Promise<void>;
+  /** A line about what just happened elsewhere, e.g. where a downloaded tour was opened (issue #47). */
+  notice?: string;
   openExternal?: (address: string) => void;
   copyText?: (value: string) => Promise<void>;
   /** Shows a scene named in the warnings before publishing (issue #44); without it the lines have no button. */
@@ -50,7 +53,7 @@ const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(na
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 const remoteDate = (status: PublishStatus) => status.updatedAt ?? status.last?.publishedAt ?? '';
 
-export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting, onClose, signIn, githubPages = true, forgetDestinations = ids, signOut, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting, onClose, signIn, notice, githubPages = true, forgetDestinations = ids, signOut, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   // One panel for the editor and the harness: what shows depends on what the bridge can do, not on a preview mode.
   // Before every publish, for every destination: scenes whose card picture or Walk visitors will not get (issue #44).
@@ -203,6 +206,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={showChoices}>{text.folded('').change}</button></div>
       {copyBanner}
       {recoveryMessage&&<p className="publish-problem-line" role="alert">{recoveryMessage}</p>}
+      {notice&&<p className="publish-muted" role="status">{notice}</p>}
       {movedFrom&&<p className="publish-muted" role="status">The original is still at {movedFrom}. <button className="publish-link" onClick={()=>void bridge.openPublishFolder('old')}>Show old folder</button></p>}
       {onCopyDecision && copyBanner ? null : current === 'cloudflare' ? <CloudflareBody bridge={bridge} status={status} project={project} hosting={hosting} busy={busy} versions={versions} reloadVersions={() => setVersionsKey(n => n + 1)}
         run={run} load={load} chooseElsewhere={showChoices} openExternal={openExternal} copy={copy} copied={copied} />
@@ -219,14 +223,18 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       {card.plan.ok&&<p className="publish-muted">Space needed: {Math.ceil(card.plan.neededBytes/1048576)} MB. Free space: {Math.floor(card.plan.freeBytes/1048576)} MB.</p>}
       <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { try{const moved=await bridge.movePublishFolder(card.plan.to); setMovedFrom(moved.from);setCard(null);return bridge.getPublishStatus(project, hosting, {online: false});}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not move that website.');} })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
     const c = card;
+    // Issue #47: this tour, an empty project to put it in, or another tour (never connected without an explicit choice).
+    const relation = c.found?.relation ?? (c.found?.sameTour ? 'same' : 'different');
     // Find it: a refusal keeps its code, so only a sign-in problem offers Sign in (issue #45); after signing in it finds again.
     const find = (value: typeof c) => run(async () => { try { const {found} = await bridge.attachPublished({address: value.address, folder: status!.folder ?? ''}); setCard({...value, found, error: undefined, errorCode: undefined, technical: undefined}); } catch (error) { const e = error as Error & {code?: string; technical?: string}; setCard({...value, found: undefined, error: e instanceof Error ? e.message : text.connect.notFound, errorCode: e?.code ?? '', technical: e?.technical ?? ''}); } });
     return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.connect.headline}</h2><p className="publish-muted">{text.connect.sentence}</p>
       <Field label={text.connect.find[0]}><input value={c.address} placeholder={text.connect.hint} onChange={event => setCard({...c, address: event.target.value, found: undefined, error: undefined})} /></Field>
       {c.error && <p className="publish-problem-line" role="alert">{c.error}</p>}
-      {c.found && <p role="status">{text.connect.found(c.found.title)} {c.found.sameTour ? text.connect.matches : c.found.hasProjectIdentity===false ? 'Connect this project to the published tour.' : text.connect.different}{c.found.publishedAt&&<> Last published {new Date(c.found.publishedAt).toLocaleDateString()}.</>}{c.found.bytes>0&&<> Download estimate: {Math.ceil(c.found.bytes/1048576)} MB.</>}</p>}
+      {c.found && <p role="status">{text.connect.found(c.found.title)} {relation === 'same' ? text.connect.matches : relation === 'empty' ? text.connect.empty(c.found.title) : text.connect.different(c.found.projectTitle || project.title || '', c.found.title)}{c.found.publishedAt&&<> Last published {new Date(c.found.publishedAt).toLocaleDateString()}.</>}{c.found.bytes>0&&<> Download estimate: {Math.ceil(c.found.bytes/1048576)} MB.</>}</p>}
       <div className="publish-actions">{c.found
-        ? <>{!c.found.sameTour&&c.found.hasProjectIdentity!==false&&<Button primary onClick={()=>setCard(null)}>Back</Button>}<Button primary={c.found.sameTour||c.found.hasProjectIdentity===false} onClick={() => run(async () => { try{const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: 'connect'}); setCard(null); return next;}catch(error){setCard({...c,found:undefined,error:error instanceof Error?error.message:text.connect.notFound});} })}>{c.found.sameTour||c.found.hasProjectIdentity===false ? text.connect.buttons[0] : text.connect.differentButtons[1]}</Button>{(c.found.sameTour||c.found.hasProjectIdentity===false)&&<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button>}</>
+        ? <>{(relation === 'same' ? [['connect', text.connect.buttons[0]]] : relation === 'empty' ? [['open-here', text.connect.emptyButtons[0]]] : [['open-new', text.connect.differentButtons[0]], ['connect-anyway', text.connect.differentButtons[1]]] as [AttachChoice, string][]).map(([choice, label], index) =>
+            <Button key={choice} primary={index === 0} onClick={() => run(async () => { try{const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: choice as AttachChoice}); setCard(null); return next;}catch(error){setCard({...c,found:undefined,error:error instanceof Error?error.message:text.connect.notFound});} })}>{label}</Button>)}
+          <Button onClick={() => setCard(null)}>{relation === 'different' ? text.connect.differentButtons[2] : relation === 'empty' ? text.connect.emptyButtons[1] : text.connect.buttons[1]}</Button></>
         : <><Button primary disabled={!c.address} onClick={() => void find(c)}>{text.connect.find[1]}</Button>{c.error&&signIn&&signInFixes(c.errorCode)&&<Button onClick={()=>void signInThenCheck(()=>find(c))}>{text.github.signIn}</Button>}<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button></>}</div>
       {c.error && c.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{c.technical}</pre></details>}</div>;
   }
@@ -300,7 +308,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'], 'files-missing': ['check'], 'file-too-large': ['host', 'elsewhere'], 'web-page-behind': ['check', 'openTour'],
       'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'sign-in-needed': ['signInOther'], 'sign-in-permission': ['signInOther', 'elsewhere'], 'sign-in-other-host': ['signInOther'], 'sign-in-unreachable': ['check'], 'sign-in-check-failed': ['check', 'signInOther'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
       'folder-changed': ['keepCopy', 'openFolder', 'dismiss'], 'file-in-the-way': ['openFolder', 'again'], 'folder-moved-during': ['again'], 'looks-private': ['check'], 'private-in-history': ['openFolder'],
-      'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
+      'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'website-inside-git': ['again'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
     };
     const actions = (map[problem.code] ?? []).map((id, index): Action => ({id: id + index, label: p.buttons[index] ?? '', primary: index === 0, run: own[id]})).filter(action => action.label);
     return <div className="publish-problem">{head(p.headline || text.details.whatWent, p.sentence)}{problem.code==='folder-changed' && problem.values.files && <p>{problem.values.files}</p>}{problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{problem.technical}</pre></details>}{buttons(actions)}</div>;

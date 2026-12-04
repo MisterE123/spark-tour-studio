@@ -83,7 +83,9 @@ export function createPublishLog({destination, where, emit, now = Date.now, secr
       }
       if (Number.isFinite(event.sent) && Number.isFinite(event.total)) {
         const e = event as DesktopProgress & {sentBytes?: number; totalBytes?: number; files?: number};
-        counts = {sent: e.sent!, total: e.total!, sentBytes: e.sentBytes, totalBytes: e.totalBytes, files: e.files};
+        // What the destination confirmed, where it says (Cloudflare: files accepted, beside those on their way).
+        const accepted = Number.isFinite(e.accepted);
+        counts = {sent: accepted ? e.accepted! : e.sent!, total: e.total!, sentBytes: accepted && Number.isFinite(e.acceptedBytes) ? e.acceptedBytes : e.sentBytes, totalBytes: e.totalBytes, files: e.files};
         if (!countsShown && e.total! >= 0) {
           countsShown = true;
           say(w.counts, {stage: stageText, sent: count(0), total: count(e.total!), bytes: formatPublishSize(e.totalBytes ?? 0)});

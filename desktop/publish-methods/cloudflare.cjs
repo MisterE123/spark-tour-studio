@@ -447,8 +447,17 @@ function cloudflareMethod(options = {}) {
     const root = tour?.root;
     // Progress is structured (README 5.2 step 6, K4 and K19): { text, stage: 'storage' | 'site', sent, total },
     // and the same with waitSeconds while Cloudflare asks Studio to wait. The text is for logs only.
+    // The counts shown never go back within a stage (a batch tried again, a new upload session); `accepted` is
+    // what Cloudflare confirmed, for "{sent} of {total} were sent" when a publish stops or fails.
     let stage = null;
-    const tell = (update) => { stage = update; progress(update); };
+    const tell = (update) => {
+      if (stage && update.stage === stage.stage && Number.isFinite(stage.sent) && Number.isFinite(update.sent) && update.total === stage.total) {
+        update = { ...update, sent: Math.max(update.sent, stage.sent), ...(Number.isFinite(update.sentBytes) && Number.isFinite(stage.sentBytes) ? { sentBytes: Math.max(update.sentBytes, stage.sentBytes) } : {}) };
+      }
+      stage = update;
+      progress(update);
+    };
+    const confirmed = (s) => (s && Number.isFinite(s.accepted) ? { ...s, sent: s.accepted } : s);
     // waitReason: 'rate' when Cloudflare asked Studio to slow down (429, K19); 'retry' when a request got no
     // answer, a dropped connection or a server error and is tried again (not Cloudflare asking to slow down).
     const onWait = ({ seconds, reason, paced }) => { if (stage && Number.isFinite(seconds)) progress({ ...stage, waitSeconds: seconds, ...(paced ? { paced: true } : {}), waitReason: reason === 'rate-limited' ? 'rate' : 'retry', ...(reason && reason !== 'rate-limited' ? { waitWhy: reason } : {}) }); };
@@ -479,15 +488,16 @@ function cloudflareMethod(options = {}) {
         result = await host.upload(
           { files: site.files, headers: site.headers, revision: site.publication.revision, source: site.fingerprint, worker: site.worker },
           { name: config.name, siteId: config.siteId, confirm, last },
-          (p) => tell({ text: 'Sending to Cloudflare.', stage: 'site', sent: p.sentFiles, total: p.totalFiles, sentBytes: p.sentBytes, totalBytes: p.totalBytes, files: site.files.length }),
+          (p) => tell({ text: 'Sending to Cloudflare.', stage: 'site', sent: p.sentFiles, total: p.totalFiles, sentBytes: p.sentBytes, totalBytes: p.totalBytes, files: site.files.length, ...(Number.isFinite(p.acceptedFiles) ? { accepted: p.acceptedFiles, acceptedBytes: p.acceptedBytes } : {}) }),
           signal,
         );
       } catch (error) {
         // A stop, and a refused token (the connection checks it and signs out), pass unchanged.
         // Stopped: what was sent of the stage under way, for "{sent} of {total} were sent" (R8).
-        if (signal?.aborted && stage && Number.isFinite(stage.sent) && Number.isFinite(stage.total) && error && typeof error === 'object') error.problemValues = { sent: stage.sent, total: stage.total };
+        const done = confirmed(stage);
+        if (signal?.aborted && done && Number.isFinite(done.sent) && Number.isFinite(done.total) && error && typeof error === 'object') error.problemValues = { sent: done.sent, total: done.total };
         if (signal?.aborted || error?.code === 'sign-in-needed') throw error;
-        throw wrap(error, [], { during: 'upload', stage });
+        throw wrap(error, [], { during: 'upload', stage: done });
       }
       onFinal();
       let onlineAt = '';

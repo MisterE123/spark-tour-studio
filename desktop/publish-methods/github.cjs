@@ -5,11 +5,23 @@ const { networkRunner } = require('../git-network.cjs');
 const { siteManifest } = require('../site-publish.cjs');
 const { chooseWebsiteFolder } = require('../publish-folders.cjs');
 const record = require('../publish-record.cjs');
+const tourFiles = require('../tour-files.cjs');
+const siteVersion = require('../site-version.cjs');
 
+const G16='The files stay private, but the web page is open to anyone with the link. GitHub offers a web page from private files on some plans only; Studio asks GitHub when you publish.';
+const PAGES_LIMIT=1000000000;
 const describe = () => ({ id:'github', name:'GitHub', needs:['github-account','git'], fileLimit:104857600, link:'repository',
-  setup:['name','private','folder'], options:['includeHosted'] });
+  setup:['name','private','folder'], options:['includeHosted','webPage'] });
 const problem = (code, error, details={}) => ({ code, ...details, ...(error?{technical:redact(error.message || error)}:{}) });
-const blocked = (code,message) => Object.assign(Error(message),{publishCode:code});
+const blocked = (code,message,details={}) => Object.assign(Error(message),{publishCode:code,...details});
+const webPageAddress = repository => { const [owner,name]=String(repository).split('/'); return 'https://'+owner+'.github.io/'+name+'/'; };
+const isHomePage = repository => { const [owner,name]=String(repository).split('/'); return name && owner && name.toLowerCase()===owner.toLowerCase()+'.github.io'; };
+const formatSize = bytes => { const n=Number(bytes)||0; if(n>=1000000000){const g=n/1000000000; return (Number.isInteger(g)?String(g):g.toFixed(1).replace(/\.0$/,''))+' GB';} if(n>=1000000)return Math.round(n/1000000)+' MB'; return n+' bytes'; };
+const pagesOffReason = (kind, place, size) => kind==='over-limit'?'Not available for this tour: GitHub serves web pages up to 1 GB, and this tour is '+formatSize(size)+'.':kind==='no-permission'?'Not available: this GitHub account may not change the web page of '+place+'.':kind==='other-site'?'Not available: '+place+' already serves a different website.':kind==='home'?'That name is your GitHub account\'s own page. Choose another name.':'';
+const repoLink = address => ({kind:'repository',address,button:'copy-address'});
+const webLink = address => ({kind:'web',address,button:'copy-link'});
+
+function delay(ms,signal){return new Promise((ok,fail)=>{const t=setTimeout(ok,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason||Error('aborted'));},{once:true});if(signal?.aborted){clearTimeout(t);fail(signal.reason||Error('aborted'));}});}
 
 function attachRepository(address){
  const value=String(address||'').trim();
@@ -64,11 +76,21 @@ function readAttachPlan({git,client,refs}){
  };
 }
 
-
-function githubMethod({ git, gh, client, publisher, documents, userData, run = require('../git.cjs').runGit, network = git && networkRunner(git,{gh,run}) }) {
+function githubMethod({ git, gh, client, publisher, documents, userData, run = require('../git.cjs').runGit, network = git && networkRunner(git,{gh,run}), estimate=tourFiles.estimateWebsite, readVersion=siteVersion.readSiteVersion, transport, pagesWaitMs=180000, pagesPollMs=2000 }) {
  const refs = async (repository, signal) => (await network(null,['ls-remote','--heads','https://github.com/'+repository+'.git'],{signal})).output.trim()
   .split(/\r?\n/).filter(Boolean).map(line=>line.split(/\s+/));
- const inspectAttach=readAttachPlan({git,client,refs});
+ function wantWebPage(setup={},place={}){return setup.webPage===true||(setup.webPage==null&&place.webPage===true);}
+ async function resolveName({setup={},place={},signal}={}){
+  if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
+  if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
+  signal?.throwIfAborted();
+  const auth=await client.authState({signal});
+  if(!auth.authenticated)throw blocked('no-permission','Sign in to GitHub before publishing.');
+  const name=String(setup.name||place.repository||'').trim();
+  const repository=githubRepository(name.includes('/')?name:auth.login+'/'+name);
+  return {auth,repository,same:place.repository?.toLowerCase()===repository.toLowerCase(),branch:(place.repository?.toLowerCase()===repository.toLowerCase())?place.branch||'main':'main'};
+ }
+  const inspectAttach=readAttachPlan({git,client,refs});
  async function attach({root,address,confirm,progress=()=>{},signal}={}){
   const fs=require('node:fs/promises'),{attachFolder}=require('../publish-folder.cjs');
   const project=await record.readRecord(root),old=project.places.github||{};
@@ -99,15 +121,8 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false};
  }
 
- async function checkSetup({setup={},place={},fingerprint,signal}={}) {
-  if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
-  if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
-  signal?.throwIfAborted();
-  const auth=await client.authState({signal});
-  if(!auth.authenticated)throw blocked('no-permission','Sign in to GitHub before publishing.');
-  const name=String(setup.name||place.repository||'').trim();
-  const repository=githubRepository(name.includes('/')?name:auth.login+'/'+name);
-  const same=place.repository?.toLowerCase()===repository.toLowerCase(),branch=same?place.branch||'main':'main';
+async function checkSetup({setup={},place={},fingerprint,signal}={}) {
+  const {repository,same,branch}=await resolveName({setup,place,signal});
   let info;
   try{info=await client.repository(repository,{signal});}
   catch(error){
@@ -119,7 +134,7 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   }
   if(!info.canPush)throw blocked('no-permission','This GitHub account cannot publish to '+repository+'.');
   const heads=await refs(info.name,signal);
-  if(!heads.length)return {repository:info.name,branch,availability:'empty',private:info.private,url:info.url};
+  if(!heads.length)return {repository:info.name,branch,availability:'empty',private:info.private,url:info.url,canManagePages:info.canManagePages===true};
   const head=heads.find(([,ref])=>ref==='refs/heads/'+branch)?.[0];
   if(!head)throw blocked('file-in-the-way','The existing GitHub repository contains a different website or project.');
   let marker;
@@ -132,7 +147,36 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
    throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');
   }
   if(!(same&&(place.siteId?place.siteId===marker.siteId:place.last?.commit===head))&&(!fingerprint||fingerprint!==marker.source?.fingerprint))throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different tour.');
-  return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head};
+  return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head,canManagePages:info.canManagePages===true};
+ }
+ async function available({setup={},place={},tour,signal}={}){
+  let sized={bytes:0,overPagesLimit:false};
+  if(tour?.root)try{sized=await estimate({projectRoot:tour.root,...tour,signal});}catch{}
+  const bytes=sized.bytes||0;
+  let repository,branch='main';
+  try{
+   const resolved=await resolveName({setup,place,signal});
+   repository=resolved.repository;branch=resolved.branch;
+  }catch(error){
+   return {available:false,reason:error.message||String(error),bytes};
+  }
+  if(isHomePage(repository))return {available:false,reason:pagesOffReason('home',repository,bytes),bytes,repository};
+  if(sized.overPagesLimit||bytes>PAGES_LIMIT)return {available:false,reason:pagesOffReason('over-limit',repository,bytes),bytes,repository};
+  let info;
+  try{info=await client.repository(repository,{signal});}
+  catch(error){
+   if(error.status===404){
+    const hidden=setup.private!==false&&place.private!==false;
+    return {available:true,reason:'',note:hidden?G16:'',bytes,repository,address:webPageAddress(repository),private:hidden};
+   }
+   throw error;
+  }
+  if(!info.canManagePages)return {available:false,reason:pagesOffReason('no-permission',info.name,bytes),bytes,repository:info.name};
+  let site=null;
+  try{site=await client.pages(info.name);}catch(error){if(error.status&&error.status!==404)throw error;}
+  if(site&&(site.build_type==='workflow'||(site.source?.branch&&site.source.branch!==branch)||(site.source?.path&&site.source.path!=='/')))
+   return {available:false,reason:pagesOffReason('other-site',info.name,bytes),bytes,repository:info.name};
+  return {available:true,reason:'',note:info.private?G16:'',bytes,repository:info.name,address:webPageAddress(info.name),private:info.private};
  }
  async function status({place,signal}){
   if(!client)return {signedIn:false};
@@ -143,11 +187,10 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   return {signedIn:true,account:auth.login,private:info.private,commit};
  }
  async function preflight(tour, { setup, place, signal }={}) {
-  const {collectTourFiles,fingerprint}=require('../tour-files.cjs');
   const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
   const problems=[];
-  const assets=await collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;});
-  const target=assets?await fingerprint({...options,inventory:assets}).catch(()=>{signal?.throwIfAborted();return null;}):null;
+  const assets=await tourFiles.collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;});
+  const target=assets?await tourFiles.fingerprint({...options,inventory:assets}).catch(()=>{signal?.throwIfAborted();return null;}):null;
   if(assets){
    if(assets.missing.length)problems.push(problem('files-missing',null,{files:assets.missing}));
    const large=assets.files.filter(file=>file.bytes>104857600).map(({path:asset,bytes})=>{
@@ -160,6 +203,11 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
    if(signal?.aborted)throw signal.reason;
    problems.push(problem(error.publishCode||'service-says',error));return null;
   });
+  if(config&&wantWebPage(setup,place)){
+   const pages=await available({setup,place,tour,signal}).catch(error=>{problems.push(problem(error.publishCode||'service-says',error));return null;});
+   if(pages&&!pages.available)problems.push(problem('service-says',pages.reason));
+   if(config)config.pages=pages;
+  }
   return {problems,config};
  }
  async function build(tour, {setup={},place={},config,progress,signal}){
@@ -177,19 +225,107 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   }
   signal?.throwIfAborted();
   const review=await publisher.prepare({...tour,mode:'local',destination,repository:config.repository,branch:config.branch,pushToGithub:true,incremental:true,portable:setup.includeHosted??(same&&place.includeHosted),progress,signal});
-  return {review,config,destination};
+  return {review,config,destination,includeWebPage:wantWebPage(setup,place)};
  }
  async function upload(site,{tour,signal,progress,onFinal}){
   try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal});}
   finally{await publisher.discard(site.review.id);}
  }
- async function verify(site,result){
+ async function waitForPage({address,expected,account,signal,progress,onWait}){
+  onWait?.();
+  const start=Date.now();
+  let last={shows:false,reason:'unreachable'};
+  while(Date.now()-start<pagesWaitMs){
+   signal?.throwIfAborted();
+   progress?.('Waiting for GitHub to show the web page.');
+   last=await readVersion(address,expected,{account,transport,timeoutMs:Math.min(10000,pagesWaitMs)});
+   if(last.shows)return last;
+   const left=pagesWaitMs-(Date.now()-start);
+   if(left<=0)break;
+   await delay(Math.min(pagesPollMs,Math.max(0,left)),signal);
+  }
+  return last;
+ }
+ async function identityOf(site){
+  try{
+   const marker=JSON.parse(await require('node:fs/promises').readFile(require('node:path').join(site.destination,'config/site-publication.json'),'utf8'));
+   return siteVersion.parseIdentity(marker)||{siteId:site.review?.siteId,revision:''};
+  }catch{return {siteId:site.review?.siteId,revision:''};}
+ }
+ async function verify(site,result,{signal,progress,onPagesWait}={}){
   const ref='refs/heads/'+site.config.branch,head=(await refs(site.config.repository)).find(([,name])=>name===ref)?.[0];
   if(head!==result.commit)throw blocked('upload-interrupted','GitHub did not confirm the new version.');
-  return {head,address:site.config.url||'https://github.com/'+site.config.repository};
+  const address=site.config.url||'https://github.com/'+site.config.repository;
+  if(!site.includeWebPage)return {head,address,links:[repoLink(address)]};
+  const repo=site.config.repository,account=repo.split('/')[0];
+  try{
+   const enabled=await client.enablePages(repo,site.config.branch,{signal});
+   const webAddress=(enabled&&enabled.html_url)||webPageAddress(repo);
+   const expected=await identityOf(site);
+   let stopped=false,read;
+   try{read=await waitForPage({address:webAddress,expected,account,signal,progress,onWait:onPagesWait});}
+   catch(error){
+    if(signal?.aborted||error?.name==='AbortError'){stopped=true;read={shows:false,reason:'stopped'};}
+    else throw error;
+   }
+   if(!read.shows&&client.publicationStatus){
+    try{
+     const build=await client.publicationStatus(repo);
+     if(build?.error||build?.status==='errored'||build?.status==='failed')
+      return {head,address,webAddress,webPage:'failed',message:build.error||'GitHub could not build the web page.',links:[repoLink(address),webLink(webAddress)]};
+    }catch{}
+   }
+   return {head,address,webAddress,webPage:read.shows?'on':(stopped||read.reason==='stopped'?'behind':'behind'),links:[repoLink(address),webLink(webAddress)],stopped};
+  }catch(error){
+   if(error.publishCode==='web-page-refused')return {head,address,webPage:'refused',message:error.githubMessage||error.message,private:true,visibilityChanged:false,links:[repoLink(address)]};
+   if(error.publishCode==='file-in-the-way')throw error;
+   throw error;
+  }
  }
- return {describe,checkSetup,status,preflight,build,upload,verify,discard:site=>publisher.discard(site.review.id),
-  versions:undefined,rollback:undefined,attach,inspectAttach};
+ async function setWebPage(on,{place={},root,confirm=[],signal,progress,onPagesWait}={}){
+  if(!place.repository)throw blocked('place-gone','Studio can\'t find the tour on GitHub any more.');
+  const address='https://github.com/'+place.repository;
+  if(!on){
+   await client.disablePages(place.repository,{signal});
+   if(root){
+    const saved=await record.readRecord(root);
+    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:false,webAddress:''},{publishedFrom:root});
+   }
+   return {state:'in-sync',webPage:'off',address,links:[repoLink(address)]};
+  }
+  const makePublic=Array.isArray(confirm)&&confirm.includes('make-public');
+  let info=await client.repository(place.repository,{signal});
+  let visibilityChanged=false;
+  if(makePublic&&info.private){
+   info=await client.setVisibility(place.repository,'public',{signal});
+   visibilityChanged=true;
+  }
+  try{
+   const enabled=await client.enablePages(place.repository,place.branch||'main',{signal});
+   const webAddress=(enabled&&enabled.html_url)||webPageAddress(info.name);
+   const expected={siteId:place.siteId,revision:place.last?.revision||''};
+   let read={shows:false};
+   try{read=await waitForPage({address:webAddress,expected,account:info.name.split('/')[0],signal,progress,onWait:onPagesWait});}
+   catch(error){if(!(signal?.aborted||error?.name==='AbortError'))throw error;}
+   if(root){
+    const saved=await record.readRecord(root);
+    if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:true,webAddress,private:info.private},{publishedFrom:root});
+   }
+   return {state:'in-sync',webPage:read.shows?'on':'behind',address,webAddress,private:info.private,visibilityChanged,links:[repoLink(address),webLink(webAddress)]};
+  }catch(error){
+   if(error.publishCode==='web-page-refused'){
+    if(root){
+     const saved=await record.readRecord(root);
+     const last={...(saved.places.github?.last||{}),status:'setup-needed',error:error.githubMessage||error.message};
+     if(saved.places.github)await record.writePlace(root,'github',{...saved.places.github,webPage:false,webAddress:'',private:info.private,last},{publishedFrom:root});
+    }
+    return {state:'in-sync',webPage:'refused',message:error.githubMessage||error.message,private:info.private,visibilityChanged,links:[repoLink(address)]};
+   }
+   throw error;
+  }
+ }
+ return {describe,checkSetup,available,status,preflight,build,upload,verify,setWebPage,discard:site=>publisher.discard(site.review.id),
+  versions:undefined,rollback:undefined,attach,inspectAttach,webPageAddress,G16};
 }
 
-module.exports={githubMethod,describe,problem,attachRepository};
+module.exports={githubMethod,describe,problem,webPageAddress,G16,formatSize,pagesOffReason,attachRepository};

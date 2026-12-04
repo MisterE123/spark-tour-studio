@@ -23,7 +23,19 @@ function createPublishRun(options){
  let active;
  const method=destination=>methods.get(destination);
  return {
-  stop(){if(!active||active.final)return false;active.controller.abort(stopped());return true;},
+  stop(){if(!active)return false;if(active.waitingForPage){active.controller.abort(stopped());return true;}if(active.final)return false;active.controller.abort(stopped());return true;},
+  async setWebPage(on,{root,confirm,progress}={}){
+   const adapter=method('github');
+   if(!adapter?.setWebPage)return {state:'failed',problems:[problem('service-says','This destination cannot change the web page.')]};
+   const saved=await record.readRecord(root);
+   return adapter.setWebPage(on,{place:saved.places.github,root,confirm,progress});
+  },
+  async webPageAvailable(root,{setup}={}){
+   const adapter=method('github');
+   if(!adapter?.available)return {available:false,reason:'This destination cannot serve a web page.'};
+   const saved=await record.readRecord(root);
+   return adapter.available({setup,place:saved.places.github,tour:{root}});
+  },
   async checkSetup(root,{destination,setup}){
    const adapter=method(destination);
    if(!adapter)return {problems:[problem('service-says','This destination is not ready.')]};
@@ -43,7 +55,7 @@ function createPublishRun(options){
    const saved=await record.readRecord(root);
    return adapter.rollback({place:saved.places[destination],id,tour,progress});
   },
-  async now(tour,{destination,setup,progress=()=>{}}){
+  async now(tour,{destination,setup,confirm=[],progress=()=>{}}){
    const adapter=method(destination);
    if(!adapter)return {state:'failed',problems:[problem('service-says','This destination is not ready.')]};
    if(active)return {state:'failed',problems:[problem('service-says','A publish is already in progress.')]};
@@ -51,11 +63,11 @@ function createPublishRun(options){
    const controller=new AbortController(), signal=controller.signal;
    active={controller,final:false};
    let site;
-   const report=(step,text)=>progress({step,text,canStop:!active.final});
+   const report=(step,text,canStop)=>progress({step,text,canStop:canStop??(!active.final||!!active.waitingForPage)});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     report('checking','Checking tour files and destination.');
-    const preflight=await adapter.preflight(snapshot,{setup,place,signal});
+    const preflight=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems};
     const context={tour:snapshot,setup,place,config:preflight.config,signal,progress:text=>report('building',text)};
@@ -67,15 +79,21 @@ function createPublishRun(options){
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
     report('confirming',destination==='local'?'Checking the folder.':'Checking the published version.');
-    const confirmation=await adapter.verify(site,result);
+    const confirmation=await adapter.verify(site,result,{signal,progress:text=>report(site.includeWebPage?'waiting':'confirming',text),onPagesWait(){active.waitingForPage=true;report('waiting','Waiting for GitHub to show the web page.',true);}});
     const siteId=site.review?.siteId||confirmation.place?.siteId;
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
-    if(destination==='github'&&updated.places.github)await record.writePlace(snapshot.root,destination,{...updated.places.github,private:site.config.private},{publishedFrom:snapshot.root});
+    if(destination==='github'&&updated.places.github){
+     const githubPlace={...updated.places.github,private:site.config.private};
+     if(confirmation.webPage==='on'||confirmation.webPage==='behind'||confirmation.webPage==='failed'){githubPlace.webPage=true;githubPlace.webAddress=confirmation.webAddress||githubPlace.webAddress||'';}
+     else if(confirmation.webPage==='refused'){githubPlace.webPage=false;githubPlace.webAddress='';githubPlace.last={...(githubPlace.last||{}),status:'setup-needed',error:confirmation.message||''};}
+     await record.writePlace(snapshot.root,destination,githubPlace,{publishedFrom:snapshot.root});
+    }
     if(destination==='local'&&confirmation.place)await record.writePlace(snapshot.root,'local',confirmation.place,{publishedFrom:snapshot.root});
     const unchanged=confirmation.unchanged||preflight.config.head===confirmation.head;
     report('finished',unchanged?'Nothing had changed.':destination==='local'?'The folder is up to date.':'GitHub has the latest version.');
-    return {state:'in-sync',commit:confirmation.head,unchanged,links:confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}],folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept};
+    const links=confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}];
+    return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
     return {state:'failed',problems:[problem(code(error),error)]};

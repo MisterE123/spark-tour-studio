@@ -45,7 +45,7 @@ function sameBytes(published,fresh,allowed=new Set(['config/site-publication.jso
 }
 
 async function fixture(t,{git=true,fault}={}){
- const base=await fs.mkdtemp(path.join(os.tmpdir(),'studio local publish '));
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'studio local publish ')));
  t.after(()=>fs.rm(base,{recursive:true,force:true}));
  const root=path.join(base,'Tour'),dist=path.join(base,'Viewer'),dest=path.join(base,'Folder'),cache=path.join(base,'cache'),userData=path.join(base,'user');
  const launcher=path.join(base,LAUNCHER);
@@ -108,7 +108,7 @@ test('plain folder with Git unavailable: first publish and two updates match a f
  await assert.rejects(fs.access(path.join(f.dest,'.git')));
  const saved=await records.readRecord(f.root);
  assert.equal(saved.current,'local');
- assert.equal(saved.places.local.folder,f.dest);
+ assert.equal(saved.places.local.folder,await fs.realpath(f.dest));
 });
 
 test('plain folder with Git installed still does not create a .git folder and matches a fresh export',async t=>{
@@ -282,7 +282,7 @@ test('publishing to a local folder and to GitHub from the same project leaves ea
  const saved=await records.readRecord(f.root);
  assert.ok(saved.places.local);
  assert.ok(saved.places.github);
- assert.equal(saved.places.local.folder,f.dest);
+ assert.equal(saved.places.local.folder,await fs.realpath(f.dest));
  const localFiles=await tree(f.dest);
  assert.ok(localFiles[LAUNCHER]);
  assert.ok(saved.places.github.repository);

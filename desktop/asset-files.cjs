@@ -48,17 +48,27 @@ function samePart(a,b,platform=process.platform){return platform==='win32'?a.toL
 // True when `relative` (from fs.realpath, with the platform's separators) names exactly the reference's unit.
 function sameUnit(relative,unit,platform=process.platform){const parts=relative.split(platform==='win32'?/[\\/]/:'/'),wanted=unit.split('/');return parts.length===wanted.length&&parts.every((part,i)=>samePart(part,wanted[i],platform));}
 function linkedPrefix(name,sources){return Object.keys(sources||{}).find(prefix=>name===prefix||name.startsWith(prefix+'/'));}
-function sizeCache(){return {dirs:new Map()};}
+function sizeCache(){return {dirs:new Map(),levels:new Map()};}
 const createSizeCache=sizeCache;
 
 // Bytes of every regular file under `dir` (links not followed, Studio's private and ignored names skipped), reused
-// while the folder's own modification time is unchanged, as createHashCache reuses hashes.
-async function folderBytes(dir,cache){
+// while the folder's own modification time is unchanged, as createHashCache reuses hashes. `largest` is the biggest
+// single file (GitHub's limit is per file).
+async function folderStats(dir,cache){
  const stat=await fs.stat(dir),known=cache?.dirs.get(dir);
- if(known&&known.mtimeMs===stat.mtimeMs)return known.bytes;
- let bytes=0;
- const walk=async(folder,relative)=>{for(const entry of await fs.readdir(folder,{withFileTypes:true})){const name=relative?relative+'/'+entry.name:entry.name;if(entry.isSymbolicLink()||ignored(name))continue;const file=path.join(folder,entry.name);if(entry.isDirectory())await walk(file,name);else if(entry.isFile())bytes+=(await fs.lstat(file)).size;}};
- await walk(dir,'');cache?.dirs.set(dir,{mtimeMs:stat.mtimeMs,bytes});return bytes;
+ if(known&&known.mtimeMs===stat.mtimeMs)return known;
+ let bytes=0,largest=0;
+ const walk=async(folder,relative)=>{for(const entry of await fs.readdir(folder,{withFileTypes:true})){const name=relative?relative+'/'+entry.name:entry.name;if(entry.isSymbolicLink()||ignored(name))continue;const file=path.join(folder,entry.name);if(entry.isDirectory())await walk(file,name);else if(entry.isFile()){const size=(await fs.lstat(file)).size;bytes+=size;largest=Math.max(largest,size);}}};
+ await walk(dir,'');const result={mtimeMs:stat.mtimeMs,bytes,largest};cache?.dirs.set(dir,result);return result;
+}
+async function folderBytes(dir,cache){return (await folderStats(dir,cache)).bytes;}
+// A streamed SOG's detail levels: `lodLevels` of its lod-meta.json (the one file whose contents are read), kept per
+// modification time.
+async function lodLevels(file,mtimeMs,cache){
+ const known=cache?.levels?.get(file);if(known&&known.mtimeMs===mtimeMs)return known.levels;
+ let levels;try{const meta=JSON.parse(await fs.readFile(file,'utf8'));if(Number.isInteger(meta?.lodLevels)&&meta.lodLevels>0)levels=meta.lodLevels;}catch{}
+ if(cache){cache.levels??=new Map();cache.levels.set(file,{mtimeMs,levels});}
+ return levels;
 }
 
 // Every place a tour (or any snapshot of one: saved, recovery, Undo) can point at a local file. Beyond
@@ -91,7 +101,13 @@ async function factFor(ref,{root,sources,cache,pages}){
  if(remote(ref))return {bytes:null,missing:false,where:'web'};
  let name,file;try{name=localReference(ref).path;file=sourcePath(ref,root,sources);}catch{return {bytes:null,missing:true,where:'project'};}
  const prefix=linkedPrefix(name,sources),where=prefix?'linked':'project',folder=prefix?path.resolve(sources[prefix].dir):path.dirname(file);
- try{const stat=await fs.stat(file);if(!stat.isFile())throw Error('not a file');const bytes=folderKind(name)||pages.has(ref)?await folderBytes(path.dirname(file),cache):stat.size;return {bytes,missing:false,where,folder};}
+ try{
+  const stat=await fs.stat(file);if(!stat.isFile())throw Error('not a file');
+  if(!(folderKind(name)||pages.has(ref)))return {bytes:stat.size,missing:false,where,folder,largest:stat.size};
+  const {bytes,largest}=await folderStats(path.dirname(file),cache),fact={bytes,missing:false,where,folder,largest};
+  if(/(^|\/)lod-meta\.json$/i.test(name)){const levels=await lodLevels(file,stat.mtimeMs,cache);if(levels)fact.levels=levels;}
+  return fact;
+ }
  catch{return {bytes:null,missing:true,where,folder};}
 }
 
@@ -131,8 +147,9 @@ async function unusedFiles({root,sources,used,cache}){
  return out;
 }
 
-// asset:facts: per reference bytes (folders summed), missing and where; plus the not-used list. Never reads a file's
-// contents: one stat per file, folders walked once and cached.
+// asset:facts: per reference bytes (folders summed, with the largest file), missing and where, and a streamed SOG's
+// detail levels; plus the not-used list. Reads no file's contents but a lod-meta.json: one stat per file, folders
+// walked once and cached.
 async function assetFacts({projectRoot,project,hosting={},sources={},cache,refs:extra=[]}){
  const root=path.resolve(projectRoot),{allReferences,objectSogReference}=await import('../shared/project.mjs');
  const list=new Set(),pages=new Set();

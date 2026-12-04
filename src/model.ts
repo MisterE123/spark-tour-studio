@@ -57,8 +57,9 @@ export interface EditorBridge {
 }
 // The asset manager's desktop side (specs/assets/plan.md T2, desktop/asset-files.cjs).
 export type AssetWhere='project'|'linked'|'web';
-/** What the disk says about one reference: bytes (a folder's sum; null on the web or when missing), missing, where; folder is the containing (or linked) folder. */
-export interface AssetFact {bytes:number|null;missing:boolean;where:AssetWhere;folder?:string}
+/** What the disk says about one reference: bytes (a folder's sum; null on the web or when missing), missing, where; folder is the containing (or linked) folder;
+ * largest is the biggest single file (GitHub's limit is per file); levels is a streamed SOG's detail levels. */
+export interface AssetFact {bytes:number|null;missing:boolean;where:AssetWhere;folder?:string;largest?:number;levels?:number}
 /** A file Studio put in the project or linked that no reference uses. `unit` is what Delete moves (a file, or a folder such as assets/sogs/{id}); a linked one without a recorded file name has ref === unit (its imports/{id} prefix). */
 export interface UnusedAssetFile extends AssetFact {ref:string;unit:string;where:'project'|'linked';kind?:string}
 export interface AssetFacts {refs:Record<string,AssetFact>;notUsed:UnusedAssetFile[]}

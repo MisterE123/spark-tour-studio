@@ -76,7 +76,7 @@ The `Experiemental-Radix-SOGS` branch preserves the fields above and adds an opt
 | lodUnderfill | 5 | Coarser resident levels usable while selected data loads. |
 | lodUpdateDistance / lodUpdateAngle | 0.5 / 90 | Camera movement/turn needed to reconsider selected levels. |
 | minContribution | 0 | EWA projected opacity-area culling threshold; 0 disables it. |
-| blurAmount / preBlurAmount | 0.3 / 0 | Pixel-area antialiasing blur and additional pre-blur. |
+| blurAmount / preBlurAmount | 0.3 / 0 | Accepted for older presets and ignored. Each scene is drawn with the screen-space filter it was trained with: 0.3 px² for ordinary scenes, 0.1 px² with opacity compensation for scenes whose SOG says `"model": "antialiased"` ([SOG format](../sog-format.md#what-model-asks-of-a-renderer)). |
 | sortGuard | 0 | CPU sort view margin; 0 keeps all splats in its sort. |
 | xrResolutionScale | 1 | Eye-buffer resolution factor, applied at the next XR session start. |
 

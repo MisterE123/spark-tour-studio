@@ -1116,7 +1116,7 @@ export class SogLodStream {
     file.drawCuts=drawCuts;
     file.object = sogObject(gpu, {
       degree: this.degree, matrixWorld: this.matrixWorld, ranges, count, tint: file.tint,
-      selection: this.selection,
+      selection: this.selection, model: this.tree.model ?? gpu.model,
       release: () => {
         if (pooled) {
           this.returnTable(pooled);

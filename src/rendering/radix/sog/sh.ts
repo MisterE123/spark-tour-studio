@@ -41,6 +41,7 @@ import {
   GpuArrayReader, Sh, SplatGenerator, TSL, defineBundle,
   type AnySplatObject, type GpuArrays, type ShCodecName, type ShDegree, type SplatLayout, type StoredSplats, type TslNode,
 } from "../vendor/radix.module.js";
+import type { SogModel } from "./sog.js";
 
 const { If, Loop, uint, uniform, texture, ivec2, mat4, vec4, vec3, bool, max, abs, mix, select } = TSL;
 
@@ -151,6 +152,22 @@ export interface SogArrays {
   palette?: GpuArrays;
   degree: number;
   layout: SplatLayout;
+  // How the file's scene was trained (a streamed scene's manifest may say
+  // otherwise for all its files)
+  model?: SogModel;
+}
+
+// The screen-space filter a scene was trained with, which its drawing must
+// repeat (PlayCanvas engine 2.24 gsplatCorner; specs/sog-format.md): a
+// projected splat's 2D covariance gains 0.3 px² on its diagonal with its
+// opacity unchanged, as standard 3DGS training does (also for 2DGS surfels,
+// drawn as flat gaussians as PlayCanvas does by default), or, for a scene
+// trained with Mip-Splatting's 2D filter ("antialiased"), 0.1 px² with its
+// opacity scaled by sqrt(det Σ / det(Σ + filter)) so that it keeps the
+// unfiltered splat's mass. Radix adds preBlurAmount unscaled and blurAmount
+// with that scale.
+export function screenFilter(model: SogModel | undefined): { preBlurAmount: number; blurAmount: number } {
+  return model === "antialiased" ? { preBlurAmount: 0, blurAmount: 0.1 } : { preBlurAmount: 0.3, blurAmount: 0 };
 }
 
 // The codec and degree of a file's palette
@@ -162,8 +179,9 @@ export function paletteOf(file: SogArrays): { codec: ShCodecName; degree: ShDegr
 // A splat object drawing `file` (all of it, or the `count` splats of a
 // RANGES_BUNDLE table `ranges`) through SH degree min(degree, the file's),
 // placed by `matrixWorld`
-export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection }: {
+export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection, model = file.model }: {
   degree?: number;
+  model?: SogModel;
   matrixWorld?: THREE.Matrix4;
   ranges?: GpuArrays;
   count?: number;
@@ -179,7 +197,7 @@ export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, co
     data,
     count: count ?? file.arrays.count,
     matrixWorld,
-    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0) },
+    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0), ...screenFilter(model) },
     release: releaseSelection ? () => { release?.(); releaseSelection(); } : release,
   };
 }

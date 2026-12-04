@@ -18,9 +18,9 @@ async function json(source,signal){
  checkAbort(signal);try{return JSON.parse(bytes.toString('utf8'));}catch(error){throw Error('Invalid SOG JSON: '+error.message);}
 }
 function textureNames(meta){
- const {count,files}=inspectSogMeta(meta);
+ const {count,files,model}=inspectSogMeta(meta);
  for(const name of files)if(!/\.webp$/i.test(localReference(name).path))throw Error('Invalid SOG texture: '+name);
- return {count,files};
+ return {count,files,model};
 }
 async function companion(root,owner,reference,virtualTextures){
  const parsed=localReference(reference);if(privateStateFile(parsed.path))throw Error('SOG references private editor files.');
@@ -54,14 +54,15 @@ async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false,virt
   if(!files.has(relative.path)){if(files.size>=MAX_FILES)throw Error('Too many SOG companion files.');files.set(relative.path,{path:relative.path,source:item.source});if(!remote(item.source)&&item.virtual===undefined){const stat=await fs.stat(item.source);if(!stat.isFile()||stat.size<1)throw Error('Missing or empty SOG companion: '+reference);}else if(remote(item.source)&&verifyRemote&&!/\.json(?:[?#]|$)/i.test(reference)){const response=await fetch(item.source,{method:'HEAD',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});if(!response.ok)throw Error('SOG texture request failed: '+response.status);}}
   checkAbort(signal);return item.source;
  }
- async function textures(owner,meta){const parsed=textureNames(meta);counts.set(owner,parsed.count);for(const reference of parsed.files)await add(owner,reference);return parsed.count;}
+ let model=lod?.model;
+ async function textures(owner,meta){const parsed=textureNames(meta);counts.set(owner,parsed.count);model??=parsed.model;for(const reference of parsed.files)await add(owner,reference);return parsed.count;}
  if(isLod){
   const chunkCount=async name=>{checkAbort(signal);const owner=await add(source,name);return counts.get(owner)??await textures(owner,await json(owner,signal));};
   for(const [index,name] of rootMeta.filenames.entries())if(await chunkCount(name)<lod.required[index])throw Error('Streamed SOG range exceeds its chunk.');
   if(rootMeta.environment)await chunkCount(rootMeta.environment);
  }
  else await textures(source,rootMeta);
- return {format:isLod?'sog-lod':'sog',count:isLod?(rootMeta.counts?.[0]||undefined):counts.get(source),lodLevels:isLod?rootMeta.lodLevels:1,files:[...files.values()]};
+ return {format:isLod?'sog-lod':'sog',count:isLod?(rootMeta.counts?.[0]||undefined):counts.get(source),lodLevels:isLod?rootMeta.lodLevels:1,files:[...files.values()],...(model&&model!=='default'?{model}:{})};
 }
 async function entryDataStart(handle,entry,name,directoryOffset){
  const header=Buffer.alloc(30),invalid=()=>Error('Invalid SOG archive entry: '+name);
@@ -73,39 +74,52 @@ async function entryDataStart(handle,entry,name,directoryOffset){
  if((await handle.read(localName,0,localName.length,nameOffset)).bytesRead!==nameLength||!localName.equals(nameBytes))throw invalid();
  return start;
 }
+// The central directory of a ZIP file: entry name -> {method, compressed,
+// size, offset, symlink}. Shared by .sog archives and downloaded .zip folders.
+// ZIP64, split and encrypted archives are refused; every name must be a plain
+// relative path that stays inside its folder.
+async function zipDirectory(handle,size,{maxEntries=8192,maxDirectory=8*1024*1024,label='SOG archive'}={}){
+ const tail=Buffer.alloc(Math.min(size,65557));
+ await handle.read(tail,0,tail.length,size-tail.length);
+ let end=-1;
+ for(let i=tail.length-22;i>=0;i--){
+  if(tail.readUInt32LE(i)===0x06054b50&&i+22+tail.readUInt16LE(i+20)===tail.length){end=i;break;}
+ }
+ if(end<0||tail.readUInt16LE(end+4)||tail.readUInt16LE(end+6))throw Error(`Invalid ${label}.`);
+ const entries=tail.readUInt16LE(end+10),length=tail.readUInt32LE(end+12),offset=tail.readUInt32LE(end+16);
+ if(entries===0xffff||length===0xffffffff||offset===0xffffffff||end>=20&&tail.readUInt32LE(end-20)===0x07064b50)throw Error(`This ${label} uses the ZIP64 format (over 4 GB or 65,535 files), which Studio cannot open. Extract it with your file manager and choose the extracted files.`);
+ if(!entries||entries>maxEntries||length>maxDirectory||offset+length>size)throw Error(`Unsupported ${label} directory.`);
+ const directory=Buffer.alloc(length);
+ if((await handle.read(directory,0,length,offset)).bytesRead!==length)throw Error(`Truncated ${label}.`);
+ const names=new Map(),folded=new Set();let pos=0;
+ for(let n=0;n<entries;n++){
+  if(pos+46>length||directory.readUInt32LE(pos)!==0x02014b50)throw Error(`Invalid ${label} directory.`);
+  const nameLength=directory.readUInt16LE(pos+28),extra=directory.readUInt16LE(pos+30),comment=directory.readUInt16LE(pos+32);
+  if(pos+46+nameLength+extra+comment>length)throw Error(`Truncated ${label} directory.`);
+  const name=directory.toString('utf8',pos+46,pos+46+nameLength);
+  if(directory.readUInt16LE(pos+8)&1)throw Error(label==='SOG archive'?'Encrypted SOG archives are unsupported.':`This ${label} is encrypted, which Studio cannot open.`);
+  // Unix "made by" with a symbolic-link mode
+  const symlink=directory.readUInt8(pos+5)===3&&((directory.readUInt32LE(pos+38)>>>16)&0o170000)===0o120000;
+  if(!name.endsWith('/')){
+   // ZIP entry names are literal filenames, while meta.json uses asset URLs.
+   // Encoding before validation preserves literal # and % in archive names.
+   require('./asset-paths.cjs').assetReference(name);
+   const key=name.toLowerCase();
+   if(privateStateFile(name)||names.has(name)||folded.has(key)||/[:<>"|?*]/.test(name))throw Error(`Unsafe or duplicate ${label} entry.`);
+   if(symlink)throw Error(`This ${label} contains a symbolic link (${name}), which Studio does not extract.`);
+   const entry={method:directory.readUInt16LE(pos+10),crc:directory.readUInt32LE(pos+16),compressed:directory.readUInt32LE(pos+20),size:directory.readUInt32LE(pos+24),offset:directory.readUInt32LE(pos+42)};
+   if(![0,8].includes(entry.method)||entry.offset+30+entry.compressed>offset)throw Error(`Unsupported or truncated ${label} entry.`);
+   names.set(name,entry);folded.add(key);
+  }else if(symlink)throw Error(`This ${label} contains a symbolic link (${name}), which Studio does not extract.`);
+  pos+=46+nameLength+extra+comment;
+ }
+ return {names,directoryOffset:offset};
+}
 async function archiveInfo(source,signal){
  const handle=await fs.open(source,'r');
  try{
   const stat=await handle.stat();if(!stat.isFile())throw Error('Choose a single-file .sog archive.');if(stat.size>MAX_SOG_FILE_BYTES)throw Error(SOG_FILE_SIZE_ERROR);
-  const tail=Buffer.alloc(Math.min(stat.size,65557));
-  await handle.read(tail,0,tail.length,stat.size-tail.length);
-  let end=-1;
-  for(let i=tail.length-22;i>=0;i--){
-   if(tail.readUInt32LE(i)===0x06054b50&&i+22+tail.readUInt16LE(i+20)===tail.length){end=i;break;}
-  }
-  if(end<0||tail.readUInt16LE(end+4)||tail.readUInt16LE(end+6))throw Error('Invalid SOG archive.');
-  const entries=tail.readUInt16LE(end+10),length=tail.readUInt32LE(end+12),offset=tail.readUInt32LE(end+16);
-  if(!entries||entries>8192||length>8*1024*1024||offset+length>stat.size)throw Error('Unsupported SOG archive directory.');
-  const directory=Buffer.alloc(length);
-  if((await handle.read(directory,0,length,offset)).bytesRead!==length)throw Error('Truncated SOG archive.');
-  const names=new Map();let pos=0;
-  for(let n=0;n<entries;n++){
-   if(pos+46>length||directory.readUInt32LE(pos)!==0x02014b50)throw Error('Invalid SOG archive directory.');
-   const nameLength=directory.readUInt16LE(pos+28),extra=directory.readUInt16LE(pos+30),comment=directory.readUInt16LE(pos+32);
-   if(pos+46+nameLength+extra+comment>length)throw Error('Truncated SOG archive directory.');
-   const name=directory.toString('utf8',pos+46,pos+46+nameLength);
-   if(directory.readUInt16LE(pos+8)&1)throw Error('Encrypted SOG archives are unsupported.');
-   if(!name.endsWith('/')){
-    // ZIP entry names are literal filenames, while meta.json uses asset URLs.
-    // Encoding before validation preserves literal # and % in archive names.
-    require('./asset-paths.cjs').assetReference(name);
-    if(privateStateFile(name)||names.has(name))throw Error('Unsafe or duplicate SOG archive entry.');
-    const entry={method:directory.readUInt16LE(pos+10),compressed:directory.readUInt32LE(pos+20),size:directory.readUInt32LE(pos+24),offset:directory.readUInt32LE(pos+42)};
-    if(![0,8].includes(entry.method)||entry.offset+30+entry.compressed>offset)throw Error('Unsupported or truncated SOG archive entry.');
-    names.set(name,entry);
-   }
-   pos+=46+nameLength+extra+comment;
-  }
+  const {names,directoryOffset:offset}=await zipDirectory(handle,stat.size);
   const name=[...names.keys()].filter(name=>name.split('/').at(-1)==='meta.json').sort((a,b)=>a.length-b.length)[0],entry=names.get(name);
   if(!entry||entry.size>MAX_JSON||entry.compressed>MAX_JSON)throw Error('SOG archive has no bounded meta.json.');
   checkAbort(signal);
@@ -114,18 +128,22 @@ async function archiveInfo(source,signal){
   checkAbort(signal);
   const decoded=entry.method===0?data:inflateRawSync(data,{maxOutputLength:MAX_JSON});
   if(decoded.length!==entry.size)throw Error('Incomplete SOG metadata.');
-  const prefix=name.slice(0,-9),{count,files}=textureNames(JSON.parse(decoded.toString('utf8')));
+  const prefix=name.slice(0,-9),{count,files,model}=textureNames(JSON.parse(decoded.toString('utf8')));
   for(const file of files){
    checkAbort(signal);
    const fullName=prefix+localReference(file).path,texture=names.get(fullName);
    if(!texture||texture.size<12)throw Error('Missing SOG texture: '+file);
    await entryDataStart(handle,texture,fullName,offset);
   }
-  return {count,bytes:stat.size};
+  return {count,bytes:stat.size,model};
  }finally{await handle.close();}
 }
-function describeArchive({count,bytes}){
+function describeArchive({count,bytes,model}){
  const unit=bytes>=1024**2?'MiB':'KiB',size=bytes/(unit==='MiB'?1024**2:1024);
- return `${count.toLocaleString('en-US')} splats · ${size.toLocaleString('en-US',{maximumFractionDigits:1})} ${unit}`;
+ return `${count.toLocaleString('en-US')} splats · ${size.toLocaleString('en-US',{maximumFractionDigits:1})} ${unit}`+describeModel(model);
 }
-module.exports={sogFiles,sogKind:kind,textureNames,portableSogName,describeArchive};
+// How the scene's training changes its drawing, for the import log
+function describeModel(model){
+ return model==='antialiased'?' · trained with anti-aliasing, drawn with its 0.1 px² filter':model==='2dgs'?' · 2DGS surfels, drawn as flat splats':'';
+}
+module.exports={sogFiles,sogKind:kind,textureNames,portableSogName,describeArchive,describeModel,zipDirectory,entryDataStart};

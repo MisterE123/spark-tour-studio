@@ -40,7 +40,7 @@
 // splat budget: in "target" mode the largest s that fits (detail rises to
 // fill the budget), in "limit" mode the same but at most 1 (the distances
 // are the most detail allowed).
-import {sogResourceUrl} from './sog.js';
+import {sogResourceUrl, type SogModel} from './sog.js';
 import {inspectSogLod} from '../../../../shared/sog-metadata.mjs';
 import {guardedXrEntryBudget, type RadixCoveragePolicy} from '../../../../shared/radix-performance.mjs';
 import {XR_GUARD_ANGLE, type StereoCoverage} from './stereo-coverage.js';
@@ -66,6 +66,9 @@ export interface SogLodTree {
   // Absolute meta.json URLs, and the level each one holds
   files: string[];
   fileLevel: Int8Array;
+  // How the whole scene was trained, for every file it streams (absent: each
+  // file's own meta.json says)
+  model?: SogModel;
   environment?: string;
   leaves: number;
   // Per leaf: min xyz, max xyz
@@ -137,7 +140,7 @@ export function fovScale(fov: number, aspect: number): number {
 }
 
 export function parseLod(json: unknown, url: string): SogLodTree {
-  const {leaves: raw, fileLevel} = inspectSogLod(json) as {leaves: RawNode[]; fileLevel: Int8Array};
+  const {leaves: raw, fileLevel, model} = inspectSogLod(json) as {leaves: RawNode[]; fileLevel: Int8Array; model?: SogModel};
   const meta = json as RawLodMeta;
   const levels = meta.lodLevels;
   const urls = meta.filenames.map(name => sogResourceUrl(name, url));
@@ -167,6 +170,7 @@ export function parseLod(json: unknown, url: string): SogLodTree {
     levels,
     files: urls,
     fileLevel,
+    ...(model ? {model} : {}),
     environment: meta.environment ? sogResourceUrl(meta.environment, url) : undefined,
     leaves,
     bounds,

@@ -2,7 +2,9 @@ const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('n
 const {runGit}=require('./git.cjs'),{atomicJson}=require('./export.cjs'),{redact}=require('./github.cjs');
 const batchBytes=256*1024*1024,sha=/^[a-f0-9]{40,64}$/;
 function batches(blobs,limit=batchBytes){const result=[];let group=[],bytes=0;for(const blob of blobs){if(group.length&&bytes+blob.bytes>limit){result.push({blobs:group,bytes});group=[];bytes=0;}group.push(blob);bytes+=blob.bytes;}if(group.length)result.push({blobs:group,bytes});return result;}
-async function pushCommit({git,root,remote,reference,revision,audit,net,run=runGit,progress=()=>{},limit=batchBytes,signal,onFinal=()=>{}}){
+// onBytes(sent, total): how much of what GitHub does not have yet has been sent (issue #46), from the batches done
+// and Git's own percentage for the last push. Only when that size is known.
+async function pushCommit({git,root,remote,reference,revision,audit,net,run=runGit,progress=()=>{},limit=batchBytes,signal,onFinal=()=>{},onBytes}){
  signal?.throwIfAborted();
  const before=(exe,dir,args,options={})=>{signal?.throwIfAborted();return run(exe,dir,args,{...options,signal});};
  const network=(root,args,options={})=>{signal?.throwIfAborted();return net(root,args,{...options,signal});};
@@ -20,15 +22,17 @@ async function pushCommit({git,root,remote,reference,revision,audit,net,run=runG
   }await run(git.executable,root,['update-ref',state.ref,parent,'0'.repeat(parent.length)]);await atomicJson(file,state);
   }finally{await fs.rm(indexFile,{force:true});}
  }
- let count=0,warning='',finalStarted=false;
+ let count=0,warning='',finalStarted=false,batchSent=0;
+ const totalBytes=Math.max(0,Number(audit?.pendingBytes)||0),tellBytes=sent=>{if(onBytes&&totalBytes)onBytes(Math.min(totalBytes,Math.round(sent)),totalBytes);};
  try{
   if(state){const remoteHead=(await network(root,['ls-remote','--heads',remote,state.ref])).output.trim().split(/\s/)[0],done=remoteHead?state.batches.findIndex(batch=>batch.commit===remoteHead):-1;if(remoteHead&&done<0)throw Error('The temporary upload branch changed remotely. It was left untouched.');
-   for(let i=done+1;i<state.batches.length;i++){progress('Uploading batch '+(i+1)+' of '+state.batches.length+' · '+(state.batches[i].bytes/1048576).toFixed(0)+' MiB…');await network(root,['push','--porcelain','--progress',remote,state.batches[i].commit+':'+state.ref]);}count=state.batches.length;
+   for(let i=0;i<=done;i++)batchSent+=state.batches[i]?.bytes||0;
+   for(let i=done+1;i<state.batches.length;i++){progress('Uploading batch '+(i+1)+' of '+state.batches.length+' · '+(state.batches[i].bytes/1048576).toFixed(0)+' MiB…');tellBytes(batchSent);await network(root,['push','--porcelain','--progress',remote,state.batches[i].commit+':'+state.ref]);batchSent+=state.batches[i].bytes||0;tellBytes(batchSent);}count=state.batches.length;
   }
   // Bitmap subtraction omits uploaded blobs across independent root histories.
   // Ordinary revision traversal would resend the large original root snapshot.
   if(state){progress('Indexing uploaded assets…');await before(git.executable,root,['-c','pack.threads=2','-c','pack.window=0','repack','-adb']);}
-  progress('Publishing saved history…');signal?.throwIfAborted();onFinal();finalStarted=true;await net(root,[...state?['-c','push.useBitmaps=true']:[],'push','--porcelain','--progress',remote,revision+':'+reference],{onOutput:text=>{const percent=text.match(/Writing objects:\s*(\d+)%/)?.[1];if(percent)progress('Publishing saved history · '+percent+'%');}});
+  progress('Publishing saved history…');signal?.throwIfAborted();onFinal();finalStarted=true;await net(root,[...state?['-c','push.useBitmaps=true']:[],'push','--porcelain','--progress',remote,revision+':'+reference],{onOutput:text=>{const percent=text.match(/Writing objects:\s*(\d+)%/)?.[1];if(percent){progress('Publishing saved history · '+percent+'%');tellBytes(batchSent+(totalBytes-batchSent)*Number(percent)/100);}}});tellBytes(totalBytes);
  }catch(error){
   if(signal?.aborted&&!finalStarted)throw signal.reason;
   // A network error can occur after Git already moved the destination ref.

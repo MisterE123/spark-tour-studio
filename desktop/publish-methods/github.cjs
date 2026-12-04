@@ -263,7 +263,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   return {review,config,destination,includeWebPage:wantWebPage(setup,place)};
  }
  async function upload(site,{tour,signal,progress,onFinal}){
-  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal});}
+  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal,onBytes:(sent,total)=>progress?.({text:'Sending to GitHub.',sentBytes:sent,totalBytes:total})});}
   finally{await publisher.discard(site.review.id);}
  }
  async function waitForPage({address,expected,account,signal,progress,onWait}){

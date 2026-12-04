@@ -675,6 +675,26 @@ export const cloudflareLines = {
   storageReady: 'Cloudflare is still getting storage ready. Trying again in {n} seconds.',
   // storage-holds-something-else: the storage page in the dashboard, to see what is there.
   openStorage: "Open Cloudflare's storage ↗",
+  // Leftovers: what an unfinished publish from this project may have left in Cloudflare. Studio removes one only
+  // when this project's record names it, Cloudflare dates it after that publish began, and it holds nothing else.
+  leftoversNote: 'An unfinished publish from this project may have left something in Cloudflare: {names}.',
+  leftoversCheck: 'Check and remove…',
+  leftoversChecking: 'Asking Cloudflare…',
+  leftoversRemovable: '{name} was left by an unfinished publish from this project and holds nothing else. Studio can remove it.',
+  leftoversRemove: 'Remove',
+  leftoversRemoved: '{name} was removed.',
+  leftoversGone: '{name} is no longer in Cloudflare.',
+  // Why Studio leaves one where it is; the author can remove it in the dashboard.
+  leftoversKept: '{name} is left where it is: {reason} If you no longer need it, remove it in Cloudflare.',
+  leftoversOlder: 'Cloudflare says it was made before this project tried to publish there.',
+  leftoversHoldsFiles: 'it holds files.',
+  leftoversNotOurs: 'it does not carry this project\'s marks.',
+  leftoversOtherVersions: 'it has versions Studio did not make for this tour.',
+  leftoversNoAnswer: 'Cloudflare did not answer about it.',
+  leftoversDismiss: 'Forget this',
+  leftoversNotDone: 'Studio could not ask Cloudflare. Nothing was changed.',
+  // Your tours on Cloudflare: a leftover of this project.
+  leftoverTag: 'Left by an unfinished publish from this project',
 } as const;
 
 // K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).

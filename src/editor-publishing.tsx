@@ -13,7 +13,7 @@ import type {CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,Publish
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
-type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & {
+type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'> & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
   publishNow(p:Project,h:Hosting,input:Parameters<PublishBridge['publishNow']>[2]):Promise<DesktopResult>;
@@ -129,6 +129,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
     checkPublishedAgain:()=>desktop.checkPublishedAgain(),
     listCloudflareTours:()=>desktop.listCloudflareTours(),
     changeCloudflareTour:(name,how,options)=>desktop.changeCloudflareTour(name,how,options),
+    ...(desktop.checkCloudflareLeftovers?{checkCloudflareLeftovers:(o?:{name?:string})=>desktop.checkCloudflareLeftovers!(o),removeCloudflareLeftovers:(o?:{name?:string})=>desktop.removeCloudflareLeftovers!(o),dismissCloudflareLeftover:(n:string)=>desktop.dismissCloudflareLeftover!(n)}:{}),
     deleteEarlierVersions:async()=>{const result=await desktop.deleteEarlierVersions();if(result?.state==='failed')throw Error(result.problems?.[0]?.technical||'Nothing was deleted.');return result;},
    };
    const attach=async(options:{address:string;confirm?:'connect'}):Promise<PublishStatus|{found:FoundPublishedTour}>=>{

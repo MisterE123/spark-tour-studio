@@ -102,6 +102,16 @@ export const slowDown = (seconds: number) => inSeconds(k.K19, seconds);
 export const retryWait = (seconds: number) => inSeconds(l.retryWait, seconds);
 // Storage was only just switched on: Cloudflare is not ready to take files yet.
 export const storageReady = (seconds: number) => inSeconds(l.storageReady, seconds);
+// Leftovers of an unfinished publish from this project (desktop/cloudflare/leftovers.cjs).
+const leftoverReasons: Record<string, string> = {older: l.leftoversOlder, 'holds-files': l.leftoversHoldsFiles, 'not-ours': l.leftoversNotOurs, 'other-versions': l.leftoversOtherVersions};
+export const leftovers = {
+  note: (names: string[]) => fill(l.leftoversNote, {names: names.join(', ')}),
+  check: l.leftoversCheck, checking: l.leftoversChecking, remove: l.leftoversRemove, dismiss: l.leftoversDismiss, notDone: l.leftoversNotDone, tag: l.leftoverTag,
+  line: (item: {name: string; state: string; reason?: string}) => item.state === 'removable' ? fill(l.leftoversRemovable, {name: item.name})
+    : item.state === 'removed' ? fill(l.leftoversRemoved, {name: item.name})
+      : item.state === 'gone' ? fill(l.leftoversGone, {name: item.name})
+        : fill(l.leftoversKept, {name: item.name, reason: leftoverReasons[item.reason ?? ''] ?? l.leftoversNoAnswer}),
+};
 
 // After publishing (K5, K20 to K24, K37)
 const k5 = dash(k.K5), k22 = dash(k.K22), k23 = dash(k.K23), k24 = dash(k.K24), k21 = dash(k.K21);

@@ -62,6 +62,8 @@ export interface PublishStatus {
   /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */
   size?: {bytes: number; hostedFiles: number; hostedBytes: number; files?: number; largeFiles?: number; largeBytes?: number; storageBytes?: number};
   copyOf?: {place: string};
+  /** Cloudflare: unfinished publishes from this project noted in its record (no account name), until removed, gone or forgotten. */
+  unfinished?: {name: string; bucket?: string}[];
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
@@ -190,7 +192,12 @@ export interface CloudflareBridge {
   listCloudflareTours?(): Promise<CloudflareTours | CloudflareConnectionState>;
   /** Take down, put online again, delete earlier versions, delete. `delete` needs the name typed (K54), checked again in the main process. */
   changeCloudflareTour?(name: string, how: CloudflareTourAction, options?: {confirmName?: string}): Promise<CloudflareTourResult>;
+  /** What an unfinished publish from this project left (desktop/cloudflare/leftovers.cjs): checked, removed only on all evidence, or forgotten. */
+  checkCloudflareLeftovers?(options?: {name?: string}): Promise<{items: CloudflareLeftover[]}>;
+  removeCloudflareLeftovers?(options?: {name?: string}): Promise<{items: CloudflareLeftover[]}>;
+  dismissCloudflareLeftover?(name: string): Promise<{dismissed: number}>;
 }
+export interface CloudflareLeftover { kind: 'bucket' | 'worker'; name: string; state: 'removable' | 'removed' | 'kept' | 'gone'; reason?: string }
 export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';
 export interface CloudflareTour {
   name: string; title: string; address: string; online: boolean; publishedAt: string;

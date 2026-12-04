@@ -38,7 +38,7 @@ function connectOptions(options) {
 }
 const expected = (options) => ({ expectedAccountId: accountIdOf(options?.expectedAccountId) });
 
-function cloudflareHandlers({ connection, openExternal, licence, checkLive, inventory = connection && createInventory({ connection }) } = {}) {
+function cloudflareHandlers({ connection, openExternal, licence, checkLive, leftovers, inventory = connection && createInventory({ connection }) } = {}) {
   if (!connection) throw new Error('The Cloudflare bridge needs the connection.');
 
   // Wraps a handler: its value is redacted against `secrets`, and so is any error, which leaves
@@ -123,6 +123,20 @@ function cloudflareHandlers({ connection, openExternal, licence, checkLive, inve
     'publish:check-live': guarded(async () => {
       if (!checkLive) throw new Error('Not available.');
       return checkLive();
+    }),
+    // Leftovers of an unfinished publish from this project: names come from the project's record only;
+    // from the renderer, only which one to forget, and the name now in the setup field.
+    'publish:leftovers': guarded(async (_secrets, options) => {
+      if (!leftovers) throw new Error('Not available.');
+      return leftovers.check({ name: typeof options?.name === 'string' ? options.name : undefined });
+    }),
+    'publish:remove-leftovers': guarded(async (_secrets, options) => {
+      if (!leftovers) throw new Error('Not available.');
+      return leftovers.remove({ name: typeof options?.name === 'string' ? options.name : undefined });
+    }),
+    'publish:dismiss-leftover': guarded(async (_secrets, name) => {
+      if (!leftovers || typeof name !== 'string') throw new Error('Not available.');
+      return leftovers.dismiss(name);
     }),
   };
 }

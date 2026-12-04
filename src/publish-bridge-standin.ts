@@ -1,4 +1,5 @@
 import type {
+  CloudflareLeftover,
   CloudflareCheckLiveResult, CloudflareConnectionState, CloudflareTours,
   FindPublishFolderResult, FoundPublishedTour, PublishBridge, PublishDestination, PublishDestinationId, PublishFolderCheck,
   PublishMovePlan, PublishNameCheck, PublishProblem, PublishProgress, PublishRequest, PublishSetupCheckByDestination,
@@ -50,6 +51,8 @@ export interface PublishStandInOptions {
     /** Pause a Cloudflare publish at this step until releasePublish() or Stop; with a wait Cloudflare asked for (K19). */
     pauseAt?: PublishProgress['step'];
     waitSeconds?: number;
+    /** What checkCloudflareLeftovers finds for the notes in statuses.cloudflare.unfinished. */
+    leftovers?: CloudflareLeftover[];
   };
 }
 
@@ -81,6 +84,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
   let connection: CloudflareConnectionState = cf.connection ?? {state: 'connect', reason: 'no-token', canStore: true};
   const connectResults = [...(cf.connectResults ?? [])];
   let tours: CloudflareTours = cf.tours ?? {state: 'tours', account: {...standInCloudflare.account}, workers: {count: 0, mine: 0, limit: 100}, tours: []};
+  let leftovers: CloudflareLeftover[] = structuredClone(cf.leftovers ?? []);
   let release: (() => void) | null = null;
 
   function snapshot(): PublishStatus {
@@ -311,6 +315,26 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     async listCloudflareTours() {
       log('listCloudflareTours');
       return connection.state === 'connected' ? structuredClone(tours) : structuredClone(connection);
+    },
+    async checkCloudflareLeftovers(options) {
+      log('checkCloudflareLeftovers', options ?? {});
+      return {items: structuredClone(leftovers)};
+    },
+    async removeCloudflareLeftovers(options) {
+      log('removeCloudflareLeftovers', options ?? {});
+      leftovers = leftovers.map(item => item.state === 'removable' ? {...item, state: 'removed' as const} : item);
+      const done = new Set(leftovers.filter(item => item.state === 'removed' || item.state === 'gone').map(item => item.name));
+      const left = (statuses.cloudflare.unfinished ?? []).filter(u => !(done.has(u.name) && (!u.bucket || done.has(u.bucket))));
+      statuses.cloudflare.unfinished = left.length ? left : undefined;
+      return {items: structuredClone(leftovers)};
+    },
+    async dismissCloudflareLeftover(name) {
+      log('dismissCloudflareLeftover', name);
+      const before = statuses.cloudflare.unfinished ?? [];
+      const left = before.filter(u => u.name !== name && u.bucket !== name);
+      statuses.cloudflare.unfinished = left.length ? left : undefined;
+      leftovers = leftovers.filter(item => !before.some(u => (u.name === name || u.bucket === name) && (item.name === u.name || item.name === u.bucket)));
+      return {dismissed: before.length - left.length};
     },
     async changeCloudflareTour(name, how, options) {
       log('changeCloudflareTour', name, how, options ?? {});

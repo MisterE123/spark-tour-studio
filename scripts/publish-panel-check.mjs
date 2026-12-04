@@ -580,6 +580,36 @@ async function cloudflareChecks() {
     await check(page, 'cf-43-about-this-setup', {view: 'notice', has: ['Before Studio sets anything up']});
     await page.close(); }
 
+  // Leftovers of an unfinished publish from this project: offered, checked, the empty bucket removed, the kept one named
+  // with a dashboard link and forgotten on request; tagged in Your tours.
+  { const unfinished = [{name: 'first-try', bucket: 'first-try-files'}, {name: 'old-try'}];
+    const leftovers = [{kind: 'worker', name: 'first-try', state: 'gone'}, {kind: 'bucket', name: 'first-try-files', state: 'removable'}, {kind: 'worker', name: 'old-try', state: 'kept', reason: 'other-versions'}];
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: [...tours.tours, {...tours.tours[0], name: 'old-try', title: 'old-try', address: 'https://old-try.tern.workers.dev/'}]}, leftovers}, statuses: {cloudflare: cfPublished('in-sync', {unfinished})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await check(page, 'cf-70-leftovers-offered', {view: 'synced', has: ['An unfinished publish from this project may have left something in Cloudflare: first-try, first-try-files, old-try.', 'Check and remove…'], not: ['{']});
+    await button(page, 'Check and remove…').click();
+    await page.waitForSelector('[data-cf-leftover-state=removable]');
+    await check(page, 'cf-71-leftovers-checked', {view: 'synced', has: ['first-try is no longer in Cloudflare.', 'first-try-files was left by an unfinished publish from this project and holds nothing else. Studio can remove it.', 'old-try is left where it is: it has versions Studio did not make for this tour. If you no longer need it, remove it in Cloudflare.', 'Remove', 'Forget this'], not: ['{', '1 seconds']});
+    await page.locator('.cf-leftovers button', {hasText: 'Open in Cloudflare ↗'}).click();
+    const opened = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args;
+    assert.deepEqual(opened, ['worker', {worker: 'old-try'}]);
+    await page.locator('.cf-leftovers button', {hasText: /^Remove$/}).click();
+    await page.waitForSelector('[data-cf-leftover-state=removed]');
+    await check(page, 'cf-72-leftovers-removed', {view: 'synced', has: ['first-try-files was removed.']});
+    await page.locator('.cf-leftovers button', {hasText: 'Forget this'}).click();
+    await page.waitForFunction(() => !document.querySelector('.cf-leftovers'));
+    const calls = await page.evaluate(() => window.harness.calls.map(c => c.call).filter(c => /Leftover/.test(c)));
+    assert.deepEqual(calls, ['checkCloudflareLeftovers', 'removeCloudflareLeftovers', 'dismissCloudflareLeftover']);
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: [...tours.tours, {...tours.tours[0], name: 'old-try', title: 'Old try', address: 'https://old-try.tern.workers.dev/'}]}}, statuses: {cloudflare: cfPublished('in-sync', {unfinished: [{name: 'first-try', bucket: 'first-try-files'}, {name: 'old-try'}]})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Your tours on Cloudflare…').click();
+    await page.waitForSelector('[data-cf-leftover=old-try]');
+    await check(page, 'cf-73-leftovers-in-tours', {view: 'tours', has: ['Left by an unfinished publish from this project', 'first-try-files']});
+    assert.equal(await page.locator('[data-cf-leftover]').count(), 3);
+    await page.close(); }
+
   // Your tours on Cloudflare (K49, K51 to K56).
   { const page = await openCf(base({cloudflare: {connection: connected(), tours}, statuses: {cloudflare: cfPublished('in-sync')}}));
     await page.waitForSelector('[data-cf-view=synced]');

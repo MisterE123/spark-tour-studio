@@ -18,6 +18,7 @@ export interface PublishPanelProps {
   onClose: () => void;
   githubPreview?: boolean;
   onLegacy?: () => void;
+  onSceneFiles?: () => void;
   chooseLocalFolder?: () => Promise<string|null>;
   /** Signs in to GitHub (the code flow); the bridge of task A has no call for it. */
   signIn?: () => Promise<void>;
@@ -38,7 +39,7 @@ const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   const fullWorkflow = !githubPreview;
   const [status, setStatus] = useState<PublishStatus | null>(null);
@@ -274,7 +275,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       {publishButton(text.github.publish, text.github.about(size), !validName(draft.name) || name?.state === 'holds-something-else' || name?.state === 'not-allowed' || !fullWorkflow && (!name || name.state === 'holds-this-tour'))}<p className="publish-muted">{text.github.firstNote}</p></>;
   }
 
-  return <PanelFrame onClose={onClose} busy={busy}>{body}{!fullWorkflow && !busy && <p className="publish-muted"><button className="publish-link" onClick={onLegacy}>Open existing publishing tools</button></p>}</PanelFrame>;
+  return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}{!fullWorkflow && !busy && <p className="publish-muted"><button className="publish-link" onClick={onLegacy}>Open existing publishing tools</button></p>}</PanelFrame>;
 }
 
 function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose: () => void; busy: boolean}>) {

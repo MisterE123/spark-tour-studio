@@ -55,6 +55,8 @@ try{
   };
   gh.findGh=async()=>({executable:process.execPath,version:'fixture'});
   gh.client=()=>client;
+  const sceneHost=get('publish-scene-host.cjs'),realCheck=sceneHost.checkSceneFiles;
+  sceneHost.checkSceneFiles=options=>realCheck({...options,probe:async url=>url.startsWith('https://fixture.example.test/')});
   const createPublisher=site.publisher;
   site.publisher=options=>createPublisher({...options,gh:undefined,launcher:undefined,client,run});
   const createPublishRun=publish.createPublishRun;
@@ -125,7 +127,25 @@ try{
  assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
  assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
  assert.deepEqual(await marker(),second,'GitHub was not touched by local publish');
- console.log('PASS editor one-step GitHub and local publish, renamed repo continuity, launcher, offline last-destination restore, and legacy export');
+ await pane.getByRole('button',{name:'Scene files',exact:true}).click();
+ const host=page.getByRole('dialog',{name:'Host the scene files somewhere else',exact:true});
+ const address=host.getByRole('textbox',{name:'Web address of the folder that holds the scene files',exact:true});
+ await address.fill('http://fixture.example.test/files/');
+ await expect(host.getByRole('alert')).toContainText('https://');
+ await address.fill('https://fixture.example.test/files/');
+ await host.getByRole('button',{name:'Check scene files',exact:true}).click();
+ await expect(host.getByRole('status')).toContainText('found all 2 scene files');
+ await host.getByRole('button',{name:'Done',exact:true}).click();
+ await expect(pane).toBeVisible();
+ await page.keyboard.press('Escape');
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ const getHosting=async()=>JSON.parse(await fs.readFile(path.join(folder,'config/hosting.json'),'utf8'));
+ assert.equal((await getHosting()).assetBaseUrl,'https://fixture.example.test/files/');
+ await page.keyboard.press('Control+z');
+ await button('Save').click();
+ await expect.poll(async()=>(await getHosting()).assetBaseUrl).toBe('./');
+ console.log('PASS editor one-step GitHub and local publish, saved destination, scene hosting checks, persisted setting, and Ctrl+Z restoration');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});

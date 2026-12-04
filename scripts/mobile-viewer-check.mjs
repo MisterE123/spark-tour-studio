@@ -137,6 +137,7 @@ try{
    const panel=page.getByRole('dialog',{name:'Scenes',exact:true}),cards=panel.locator('.scene-card');
    await expect(cards).toHaveCount(count);await expect(cards.first()).toBeFocused();
    await expect(cards.first()).toHaveAttribute('aria-current','true');
+   await expect(page.getByRole('navigation',{name:'Movement and views'})).toBeVisible();
    assert.equal(Math.round((await panel.boundingBox()).width),count===2?438:648);
    assert.equal(Math.round((await cards.first().boundingBox()).width),200);
    await panel.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));

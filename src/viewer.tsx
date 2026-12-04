@@ -173,7 +173,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     </nav>
    </header>
    </>}
-   {current&&ready&&!page&&!tourControls&&!scenesOpen&&<NavigationDock scene={current} view={selectedView} mode={mode} pending={pending} base={base} compact={compact} down={compact&&rowDown} guide={guide} onToggle={toggleRow} reel={reel} onReel={setReel} onMode={m=>rt?.setMode(m)} onView={id=>rt?.jump(id)}/>}
+   {current&&ready&&!page&&!tourControls&&(!compact||!scenesOpen)&&<NavigationDock scene={current} view={selectedView} mode={mode} pending={pending} base={base} compact={compact} down={compact&&rowDown} guide={guide} onToggle={toggleRow} reel={reel} onReel={setReel} onMode={m=>rt?.setMode(m)} onView={id=>rt?.jump(id)}/>}
    {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls||scenesOpen} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
    <TouchPad onMoveStart={lowerRow} runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls&&!scenesOpen&&!reel} mode={mode}/>
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onGuide={openGuide}/>}

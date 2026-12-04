@@ -480,7 +480,7 @@ export class TourRuntime {
    // An author hears of collision that failed even from Viewpoints, where nothing else would say so.
    if(this.editing&&this.collisionState==='failed'&&!this.navigationFailure)this.report('Navigation area: '+this.collisionMessage,true,'navigation');
    this.sceneResourcesReady=true;this.updateScene(this.active!);this.refreshCollisionSelection();if(this.editing)this.setLoading(null);else{completed=total-1;progress('Preparing first view…');this.firstDisplay={mesh};}
-  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;console.warn('Scene '+s.id+' failed to open:',sceneUrl(s,this.hosting,this.base),e);this.report(`${s.name}: ${message}`,true,'scene',`Couldn’t open ${s.name}.`);}}
+  }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;console.info('Scene '+s.id+' failed to open:',sceneUrl(s,this.hosting,this.base),e);this.report(`${s.name}: ${message}`,true,'scene',`Couldn’t open ${s.name}.`);}}
  }
  get vrScale(){return vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===this.currentViewpoint));}
  private get xrUnit(){return this.rig.scale.x;}

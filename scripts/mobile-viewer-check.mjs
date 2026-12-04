@@ -256,7 +256,7 @@ try{
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}}),sample=structuredClone(project);
   sample.scenes[0].collider='missing.voxel.json';sample.scenes[1].source='second/lod-meta.json';
-  let repair=false,requests=0;const warnings=[];p.on('console',m=>{if(m.type()==='warning')warnings.push(m.text());});
+  let repair=false,requests=0;const warnings=[];p.on('console',m=>{if(m.type()==='info')warnings.push(m.text());});
   await serveFixture(p,sample);
   await p.route('**/second/**',r=>{
    requests++;const file=new URL(r.request().url()).pathname.split('/second/')[1];

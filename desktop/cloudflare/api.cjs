@@ -161,7 +161,7 @@ function originOf(address) {
 // real host name at the stand-in and trusts the stand-in's certificate authority. TLS
 // still checks that the certificate names the real host.
 
-function send(url, { method, headers, body, signal, timeoutMs, network, agent, maxBytes, secrets }) {
+function send(url, { method, headers, body, signal, timeoutMs, network, agent, maxBytes, secrets, onSent }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(stoppedError(secrets));
     const target = network?.resolve ? network.resolve(url.hostname) : undefined;
@@ -253,7 +253,11 @@ function send(url, { method, headers, body, signal, timeoutMs, network, agent, m
     (async () => {
       for (let at = 0; at < body.length && !settled; at += BODY_PIECE) {
         const last = at + BODY_PIECE >= body.length;
-        const more = req.write(body.subarray(at, at + BODY_PIECE), () => progressed(last ? Math.max(timeoutMs, 2 * (Date.now() - writing)) : timeoutMs));
+        const more = req.write(body.subarray(at, at + BODY_PIECE), () => {
+          progressed(last ? Math.max(timeoutMs, 2 * (Date.now() - writing)) : timeoutMs);
+          // How much of the body the network has taken so far (this attempt), for progress within a request.
+          if (onSent && !settled) try { onSent(Math.min(at + BODY_PIECE, body.length), body.length); } catch {}
+        });
         if (!more && !settled) await new Promise((done) => { const go = () => { req.off('drain', go); req.off('close', go); done(); }; req.on('drain', go); req.on('close', go); });
       }
       if (!settled) req.end();
@@ -432,7 +436,8 @@ async function encodeForm(form) {
  *   timeoutMs      inactivity limit for one request (default 60 s)
  *   network        tests only: { ca, resolve(hostname) -> { address, port } }
  *
- * client.request(method, route, { body, form, bearer, signal, envelope, onWait }) -> result
+ * client.request(method, route, { body, form, bearer, signal, envelope, onWait, onSent }) -> result
+ *   onSent(bytes, total): how much of the body the network has taken, as it goes (restarts at 0 on a retry).
  *   route is the path after /client/v4 (it may carry a query string). body is sent as
  *   JSON, form (a FormData) as multipart. bearer replaces the token for this call (the
  *   upload session token). Resolves Cloudflare's `result`, or the whole answer with
@@ -461,7 +466,7 @@ function createClient(options = {}) {
     }
   }
 
-  async function request(method, route, { body, form, bearer, signal, envelope = false, onWait } = {}) {
+  async function request(method, route, { body, form, bearer, signal, envelope = false, onWait, onSent } = {}) {
     const callSecrets = bearer ? [...secrets, bearer] : secrets;
     if (!METHODS.has(method)) throw fail(callSecrets, { code: 'unexpected', message: `Studio refused the request method ${method}.`, reason: 'refused-request' });
     if (!validRoute(route)) throw fail(callSecrets, { code: 'unexpected', message: 'Studio refused a malformed Cloudflare route.', technical: `route ${route}`, reason: 'refused-request' });
@@ -481,7 +486,7 @@ function createClient(options = {}) {
     const label = routeShape(method, route);
     const started = now();
     const response = await withRetries(
-      () => send(url, { method, headers, body: payload, signal, timeoutMs, network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets: callSecrets }),
+      () => send(url, { method, headers, body: payload, signal, timeoutMs, network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets: callSecrets, onSent }),
       // Both are told: the caller's (e.g. the upload's pacing) and the client's (the panel's progress).
       { sleep, now, signal, onWait: onWait && options.onWait ? (w) => { onWait(w); options.onWait(w); } : onWait || options.onWait, log, label, secrets: callSecrets, pacer },
     );

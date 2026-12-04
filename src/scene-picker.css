@@ -44,8 +44,8 @@
 .viewer .scene-card[aria-current=true] { border-color: white; box-shadow: 0 0 0 2px white; }
 @media (hover:hover) { .scene-card:hover .scene-picture { transform: scale(1.04); } }
 .viewer .scene-sheet {
- inset: auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
- width: auto; max-width: none; max-height: calc(100dvh - max(10px,env(safe-area-inset-top)) - 58px - max(8px,env(safe-area-inset-bottom))); border-radius: 22px; animation: scene-rise .22s cubic-bezier(.2,.8,.2,1);
+ inset: auto max(8px,var(--nav-right)) max(8px,var(--nav-bottom)) max(8px,var(--nav-left));
+ width: auto; max-width: none; max-height: calc(100dvh - max(10px,var(--nav-top)) - 58px - max(8px,var(--nav-bottom))); border-radius: 22px; animation: scene-rise .22s cubic-bezier(.2,.8,.2,1);
 }
 .scene-sheet::backdrop { background: #0003; }
 .scene-sheet > header { flex-wrap: wrap; }
@@ -55,7 +55,7 @@
 .scene-sheet .scene-cards { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 12px; }
 @media (min-width:560px) { .scene-sheet .scene-cards { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (orientation:landscape) {
- .viewer .scene-sheet { top: max(8px,env(safe-area-inset-top)); right: auto; width: min(440px,58%); max-height: none; animation-name: scene-side; }
+ .viewer .scene-sheet { top: max(8px,var(--nav-top)); right: auto; width: min(440px,58%); max-height: none; animation-name: scene-side; }
  .scene-sheet .scene-cards { grid-template-columns: repeat(3,minmax(0,1fr)); }
  .scene-sheet .scene-filter { width: min(150px,38%); order: 0; }
 }

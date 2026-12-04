@@ -39,7 +39,7 @@
 @keyframes reel-appear { from { opacity: 0; transform: translateY(10px); } }
 .viewer.cursor-captured .navigation-bottom { opacity: .3; transition: opacity .2s; }
 .viewer.cursor-captured .navigation-bottom * { pointer-events: none; }
-.viewer-compact .navigation-bottom { left: max(12px,env(safe-area-inset-left)); right: max(12px,env(safe-area-inset-right)); bottom: max(10px,env(safe-area-inset-bottom)); }
+.viewer-compact .navigation-bottom { left: max(12px,var(--nav-left)); right: max(12px,var(--nav-right)); bottom: max(10px,var(--nav-bottom)); }
 .viewer-compact .view-caption { font-size: 12px; padding: 7px 12px; max-height: 64px; max-width: min(500px,100%); }
 .viewer-compact .navigation-dock { height: 56px; border-radius: 20px; gap: 4px; padding: 4px; }
 .viewer-compact .navigation-dock .mode-tabs { gap: 2px; }
@@ -67,3 +67,22 @@
  .view-reel, .mode-progress > span, .view-choice > svg, .viewer.cursor-captured .navigation-bottom { animation: none; transition: none; }
 }
 @media (prefers-reduced-transparency:reduce) { .navigation-dock, .view-caption, .view-reel { background: #333; backdrop-filter: none; } }
+
+.viewer-compact .dock-handle {
+ position: relative; flex: none; width: 36px; height: 56px; padding: 0; display: flex; flex-direction: column; gap: 0;
+ border-radius: 20px; background: var(--glass-strong); backdrop-filter: var(--blur); box-shadow: var(--shine);
+}
+.dock-handle svg { margin: 0; }
+.dock-description { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.viewer-compact .navigation-dock { transition: transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s ease-out,visibility 0s; }
+.viewer-compact .row-down .navigation-dock {
+ transform: translateY(calc(100% + max(10px,var(--nav-bottom)) + 6px)); opacity: 0; visibility: hidden;
+ transition: transform .22s cubic-bezier(.4,0,1,1),opacity .22s ease-in,visibility 0s .22s;
+}
+.dock-handle[aria-busy=true] .waiting-icon { animation: mode-pending .8s ease-in-out infinite alternate; }
+@media (orientation:landscape) { .viewer-compact .dock-handle { height: 50px; } }
+@media (prefers-reduced-motion:reduce) {
+ .viewer-compact .navigation-dock, .viewer-compact .row-down .navigation-dock { transition: none; }
+ .dock-handle[aria-busy=true] .waiting-icon { animation: none; opacity: .7; }
+}
+@media (prefers-reduced-transparency:reduce) { .viewer-compact .dock-handle { background: #333; backdrop-filter: none; } }

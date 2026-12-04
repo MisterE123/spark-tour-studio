@@ -114,5 +114,5 @@ details{border:1px solid var(--border);padding:11px;border-radius:10px;margin:12
 @media(max-width:959px){.pointer-help button span{display:none}}
 @media(prefers-reduced-motion:reduce){.pointer-help-card,.cursor-captured .pointer-help{animation:none;transition:none}}
 @media(prefers-reduced-transparency:reduce){.pointer-help,.pointer-help-card,.mouse-captured-hint{background:#333;backdrop-filter:none}}
-.viewer-compact .status:not(.title-xr-alert){top:calc(max(10px,env(safe-area-inset-top)) + 52px)}
+.viewer-compact .status:not(.title-xr-alert){top:calc(max(10px,var(--nav-top)) + 52px)}
 .viewer:has(.status[data-scene-failure]) :is(.viewer-bottom,.compact-viewer-bottom,.navigation-bottom){display:none}

@@ -103,7 +103,7 @@ export interface PublishedVersion {
   newest: boolean;
 }
 export type FindPublishFolderResult = {ok: true; folder: string; title: string; versions: number}
-  | {ok: false; reason: 'cancelled' | 'unreadable' | 'inside-project' | 'other-files' | 'different-tour' | 'inside-larger-repository' | 'linked-worktree'};
+  | {ok: false; reason: 'cancelled' | 'unreadable' | 'inside-project' | 'other-files' | 'different-tour' | 'inside-larger-repository' | 'linked-worktree'; message?: string};
 export interface FoundPublishedTour {
   title: string;
   publishedAt: string;
@@ -112,8 +112,9 @@ export interface FoundPublishedTour {
   private: boolean;
   webPage: PublishStatus['webPage'];
   bytes: number;
+  hasProjectIdentity?: boolean;
 }
-export interface PublishMovePlan {from: string; to: string; neededBytes: number; freeBytes: number; ok: boolean; reason?: 'other-files' | 'no-space' | 'inside-project' | 'inside-larger-repository'}
+export interface PublishMovePlan {from: string; to: string; neededBytes: number; freeBytes: number; ok: boolean; message?: string; reason?: 'other-files' | 'no-space' | 'inside-project' | 'inside-larger-repository'}
 export interface SceneFilesHostValues {address: string; collisionAddress?: string; scenes?: Record<string, string>}
 export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number}
 export interface PublishBridge extends CloudflareBridge {
@@ -129,7 +130,7 @@ export interface PublishBridge extends CloudflareBridge {
   usePublishFolder(folder: string): Promise<PublishStatus>;
   attachPublished(options: {address: string; folder: string; confirm?: never}): Promise<{found: FoundPublishedTour}>;
   attachPublished(options: {address: string; folder: string; confirm: 'connect'}): Promise<PublishStatus>;
-  planMovePublishFolder(): Promise<PublishMovePlan>;
+  planMovePublishFolder(): Promise<PublishMovePlan | null>;
   movePublishFolder(target: string): Promise<{from: string; to: string}>;
   openPublishFolder(which: 'current' | 'old'): Promise<void>;
   setSceneFilesHost(values: SceneFilesHostValues): Promise<SceneFilesHostCheck>;

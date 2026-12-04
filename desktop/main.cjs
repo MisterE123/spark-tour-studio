@@ -56,7 +56,7 @@ app.whenReady().then(async()=>{
      const extracted=await extractSogZip({source:input.source,projectRoot:input.root,signal:abort.signal,progress});
      try{registrationOwner.assertCurrent();}catch(error){await extracted.discard();throw error;}
      ({graph,reference:ref}=extracted);
-     if(extracted.license)kept=` Kept the zip's ${extracted.license} (the scene's title, author, source and licence) with it in ${extracted.folder}.`;
+     if(extracted.license)kept=` Kept the zip's ${extracted.license} (the scene's title, author, source and license) with it in ${extracted.folder}.`;
     }else{
      progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
      graph=await sogFiles(input.source,{signal:abort.signal,archiveOnly});

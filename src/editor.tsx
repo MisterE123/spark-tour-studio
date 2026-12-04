@@ -245,7 +245,7 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
   <h2>{plyObject?'Convert a bubble object':plyReplaceId?'Replace scene splat':'Convert PLY scenes'}</h2>
   <p>{plyObject?'The converter creates one .sog and attaches it to this bubble. You can keep editing its story while conversion runs.':plyReplaceId?'Choose a replacement in the same coordinate system. Views, stories, links, alignment, audio and colliders are preserved. The old source stays active until import succeeds.':'The bundled converter uses your GPU when available, with a CPU fallback. Original files are preserved.'}</p>
   {plyReplaceId&&<InspectorSection title="Use an existing SOG scene" icon="folder_open" defaultOpen>
-   <p>Choose a standalone .sog or select meta.json or lod-meta.json from a SOG folder.</p>
+   <p>Choose a standalone .sog, select meta.json or lod-meta.json from a SOG folder, or choose the .zip a SOG scene was downloaded as.</p>
    <div className="actions"><Button disabled={busy} onClick={()=>run(()=>replaceSplat({kind:'sog'}))}>Choose .sog &amp; replace</Button>
    <Button disabled={busy} onClick={()=>run(()=>replaceSplat({kind:'sogs'}))}>Choose SOGS &amp; replace</Button></div>
   </InspectorSection>}

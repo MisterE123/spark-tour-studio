@@ -8,7 +8,7 @@ import {checkHostedScene,HOSTED_SCENE_ACCEPTS} from '../shared/hosted-scene.mjs'
 export type NewSceneKind='sog'|'sogs'|'ply'|'web';
 export const SCENE_TYPES:{kind:NewSceneKind;icon:IconName;name:string;says:string}[]=[
  {kind:'sog',icon:'view_in_ar',name:'A .sog file on this computer',says:'One compact file, ready to show.'},
- {kind:'sogs',icon:'folder_open',name:'A SOGS folder on this computer',says:'A streamed scene: a folder with meta.json or lod-meta.json.'},
+ {kind:'sogs',icon:'folder_open',name:'A SOGS folder on this computer',says:'A streamed scene: a folder with meta.json or lod-meta.json, or the .zip it was downloaded as.'},
  {kind:'ply',icon:'tune',name:'A PLY file to convert',says:'A raw scan; Studio converts it in the import queue.'},
  {kind:'web',icon:'link',name:'A scene on the web',says:'A .sog file or a SOGS lod-meta.json already hosted somewhere, by its address.'},
 ];

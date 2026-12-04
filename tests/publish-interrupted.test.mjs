@@ -394,6 +394,14 @@ test('GitHub: sending reports the bytes sent of the total, as the wording promis
  assert.ok(sending.length>=1,JSON.stringify(updates.map(u=>u.text)));
  assert.ok(sending.every(u=>u.totalBytes>0&&u.sentBytes<=u.totalBytes));
  assert.equal(sending.at(-1).sentBytes,sending.at(-1).totalBytes);
+ // Issue #48: one count (no second event per count), never backwards, and the step never goes back to Sending.
+ for(let i=1;i<sending.length;i++)assert.ok(sending[i].sentBytes>=sending[i-1].sentBytes,JSON.stringify(sending));
+ assert.ok(!sending.some(u=>u.text==='Sending to GitHub.'),'one event per count');
+ const rank={checking:0,building:1,uploading:2,confirming:3,waiting:3,finished:4};
+ for(let i=1;i<updates.length;i++)assert.ok(rank[updates[i].step]>=rank[updates[i-1].step],updates.map(u=>u.step+': '+u.text).join('\n'));
+ // The final push can no longer be stopped; it is still Sending, with its count.
+ const final=sending.filter(u=>u.canStop===false);
+ assert.ok(final.length>=1&&final.at(-1).sentBytes===final.at(-1).totalBytes,JSON.stringify(sending));
  const {progressFrom}=await import(new URL('../src/editor-publish-map.ts',import.meta.url).href);
  const shown=progressFrom('github',sending.at(-1));
  assert.equal(shown.step,'sending');assert.equal(shown.totalBytes,sending.at(-1).totalBytes);

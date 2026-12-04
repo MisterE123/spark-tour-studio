@@ -4,7 +4,8 @@ const path=require('node:path');
 const os=require('node:os');
 const {constants}=require('node:fs');
 const {contained}=require('../server.cjs');
-const {exportTour,atomicJson}=require('../export.cjs');
+const {atomicJson}=require('../export.cjs');
+const {buildListing}=require('../publish-listing.cjs');
 const {compare}=require('../publish-file-reuse.cjs');
 const siteVersion=require('../site-version.cjs');
 const tourFiles=require('../tour-files.cjs');
@@ -153,7 +154,10 @@ async function copyCounted(from,to,size,counted,large=LARGE_FILE){
 }
 
 const blockedNoWrite=(error,name)=>error.code==='EACCES'||error.code==='EPERM'?blocked('no-permission',"Studio can't write to "+name+' in the folder.',{file:name}):error;
-async function updateFolder({staging,destination,previousFiles,managed,signal,fault,progress,largeFile}){
+// `sources` names the file each managed path is written from (the project's own file, or one built in staging); a
+// path it does not name comes from staging. `launcher`: Launch Tour.exe to put beside the website, if not in staging.
+async function updateFolder({staging,sources,launcher,destination,previousFiles,managed,signal,fault,progress,largeFile}){
+ const source=name=>sources?.get(name)||path.join(staging,name);
  const markerPath=path.join(destination,INCOMPLETE);
  await fs.writeFile(markerPath,INCOMPLETE_TEXT);
  // `fault` (tests only) runs after each write: {stage} for the steps around the files, {copied, name} after each file.
@@ -164,19 +168,18 @@ async function updateFolder({staging,destination,previousFiles,managed,signal,fa
  const versionFile=path.join(destination,MARKER);
  try{const st=await fs.lstat(versionFile);if(!st.isFile()||st.isSymbolicLink())throw blocked('file-in-the-way','The website folder has a file Studio did not put there, in a spot the tour needs: '+MARKER,{file:MARKER});}
  catch(error){if(error.publishCode)throw error;if(error.code!=='ENOENT')throw blockedNoWrite(error,MARKER);}
- try{await atomicJson(versionFile,{...JSON.parse(await fs.readFile(path.join(staging,MARKER),'utf8')),files:[...new Set([...previousFiles,...managed])].sort()});}
+ try{await atomicJson(versionFile,{...JSON.parse(await fs.readFile(source(MARKER),'utf8')),files:[...new Set([...previousFiles,...managed])].sort()});}
  catch(error){throw blockedNoWrite(error,MARKER);}
  if(fault)await fault({stage:'version-file',destination,staging});
- const sizes=new Map();let total=0,sent=0,shown=0;
- for(const name of managed){const size=(await fs.stat(path.join(staging,name))).size;sizes.set(name,size);total+=size;}
+ const sizes=new Map();let total=0,sent=0,shown=0,copied=0;
+ for(const name of managed){const size=(await fs.stat(source(name))).size;sizes.set(name,size);total+=size;}
  // Progress in bytes, at most four times a second, so a long write is seen to move.
- const tell=(force=false)=>{const now=Date.now();if(!progress||(!force&&now-shown<250))return;shown=now;progress({text:'Writing the folder.',sentBytes:sent,totalBytes:total});};
+ const tell=(force=false)=>{const now=Date.now();if(!progress||(!force&&now-shown<250))return;shown=now;progress({text:'Writing the folder.',sent:copied,total:managed.length,sentBytes:sent,totalBytes:total});};
  const counted=bytes=>{sent+=bytes;tell();};
  tell(true);
- let copied=0;
  for(const name of managed){
   signal?.throwIfAborted();
-  const from=path.join(staging,name),to=path.join(destination,name);
+  const from=source(name),to=path.join(destination,name);
   try{
    const st=await fs.lstat(to);
    if(st.isSymbolicLink()||st.isDirectory()||(previousFiles.length&&!previousFiles.includes(name)&&name!==MARKER))
@@ -193,11 +196,11 @@ async function updateFolder({staging,destination,previousFiles,managed,signal,fa
    try{await copyCounted(from,to,sizes.get(name),counted,largeFile);}
    catch(error){throw blockedNoWrite(error,name);}
   }
-  copied++;
+  copied++;tell();
   if(fault)await fault({copied,name,destination,staging});
  }
  tell(true);
- const fromLauncher=path.join(staging,LAUNCHER);
+ const fromLauncher=launcher||path.join(staging,LAUNCHER);
  try{await fs.access(fromLauncher);await fs.copyFile(fromLauncher,path.join(destination,LAUNCHER));}
  catch(error){if(error.code!=='ENOENT')throw error;}
  if(fault)await fault({stage:'launcher',destination,staging});
@@ -260,7 +263,7 @@ function localMethod(options={}){
    // An unfinished folder's version file, or one a first publish wrote and never recorded, is not a version this
    // tour has published: the publish that finishes it is never "nothing had changed".
    const done=info.incomplete||info.finishes?null:info.marker;
-   config={folder:info.path,git:kind,siteId:info.siteId||place?.siteId||'',previousFiles:info.previousFiles,marker:done,incomplete:info.incomplete,fingerprint:print?.fingerprint,head:done?.revision||'',versionsKept:kind==='tracked',note:gitNote(kind)};
+   config={folder:info.path,git:kind,siteId:info.siteId||place?.siteId||'',previousFiles:info.previousFiles,marker:done,incomplete:info.incomplete,fingerprint:print?.fingerprint,head:done?.revision||'',versionsKept:kind==='tracked',note:gitNote(kind),files:assets?.files?.length||0};
   }catch(error){
    if(signal?.aborted)throw signal.reason;
    problems.push(problem(error.publishCode||'service-says',error,error.refusal?{refusal:error.refusal}:{}));
@@ -270,21 +273,26 @@ function localMethod(options={}){
 
  async function build(tour,{setup={},place={},config,progress,signal}){
   signal?.throwIfAborted();
-  await fs.mkdir(opts.cache,{recursive:true});
-  const directory=await fs.mkdtemp(path.join(await fs.realpath(opts.cache),'publish-'));
-  const staging=path.join(directory,'site');
-  await fs.mkdir(staging);
   const includeHosted=setup.includeHosted??place.includeHosted??false;
-  progress?.('Building the website.');
-  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:tour.root,sources:tour.sources||{},destination:staging,dist:opts.dist,launcher:opts.launcher,portable:includeHosted,progress,signal,includeLauncher:true});
-  const managed=await listExport(staging);
-  if(!managed.includes(MARKER))managed.push(MARKER);
-  managed.sort();
+  try{await fs.access(opts.launcher);}catch{throw Error('Launcher is missing. Run npm run launcher before exporting.');}
+  // Issue #46: the website is built as a listing (desktop/publish-listing.cjs): the tour's own files are not copied
+  // into staging, the write copies each one from the project straight into the folder. Only what the export
+  // generates (configuration, pages, downloaded hosted files) is written to staging. The files taken are counted.
+  const total=config.files||0,viewer=path.resolve(opts.dist);let done=0,shown=0;
+  const tell=(force=false)=>{const now=Date.now();if(!force&&now-shown<250)return;shown=now;progress?.({text:'Building the website.',...(total?{sent:Math.min(done,total),total}:{})});};
+  tell(true);
+  const listing=await buildListing({tour,cache:opts.cache,dist:opts.dist,signal,portable:includeHosted,keepFlagged:true,launcher:opts.launcher,
+   onFile:from=>{if(!contained(viewer,path.resolve(from)))done++;tell();},progress:()=>tell()});
+  const directory=listing.stage,staging=listing.site;
+  const sources=new Map(listing.files.filter(file=>file.path!==INCOMPLETE&&file.path!==LAUNCHER).map(file=>[file.path,file.source]));
+  sources.set(MARKER,path.join(staging,...MARKER.split('/')));
+  const managed=[...sources.keys()].sort();
+  done=total;tell(true);
   const previous=config.marker?JSON.stringify(config.marker):'';
   const fresh={format:'spark-tour-site',version:1,files:managed,source:{fingerprint:config.fingerprint||''},appVersion:opts.appVersion};
   const identity=siteVersion.versionFields({previous,fresh,siteId:config.siteId,title:tour.project.title,fingerprint:config.fingerprint||''});
   await atomicJson(path.join(staging,MARKER),{...fresh,siteId:identity.siteId,revision:identity.revision,publishedAt:identity.publishedAt,title:identity.title});
-  return {staging,directory,destination:config.folder,config,identity,managed,includeHosted,review:{siteId:identity.siteId},previousLast:place?.last||null};
+  return {staging,directory,sources,destination:config.folder,config,identity,managed,includeHosted,review:{siteId:identity.siteId},previousLast:place?.last||null};
  }
 
  async function upload(site,{tour,place,signal,progress}){
@@ -294,7 +302,7 @@ function localMethod(options={}){
   // the ID and the folder. If the write stops part way, publishing again from this project finishes it.
   if(!(place?.siteId===site.identity.siteId&&sameFolder(await real(place?.folder),site.destination))&&!(place?.pending?.siteId===site.identity.siteId&&sameFolder(await real(place.pending.folder),site.destination)))
    await record.recordIntent(tour.root,'local',{siteId:site.identity.siteId,folder:site.destination});
-  await updateFolder({staging:site.staging,destination:site.destination,previousFiles:site.config.previousFiles||[],managed:site.managed,signal,fault:opts.fault,progress,largeFile:opts.largeFile});
+  await updateFolder({staging:site.staging,sources:site.sources,launcher:opts.launcher,destination:site.destination,previousFiles:site.config.previousFiles||[],managed:site.managed,signal,fault:opts.fault,progress,largeFile:opts.largeFile});
   let head=site.identity.revision;
   if(kind==='tracked'&&opts.git){
    const state=await gitTools.gitState({root:tour.root,git:opts.git}).catch(()=>({author:{}}));

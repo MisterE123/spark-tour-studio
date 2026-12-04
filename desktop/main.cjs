@@ -22,13 +22,14 @@ async function registerSource(owner,info,filename,prefix='imports/'+crypto.rando
 function requireIdleImports(){if(imports?.hasWork()||imports?.active)throw Error("Finish or cancel scene imports first.");}
 const {convertPly}=require('./converter.cjs');
 const {convertPlyToSogs,conversionOptions}=require('./sogs-converter.cjs');
-const {sogFiles,describeArchive}=require('./sogs.cjs');
+const {sogFiles,describeArchive,describeModel}=require('./sogs.cjs');
+const {extractSogZip,isZip}=require('./sogs-zip.cjs');
 const sogsTools=app.isPackaged?path.join(process.resourcesPath,'sogs-tools'):path.join(__dirname,'..','sogs-tools');
 const dist=app.isPackaged?path.join(process.resourcesPath,'viewer'):path.join(__dirname,'..','dist');
 const sceneImportFilters={
  ply:{name:'Gaussian splat PLY',extensions:['ply']},
  sog:{name:'Single-file SOG',extensions:['sog']},
- sogs:{name:'SOG or Streamed SOG',extensions:['sog','json']}
+ sogs:{name:'SOG, Streamed SOG or its downloaded zip',extensions:['sog','json','zip']}
 };
 async function read(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT')return fallback;throw e;}}
 function closeCollisionLogs(type,message){for(const [id,log]of collisionLogs)void log.append({type,message}).catch(error=>diagnostic('collision-log-error',{message:String(error)})).finally(()=>collisionLogs.delete(id));}
@@ -50,13 +51,23 @@ app.whenReady().then(async()=>{
   else if(input.kind==='sog'||input.kind==='sogs'){
    const abort=new AbortController(),archiveOnly=input.kind==='sog';
    task={cancel:()=>{cancelled=true;abort.abort();},promise:(async()=>{
-    progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
-    const graph=await sogFiles(input.source,{signal:abort.signal,archiveOnly});
     const registrationOwner={...owner,assertCurrent:()=>{owner.assertCurrent();if(cancelled)throw Error('Cancelled');}};
-    const ref=await registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
-    if(graph.bytes!==undefined)progress(describeArchive(graph));
-    else if(graph.format==='sog-lod')progress(`Validated ${graph.lodLevels} detail levels and their companion files.`);
-    else progress('Validated SOG metadata and its companion textures.');
+    let graph,ref,kept='';
+    if(!archiveOnly&&isZip(input.source)){
+     // A downloaded zip is extracted into the project and imported from there.
+     progress('Opening the zip…');
+     const extracted=await extractSogZip({source:input.source,projectRoot:input.root,signal:abort.signal,progress});
+     try{registrationOwner.assertCurrent();}catch(error){await extracted.discard();throw error;}
+     ({graph,reference:ref}=extracted);
+     if(extracted.license)kept=` Kept the zip's ${extracted.license} (the scene's title, author, source and license) with it in ${extracted.folder}.`;
+    }else{
+     progress(archiveOnly?'Checking the SOG archive and its embedded textures…':'Checking SOG metadata and companion textures…');
+     graph=await sogFiles(input.source,{signal:abort.signal,archiveOnly});
+     ref=await registerSource(registrationOwner,{dir:path.dirname(input.source),kind:'sogs'},path.basename(input.source),'imports/'+id);
+    }
+    if(graph.bytes!==undefined)progress(describeArchive(graph)+kept);
+    else if(graph.format==='sog-lod')progress(`Validated ${graph.lodLevels} detail levels and their companion files${describeModel(graph.model)}.${kept}`);
+    else progress(`Validated SOG metadata and its companion textures${describeModel(graph.model)}.${kept}`);
     return ref;
    })()};
   }
@@ -275,6 +286,7 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
   const title=single?'Choose a single-file SOG for inspection':kind==='html'?'Select HTML page (its containing folder is included on export)':'Choose '+kind;
   const result=await dialog.showOpenDialog(win,{title,properties:['openFile'],filters:[filter]});
   owner.assertCurrent();const file=result.filePaths[0];if(!file)return null;
+  if(kind==='sogs'&&isZip(file)){busy=true;try{const extracted=await extractSogZip({source:file,projectRoot:owner.root});try{owner.assertCurrent();}catch(error){await extracted.discard();throw error;}return extracted.reference;}finally{busy=false;}}
   if(single||kind==='sogs')await sogFiles(file,{archiveOnly:single});
   return registerSource(owner,{dir:path.dirname(file),kind:single?'sogs':kind},path.basename(file));
  }));

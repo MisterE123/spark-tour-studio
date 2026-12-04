@@ -7,7 +7,9 @@ import {RadixPerformanceSettingsSchema,radixPerformanceSettings} from './radix-p
 // Automatic detail tuning decides these policies, so no panel or wrist page
 // offers them any more. The schemas and the renderer still honour stored
 // values: earlier tours, imported presets and the automated checks set them.
-// This is the one list of what is stored but not shown.
+// The exception is blurAmount and preBlurAmount, which are still accepted but
+// no longer drawn: the scene's training model decides its screen-space filter
+// (specs/sog-format.md). This is the one list of what is stored but not shown.
 export const removedPerformanceKeys=Object.freeze({
  common:Object.freeze(/** @type {const} */(['minPixelRadius','maxPixelRadius','maxStdDev','minAlpha'])),
  radix:Object.freeze(/** @type {const} */([

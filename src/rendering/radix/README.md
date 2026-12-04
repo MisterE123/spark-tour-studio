@@ -41,7 +41,7 @@ Two compatibility details are backed by regression cases rather than assumed ren
 
 ## Current experiment limits
 
-- SOG v2 `.sog`, SOGS v1 ZIP, unbundled `meta.json`, and streamed `lod-meta.json` are supported. RAD scene import is intentionally disabled even though the underlying library has a nonpaged RAD codec.
+- SOG v3 and v2 `.sog`, SOGS v1 ZIP, unbundled `meta.json`, and streamed `lod-meta.json` are supported. Each SOG object is drawn with the screen-space filter of its scene's `model` (`sog/screen-filter.ts`); version 3 opacity above 1 is drawn as 1 and palettes over 65,536 entries are refused. See [the SOG format notes](../../../specs/sog-format.md). RAD scene import is intentionally disabled even though the underlying library has a nonpaged RAD codec.
 - Rendering support is centralized in `shared/radix-source.mjs`, independently
   of project-schema validity. A retained unsupported scene stays editable and
   replaceable; the runtime checks its effective hosting/source reference before

@@ -41,6 +41,8 @@ import {
   GpuArrayReader, Sh, SplatGenerator, TSL, defineBundle,
   type AnySplatObject, type GpuArrays, type ShCodecName, type ShDegree, type SplatLayout, type StoredSplats, type TslNode,
 } from "../vendor/radix.module.js";
+import type { SogModel } from "./sog.js";
+import { screenFilter } from "./screen-filter.js";
 
 const { If, Loop, uint, uniform, texture, ivec2, mat4, vec4, vec3, bool, max, abs, mix, select } = TSL;
 
@@ -151,6 +153,9 @@ export interface SogArrays {
   palette?: GpuArrays;
   degree: number;
   layout: SplatLayout;
+  // How the file's scene was trained (a streamed scene's manifest may say
+  // otherwise for all its files)
+  model?: SogModel;
 }
 
 // The codec and degree of a file's palette
@@ -162,8 +167,9 @@ export function paletteOf(file: SogArrays): { codec: ShCodecName; degree: ShDegr
 // A splat object drawing `file` (all of it, or the `count` splats of a
 // RANGES_BUNDLE table `ranges`) through SH degree min(degree, the file's),
 // placed by `matrixWorld`
-export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection }: {
+export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection, model = file.model }: {
   degree?: number;
+  model?: SogModel;
   matrixWorld?: THREE.Matrix4;
   ranges?: GpuArrays;
   count?: number;
@@ -179,7 +185,7 @@ export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, co
     data,
     count: count ?? file.arrays.count,
     matrixWorld,
-    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0) },
+    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0), ...screenFilter(model) },
     release: releaseSelection ? () => { release?.(); releaseSelection(); } : release,
   };
 }

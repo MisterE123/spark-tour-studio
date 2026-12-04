@@ -344,7 +344,17 @@ function createConnection({ store, network, createClient = api.createClient, now
 
   const noticeAcknowledged = (accountId) => store.noticeAcknowledged(accountId);
 
-  return { connect, status, check, use, acknowledgeNotice, noticeAcknowledged };
+  /**
+   * disconnect() -> { state: 'connect', reason: 'disconnected' }
+   * Removes the token, the account and the notice acknowledgement from this computer.
+   * Contacts nothing; the token keeps working elsewhere until deleted in Cloudflare (K38).
+   */
+  function disconnect() {
+    store.forget();
+    return { state: 'connect', reason: 'disconnected', canStore: store.encryptionAvailable() };
+  }
+
+  return { connect, status, check, use, acknowledgeNotice, noticeAcknowledged, disconnect };
 }
 
 module.exports = { createConnection };

@@ -268,6 +268,32 @@ test('a project opened on another computer: no token there is the "connect" stat
   assert.equal(standIn.requests.length, before);
 });
 
+test('the notice is recorded per account connection and asked again after disconnect', async () => {
+  const { connection, tok, acct } = setup();
+  await connection.connect(tok.value);
+  assert.equal(connection.noticeAcknowledged(acct.id), false);
+  assert.deepEqual(connection.acknowledgeNotice(acct.id), { acknowledged: true });
+  assert.equal(connection.status().noticeAcknowledged, true);
+  assert.equal((await connection.connect(tok.value)).noticeAcknowledged, true);
+  assert.deepEqual(connection.acknowledgeNotice('c'.repeat(32)), { acknowledged: false, reason: 'not-connected' });
+  connection.disconnect();
+  assert.equal(connection.noticeAcknowledged(acct.id), false);
+  assert.equal((await connection.connect(tok.value)).noticeAcknowledged, false);
+});
+
+test('disconnect removes the token from this computer and contacts nothing', async () => {
+  const { connection, tok, userData } = setup();
+  await connection.connect(tok.value);
+  const before = standIn.requests.length;
+  assert.deepEqual(connection.disconnect(), { state: 'connect', reason: 'disconnected', canStore: true });
+  assert.equal(standIn.requests.length, before);
+  assert.deepEqual(fs.readdirSync(userData), []);
+  assert.equal(tok.status, 'active'); // still valid in Cloudflare
+  assert.deepEqual(connection.status(), { state: 'connect', reason: 'no-token', canStore: true });
+  assert.equal((await connection.use(async () => 1)).state, 'connect');
+  assert.equal(standIn.requests.length, before);
+});
+
 test('a planted token appears nowhere but encrypted in the credentials file', async () => {
   const { connection, tok, acct, userData, lines, make } = setup();
   const project = tempDir('cf-project-');
@@ -283,6 +309,7 @@ test('a planted token appears nowhere but encrypted in the credentials file', as
   states.push(await connection.connect(`${tok.value}`, { expectedAccountId: 'd'.repeat(32) }));
   tok.status = 'disabled';
   states.push(await connection.use(async (client) => client.request('GET', '/user/tokens/verify')));
+  states.push(connection.disconnect());
   const everything = [JSON.stringify(states), ...lines].join('\n');
   assertNoToken(everything, tok.value, 'states and log lines');
   assert.ok(lines.length > 5);

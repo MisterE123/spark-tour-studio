@@ -204,8 +204,9 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  // ---- Cloudflare connection (CF2 wired to CF7) begin ----
  // One credential store (Electron safeStorage) and one connection for the app. The token exists only inside desktop/cloudflare/connect.cjs and credentials.cjs, for the length of one call;
  // the destination runs every remote operation through connection.use(). The handlers (desktop/cloudflare/bridge.cjs) return no token and redact every error.
- // Tests only (SPARK_TEST=1): SPARK_TEST_CLOUDFLARE={"ca":…,"port":…} points every Cloudflare call at the local stand-in (tests/stand-in/cloudflare.mjs).
- const cloudflareTestNetwork=(()=>{if(process.env.SPARK_TEST!=='1'||!process.env.SPARK_TEST_CLOUDFLARE)return undefined;const {ca,port}=JSON.parse(process.env.SPARK_TEST_CLOUDFLARE);return {ca,resolve:()=>({address:'127.0.0.1',port})};})();
+ // Tests only: SPARK_TEST=1 with SPARK_TEST_CLOUDFLARE points every Cloudflare call, the token included, at the local stand-in.
+ // Refused in a packaged Studio (app.isPackaged): see desktop/cloudflare/test-network.cjs.
+ const cloudflareTestNetwork=require('./cloudflare/test-network.cjs').testNetwork({env:process.env,packaged:app.isPackaged});
  const cloudflareConnection=require('./cloudflare/connect.cjs').createConnection({network:cloudflareTestNetwork,store:require('./cloudflare/credentials.cjs').createCredentialStore({userData:app.getPath('userData'),safeStorage:require('electron').safeStorage})});
  const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:cloudflareConnection});
  for(const [name,fn] of Object.entries(require('./cloudflare/bridge.cjs').cloudflareHandlers({connection:cloudflareConnection,openExternal:url=>shell.openExternal(url),licence:{source:path.join(app.getAppPath(),'LICENSE'),folder:app.getPath('userData'),openPath:file=>shell.openPath(file)},checkLive:()=>{if(!projectRoot)throw Error('Open a tour project first.');return cloudflareMethod().checkLive(projectRoot);}})))handle(name,(...args)=>fn(...args));

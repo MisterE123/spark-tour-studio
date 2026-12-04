@@ -215,7 +215,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
         const problem=status.problem;
         const words=problem?(dest==='cloudflare'?cfText.problem(problem.code,problem.values):panelText.problemText(problem.code,problem.values,dest)):null;
         const address=status.links.find(link=>link.kind==='web')?.address||status.links.find(link=>link.kind==='repository'||link.kind==='folder')?.address;
-        log.finish(result as DesktopResult&{unchanged?:boolean;commit?:string},{versionId:status.last?.id,address,headline:words?words.headline||words.sentence:''});
+        log.finish(result as DesktopResult&{unchanged?:boolean;commit?:string},{versionId:status.last?.id,address,headline:words?words.headline||words.sentence:'',sentence:words?.sentence||''});
        }
        return dest==='github'&&result.state==='in-sync'?withWebResult(status,result):status;
       }catch{return {...before,state:'problem',problem:generic()};}

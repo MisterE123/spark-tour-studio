@@ -113,6 +113,8 @@ export interface PublishedVersion {
     | {kind: 'studio'}
     | {kind: 'put-back'; publishedAt: string};
   newest: boolean;
+  /** The version online now, where the destination says (Cloudflare): after a put back it is not the newest. */
+  live?: boolean;
 }
 export type FindPublishFolderResult = {ok: true; folder: string; title: string; versions: number}
   | {ok: false; reason: 'cancelled' | 'unreadable' | 'inside-project' | 'other-files' | 'different-tour' | 'inside-larger-repository' | 'linked-worktree'; message?: string};
@@ -212,6 +214,8 @@ export interface CloudflareTour {
   storageBytes?: number;
   /** What only its earlier versions use in storage, deleted with them (K53), when the list knows it. */
   earlierStorageBytes?: number;
+  /** Versions newer than the one online (an earlier one was put back): Delete earlier versions deletes them too. */
+  newerVersions?: number;
 }
 export interface CloudflareTours {
   state: 'tours'; account: CloudflareAccount; workers: {count: number; mine: number; limit: number}; tours: CloudflareTour[];

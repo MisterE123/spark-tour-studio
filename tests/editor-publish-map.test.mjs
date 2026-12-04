@@ -36,8 +36,8 @@ test('versions: one desktop shape {kept, versions} becomes the panel list or {ke
     {id: '', publishedAt: 'dropped'},
   ]});
   assert.deepEqual(list, [
-    {id: 'v3', publishedAt: '2026-12-03T10:00:00Z', newest: true, source: {kind: 'studio'}},
-    {id: 'v2', publishedAt: '2026-12-02T10:00:00Z', newest: false, source: {kind: 'outside-studio'}},
+    {id: 'v3', publishedAt: '2026-12-03T10:00:00Z', newest: true, live: false, source: {kind: 'studio'}},
+    {id: 'v2', publishedAt: '2026-12-02T10:00:00Z', newest: false, live: true, source: {kind: 'outside-studio'}},
   ]);
   // The old array answer is still read.
   assert.equal(versionsFrom([{id: 'a', publishedAt: 'x', fingerprint: 'f'}]).length, 1);

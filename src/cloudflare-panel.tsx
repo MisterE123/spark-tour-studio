@@ -182,8 +182,10 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     if (confirm.kind === 'put-back') { const v = confirm.version, p = cf.putBack(v.publishedAt); c = {...p, go: () => done(() => bridge.putBack(v.id))}; }
     else if (confirm.kind === 'delete-versions') {
       // K53 names what it frees in storage when the list of tours knows it (earlier versions' own large files).
+      // Every version but the one online is deleted: when an earlier one was put back, the newer ones go too.
       const freed = tours?.tours.find(tour => tour.address === webAddress || tour.name === nameOfAddress(webAddress))?.earlierStorageBytes;
-      const p = cf.deleteVersions(Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '', freed);
+      const online = versions?.findIndex(v => v.live) ?? -1;
+      const p = cf.deleteVersions(online >= 0 ? versions!.length - 1 : Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '', freed, Math.max(0, online));
       // Not through run(): the panel's busy view would replace this one and lose the outcome line (R2).
       c = {...p, danger: true, go: () => { setConfirm(null); void (async () => {
         setDeleted({text: cf.tours.loading, failed: false});
@@ -476,7 +478,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
       const cost = costs!.perTour[tour.name] ?? 0;
       let box: React.ReactNode = null;
       if (open) {
-        const c = open.kind === 'take-down' ? {...cf.takeDown(tour.title, tour.address), type: ''} : open.kind === 'delete-versions' ? {...cf.deleteVersions(tour.earlierVersions, tour.title, tour.earlierStorageBytes), type: ''} : cf.deleteTour(tour.title, tour.address, tour.earlierVersions, tour.name, tour.storageBytes);
+        const c = open.kind === 'take-down' ? {...cf.takeDown(tour.title, tour.address), type: ''} : open.kind === 'delete-versions' ? {...cf.deleteVersions(tour.earlierVersions, tour.title, tour.earlierStorageBytes, tour.newerVersions ?? 0), type: ''} : cf.deleteTour(tour.title, tour.address, tour.earlierVersions, tour.name, tour.storageBytes);
         const needsName = open.kind === 'delete';
         box = <div className="cf-confirm" role="group" aria-label={c.title}><h3>{c.title}</h3><p className="publish-muted">{c.body}</p>
           {needsName && <label className="field"><span>{c.type}</span><input autoFocus value={typed} spellCheck={false} onChange={event => setTyped(event.target.value)} /></label>}

@@ -38,7 +38,7 @@ export interface PublishResultForLog {
 export interface PublishLog {
   progress(event: DesktopProgress): void;
   /** In sync: the version id, the address and what was written; else the failure's headline and technical details. */
-  finish(result: PublishResultForLog, after: {versionId?: string; address?: string; headline?: string}): void;
+  finish(result: PublishResultForLog, after: {versionId?: string; address?: string; headline?: string; sentence?: string}): void;
 }
 
 /** One publish's log. `destination` is the destination's name as shown (Cloudflare, GitHub, a folder). */
@@ -109,7 +109,9 @@ export function createPublishLog({destination, where, emit, now = Date.now, secr
         say(w.done, {took: time, what: what || '—'});
         return;
       }
-      if (result.state === 'stopped') { say(w.stopped, {took: time, technical}); return; }
+      // Stopped: the panel's own words (what was sent, that the tour online is unchanged), not the bare
+      // "stopped" of the request that was cut short; Technical details only when the panel has no words.
+      if (result.state === 'stopped') { say(w.stopped, {took: time, technical: after.sentence || technical}); return; }
       say(w.failed, {headline: after.headline || '', technical});
     },
   };

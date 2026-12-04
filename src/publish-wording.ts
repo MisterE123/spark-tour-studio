@@ -705,6 +705,13 @@ export const cloudflareLines = {
   skippedVersions: '{n} versions were not made by Studio for this tour and were left. You can remove them in Cloudflare.',
   skippedVersion: '1 version was not made by Studio for this tour and was left. You can remove it in Cloudflare.',
   nothingDeleted: 'Nothing was deleted.',
+  // K53 when the storage figure is known to be nothing, or is not known (it is never left out silently).
+  deleteFreesNothing: 'They keep no files in storage of their own.',
+  deleteFreesUnknown: "Files in storage that only they used are deleted too; Studio cannot tell their size now.",
+  // K53 when an earlier version was put back: the one online is not the newest, and newer versions go too.
+  deleteOthersTitle: 'Delete the {n} other versions of "{title}"?',
+  deleteOthersOnline: 'The version online, which was put back, stays as it is. The {newer} newer versions are deleted with the older ones.',
+  deleteOtherOnline: 'The version online, which was put back, stays as it is. The 1 newer version is deleted with the older ones.',
   // K4, large files: what storage already has is not sent and not counted in {sent} of {total}.
   alreadyStored: '{n} already stored',
   // K36 when the name now holds another tour or something else (R12): this project's tour was deleted there.

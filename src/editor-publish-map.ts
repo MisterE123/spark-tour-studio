@@ -44,6 +44,8 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   const progress: PublishProgress = {step, index: list.indexOf(step) + 1, of: list.length};
   if (typeof event.canStop === 'boolean') progress.canStop = event.canStop;
   if (Number.isFinite(event.sent) && Number.isFinite(event.total)) { progress.sentFiles = event.sent; progress.totalFiles = event.total; }
+  // GitHub's sending stage counts bytes (issue #47): the panel shows "{sent} of {total}" from these.
+  if (destination === 'github' && step === 'sending' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.present) && event.present! > 0) progress.presentFiles = event.present;
   if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) { progress.waitSeconds = event.waitSeconds; progress.waitReason = event.waitReason === 'retry' || event.waitReason === 'storage' ? event.waitReason : 'rate'; }
   return progress;

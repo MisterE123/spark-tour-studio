@@ -1,0 +1,32 @@
+/* The asset field and its chooser (issue #42, specs/assets/README.md 6.1). Values from the design's mockup
+   (specs/assets/src/mockup.css, "asset field"). */
+.asset-field{margin:6px 0 10px}
+.asset-field-head{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.asset-field-head>span{flex:1;min-width:0;font-size:11px;color:var(--muted)}
+.asset-field-link{padding:3px 7px;font-size:11px;border:0;background:none;box-shadow:none;border-radius:6px;min-height:24px;text-decoration:underline;text-underline-offset:3px}
+.asset-field-link:hover:not(:disabled),.asset-field-clear:hover:not(:disabled){background:#ffffff1c}
+.asset-field-clear{padding:3px;min-width:28px;min-height:28px;justify-content:center;border:0;background:none;box-shadow:none;border-radius:6px}
+.asset-field-box{display:flex;align-items:center;gap:9px;padding:7px;border:1px solid var(--border);border-radius:10px;background:var(--control);box-shadow:var(--shine)}
+.asset-field.dragging .asset-field-box{border-style:dashed;border-color:#fff;background:#ffffff1c}
+.asset-field-box .thumb{width:44px;height:32px;border-radius:6px;object-fit:cover;flex:none}
+.asset-field-box .thumb.icon,.asset-option .thumb.icon{display:grid;place-items:center;background:#ffffff10;border:1px solid #ffffff1f}
+.asset-field-text{flex:1;min-width:0}
+.asset-field-name{display:block;font-size:11.5px;font-weight:500;padding:0;border:0;background:none;box-shadow:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;min-height:0;border-radius:0}
+button.asset-field-name:hover:not(:disabled){text-decoration:underline;background:none}
+button.asset-field-name:disabled{opacity:1;cursor:default}
+.asset-field-box.empty .asset-field-name{color:var(--muted)}
+.asset-field-box small{display:block;font-size:9.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asset-chooser{position:fixed;left:0;top:0;visibility:hidden;z-index:210;width:300px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:6px;border:1px solid #ffffff50;border-radius:12px;background:rgba(30,30,30,.94);backdrop-filter:var(--blur);box-shadow:0 12px 40px #0006}
+.asset-chooser .browser-search{margin:2px 2px 6px}
+.asset-options{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.asset-option{display:flex;justify-content:flex-start;align-items:center;gap:9px;text-align:left;width:100%;padding:6px;border:0;background:none;box-shadow:none;border-radius:8px}
+.asset-option:hover,.asset-option:focus-visible,.asset-chooser-action:hover,.asset-chooser-action:focus-visible{background:#ffffff22;outline:none}
+.asset-option .thumb{width:40px;height:28px;border-radius:5px;object-fit:cover;flex:none}
+.asset-option-text{flex:1;min-width:0}
+.asset-option strong{display:block;font-size:11.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-option small{display:block;font-size:9.5px;color:var(--muted);margin-top:2px}
+.asset-option-tick{width:18px;flex:none;text-align:center}
+.asset-chooser-separator{height:1px;background:#ffffff26;margin:5px 6px}
+.asset-chooser-action{display:flex;justify-content:flex-start;gap:8px;width:100%;border:0;background:none;box-shadow:none;padding:8px 9px;font-size:12px;border-radius:8px}
+.asset-chooser-web{display:flex;gap:6px;padding:4px}
+.asset-chooser-web input{flex:1;min-width:0;font-size:12px}

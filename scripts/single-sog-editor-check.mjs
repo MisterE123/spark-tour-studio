@@ -113,9 +113,7 @@ try{
  assert.match(converted.detail,/single-file SOG scene ready · CPU/);
  const gallery=converted.result;
  assert.match(converted.detail,/256 splats · [\d,.]+ KiB/);
- await page.getByText('Reuse this SOG',{exact:true}).click();
- await expect(page.getByLabel('Project path',{exact:true})).toHaveValue(gallery.source);
- assert.match(gallery.source,/\/scene\.sog$/);
+  assert.match(gallery.source,/\/scene\.sog$/);
  assert.equal((await sogFiles(asset(projectRoot,gallery.source),{archiveOnly:true})).count,256);
  assert.deepEqual((await lastPicker()).filters[0].extensions,['ply']);
  await closeImports();await waitScene(gallery.id);
@@ -152,10 +150,12 @@ try{
  await expect(page.getByLabel('Bubble type',{exact:true})).toHaveValue('object');
  const bubble=(await sceneById(gallery.id)).hotspots.find(hotspot=>hotspot.label==='Artifact study');
  assert.ok(bubble?.target);assert.notEqual(bubble.target,neighbor.target);
- const picker=page.getByRole('button',{name:'Choose .sog file…',exact:true});
+ // The object is an asset field (issue #42): Choose…, then Add a new object file… opens the file dialog.
+ const objectField=()=>page.locator('.asset-field').filter({has:page.locator('.asset-field-head > span').getByText('Object',{exact:true})});
+ const picker={click:async()=>{await objectField().getByRole('button',{name:'Choose…',exact:true}).click();await page.getByRole('button',{name:'Add a new object file…',exact:true}).click();}};
  await choose([streamedFile]);await picker.click();
- await expect(page.getByRole('alert')).toContainText('Choose a single-file .sog archive.');
- await expect(page.getByLabel('Object SOG',{exact:true})).toHaveValue('');
+ await expect(page.locator('.statusbar').getByRole('status')).toHaveText(/Choose a single-file \.sog archive\.|That is not an object\. Choose an object file\./);
+ await expect(objectField().locator('.asset-field-box')).toHaveClass(/empty/);
  await choose([objectFile],true);await picker.click();
  await expect.poll(()=>app.evaluate(()=>!!globalThis.__singleSogDialogs.pending)).toBe(true);
  await selectRow('Neighbor story');
@@ -205,7 +205,7 @@ try{
  await openProject(projectRoot,gallery.id);
  assert.deepEqual((await state()).project,authored);
  await page.getByRole('tab',{name:'Bubbles',exact:true}).click();await selectRow('Artifact study');
- await expect(page.getByLabel('Object SOG',{exact:true})).toHaveValue(objectBefore);
+ assert.equal((await contentById(bubble.target)).objectSog,objectBefore);await expect(objectField().locator('.asset-field-box')).not.toHaveClass(/empty/);
  await previewObject();
 
  const stable=(await sceneById(gallery.id));
@@ -231,7 +231,7 @@ try{
  const extra=(await sceneById(gallery.id)).hotspots.find(item=>item.label==='Converted object');
  const sceneCount=(await state()).project.scenes.length;
  await page.evaluate(()=>window.studio.importQueueAction('pause'));
- await page.getByRole('button',{name:'Convert object PLY…',exact:true}).click();
+ await page.locator('.asset-field').filter({has:page.locator('.asset-field-head > span').getByText('Object',{exact:true})}).getByRole('button',{name:'Choose…',exact:true}).click();await page.getByRole('button',{name:'Convert from PLY…',exact:true}).click();
  const objectDialog=page.getByRole('dialog',{name:'Convert a bubble object',exact:true});
  await expect(objectDialog.getByLabel('Output format')).toHaveCount(0);
  await objectDialog.getByLabel('Processing',{exact:true}).selectOption('cpu');

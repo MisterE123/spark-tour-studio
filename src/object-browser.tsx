@@ -1,4 +1,4 @@
-import React,{useState,useEffect,useRef} from 'react';
+import React,{useState,useEffect,useRef,useContext} from 'react';
 import type {Project,TourScene} from './model';
 import type {TourRuntime} from './runtime';
 import {browserItems} from '../shared/editor-browser.mjs';
@@ -6,11 +6,13 @@ import {bubbleLabel,bubbleType,bubbleTypeLabel} from '../shared/bubbles.mjs';
 import {Icon,IconButton} from './icons';
 import {SceneList,type SceneActions,type SceneFileState} from './scene-list';
 import {assetText} from './asset-text';
-type Scope='scenes'|'views'|'bubbles';
+type Scope='scenes'|'views'|'bubbles'|'assets';
+import {AssetsTabContent} from './asset-list';
 export function ObjectBrowser({project,scene,base,runtime,scope,onScope,selected,onView,onBubble,sceneActions,sceneFiles={},sceneReplacing={},replaceDisabled=false,onClose,children,readOnly=false}:{project:Project;scene?:TourScene;base:string;runtime:TourRuntime|null;scope:Scope;onScope:(value:Scope)=>void;selected:string;onView:(id:string)=>void;onBubble:(id:string)=>void;sceneActions:SceneActions;sceneFiles?:Record<string,SceneFileState>;sceneReplacing?:Record<string,number|null>;replaceDisabled?:boolean;onClose:()=>void;children?:React.ReactNode;readOnly?:boolean}){
  const [query,setQuery]=useState(''),[prefs,setPrefs]=useState<{sort:string;descending:boolean;type:string}>(()=>{try{const value=JSON.parse(localStorage.getItem('spark-browser-prefs')||'{}');return {sort:['name','created','distance'].includes(value.sort)?value.sort:'name',descending:value.descending===true,type:['all','page','object','scene','viewpoint'].includes(value.type)?value.type:'all'};}catch{return {sort:'name',descending:false,type:'all'};}});
  const [position,setPosition]=useState<number[]>([0,0,0]),[held,setHeld]=useState(false),[focused,setFocused]=useState(false);
  const list=useRef<HTMLDivElement>(null);
+ const assetsTab=useContext(AssetsTabContent);
  useEffect(()=>{setQuery('');},[scope]);
  useEffect(()=>{try{localStorage.setItem('spark-browser-prefs',JSON.stringify(prefs));}catch{}},[prefs]);
  const refresh=()=>{if(!runtime)return;const p=runtime.content.worldToLocal(runtime.camera.getWorldPosition(runtime.camera.position.clone()));setPosition(p.toArray());};
@@ -22,8 +24,11 @@ export function ObjectBrowser({project,scene,base,runtime,scope,onScope,selected
  // A bubble placed in the viewport must not disappear into the previous filter.
  // Do not clear a user's filter merely because the existing selection is hidden.
  useEffect(()=>{if(scope==='bubbles'&&selected&&items.some(item=>item.id===selected)&&!rows.some((row:any)=>row.item.id===selected)){setQuery('');setPrefs(value=>({...value,type:'all'}));}},[selected,scope]);
+ // The Assets tab (issue #42) is tour-wide, like Scenes: no scene name; its list comes from the editor (src/asset-list.tsx).
+ const tabList=<div className="browser-tabs" role="tablist" aria-label="Browse tour objects">{(['scenes','views','bubbles','assets'] as Scope[]).map(value=><button role="tab" aria-selected={scope===value} className={scope===value?'active':''} key={value} onClick={()=>{onScope(value);setQuery('');}}>{value==='assets'?assetText.tab:value==='views'?'Views':value[0].toUpperCase()+value.slice(1)}</button>)}</div>;
+ if(scope==='assets')return <><div className="sidebar-heading"><h3>Tour browser</h3><IconButton icon="close" label="Hide browser panel" onClick={onClose}/></div>{tabList}{assetsTab}{children}</>;
  return <><div className="sidebar-heading"><h3>Tour browser</h3><IconButton icon="close" label="Hide browser panel" onClick={onClose}/></div>
-  <div className="browser-tabs" role="tablist" aria-label="Browse tour objects">{(['scenes','views','bubbles'] as Scope[]).map(value=><button role="tab" aria-selected={scope===value} className={scope===value?'active':''} key={value} onClick={()=>{onScope(value);setQuery('');}}>{value==='views'?'Views':value[0].toUpperCase()+value.slice(1)}</button>)}</div>
+  {tabList}
   {scope!=='scenes'&&<small className="browser-context">{scene?.name||'Select a scene'}</small>}
   <label className="browser-search"><Icon name="search"/><input aria-label={'Search '+scope} type="search" placeholder={'Search '+scope} value={query} onChange={e=>setQuery(e.target.value)}/></label>
   {scope!=='scenes'&&<div className="browser-order"><select aria-label="Sort objects" value={prefs.sort} onChange={e=>setPrefs({...prefs,sort:e.target.value})}><option value="name">Name</option><option value="created">Created order</option><option value="distance">Distance</option></select><IconButton icon="swap_vert" label={prefs.descending?'Sort ascending':'Sort descending'} onClick={()=>setPrefs({...prefs,descending:!prefs.descending})}/>{prefs.sort==='distance'&&<IconButton icon="refresh" label="Refresh camera distances" onClick={refresh}/>}</div>}

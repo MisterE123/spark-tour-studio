@@ -1,0 +1,63 @@
+// The Asset tab of the inspector (issue #42, specs/assets/README.md 4.4, 8.2): the selected asset's preview, what and
+// where it is, its state with what to do, every place that uses it (each a button that jumps there), and Replace…,
+// Rename, Show in folder, Remove from tour… or Delete….
+import React from 'react';
+import {Icon} from './icons';
+import type {Project} from './model';
+import {assetText,formatSize} from './asset-text';
+import {AssetGlyph,glyphFor} from './asset-icons';
+import {CLOUDFLARE_STORAGE_LIMIT,kindText,placeGlyph,placeText,shortFolder,type AssetItem} from './asset-inventory';
+import type {AssetPlace} from '../shared/assets.mjs';
+import {resolveContentResource} from '../shared/rich-text.mjs';
+
+export interface AssetActions {
+ replace:(item:AssetItem)=>void;rename:(item:AssetItem)=>void;reveal:(item:AssetItem)=>void;find:(item:AssetItem)=>void;
+ remove:(item:AssetItem)=>void;del:(item:AssetItem)=>void;jump:(place:AssetPlace)=>void;openObject:(item:AssetItem)=>void;
+}
+/** "Studio can't find this file.": the first sentence of A22, the reason Show in folder is off for a missing file. */
+export const cantFind=assetText.inspector.missing('').split('. ')[0]+'.';
+
+function Preview({item,base}:{item:AssetItem;base:string}){
+ let src='';try{if(!item.missing)src=resolveContentResource(item.ref,base);}catch{}
+ if(item.missing||!src)return <div className="asset-preview"><AssetGlyph name={item.missing?'error':glyphFor(item.group,item.ref)} size={56} className="big-icon"/></div>;
+ if(item.group==='images')return <div className="asset-preview"><img src={src} alt=""/></div>;
+ if(item.group==='sounds')return <div className="asset-preview sound"><AssetGlyph name="volume_up" size={56} className="big-icon"/><audio controls preload="none" src={src} aria-label={item.name}/></div>;
+ if(item.group==='videos')return <div className="asset-preview"><video controls preload="metadata" src={src} aria-label={item.name}/></div>;
+ return <div className="asset-preview"><AssetGlyph name={glyphFor(item.group,item.ref)} size={56} className="big-icon"/></div>;
+}
+
+export function AssetInspector({item,project,base,publishTo,locked,busy,actions}:{item?:AssetItem;project:Project;base:string;publishTo?:string|null;locked:boolean;busy:boolean;actions:AssetActions}){
+ if(!item)return <><div className="eyebrow">{assetText.inspector.eyebrow}</div><p className="muted">{assetText.inspector.none}</p></>;
+ const t=assetText.inspector,n=item.places.length,bytes=item.fact?.bytes;
+ const where=item.web?t.where.web:item.fact?.where==='linked'?t.where.linked(shortFolder(item.fact.folder||'')):item.fact?t.where.project:'…';
+ const folder=item.fact?.folder||'';
+ let note:React.ReactNode=null;
+ if(item.missing)note=<div className="asset-state missing" role="status">{t.missing(folder)}<div className="actions"><button type="button" disabled={busy} onClick={()=>actions.find(item)}><Icon name="folder_open" size={16}/>{t.findFile}</button></div></div>;
+ else if(item.tooLarge&&bytes)note=<div className="asset-state large">{t.tooLarge(bytes)}</div>;
+ else if(!n)note=<div className="asset-state">{item.undoKeep?t.undoKeeps:t.notUsed}</div>;
+ const object=item.group==='objects';
+ return <div className="asset-inspector">
+  <div className="eyebrow">{t.eyebrow}</div><h2 title={item.name}>{item.name}</h2>
+  <div className="asset-preview-wrap"><Preview item={item} base={base}/>{object&&!item.missing&&<button type="button" className="preview-action" onClick={()=>actions.openObject(item)}>{t.openObject}</button>}</div>
+  <dl className="asset-facts">
+   <dt>{t.labels.kind}</dt><dd>{kindText(item)}</dd>
+   {!item.web&&!item.missing&&<><dt>{t.labels.size}</dt><dd>{formatSize(bytes)||'…'}</dd></>}
+   <dt>{t.labels.where}</dt><dd title={item.fact?.where==='linked'?folder:undefined}>{where}</dd>
+  </dl>
+  {note}
+  {!item.missing&&n>0&&<p className="muted asset-used-count">{t.used(n)}</p>}
+  {publishTo==='cloudflare'&&(bytes??0)>CLOUDFLARE_STORAGE_LIMIT&&<p className="muted">{t.cloudflare}</p>}
+  {object&&<p className="muted">{t.object}</p>}
+  {n>0&&<><h3 className="asset-used-heading" id="asset-used-in">{t.usedIn}</h3><div className="asset-used-in" role="list" aria-labelledby="asset-used-in">
+   {item.places.map(place=>{const text=placeText(project,place);return <div role="listitem" key={place.key}><button type="button" aria-label={t.goTo(text)} title={text} onClick={()=>actions.jump(place)}><AssetGlyph name={placeGlyph(project,place)} size={16}/><span>{text}</span><Icon name="chevron_right" size={16}/></button></div>;})}
+  </div></>}
+  <hr className="asset-rule"/>
+  <div className="actions asset-actions">
+   {item.group!=='old'&&<button type="button" disabled={locked||busy} onClick={()=>actions.replace(item)}><Icon name="refresh" size={16}/>{t.buttons.replace}</button>}
+   <button type="button" disabled={locked} onClick={()=>actions.rename(item)}><Icon name="edit" size={16}/>{t.buttons.rename}</button>
+   <button type="button" disabled={item.web||item.missing||busy} title={item.web?assetText.menu.reasons.web:item.missing?cantFind:undefined} onClick={()=>actions.reveal(item)}><Icon name="folder_open" size={16}/>{t.buttons.reveal}</button>
+   {n?<button type="button" className="danger" disabled={locked} onClick={()=>actions.remove(item)}><Icon name="delete" size={16}/>{t.buttons.remove}</button>
+    :<button type="button" className="danger" disabled={locked||busy||item.undoKeep||item.web} title={item.undoKeep?assetText.menu.reasons.undo:undefined} aria-description={item.undoKeep?assetText.menu.reasons.undo:undefined} onClick={()=>actions.del(item)}><Icon name="delete" size={16}/>{t.buttons.delete}</button>}
+  </div>
+ </div>;
+}

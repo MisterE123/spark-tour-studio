@@ -3,7 +3,7 @@ import {LinkedDescription} from './linked-description';
 import {TourIdentity,TourFooter,useTourDocumentBranding,brandUrl} from './tour-branding';
 import {resolveBranding} from '../shared/branding.mjs';
 import {ViewerPerformance} from './performance-editor';
-import {sceneThumbnail,listedViewpoints} from '../shared/viewpoints.mjs';
+import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import {tourPerformanceSettings} from '../shared/performance.mjs';
 import {glassVariables} from '../shared/appearance.mjs';
 import {guideStorageKey} from '../shared/onboarding.mjs';
@@ -17,7 +17,8 @@ import {Icon,IconButton,InspectorSection} from './icons';
 import {TourDirectory} from './tour-directory';
 import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
-import {modeName,modeIcon,tourSections,orderedModes} from './tour-navigation';
+import {NavigationDock} from './navigation-dock';
+import {modeName,tourSections} from './tour-navigation';
 import {setVisitorViewSetting,subscribeVisitorViewSettings} from './wrist-settings';
 import {liveDetailLabel,loadLiveDetail,saveLiveDetail,loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
 import './style.css';
@@ -122,8 +123,8 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
- const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} aria-busy={pending?.mode===m||undefined} className={(mode===m?'active':'')+(pending?.mode===m?' pending':'')} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
- const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
+ const [reel,setReel]=useState(false);
+ useEffect(()=>setReel(false),[sceneId,started,settings,page,tourControls]);
  return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
@@ -143,7 +144,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
    </div>}
-   {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} view={selectedView} mode={mode} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} onScene={id=>{setRequested(null);void rt?.selectScene(id);}} onView={id=>{if(current?.modes.includes('jumps'))rt?.setMode('jumps');rt?.jump(id);}} onMode={m=>rt?.setMode(m)} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
+   {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} onScene={id=>{setRequested(null);void rt?.selectScene(id);}} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
    <header className="viewer-header">
     <nav className="viewer-scene-picker" aria-label="Tour navigation" data-guide="scenes">
      {brandLogo?<img className="tour-brand-logo" src={brandLogo} alt={branding.name?branding.name+' logo':'Tour logo'}/>:<Icon name="image_arrow_up"/>}
@@ -156,16 +157,10 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
      {supportsVR&&<IconButton icon="head_mounted_device" label="Enter VR" onClick={()=>void rt?.enterXR()}>Enter VR</IconButton>}
     </nav>
    </header>
-   <div className="viewer-bottom">
-    {selectedView?.description&&<div className="view-description">{selectedView.description}</div>}
-    <nav className="viewer-navigation-dock" aria-label="Scene movement">
-     {modes}
-     {!!views.length&&<div className="viewpoints" role="group" aria-label={tourSections.views}>{views.map(p=><button className={'tour-viewpoint '+(p.id===viewpointId?'active':'')} title={'Go to View: '+p.name} aria-pressed={p.id===viewpointId} key={p.id} onClick={()=>rt?.jump(p.id)}>{p.thumbnail?<img src={new URL(p.thumbnail,base).href} alt=""/>:<Icon name="photo"/>}<span>{p.name}</span></button>)}</div>}
-    </nav>
-   </div>
    </>}
+   {current&&ready&&!page&&!tourControls&&(!compact||!guide)&&<NavigationDock scene={current} view={selectedView} mode={mode} pending={pending} base={base} compact={compact} reel={reel} onReel={setReel} onMode={m=>rt?.setMode(m)} onView={id=>rt?.jump(id)}/>}
    {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
-   <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls} mode={mode}/>
+   <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls&&!reel} mode={mode}/>
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>:null}
@@ -183,7 +178,6 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
    onClick={event=>{if(pressedOutside.current&&event.target===event.currentTarget)setSettings(false);pressedOutside.current=false;}}>
    <section className="settings floating"><header><h3 id="viewer-settings-heading"><Icon name="settings"/>Viewing settings</h3><IconButton ref={settingsClose} icon="close" label="Close settings" onClick={()=>setSettings(false)}/></header>
    <InspectorSection title={tourSections.move} icon="directions_walk" defaultOpen className="settings-group">
-    {started&&modes}
     <Field label={'Movement speed · '+speed+'×'}><input aria-label="Movement speed multiplier" type="range" min=".25" max="4" step=".25" value={speed} onChange={e=>{const n=Number(e.target.value);setSpeed(n);if(rt)rt.speedMultiplier=n;}}/></Field>
     <MobileControlSetting value={mobile.choice} onChange={mobile.setChoice}/>
    </InspectorSection>

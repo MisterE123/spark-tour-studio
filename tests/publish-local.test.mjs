@@ -489,3 +489,16 @@ test('scene files: Also download still gives the folder every file of a scene th
  assert.ok((await f.files()).includes('other/other.radc'));
  assert.deepEqual((await f.publishedHosting()).sceneUrls,{});
 });
+
+test('a slow folder write: published at is when the folder got the version, not when the publish began; nothing changed keeps it',async t=>{
+ const f=await fixture(t,{git:false,fault:async({copied})=>{if(copied===1)await new Promise(done=>setTimeout(done,400));}});
+ const first=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
+ assert.equal(first.state,'in-sync',JSON.stringify(first));
+ const last=(await records.readRecord(f.root)).places.local.last;
+ const marker=JSON.parse(await fs.readFile(path.join(f.dest,'config/site-publication.json'),'utf8'));
+ assert.equal(last.builtAt,marker.publishedAt,'the version file keeps the build time');
+ assert.ok(Date.parse(last.publishedAt)-Date.parse(last.builtAt)>=350,last.builtAt+' -> '+last.publishedAt);
+ const again=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
+ assert.equal(again.unchanged,true);
+ assert.equal((await records.readRecord(f.root)).places.local.last.publishedAt,last.publishedAt);
+});

@@ -62,6 +62,12 @@ function headersText(extra = []) {
 
 const { validSitePath } = require('../site-paths.cjs');
 
+// A time Cloudflare gave, as ISO text; '' when it is missing or not a time.
+function timeOf(value) {
+  const t = typeof value === 'string' && value.length <= 64 ? Date.parse(value) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : '';
+}
+
 function hostError(code, message, fields = {}) {
   return Object.assign(new Error(message), { publishCode: code, code, ...fields });
 }
@@ -160,12 +166,17 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
 
   const addressOf = (name, subdomain) => `https://${name}.${subdomain}.workers.dev/`;
 
-  async function liveVersionId(name) {
+  // The latest deployment: the version it serves to most visitors, and when Cloudflare made it (its own
+  // created_on, '' when it gives none or one that is not a time).
+  async function liveDeployment(name) {
     const result = await client.request('GET', route(name, '/deployments'));
     const latest = result?.deployments?.[0];
-    if (!latest) return '';
+    if (!latest) return { versionId: '', createdOn: '' };
     const top = [...(latest.versions || [])].sort((x, y) => y.percentage - x.percentage)[0];
-    return top?.version_id || '';
+    return { versionId: top?.version_id || '', createdOn: timeOf(latest.created_on) };
+  }
+  async function liveVersionId(name) {
+    return (await liveDeployment(name)).versionId;
   }
 
   // Which versions are Studio's for this tour (README 3.6). Cloudflare's API reference documents no annotations
@@ -312,10 +323,35 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     }
     const byHash = new Map();
     for (const f of files) if (!f.carried && !byHash.has(f.hash)) byHash.set(f.hash, f);
-    const total = { files: files.length, bytes: files.reduce((t, f) => t + f.size, 0) };
-    const sent = { files: 0, bytes: 0 };
+    const sent = { files: 0, bytes: 0 }; // accepted by Cloudflare
     let completion = '';
     let askedFor = 0;
+    let askedBytes = 0; // the files to send, not the whole site: the size shown beside the count
+    // Progress as the work is done (a live publish showed "0 of 844" for 78 s until the first whole bucket was
+    // accepted). Cloudflare answers once per bucket, so a file cannot be counted as accepted on its own; what
+    // the network has taken of each bucket's body is counted instead (no extra request): a file is sent once
+    // its whole part has gone, its bytes as they go. What is shown never goes back: a bucket tried again, or
+    // asked for again by a new session, does not lower it. `acceptedFiles` is what Cloudflare has confirmed.
+    const flight = new Map();
+    const shown = { files: 0, bytes: 0, accepted: -1 };
+    let lastShown = -Infinity;
+    const report = (force = false) => {
+      let files = sent.files;
+      let bytes = sent.bytes;
+      for (const f of flight.values()) { files += f.files; bytes += f.bytes; }
+      files = Math.min(Math.max(shown.files, files), askedFor);
+      bytes = Math.min(Math.max(shown.bytes, bytes), askedBytes);
+      const more = files > shown.files || bytes > shown.bytes;
+      // A new file counted is told at once, and so is a change in what Cloudflare confirmed (`force`: a bucket
+      // accepted, a session begun); bytes alone at most four times a second. Nothing is told twice.
+      const confirmed = force && sent.files !== shown.accepted;
+      if (!confirmed && !(files > shown.files || (more && now() - lastShown >= 250))) return;
+      shown.accepted = sent.files;
+      shown.files = files;
+      shown.bytes = bytes;
+      lastShown = now();
+      progress({ step: 'uploading', sentFiles: files, totalFiles: askedFor, sentBytes: bytes, totalBytes: askedBytes, acceptedFiles: sent.files, acceptedBytes: sent.bytes });
+    };
     // Sessions: renewed silently when older than 55 minutes (the token lasts an hour).
     for (let round = 0; !completion; round += 1) {
       signal?.throwIfAborted();
@@ -335,8 +371,11 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
         completion = session.jwt;
         break;
       }
-      if (!round) askedFor = buckets.reduce((t, b) => t + b.length, 0);
-      progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
+      if (!round) {
+        askedFor = buckets.reduce((t, b) => t + b.length, 0);
+        askedBytes = buckets.flat().reduce((t, hash) => t + (byHash.get(hash)?.size || 0), 0);
+      }
+      report(true);
       const queue = [...buckets];
       let expired = false;
       // When one bucket fails for good, the others stop too: nothing keeps sending after Studio has
@@ -369,20 +408,40 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
           const bucket = queue.shift();
           const form = new FormData();
           let bytes = 0;
+          const ends = []; // where each file's part ends, in base64 characters from the first part
+          let encoded = 0;
           for (const hash of bucket) {
             const file = byHash.get(hash);
             if (!file) throw hostError('unexpected', 'Cloudflare asked for a file that is not in this tour.');
             const content = await readChecked(file);
             bytes += content.length;
-            form.append(hash, new Blob([content.toString('base64')], { type: file.contentType || 'application/octet-stream' }), hash);
+            const text = content.toString('base64');
+            encoded += text.length;
+            ends.push(encoded);
+            form.append(hash, new Blob([text], { type: file.contentType || 'application/octet-stream' }), hash);
           }
+          // The body is the parts in order with small headers between: a file is taken as sent once that
+          // share of the body has gone (each attempt starts again at 0; the highest share is kept).
+          const inFlight = { files: 0, bytes: 0 };
+          const onSent = (written, size) => {
+            if (!size) return;
+            const share = Math.min(1, written / size);
+            let out = 0;
+            while (out < ends.length && ends[out] <= share * encoded) out += 1;
+            if (share < 1) out = Math.min(out, bucket.length - 1);
+            inFlight.files = Math.max(inFlight.files, out);
+            inFlight.bytes = Math.max(inFlight.bytes, Math.floor(share * bytes));
+            report();
+          };
+          flight.set(bucket, inFlight);
           await proveNow();
           signal?.throwIfAborted();
           let answer;
           try {
             await paced();
-            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal, onWait: slower });
+            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal, onWait: slower, onSent });
           } catch (error) {
+            flight.delete(bucket);
             // The upload session's token is short-lived: refused (401) means it ran out, perhaps
             // while Studio waited for Cloudflare. A new session asks only for what is still missing.
             if (error?.status === 401) {
@@ -393,10 +452,11 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
             }
             throw error;
           }
+          flight.delete(bucket);
           sent.files += bucket.length;
           sent.bytes += bytes;
           if (answer?.jwt) completion = answer.jwt;
-          progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
+          report(true);
         }
       };
       const guarded = async () => {
@@ -425,6 +485,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       if (worker) form.append(worker.module.name, new Blob([worker.module.source], { type: 'application/javascript+module' }), worker.module.name);
     };
     let versionId;
+    let deployedOn = '';
     let created = false;
     if (found.state === 'free') {
       // First publish: one call creates the Worker with its tags and this version. Its address stays
@@ -434,7 +495,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       await proveNow();
       signal?.throwIfAborted();
       await client.request('PUT', route(name), { form, signal });
-      versionId = await provenCreated(name, siteId);
+      ({ versionId, deployedOn } = await provenCreated(name, siteId));
       created = true;
     } else {
       form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
@@ -448,7 +509,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       }
     }
     if (!versionId) throw hostError('unexpected', 'Cloudflare did not name the new version.');
-    return { versionId, created, unchanged: false, manifest: digest, sent };
+    return { versionId, created, unchanged: false, manifest: digest, sent, ...(deployedOn ? { deployedOn } : {}) };
   }
 
   // Right after the create: the Worker carries this tour's tags and holds exactly one version, the
@@ -465,26 +526,31 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     // something else was there). Without any message, the tags (checked above) and the single version stand.
     const message = (await messagesOf(name, items)).get(items[0]?.id);
     if (message !== undefined && parseMessage(message)?.siteId !== siteId) throw replaced();
-    const live = await liveVersionId(name);
-    if (live && live !== items[0].id) throw replaced();
-    return items[0].id;
+    const live = await liveDeployment(name);
+    if (live.versionId && live.versionId !== items[0].id) throw replaced();
+    // When the version went online: the deployment Cloudflare made with it, else the version's own time.
+    return { versionId: items[0].id, deployedOn: (live.versionId && live.createdOn) || timeOf(items[0]?.metadata?.created_on) };
   }
 
   // Makes the version live. First publish: switches the workers.dev address on and per-version
   // preview addresses off (README 8). Later: one deployment at 100 per cent.
+  // -> { versionId, onlineAt }: onlineAt is the deployment's time as Cloudflare gives it ('' when it gives
+  // none; the caller then uses its own clock). Unchanged: nothing new went online, so no time.
   async function deploy(result, { name, siteId, signal }) {
     await assertOurs(name, siteId);
-    if (result.unchanged) return { versionId: result.versionId };
+    if (result.unchanged) return { versionId: result.versionId, onlineAt: '' };
+    let onlineAt = result.created ? timeOf(result.deployedOn) : '';
     if (!result.created) {
       await assertOurs(name, siteId);
-      await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
+      const made = await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
+      onlineAt = timeOf(made?.created_on);
     }
     const sub = await client.request('GET', route(name, '/subdomain'), { signal });
     if (!sub?.enabled || sub?.previews_enabled !== false) {
       await assertOurs(name, siteId);
       await client.request('POST', route(name, '/subdomain'), { body: { enabled: true, previews_enabled: false }, signal });
     }
-    return { versionId: result.versionId };
+    return { versionId: result.versionId, onlineAt };
   }
 
   async function status(name, siteId) {

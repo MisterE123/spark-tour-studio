@@ -235,7 +235,7 @@ function localMethod(options={}){
   const fresh={format:'spark-tour-site',version:1,files:managed,source:{fingerprint:config.fingerprint||''},appVersion:opts.appVersion};
   const identity=siteVersion.versionFields({previous,fresh,siteId:config.siteId,title:tour.project.title,fingerprint:config.fingerprint||''});
   await atomicJson(path.join(staging,MARKER),{...fresh,siteId:identity.siteId,revision:identity.revision,publishedAt:identity.publishedAt,title:identity.title});
-  return {staging,directory,destination:config.folder,config,identity,managed,includeHosted,review:{siteId:identity.siteId}};
+  return {staging,directory,destination:config.folder,config,identity,managed,includeHosted,review:{siteId:identity.siteId},previousLast:place?.last||null};
  }
 
  async function upload(site,{tour,signal,progress}){
@@ -248,6 +248,8 @@ function localMethod(options={}){
    head=await commitTour({git:opts.git,run,folder:site.destination,files:site.managed,title:tour.project.title,author:state.author});
   }
   site.git=kind;site.head=head;
+  // The folder holds this version from now on: its "published at" (the version file keeps the build time).
+  site.writtenAt=new Date().toISOString();
   return {status:'uploaded',commit:head,kind};
  }
 
@@ -262,7 +264,10 @@ function localMethod(options={}){
   try{await fs.access(path.join(site.destination,INCOMPLETE));throw blocked('upload-interrupted','The folder was not finished.');}
   catch(error){if(error.publishCode)throw error;}
   const unchanged=!!(site.config.marker&&site.identity.revision===site.config.marker.revision);
-  const place={siteId:site.identity.siteId,folder:site.destination,branch:result.kind==='tracked'?await currentBranch(site.destination):'main',includeHosted:!!site.includeHosted,last:{status:'exported',commit:result.commit,revision:site.identity.revision,publishedAt:site.identity.publishedAt,fingerprint:site.identity.fingerprint}};
+  // Published at: when the folder got this version. Unchanged: the time recorded for that same version stays.
+  const before=site.previousLast;
+  const publishedAt=unchanged&&before?.revision===site.identity.revision&&before.publishedAt?before.publishedAt:site.writtenAt||site.identity.publishedAt;
+  const place={siteId:site.identity.siteId,folder:site.destination,branch:result.kind==='tracked'?await currentBranch(site.destination):'main',includeHosted:!!site.includeHosted,last:{status:'exported',commit:result.commit,revision:site.identity.revision,publishedAt,builtAt:site.identity.publishedAt,fingerprint:site.identity.fingerprint}};
   return {head:result.commit,unchanged,place,gitKind:result.kind,versionsKept:result.kind==='tracked',links:[{kind:'folder',address:site.destination,button:'open-folder'}]};
  }
 

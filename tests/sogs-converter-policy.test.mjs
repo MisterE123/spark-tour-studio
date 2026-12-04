@@ -82,3 +82,19 @@ test('CPU-only conversion runs once and records the actual execution path',async
 test('canceling an active GPU attempt stops the job and never starts its CPU fallback',async t=>{
  const f=await fixture(t,{hold:true});let job,cancelled=false;job=f.convert({compute:'auto',levels:2,progress:message=>{if(message.includes('GPU attempt is active')){cancelled=true;job.cancel();}}});await assert.rejects(job.promise,/cancelled/);assert.equal(cancelled,true);assert.equal((await f.trace()).length,1);assert.ok(!(await fs.readdir(f.root)).some(name=>name.startsWith('.sogs-conversion-')));assert.deepEqual(await fs.readFile(f.source),f.bytes);
 });
+
+test('a PLY copied from another drive reports how far the copy is, ending at 100%', async () => {
+  const {copyWithProgress} = require('../desktop/sogs-converter.cjs');
+  const fsp = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path');
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ply-copy-'));
+  try {
+    const source = path.join(dir, 'scan.ply'), target = path.join(dir, 'copy.ply');
+    await fsp.writeFile(source, Buffer.alloc(3 * 1024 * 1024 + 17, 7));
+    const said = [];
+    await copyWithProgress(source, target, new AbortController().signal, text => said.push(text));
+    assert.equal(said[0], 'Copying the PLY into the project… 0%');
+    assert.equal(said.at(-1), 'Copying the PLY into the project… 100%');
+    assert.ok(said.every(text => /^Copying the PLY into the project… \d{1,3}%$/.test(text)));
+    assert.equal((await fsp.stat(target)).size, 3 * 1024 * 1024 + 17);
+  } finally { await fsp.rm(dir, {recursive: true, force: true}); }
+});

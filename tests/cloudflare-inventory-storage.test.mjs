@@ -98,7 +98,9 @@ test('the list says what each tour keeps in storage, what only its earlier versi
   const plain = await a.tour('plain-tour', { big: 0 });
   await plain.publish();
   listed = await a.inventory.list();
-  assert.equal(listed.tours.find((t) => t.name === 'plain-tour').storageBytes, undefined);
+  // No bucket of its own, storage readable: it keeps nothing there (known: K53 says so, never leaves it out).
+  assert.equal(listed.tours.find((t) => t.name === 'plain-tour').storageBytes, 0);
+  assert.equal(listed.tours.find((t) => t.name === 'plain-tour').earlierStorageBytes, 0);
   const everything = [...a.acct.buckets.values()].reduce((total, b) => total + [...b.objects.values()].reduce((t, o) => t + o.body.length, 0), 0);
   assert.equal(listed.storage.bytes, everything);
 });
@@ -109,7 +111,7 @@ test('a bucket under the tour\'s name that Studio did not make is not counted an
   const quay = await a.tour('quay-tour', { big: 0 });
   await quay.publish();
   const listed = await a.inventory.list();
-  assert.equal(listed.tours.find((t) => t.name === 'quay-tour').storageBytes, undefined, 'a foreign bucket is not this tour\'s storage');
+  assert.equal(listed.tours.find((t) => t.name === 'quay-tour').storageBytes, 0, 'a foreign bucket is not this tour\'s storage');
   const before = standIn.requests.length;
   assert.deepEqual(await a.inventory.act('quay-tour', 'delete', { confirmName: 'quay-tour' }), { done: true, how: 'delete' });
   assert.ok(a.bucket('quay-tour-files'), 'the foreign bucket stays');

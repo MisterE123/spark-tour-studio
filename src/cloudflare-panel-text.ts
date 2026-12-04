@@ -192,13 +192,17 @@ export const tours = {
   stopsCosting: l.stopsCosting, loading: l.loading, notDone: l.notDone,
 };
 export const takeDown = (title: string, address: string) => ({title: fill(k52[0], {title}), body: fill(k52[1], {address}), yes: dot(k52[2])[0], no: dot(k52[2])[1]});
-// K53 and K54 name the storage that goes with them only when the caller knows its size (and deletes it).
-export const deleteVersions = (n: number, title: string, storageBytes?: number) => {
+// K53 always says what happens in storage: the size when it is known, that there is none, or that Studio cannot
+// tell (undefined). `newer`: versions newer than the one online (an earlier version was put back): they are
+// deleted too, and the title says "other" rather than "earlier"; the version online is never deleted.
+export const deleteVersions = (n: number, title: string, storageBytes?: number, newer = 0) => {
   const body = k53[1].split(' ').filter(Boolean).join(' ');
   const storage = body.indexOf(' {size} of files in storage');
   const end = body.indexOf('This can\'t be undone.');
-  const shown = storageBytes ? fill(body, {size: formatPublishSize(storageBytes)}) : storage < 0 ? body : body.slice(0, storage) + ' ' + body.slice(end);
-  return {title: fill(k53[0], {n, title}), body: shown, yes: dot(k53[2])[0], no: dot(k53[2])[1]};
+  const without = (line: string) => storage < 0 ? body : body.slice(0, storage) + ' ' + line + ' ' + body.slice(end);
+  let shown = storageBytes ? fill(body, {size: formatPublishSize(storageBytes)}) : without(storageBytes === 0 ? l.deleteFreesNothing : l.deleteFreesUnknown);
+  if (newer > 0) shown = shown.replace('The tour online stays as it is.', newer === 1 ? l.deleteOtherOnline : fill(l.deleteOthersOnline, {newer}));
+  return {title: fill(newer > 0 ? l.deleteOthersTitle : k53[0], {n, title}), body: shown, yes: dot(k53[2])[0], no: dot(k53[2])[1]};
 };
 export const deleteTour = (title: string, address: string, n: number, name: string, storageBytes?: number) => ({
   title: fill(k54[0], {title}),

@@ -55,7 +55,7 @@ export function versionsFrom(found: DesktopVersions | null | undefined): Publish
   const list = Array.isArray(found) ? found : found.kept === false ? null : found.versions ?? [];
   if (!list) return {kept: false};
   return list.filter(v => v && typeof v.id === 'string' && v.id).map((v, index) => ({
-    id: v.id, publishedAt: String(v.publishedAt ?? ''), newest: index === 0,
+    id: v.id, publishedAt: String(v.publishedAt ?? ''), newest: index === 0, ...(typeof v.live === 'boolean' ? {live: v.live} : {}),
     // A version Studio published carries the project's fingerprint; Studio cannot tell which project version it was.
     source: v.source && typeof v.source === 'object' && 'kind' in v.source ? v.source : v.fingerprint ? {kind: 'studio'} : {kind: 'outside-studio'},
   }));

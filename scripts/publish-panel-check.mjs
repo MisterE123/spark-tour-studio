@@ -516,13 +516,22 @@ async function cloudflareChecks() {
     await page.waitForSelector('[data-cf-view=synced]');
     await page.locator('summary', {hasText: 'Earlier versions'}).click();
     await button(page, 'Delete earlier versions…').click();
-    await check(page, 'cf-21-delete-versions-confirm', {view: 'confirm', has: ['Delete the 2 earlier versions of "Harbour tour"?', "This can't be undone."]});
+    await check(page, 'cf-21-delete-versions-confirm', {view: 'confirm', has: ['Delete the 2 earlier versions of "Harbour tour"?', 'The tour online stays as it is.', "This can't be undone."]});
     await page.locator('[data-cf-view=confirm] button.primary').click();
     await page.waitForSelector('[data-cf-view=synced]');
     assert.ok((await calls(page)).includes('deleteEarlierVersions'));
     // R2: what really happened is said, not a silent refresh.
     await page.waitForSelector('[data-cf-delete-outcome]');
     await check(page, 'cf-21b-delete-versions-done', {view: 'synced', has: ['Deleted 2 earlier versions.']});
+    await page.close(); }
+  // K53 after a put back (live finding): the version online is the oldest of three. Both newer ones are named as
+  // deleted, the version online stays, and storage is named even when the size is not known.
+  { const backVersions = cfVersions.map(version => ({...version, live: version.id === 'v3'}));
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('earlier-published')}, versions: {cloudflare: backVersions}}));
+    await page.waitForSelector('[data-cf-view=earlier]');
+    await page.locator('summary', {hasText: 'Earlier versions'}).click();
+    await button(page, 'Delete earlier versions…').click();
+    await check(page, 'cf-21e-delete-versions-put-back', {view: 'confirm', has: ['Delete the 2 other versions of "Harbour tour"?', 'The version online, which was put back, stays as it is. The 2 newer versions are deleted with the older ones.', 'Studio cannot tell their size now.', "This can't be undone."]});
     await page.close(); }
   // R2: Cloudflare left every earlier version (not Studio's): a visible outcome, not success. R6: K53 names the size.
   { const withSizes = {...tours, tours: tours.tours.map(tour => tour.name === 'harbour-tour' ? {...tour, earlierStorageBytes: 98.2e6} : tour)};

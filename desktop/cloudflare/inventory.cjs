@@ -107,11 +107,13 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
         const sub = await client.request('GET', `${a}/workers/scripts/${encodeURIComponent(name)}/subdomain`);
         // K49 and K53: what the tour keeps in storage, and what only its earlier versions use.
         const bucket = await tourBucket(host, storage, name, found);
-        const kept = bucket ? await storage.summary(bucket, { siteId: found.siteId, name, remaining: [found.live.id] }).catch(() => null) : null;
+        // No bucket of this tour (storage readable): it keeps nothing there. Not readable: not known (left out).
+        const kept = bucket ? await storage.summary(bucket, { siteId: found.siteId, name, remaining: [found.live.id] }).catch(() => null) : storage ? { bytes: 0, earlierBytes: 0 } : null;
+        const newer = found.versions.findIndex((v) => v.id === found.live.id);
         tours.push({
           name, siteId: found.siteId, online: !!sub?.enabled,
           address: subdomain ? host.addressOf(name, subdomain) : '',
-          publishedAt: found.live.createdOn || '', earlierVersions: Math.max(0, found.versions.length - 1),
+          publishedAt: found.live.createdOn || '', earlierVersions: Math.max(0, found.versions.length - 1), ...(newer > 0 ? { newerVersions: newer } : {}),
           ...(kept ? { storageBytes: kept.bytes, earlierStorageBytes: kept.earlierBytes } : {}),
         });
       }
@@ -145,7 +147,7 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
         name: tour.name, address: tour.address, online: tour.online,
         title: typeof file?.title === 'string' && file.title ? file.title : tour.name,
         publishedAt: typeof file?.publishedAt === 'string' ? file.publishedAt : tour.publishedAt,
-        earlierVersions: tour.earlierVersions,
+        earlierVersions: tour.earlierVersions, ...(tour.newerVersions ? { newerVersions: tour.newerVersions } : {}),
         ...(Array.isArray(file?.files) ? { files: file.files.length } : {}),
         ...(tour.storageBytes !== undefined ? { storageBytes: tour.storageBytes, earlierStorageBytes: tour.earlierStorageBytes } : {}),
       });

@@ -20,6 +20,7 @@ export interface PublishProgress {
   step: PublishStep;
   index: number;
   of: number;
+  canStop?: boolean;
   sentBytes?: number;
   totalBytes?: number;
 }
@@ -43,6 +44,7 @@ export interface PublishStatus {
   state: PublishState;
   links: PublishLink[];
   folder?: string;
+  includeHosted?: boolean;
   tracked?: PublishGitDetection;
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};

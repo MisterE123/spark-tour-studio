@@ -75,3 +75,7 @@
 @media (orientation:landscape) { .viewer-compact .more-sheet { left: auto; top: max(8px,var(--nav-top)); width: 300px; max-height: none; } }
 @media (prefers-reduced-motion:reduce) { .viewer-compact .more-sheet { animation: none; } }
 @media (prefers-reduced-transparency:reduce) { .viewer-compact .more-sheet { background: #333; backdrop-filter: none; } }
+@media (hover:none) {
+ .compact-viewer-header .compact-menu-button:hover { background: var(--glass-strong); border-color: var(--border); }
+ .more-sheet button:hover { background: var(--control); border-color: var(--border); }
+}

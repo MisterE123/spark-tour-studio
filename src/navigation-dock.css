@@ -13,7 +13,12 @@
 .navigation-dock .mode-tabs { gap: 4px; }
 .navigation-dock button, .mode-only { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 9px; font-size: 11.5px; white-space: nowrap; }
 .navigation-dock button { border-color: transparent; background: transparent; box-shadow: none; }
-.navigation-dock button:hover { background: #ffffff2e; }
+/* Touch screens keep :hover after a tap; these controls change on hover only where the pointer hovers. */
+@media (hover:hover) { .navigation-dock button:hover { background: #ffffff2e; } }
+@media (hover:none) {
+ .navigation-dock button:not([aria-pressed=true]):not([aria-expanded=true]):hover { background: transparent; border-color: transparent; }
+ .view-reel .reel-card:not([aria-pressed=true]):hover { background: var(--control); border-color: var(--border); }
+}
 .navigation-dock button[aria-pressed=true], .navigation-dock button[aria-expanded=true] { background: #ffffff2d; border-color: var(--border); }
 .navigation-dock button:focus-visible { outline-offset: -2px; }
 .navigation-dock .material-icon { flex: none; margin: 0; }
@@ -86,3 +91,4 @@
  .dock-handle[aria-busy=true] .waiting-icon { animation: none; opacity: .7; }
 }
 @media (prefers-reduced-transparency:reduce) { .viewer-compact .dock-handle { background: #333; backdrop-filter: none; } }
+@media (hover:none) { .viewer-compact .dock-handle:hover { background: var(--glass-strong); border-color: var(--border); } }

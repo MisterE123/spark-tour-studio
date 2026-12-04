@@ -301,6 +301,13 @@ try{
    await expect(p.locator('.view-caption')).toBeHidden();
    await handle.tap();await expect(walk).toBeVisible();
    const after=await handle.boundingBox();assert.ok(Math.abs(after.x-atStart.x)<=.5&&Math.abs(after.y-atStart.y)<=.5);
+   // A touch screen keeps :hover after a tap; the redesign's controls must not look half-chosen because of it.
+   assert.equal(await p.evaluate(()=>matchMedia('(hover: none)').matches),true);
+   {const glass=await p.getByRole('button',{name:/^Scenes\. You are in/}).evaluate(el=>getComputedStyle(el).backgroundColor);
+    const tapped=row.getByRole('button',{name:/ all views$/});await tapped.tap();await tapped.tap();
+    await p.waitForTimeout(400);assert.equal(await tapped.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','a tapped row button keeps no hover look on a touch screen');
+    await handle.tap();await handle.tap();await expect(walk).toBeVisible();
+    await p.waitForTimeout(400);assert.equal(await handle.evaluate(el=>getComputedStyle(el).backgroundColor),glass,'the tapped handle keeps its glass');}
    if(width===375){await expect(row.getByRole('button',{name:'Next view'})).toHaveCount(0);assert.ok((await row.boundingBox()).x>=12);}
    await fly.tap();await expect(fly).toHaveAttribute('aria-busy','true');await tapScene();
    await expect(handle).toHaveAttribute('aria-busy','true');await expect(handle).toHaveAccessibleDescription('Getting Free fly ready');

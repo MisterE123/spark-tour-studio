@@ -67,3 +67,7 @@
 }
 @media (prefers-reduced-transparency:reduce) { .viewer .scene-trigger, .viewer .scene-panel { background: #333; backdrop-filter: none; } }
 .viewer.cursor-captured .scene-trigger { pointer-events: none; }
+@media (hover:none) {
+ .viewer .scene-trigger:hover { background: var(--glass-strong); border-color: var(--border); }
+ .viewer button.scene-card:not([aria-current=true]):hover, .viewer button.scene-close:hover { background: var(--control); border-color: var(--border); }
+}

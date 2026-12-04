@@ -21,6 +21,7 @@ const { createWorkersHost, headersText, MAX_FILE_BYTES, FILE_LIMITS } = require(
 const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-cache.cjs');
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
 const storageModule = require('../cloudflare/storage.cjs');
+const { createLeftovers } = require('../cloudflare/leftovers.cjs');
 const { dashboardLink } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
@@ -139,6 +140,14 @@ function bucketIntent(place, bucket, siteId, accountId) {
   return { at: pending.bucketAt };
 }
 
+// The list of unfinished attempts: `add` joins it (once), and the attempt now being published or
+// continued (same name and siteId) leaves it. At most ten, newest first.
+function keepUnfinished(list, add, current) {
+  const out = (Array.isArray(list) ? list : []).filter((u) => u?.name && !(u.name === current?.name && u.siteId === current?.siteId));
+  if (add?.name && add.siteId && !(add.name === current?.name && add.siteId === current?.siteId) && !out.some((u) => u.name === add.name && u.siteId === add.siteId)) out.unshift(add);
+  return out.slice(0, 10);
+}
+
 const isStop = (error, signal) => !!(signal?.aborted || error?.code === 'stopped' || error?.name === 'AbortError');
 
 /**
@@ -225,7 +234,8 @@ function cloudflareMethod(options = {}) {
     } catch {}
     let publishedHere = false;
     if (place?.siteId && userData) publishedHere = await createHashCache({ userData, siteId: place.siteId, hasher: { close: async () => {} } }).exists();
-    return { connected: local?.state === 'connected', publishedHere };
+    // The account's name comes from this computer's connection, never from the project's record.
+    return { connected: local?.state === 'connected', publishedHere, ...(local?.state === 'connected' && local.account?.name ? { accountName: local.account.name } : {}) };
   }
 
   // K15 and K16: what the name holds; whether the account needs its address name first.
@@ -418,9 +428,13 @@ function cloudflareMethod(options = {}) {
     if (!root) throw blocked('unexpected', 'Studio could not note what it is about to create. Nothing was sent.');
     const saved = await record.readRecord(root);
     const old = saved.places.cloudflare || {};
-    const kept = old.pending?.siteId === config.siteId && old.pending?.name === config.name ? old.pending : {};
+    const same = old.pending?.siteId === config.siteId && old.pending?.name === config.name;
+    const kept = same ? old.pending : {};
     const pending = { ...kept, siteId: config.siteId, name: config.name, accountId: config.accountId, at: kept.at || new Date(clock()).toISOString(), ...extra };
-    await record.writePlace(root, 'cloudflare', { ...old, pending }, { current: false });
+    // An unfinished attempt under another name is not forgotten: what it may have left in Cloudflare is
+    // offered for removal later (leftovers), and only this local note can tell that Studio made it.
+    const unfinished = keepUnfinished(old.unfinished, same ? null : old.pending, config);
+    await record.writePlace(root, 'cloudflare', { ...old, pending, ...(unfinished.length ? { unfinished } : { unfinished: undefined }) }, { current: false });
     return pending;
   }
 
@@ -560,12 +574,14 @@ function cloudflareMethod(options = {}) {
     const old = saved.places.cloudflare || {};
     // At the web address (the website files) and in storage, kept apart so Details says each truly.
     const bytes = site.files.reduce((t, f) => t + (f.size || 0), 0);
-    const { pending: _done, ...rest } = old;
-    void _done;
+    const { pending: done, unfinished: before, ...rest } = old;
+    // The attempt that just finished is this tour; an attempt under another name stays noted.
+    const unfinished = keepUnfinished(before, done && done.name !== site.config.name ? done : null, site.config);
     const place = {
       ...rest,
+      ...(unfinished.length ? { unfinished } : {}),
       siteId: site.config.siteId, includeHosted: false,
-      name: site.config.name, accountId: site.config.accountId, accountName: site.config.accountName,
+      name: site.config.name, accountId: site.config.accountId,
       address: confirmation.address, ownAddress: old.ownAddress || '', usesStorage: (site.big || []).length > 0,
       storage: site.config.storage?.bucket || (old.siteId === site.config.siteId ? old.storage || '' : ''),
       live: confirmation.versionId,
@@ -613,7 +629,7 @@ function cloudflareMethod(options = {}) {
 
   // Connects the project to a found tour: writes places.cloudflare without uploading anything.
   async function connectFound(root, found) {
-    const place = { siteId: found.siteId, includeHosted: false, name: found.name, accountId: found.accountId, accountName: found.accountName, address: found.address, ownAddress: '', usesStorage: false, live: '', last: { revision: found.revision, publishedAt: found.publishedAt, status: 'published' } };
+    const place = { siteId: found.siteId, includeHosted: false, name: found.name, accountId: found.accountId, address: found.address, ownAddress: '', usesStorage: false, live: '', last: { revision: found.revision, publishedAt: found.publishedAt, status: 'published' } };
     return record.writePlace(root, 'cloudflare', place);
   }
 
@@ -681,7 +697,55 @@ function cloudflareMethod(options = {}) {
     });
   }
 
-  return { describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
+  // Leftovers of unfinished first attempts (desktop/cloudflare/leftovers.cjs). The record's notes are the
+  // only evidence; an attempt still pending under the name being published now is not a leftover.
+  async function noted(root, { name } = {}) {
+    const place = (await record.readRecord(root)).places.cloudflare || {};
+    const items = [...(Array.isArray(place.unfinished) ? place.unfinished : [])];
+    if (place.pending?.name && place.pending.name !== place.name && place.pending.name !== name) items.push(place.pending);
+    // Never the published tour or its bucket.
+    return { place, items: items.filter((i) => i.name !== place.name).map((i) => (i.bucket && i.bucket === place.storage ? { ...i, bucket: undefined } : i)) };
+  }
+  async function forgetNoted(root, done) {
+    const saved = await record.readRecord(root);
+    const place = saved.places.cloudflare;
+    if (!place) return;
+    const finished = (i) => done.some((d) => d.name === i.name && d.siteId === i.siteId);
+    const unfinished = (place.unfinished || []).filter((i) => !finished(i));
+    const next = { ...place, unfinished: unfinished.length ? unfinished : undefined };
+    if (place.pending && finished(place.pending)) delete next.pending;
+    await record.writePlace(root, 'cloudflare', next, { current: saved.current === 'cloudflare' });
+  }
+  const leftoverTool = ({ client, c }, who) => createLeftovers({ client, s3: who.s3 || (() => { throw blocked('storage-keys-refused', 'Studio has no storage keys for this token. Connect to Cloudflare again.'); }), accountId: c.accountId, now: clock });
+  async function leftovers(root, options = {}) {
+    const { items } = await noted(root, options);
+    if (!items.length) return { items: [] };
+    const found = await withLeftoverTool((tool, accountId) => tool.check(items.filter((i) => !i.accountId || i.accountId === accountId)));
+    return { items: found };
+  }
+  async function removeLeftovers(root, options = {}) {
+    const { items } = await noted(root, options);
+    if (!items.length) return { items: [] };
+    const results = await withLeftoverTool((tool, accountId) => tool.remove(items.filter((i) => !i.accountId || i.accountId === accountId)));
+    // An attempt whose every leftover is removed or gone is done with; one with something kept stays noted.
+    const settled = items.filter((i) => results.filter((r) => r.name === i.name || r.name === i.bucket).every((r) => r.state === 'removed' || r.state === 'gone'));
+    if (settled.length) await forgetNoted(root, settled);
+    return { items: results };
+  }
+  async function dismissLeftover(root, name) {
+    const { items } = await noted(root);
+    const done = items.filter((i) => i.name === name || i.bucket === name);
+    if (done.length) await forgetNoted(root, done);
+    return { dismissed: done.length };
+  }
+  async function withLeftoverTool(fn) {
+    if (!connection) throw signInNeeded({ reason: 'no-token' });
+    const outcome = await connection.use(async (client, who) => fn(leftoverTool({ client, c: { accountId: who.accountId } }, who), who.accountId));
+    if (outcome.state !== 'connected') throw signInNeeded(outcome);
+    return outcome.value;
+  }
+
+  return { leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
 module.exports = { cloudflareMethod, describe, suggestedName, pointAtStorage };

@@ -60,12 +60,19 @@ function cleanPlace(name,value){
   // The path an older Studio recorded (lookup rule 2). Only ever looked at.
   place.destination=safePath(value.destination);
  }else if(name==='cloudflare'){
-  // README 7. No secret: an account ID is an identifier, not a credential.
+  // README 7. No secret, and nothing about the person: the record travels with the project (Tour history's
+  // online backup, a shared copy). The account ID is an identifier, not a credential; it stays because a
+  // second computer, which has no credential yet, needs it to say "this token is for another account" (3.7).
+  // The account's name (often the owner's e-mail address) is not kept: it comes from the live connection,
+  // and an older record loses it on its next write.
   place.name=safeWorkerName(value.name);place.storage=text(value.storage,200);
   place.accountId=typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'';
-  place.accountName=text(value.accountName,200);place.address=safeAddress(value.address);place.ownAddress=safeAddress(value.ownAddress);
+  place.address=safeAddress(value.address);place.ownAddress=safeAddress(value.ownAddress);
   place.usesStorage=value.usesStorage===true;place.live=safeVersion(value.live);
   const pending=cleanPending(value.pending);if(pending)place.pending=pending;
+  // Unfinished first attempts under another name (each: name, siteId, when, and the bucket if one was
+  // made): kept until Studio removes what they left, finds it gone, or the author dismisses it.
+  const unfinished=Array.isArray(value.unfinished)?value.unfinished.map(cleanPending).filter(Boolean).slice(0,10):[];if(unfinished.length)place.unfinished=unfinished;
  }
  return place;
 }

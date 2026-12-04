@@ -84,6 +84,8 @@ try{
  await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
  await page.getByLabel('Title',{exact:true}).fill('Renamed after the first publish');
  await button('Close settings').click();
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
  await button('Publish').click();
  await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();
  await page.locator('.publish-panel').getByRole('button',{name:'Publish changes',exact:true}).click();
@@ -94,4 +96,8 @@ try{
  assert.equal(second.title,'Renamed after the first publish');
  assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2');
  console.log('PASS editor toolbar and File menu, one-step GitHub publish, renamed tour republish to the original repository, and legacy export retained');
-} finally {await app.close();}
+} finally {
+ // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
+ await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});
+ await app.close().catch(()=>{});
+}

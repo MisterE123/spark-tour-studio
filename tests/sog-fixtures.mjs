@@ -20,14 +20,21 @@ export function sogV3LodFixture({antialiased=true}={}){
  if(!v3Fixtures.has(antialiased))v3Fixtures.set(antialiased,buildV3Fixture(antialiased));
  return v3Fixtures.get(antialiased);
 }
-async function buildV3Fixture(antialiased){
+// The same writer and steps, with 256 larger splats spread through the bounds
+// of issue #43's scene, x [-3.3, 3.6], y [-26.5, -6], z [-3.7, 4.1], where
+// the generic starting view at [0, 1.7, 3] sees none of them. Not anti-aliased.
+let offOrigin;
+export function sogV3OffOriginFixture(){
+ return offOrigin??=buildV3Fixture(false,{place:i=>[-3.3+(i%8)/7*6.9,-26.5+(Math.floor(i/8)%8)/7*20.5,-3.7+Math.floor(i/64)/3*7.8],scale:-1.2});
+}
+async function buildV3Fixture(antialiased,layout){
  const {readFile,createChunkDataPool,decimateSource,stackLods,writeLodSource,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger,version}=await import('@playcanvas/splat-transform');
  const path=await import('node:path');
  WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
  const count=256,fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2',...Array.from({length:9},(_,i)=>'f_rest_'+i),'opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
  const header=Buffer.from(`ply\nformat binary_little_endian 1.0\n${antialiased?'comment SplatRenderMode: mip\n':''}element vertex ${count}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
  const data=Buffer.alloc(count*fields.length*4),points=[];
- for(let i=0;i<count;i++){const a=i*.37,row=[(i%8-3.5)*.12,1.7+(Math.floor(i/8)%8-3.5)*.12,Math.floor(i/64)*.08,0,1,0,...Array.from({length:9},(_,k)=>((i*7+k*3)%11-5)*.02),4,-2.8,-3.2,-3.6,Math.cos(a),Math.sin(a)*.6,0,Math.sin(a)*.8];points.push(row.slice(0,3));row.forEach((v,j)=>data.writeFloatLE(v,(i*fields.length+j)*4));}
+ for(let i=0;i<count;i++){const a=i*.37,row=[...(layout?layout.place(i):[(i%8-3.5)*.12,1.7+(Math.floor(i/8)%8-3.5)*.12,Math.floor(i/64)*.08]),0,1,0,...Array.from({length:9},(_,k)=>((i*7+k*3)%11-5)*.02),4,...(layout?[layout.scale,layout.scale,layout.scale]:[-2.8,-3.2,-3.6]),Math.cos(a),Math.sin(a)*.6,0,Math.sin(a)*.8];points.push(row.slice(0,3));row.forEach((v,j)=>data.writeFloatLE(v,(i*fields.length+j)*4));}
  const readFs=new MemoryReadFileSystem();readFs.set('source.ply',new Uint8Array(Buffer.concat([header,data])));
  const pool=createChunkDataPool(),open=async name=>(await readFile({filename:name,inputFormat:'ply',fileSystem:readFs}))[0];
  // A decimated source can only be read once, so each level is written as PLY and read again, as Studio's converter does.

@@ -98,3 +98,9 @@ test('the GitHub name check maps by code too', () => {
   assert.equal(githubNameState({problems: [{code: 'file-in-the-way'}]}), 'holds-something-else');
   assert.equal(githubNameState({problems: [{code: 'no-permission'}]}), 'not-allowed');
 });
+
+test('a folder being written says how much of the tour is written (issue #46)', () => {
+  const label = text.stepLabel('local', 'writing', 1.2e9, 3.4e9);
+  assert.match(label, /^Writing the folder · \S+ GB of \S+ GB$/);
+  assert.equal(text.stepLabel('local', 'writing'), 'Writing the folder');
+});

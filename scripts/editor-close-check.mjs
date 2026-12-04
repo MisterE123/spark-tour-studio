@@ -55,7 +55,7 @@ await run('cancel-wait-and-save',async({app,page,folder,image,second,state,respo
 
 await run('clean-native-chooser-save',async({app,page,folder,image,responses,requestClose,waitPrompts,lock,state,read})=>{
  await app.evaluate(({},image)=>{globalThis.__closeCheck.nextFiles=[image];globalThis.__closeCheck.chooser={entered:false};},image);await page.locator('.asset-field').filter({has:page.locator('.asset-field-head > span').getByText('Image',{exact:true})}).getByRole('button',{name:'Choose…',exact:true}).click();await page.getByRole('button',{name:'Add a new image file…',exact:true}).click();await expect.poll(()=>app.evaluate(()=>globalThis.__closeCheck.chooser.entered)).toBe(true);assert.equal((await state()).dirty,false);await responses(0);const closed=app.waitForEvent('close');await requestClose();await waitPrompts(1);await lock(true);await app.evaluate(()=>globalThis.__closeCheck.chooser.release());await closed;
- const saved=await read(),ref=saved.pages[0].blocks[0].url,sources=JSON.parse(await fs.readFile(path.join(folder,'.sources.json'),'utf8'));assert.match(ref,/^imports\//);const prefix=Object.keys(sources).find(key=>ref.startsWith(key+'/'));assert.ok(prefix,'Save and close preserves native source registration');assert.equal(sources[prefix].kind,'image');assert.equal(path.resolve(sources[prefix].dir),path.dirname(image));
+ const saved=await read(),ref=saved.pages[0].blocks[0].url;assert.match(ref,/^media\//);assert.deepEqual(await fs.readFile(path.join(folder,ref)),png);
 });
 
 await run('failed-copy-save',async({app,image,responses,requestClose,waitPrompts,drop,release,read,project})=>{

@@ -72,4 +72,6 @@ function createPublishRun(options){
   },
  };
 }
-module.exports={createPublishRun};
+// The built site as a listing (path, source file, size, time, type) for destinations without a website folder.
+const listing=(...args)=>require('./publish-listing.cjs').buildListing(...args);
+module.exports={createPublishRun,listing};

@@ -1,5 +1,34 @@
 # Manual acceptance
 
+## Assets and the scene list (issue #42): Windows-only checks
+
+Run these on Windows with the packaged editor (or `npm run build` then `npm run editor`) and a copy of a real project. They cover what the browser checks cannot: Explorer, the Recycle Bin, native dialogs, real disks, touch and Narrator. Write the date, the build and the result after each line. Not yet run.
+
+Files on disk (T2):
+
+- **Show in folder** opens Explorer with the file selected, for a file in the project folder and for a linked file outside it (Assets tab and the scene menu).
+- **Delete…** on a not-used file in `media/` moves it to the Recycle Bin, and it can be restored from there; Studio shows it again under Not used after a restore.
+- On a OneDrive folder and on a network share, a failed move to the Recycle Bin leaves the file in place and shows "Studio couldn't move it to the Recycle Bin, so it was not deleted."
+- On a network share, find out whether Windows deletes the file permanently while reporting success (no Recycle Bin there). Record what happens; Studio must not report "in the Recycle Bin" for a file that is gone for good, if this can be told.
+- A project opened through an 8.3 short path (for example under `%TEMP%` as `C:\Users\LONGNA~1\AppData\Local\Temp\…`): Show in folder, Delete…, Find file… and Add files… still find the right files.
+
+Adding and finding files (T2, T5, T6):
+
+- **Add files…** with several files at once, one of them a downloaded SOG zip: all arrive under Not used, the zip as an object or scene files, with their original names.
+- Move a linked object's folder in Explorer, return to Studio: **Missing** appears without reopening the project; **Find file…** repairs it without a tour change ("Unsaved changes" does not appear).
+- Drag a picture from Explorer onto an asset field (cover, scene picture, image block): it is copied into the project and used.
+- The native file dialogs of Add files… and of each asset field's chooser offer "Files Studio can use" for that field's kinds, then each kind on its own (pictures for a picture, sounds for a sound, …).
+- In an object bubble's field, **Convert from PLY…** queues the conversion and the finished object is attached to that bubble (the import queue's **Show in Assets** selects it).
+- The Asset inspector plays a sound and a video preview, and stops it on selecting another asset.
+- **Tools → Validate project** with two missing files: one line "2 files are missing." with **Show in Assets**, which opens the Assets tab on Missing.
+
+Scene list and menus (T4, T5):
+
+- Touch screen: hold a scene row 300 ms then move to drag it; holding 500 ms without moving opens the row menu instead. Both on the Scenes list; the menu also on the Assets list.
+- Narrator reads each scene row as "{number}. {name}, start scene, scene files missing" as applicable, announces "Picked up…/over…/Dropped…" during an Alt+↑/↓ move and a keyboard drag, reads the asset rows with their kind, size and places, and reads each row menu's items, including why a disabled item is disabled. Check the rename field is read while renaming a scene and an asset.
+- **Delete scene…** on a scene whose files are being replaced: the dialog says the replacement stops; after Delete scene the import job is cancelled and nothing is added back.
+- **Edit → Delete selected** with the Assets tab open removes or deletes the selected asset through its confirmation; **Duplicate selected** is disabled there.
+
 ## Voxel collision generation and upgrade
 
 - Use a copy of a real project. Open a scene with authored shapes and a clear walking start, then choose **Tools → Set up collision**. Test **Automatic** on a small Open scene and a broad outdoor scene. Record selected Gaussians, chosen voxel size, file size, generation time and warnings. Compare a finer setting and change the opacity threshold on a scene with transparent splats.

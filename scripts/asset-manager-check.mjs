@@ -144,6 +144,18 @@ try{
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  await expect(row('Lighthouse lens')).toContainText('38.4 MB · 3 places');
 
+ // Tools › Validate project: the per-file missing lines become one line (A51); Show in Assets opens the tab on Missing (T7).
+ const editorMenu=async(top,item)=>{await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:top,exact:true}).click();return page.getByRole('menuitem',{name:item,exact:true});};
+ await page.evaluate(()=>{window.studio.validateAssets=async()=>['Scene “Harbour Gate” links to a missing view.','Missing or invalid asset: imports/tide/tide-table.pdf: not found','Missing or invalid asset: media/old-crest.png: not found'];});
+ await browserPanel.getByRole('tab',{name:'Scenes',exact:true}).click();
+ await (await editorMenu('Tools','Validate project')).click();
+ const validation=page.locator('.dialog').filter({hasText:'Project needs attention'});
+ await expect(validation.locator('li')).toHaveText(['Scene “Harbour Gate” links to a missing view.',assetText.messages.missing(2)+' '+assetText.messages.showInAssets]);
+ await validation.getByRole('button',{name:assetText.messages.showInAssets,exact:true}).click();
+ await expect(validation).toHaveCount(0);
+ await expect(browserPanel.getByRole('tab',{name:assetText.tab,exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(browserPanel.locator('.asset-chips button.active')).toHaveText(assetText.chips.missing(1));
+
  // A missing file: the Missing chip shows it; the inspector says where it was and offers Find file….
  await browserPanel.getByRole('button',{name:assetText.chips.missing(1),exact:true}).click();
  await row('Tide table, 1902').click();
@@ -170,6 +182,16 @@ try{
  await expect(row('Net loft interior')).toHaveAttribute('aria-selected','true');
  await expect(browserPanel.locator('.asset-chips button.active')).toHaveText(assetText.chips.notUsed(1));
  assert.equal(await page.evaluate(()=>window.__addKinds),undefined,'Add files offers every kind');
+
+ // Edit › Delete selected follows the Assets tab: Delete… for a file not used; Duplicate selected is not offered (T7).
+ await expect(await editorMenu('Edit','Duplicate selected')).toBeDisabled();
+ await page.keyboard.press('Escape');
+ await (await editorMenu('Edit','Delete selected')).click();
+ const confirm=page.getByRole('dialog');
+ await expect(confirm).toContainText('Net loft interior');
+ await page.keyboard.press('Escape');
+ await expect(confirm).toHaveCount(0);
+ await expect(row('Net loft interior')).toBeVisible();
 
  // Keyboard: one tab stop; arrows move the selection; Home/End.
  await browserPanel.getByRole('button',{name:assetText.chips.all,exact:true}).click();

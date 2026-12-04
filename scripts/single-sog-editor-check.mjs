@@ -209,7 +209,7 @@ try{
  await previewObject();
 
  const stable=(await sceneById(gallery.id));
- await menu('Tools','Replace scene splat');
+ await menu('Tools','Replace scene files…');
  await choose([streamedFile]);await page.getByRole('button',{name:'Choose SOGS & replace',exact:true}).click();
  const replacement=await completed(job=>job.replaceSceneId===gallery.id);
  assert.equal(replacement.result.id,gallery.id);assert.equal(replacement.expectedSource,gallery.source);

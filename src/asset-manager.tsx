@@ -220,6 +220,8 @@ export function useAssetManager(o:AssetManagerOptions){
   setView(v=>{const shown=visibleAssets(items,v).some(i=>i.ref===ref);return {...v,query:shown?v.query:'',filter:shown?v.filter:target.places.length?'all':'unused',collapsed:{...v.collapsed,[target.group]:false}};});
   select(ref);focusRow(ref);
  };
+ // Validate project's Show in Assets (A51): the tab, on the Missing chip, with the files checked again.
+ const showMissing=()=>{o.showBrowser();o.setScope('assets');setView(v=>({...v,query:'',filter:'missing'}));void facts.refresh();};
  const fieldEnv:AssetFieldEnv={items,base,loaded,find,show,setStatus,
   remember:(ref,name,group)=>{if(name&&!s.names.has(ref))s.names.set(ref,name);s.groups.set(ref,group);},
   refresh:()=>void facts.refresh()};
@@ -242,7 +244,7 @@ export function useAssetManager(o:AssetManagerOptions){
  if(dialog?.kind==='remove'){const target=items.find(i=>i.ref===dialog.ref);dialogs=target?<RemoveDialog item={target} project={project} disabled={locked} onConfirm={()=>confirmRemove(target)} onKeep={()=>closeDialog()}/>:null;}
  if(dialog?.kind==='delete'){const targets=dialog.refs.map(ref=>items.find(i=>i.ref===ref)).filter((i):i is AssetItem=>!!i);dialogs=targets.length?<DeleteDialog items={targets} disabled={busy} onConfirm={()=>confirmDelete(targets)} onKeep={()=>closeDialog()}/>:null;}
  useEffect(()=>{if(dialog&&!dialogs)setDialog(null);});
- return {items,list,footer,inspector,dialogs,dialogOpen:!!dialog,selected,select,show,startRename,removeOrDelete,refresh:facts.refresh,facts:facts.facts,loaded,fieldEnv,adoptNames,
+ return {items,list,footer,inspector,dialogs,dialogOpen:!!dialog,selected,select,show,showMissing,startRename,removeOrDelete,refresh:facts.refresh,facts:facts.facts,loaded,fieldEnv,adoptNames,
   /** For the asset fields: the session's names of added files, and remembering where a file was meant to go. */
   session:s,nameOf};
 }

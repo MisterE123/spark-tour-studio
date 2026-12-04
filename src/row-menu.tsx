@@ -185,6 +185,16 @@ export function useRowMenu(items:RowMenuEntry[]|(()=>RowMenuEntry[]),{label,onOp
 }
 
 /**
+ * The role of a list row, the same in the Scenes and Assets lists. An `option`'s children are presentational in
+ * ARIA, so a screen reader may not reach the rename field inside it: while renaming, the row is a `group` named as
+ * the option was, and the field is its child. The "…" button stays for pointer and Tab users; the option names the
+ * keys that open the same menu, so the menu does not depend on a button inside the option.
+ */
+export function rowRoleProps(renaming:boolean,selected:boolean){
+ return renaming?{role:'group'} as const:{role:'option','aria-selected':selected,'aria-keyshortcuts':'Shift+F10'} as const;
+}
+
+/**
  * The row's "…" button: 32 × 32, at the row's right. It shows on the hovered, focused and selected row and while
  * its menu is open, and always on touch screens (row-menu.css). `label` is "More for {name}" (A15).
  */

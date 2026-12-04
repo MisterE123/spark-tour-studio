@@ -73,7 +73,8 @@ try{
  await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
 
  const list=page.getByRole('listbox',{name:'Scenes',exact:true});
- const rows=list.getByRole('option');
+ // Every row: an option, or a group while it is being renamed (its field is then not inside an option).
+ const rows=list.locator('.scene-row');
  await expect(rows).toHaveCount(7);
  const tour=()=>page.evaluate(()=>window.tourRuntime.project);
  const order=async()=>(await rows.locator('strong').allTextContents());
@@ -189,6 +190,8 @@ try{
  await page.keyboard.press('F2');
  const field=list.getByRole('textbox',{name:t.menu.rename,exact:true});
  await expect(field).toBeFocused();
+ await expect(list.getByRole('group',{name:t.rowName(2,'Fish Market Hall'),exact:true}).getByRole('textbox')).toBeFocused();
+ await expect(list.getByRole('option')).toHaveCount(6);
  await field.fill('lighthouse gallery');
  await page.keyboard.press('Enter');
  await expect(list.getByRole('alert')).toHaveText(t.clash('Lighthouse Gallery'));

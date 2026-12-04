@@ -4,7 +4,7 @@
 // Shift+F10, long press, "…"), F2 renames in place and Delete asks to remove or delete. One tab stop for the list.
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Icon} from './icons';
-import {useRowMenu,RowMoreButton,type RowMenuEntry} from './row-menu';
+import {useRowMenu,RowMoreButton,rowRoleProps,type RowMenuEntry} from './row-menu';
 import {assetText,assetGroups,type AssetGroupId} from './asset-text';
 import {AssetGlyph,glyphFor} from './asset-icons';
 import {byName,type AssetItem} from './asset-inventory';
@@ -62,7 +62,7 @@ interface RowProps {
 function AssetRow({item,base,selected,focusable,loaded,renaming,menu,onSelect,onKey,rename,endRename}:RowProps){
  const rowMenu=useRowMenu(menu,{label:item.name,onOpen:()=>{if(!selected)onSelect(item.ref);}});
  const detail=assetDetail(item,loaded);
- return <div className={'object-row asset-row'+(selected?' selected':'')+(renaming?' renaming':'')} role="option" aria-selected={selected} aria-label={assetRowName(item,loaded)}
+ return <div className={'object-row asset-row'+(selected?' selected':'')+(renaming?' renaming':'')} {...rowRoleProps(renaming,selected)} aria-label={assetRowName(item,loaded)}
   tabIndex={focusable?0:-1} data-asset-ref={item.ref} title={item.name} {...rowMenu.rowProps}
   onKeyDown={e=>{if(e.target!==e.currentTarget&&!(e.target as HTMLElement).classList.contains('row-more'))return;if(rowMenu.handleKey(e))return;onKey(e,item);}}
   onClick={()=>{if(!renaming)onSelect(item.ref);}}>

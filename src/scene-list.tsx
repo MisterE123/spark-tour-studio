@@ -7,7 +7,7 @@ import type {AssetFact,Hosting,Project,TourScene} from './model';
 import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import {sceneFiles} from '../shared/assets.mjs';
 import {Icon} from './icons';
-import {RowMoreButton,useRowMenu,type RowMenuEntry} from './row-menu';
+import {RowMoreButton,rowRoleProps,useRowMenu,type RowMenuEntry} from './row-menu';
 import {assetText} from './asset-text';
 import './scene-list.css';
 
@@ -287,7 +287,7 @@ function SceneRow({scene,index,total,base,selected,focusable,start,filtered,read
  useEffect(()=>{if(renaming){input.current?.focus();input.current?.select();}},[!!renaming]);// eslint-disable-line react-hooks/exhaustive-deps
  const errorId='scene-rename-error-'+id;
  return <div className={'object-row scene-row'+(selected?' selected':'')+(renaming?' renaming':'')+(dragSource?' drag-source':'')}
-  role="option" aria-selected={selected} aria-label={text.rowName(index+1,scene.name,{start,missing})}
+  {...rowRoleProps(!!renaming,selected)} aria-label={text.rowName(index+1,scene.name,{start,missing})}
   title={renaming?undefined:filtered?text.tipFiltered:text.tip} tabIndex={focusable?0:-1} data-scene-id={id}
   {...menu.rowProps}
   onPointerDown={e=>{menu.rowProps.onPointerDown(e);if(!renaming)onPointerDown(e);}}

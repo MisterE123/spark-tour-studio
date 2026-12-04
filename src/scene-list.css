@@ -1,0 +1,35 @@
+/* The scene list (src/scene-list.tsx, issue #42): rows in tour order with the visitor's card number, START and
+   Missing pills, rename in place, and the drag's lifted row and drop line. Values from specs/assets/src/mockup.css. */
+.scene-list{position:relative;user-select:none;-webkit-user-select:none}
+.scene-row{align-items:center;border-radius:10px;cursor:grab;touch-action:pan-y;outline:none}
+.scene-list.filtered .scene-row,.scene-list.locked .scene-row{cursor:pointer}
+.scene-list.dragging,.scene-list.dragging .scene-row{cursor:grabbing}
+.scene-row:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.scene-row>.thumb-wrap{position:relative;flex:none;display:grid;place-items:center;width:48px;height:33px}
+.scene-row>.thumb-wrap img{display:block}
+.scene-row .num{position:absolute;left:-4px;top:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:rgba(10,14,18,.85);border:1px solid #ffffff55;font-size:9px;line-height:13px;text-align:center;color:#fff;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.scene-row>.row-text{min-width:0;flex:1}
+.scene-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
+.scene-row small.line2{display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px;min-width:0}
+.scene-row small.line2>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-pill{display:inline-block;flex:none;font-size:7.5px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;padding:1px 5px;border-radius:999px;line-height:1.3;white-space:nowrap}
+.scene-pill.start{background:rgba(255,255,255,.2);border:1px solid #ffffff70;color:#fff}
+.scene-pill.missing{background:#b3261e;color:#fff}
+/* Rename in place */
+.scene-row.renaming{background:#ffffff26;border-color:#ffffff80;cursor:default}
+.scene-row .rename-input{width:100%;box-sizing:border-box;padding:4px 6px;font-size:11px;border-radius:6px}
+.scene-row .rename-error{display:block;font-size:9.5px;color:#ffc4bd;margin-top:4px;white-space:normal}
+/* Drag: the row stays faded in place; a copy follows the pointer; a 2 px line shows where it lands. */
+.scene-row.drag-source{opacity:.35}
+.scene-drag-ghost{position:fixed;z-index:150;margin:0;pointer-events:none;opacity:.92;transform:rotate(-1deg);box-shadow:0 10px 30px #0008;background:rgba(40,48,54,.92)!important;border-color:#ffffffa0!important;color:#fff;box-sizing:border-box}
+.scene-drop-line{position:fixed;z-index:160;height:2px;background:#fff;border-radius:2px;pointer-events:none;box-shadow:0 0 6px #fff8}
+.scene-drop-line::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#fff}
+.scene-list-announcer{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* The Scene inspector's read-only Scene files line (S16) */
+.scene-files-line{font-size:11.5px;line-height:1.6;margin:0 0 8px;overflow-wrap:anywhere}
+.scene-files-line b{font-weight:600}
+.scene-files-line .scene-pill{margin-right:4px;vertical-align:1px}
+/* The delete confirmation's list of bubbles that lead to the scene (D6) */
+.scene-link-list{margin:0 0 12px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.scene-link-list li{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border-radius:9px;background:#ffffff0d;border:1px solid #ffffff20;margin:0;line-height:1.5}
+.scene-link-list li .material-icon{margin-top:2px;opacity:.85;flex:none}

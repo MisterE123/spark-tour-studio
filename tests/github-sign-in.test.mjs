@@ -146,6 +146,14 @@ test('the publish status, connect and publish setup report the sign-in state the
   const method = githubMethod({git: {executable: 'git'}, client: github.client(gh), network: async () => ({output: ''})});
   let status = await method.status({place: {repository: 'tour-author/demo'}});
   assert.equal(status.signedIn, false); assert.equal(status.problem.code, 'sign-in-unreachable'); assert.match(status.problem.technical, /no such host/);
+  // Issue #48: Connect while GitHub can't be reached, in the shapes seen live (offline; a proxy refusing the bundled tool on
+  // Windows): "can't reach GitHub", never a sign-in Studio did not expect.
+  for (const mode of ['offline-live', 'proxy-refused']) {
+    await fakeTool.set({mode});
+    await assert.rejects(method.inspectAttach({address: 'tour-author/demo'}), error => error.publishCode === 'sign-in-unreachable' || (console.error(mode, error.publishCode, error.message), false));
+    status = await method.status({place: {repository: 'tour-author/demo'}});
+    assert.equal(status.problem.code, 'sign-in-unreachable', mode);
+  }
   await fakeTool.set({mode: 'signed-out', status: NOBODY});
   status = await method.status({place: {repository: 'tour-author/demo'}});
   assert.deepEqual(status, {signedIn: false});

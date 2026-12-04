@@ -126,7 +126,17 @@ for (const id of Object.keys(names)) {
   // Issue #48: GitHub could not be reached during Connect: no Sign in, Find it again is the way on.
   const offline = await findWith([{code: 'sign-in-unreachable', message: "Studio can't reach GitHub. Studio could not check the GitHub sign-in. Check your internet connection, then check again. Nothing has changed.", technical: 'error connecting to api.github.com'}], 'connect-unreachable');
   assert.equal(await dialog(offline).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'offline is not a sign-in problem');
+  assert.match(await dialog(offline).innerText(), /can't reach GitHub/);
+  // Try again finds it once GitHub answers.
+  await dialog(offline).getByRole('button', {name: 'Try again', exact: true}).click();
+  await offline.waitForSelector('.publish-card [role=status]');
   await offline.close();
+  // The live shape on Windows: the bundled tool's connection refused by a proxy, reported as unreachable ("no-answer").
+  const proxy = await findWith([{code: 'no-answer', message: 'GitHub did not answer. Check your internet connection, then try again. GitHub has not changed.', technical: 'proxyconnect tcp: dial tcp 127.0.0.1:9:connectex: No connection could be made because the target machine actively refused it.'}], 'connect-proxy-refused');
+  assert.equal(await dialog(proxy).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0);
+  assert.doesNotMatch(await dialog(proxy).innerText(), /did not expect|sign-in/i);
+  await dialog(proxy).getByRole('button', {name: 'Try again', exact: true}).waitFor();
+  await proxy.close();
   const out = await findWith([{code: 'sign-in-needed', message: 'Sign in to GitHub to publish. Studio is not signed in to GitHub on this computer.'}], 'connect-sign-in-needed');
   await dialog(out).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
   await out.waitForSelector('.publish-card [role=status]');
@@ -379,6 +389,19 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
   await page.locator('.publish-confirm button:not(.primary)').click();
   await page.locator('summary', {hasText: /^Details$/}).click();
   await shot(page, 'github-details');
+  await page.close();
+}
+// Issue #48, item 1: after Put back on GitHub the panel says an earlier version is on GitHub, with Publish my project (as Cloudflare).
+{
+  const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'in-sync'}}, versions: {github: versions('github')}});
+  await page.locator('summary', {hasText: 'Earlier versions'}).click();
+  await page.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
+  await page.locator('.publish-confirm button.primary').click();
+  await page.waitForFunction(() => /earlier version/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
+  const info = await inspect(page, 'github-after-put-back');
+  assert.match(info.headline, /An earlier version is on GitHub/);
+  await dialog(page).getByRole('button', {name: 'Publish my project', exact: true}).waitFor();
+  assert.doesNotMatch(info.text, /up to date|You have changes/);
   await page.close();
 }
 // Keyboard: Escape closes when idle; small window scrolls inside itself and the last line is reachable.

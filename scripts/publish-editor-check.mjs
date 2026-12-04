@@ -173,8 +173,10 @@ try{
  await setPick(renamedWebsite);await page.getByRole('button',{name:/I moved it|Find it/}).first().click();
  await expect(page.getByText(renamedWebsite,{exact:false})).toBeVisible();
  await page.getByRole('button',{name:/Use this folder/}).click();
- await expect(button('Move website folder')).toBeVisible();
- await fs.mkdir(movedWebsite);await setPick(movedWebsite);await button('Move website folder').click();
+ // The website folder's actions are in Details (G43: Open folder · Move…), not separate buttons.
+ const openDetails=async(timeout)=>{const summary=page.locator('.publish-panel summary',{hasText:/^Details$/});await summary.waitFor({timeout});if(!await summary.evaluate(e=>e.parentElement.open))await summary.click();};
+ await openDetails();await expect(button('Move…')).toBeVisible();
+ await fs.mkdir(movedWebsite);await setPick(movedWebsite);await button('Move…').click();
  await expect(page.getByText(/Space needed:/)).toBeVisible();
  await button('Move').click();
  await expect(page.getByText(/The original is still at/)).toBeVisible({timeout:60000});
@@ -186,7 +188,7 @@ try{
  await page.getByRole('button',{name:/Find the tour|Find/}).first().click();
  await expect(page.getByText(/Download estimate:/)).toBeVisible();
  await button('Connect').click();
- await expect(button('Move website folder')).toBeVisible({timeout:60000});
+ await openDetails(60000);await expect(button('Move…')).toBeVisible();
  assert.deepEqual(await movedMarker(website),second);
  assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2','reconnect did not write to GitHub');
  const pane=page.locator('.publish-panel');
@@ -213,7 +215,7 @@ try{
  await button('Save').click();
  await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
  await button('Publish').click();
- await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
  assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
  assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');

@@ -47,7 +47,7 @@ const issue=(problem?:DesktopProblem):PublishProblem=>problem&&known(problem.cod
 export async function readSavedPublishStatus(project:Project,hosting:Hosting){
  return (window.studio as PublishDesktop|undefined)?.getPublishStatus(project,hosting,{online:false});
 }
-export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHosting}:{project:Project;hosting:Hosting;onClose:()=>void;onLegacy:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void}){
+export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void}){
  const desktop=window.studio as PublishDesktop;
  const [showHosting,setShowHosting]=useState(false);
  const [copyDecision,setCopyDecision]=useState(false);
@@ -209,6 +209,8 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
     setSceneFilesHost:unsupported,checkSceneFilesHost:unsupported,
    };
  },[desktop,project,hosting,onStatus]);
+ // Details' Sign out (it used to call sign-in): forgets this computer's GitHub sign-in.
+ const signOut=async()=>{await desktop.logoutGithub();};
  const signIn=async()=>{
   const state=await desktop.getGithubState().catch(()=>null);
   if(state&&state.available===false){signInMissing.current=true;return;}
@@ -233,7 +235,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  };
  if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
  return <>
-   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview githubPages folderRecovery onLegacy={onLegacy} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPages forgetDestinations={['cloudflare']} signOut={signOut} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
    {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
    {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
  </>;

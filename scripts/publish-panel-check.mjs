@@ -145,6 +145,31 @@ for (const id of Object.keys(names)) {
     await page.close();
   }
 }
+// The editor's panel shows what its bridge supports: earlier versions and Put back for local and GitHub, Publish changes,
+// Open folder and Move… in Details, Sign out that signs out; Stop publishing only where it has a backend (Cloudflare).
+{
+  for (const id of ['local', 'github']) {
+    const page = await open({editor: true, current: id, statuses: {[id]: {...published(id), state: 'changes', account: 'tour-author', folder: 'C:/Tour preview/site', ...(id === 'local' ? {tracked: 'tracked'} : {})}}, versions: {[id]: versions(id)}});
+    await page.waitForTimeout(300);
+    const pane = dialog(page);
+    assert.equal(await pane.getByRole('button', {name: 'Publish changes', exact: true}).count(), 1, id + ': Publish changes');
+    assert.equal(await pane.getByText('Open existing publishing tools').count(), 0, id + ': no link to the removed tools');
+    await pane.locator('summary', {hasText: 'Earlier versions'}).click();
+    assert.equal(await pane.locator('.publish-versions button', {hasText: 'Put back'}).count(), 2, id + ': Put back for the earlier versions');
+    await pane.locator('summary', {hasText: /^Details$/}).click();
+    assert.equal(await pane.getByRole('button', {name: 'Stop publishing', exact: true}).count(), 0, id + ': no Stop publishing without a backend');
+    if (id === 'github') {
+      assert.equal(await pane.getByRole('button', {name: 'Move…', exact: true}).count(), 1, 'github: Move… in Details');
+      await pane.getByRole('button', {name: 'Sign out', exact: true}).click();
+      const harness = await page.evaluate(() => ({signedOut: window.harness.signedOut, signedIn: window.harness.signedIn}));
+      assert.deepEqual(harness, {signedOut: 1, signedIn: 0}, 'Sign out signs out');
+    }
+    await shot(page, 'editor-' + id + '-ungated');
+    await pane.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
+    await page.waitForSelector('.publish-confirm');
+    await page.close();
+  }
+}
 // GitHub: private first, web page ticked selects public unless the author chose; finished state shows the address and Copy address.
 {
   const page = await open({current: 'github'});

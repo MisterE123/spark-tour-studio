@@ -64,7 +64,7 @@ export function versionsFrom(found: DesktopVersions | null | undefined): Publish
 }
 
 // The local method's refusal codes (desktop/publish-methods/local.cjs), each with its own L2 sentence in the panel.
-export const localRefusals = ['other-files', 'inside-project', 'not-writable', 'unfinished-other'] as const satisfies readonly PublishFolderCheckState[];
+export const localRefusals = ['other-files', 'inside-project', 'not-writable', 'unfinished-other', 'different-tour'] as const satisfies readonly PublishFolderCheckState[];
 const isRefusal = (value: unknown): value is typeof localRefusals[number] => (localRefusals as readonly unknown[]).includes(value);
 
 export function localFolderState(checked: DesktopSetupCheck): PublishFolderCheckState {

@@ -16,8 +16,8 @@ const text = await import('../src/publish-panel-text.ts');
 hook.deregister();
 
 const require = createRequire(import.meta.url);
-const {localMethod, L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED} = require('../desktop/publish-methods/local.cjs');
-const [otherFiles, insideProject, notWritable, unfinishedOther] = publishWording.L2.split(' / ');
+const {localMethod, L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED, L2_DIFFERENT} = require('../desktop/publish-methods/local.cjs');
+const [otherFiles, insideProject, notWritable, unfinishedOther, differentTour] = publishWording.L2.split(' / ');
 
 // What the panel says for a folder: the desktop check, through the editor's mapping, to the L2 sentence.
 const say = checked => text.folderError(localFolderState(checked));
@@ -32,9 +32,9 @@ async function places(t) {
 
 test('each local refusal code has its own L2 sentence, and the codes are all the L2 sentences', () => {
   const sentences = localRefusals.map(code => text.folderError(code));
-  assert.deepEqual(sentences, [otherFiles, insideProject, notWritable, unfinishedOther]);
+  assert.deepEqual(sentences, [otherFiles, insideProject, notWritable, unfinishedOther, differentTour]);
   // The desktop's own sentences are the wording table's (issue #46: the unfinished-publish refusal too).
-  assert.deepEqual([L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED], [otherFiles, insideProject, notWritable, unfinishedOther]);
+  assert.deepEqual([L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED, L2_DIFFERENT], [otherFiles, insideProject, notWritable, unfinishedOther, differentTour]);
   assert.equal(new Set(sentences).size, localRefusals.length);
   assert.equal(text.folderError('empty'), '');
   assert.equal(text.folderError('this-tour'), '');

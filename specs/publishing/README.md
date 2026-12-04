@@ -684,7 +684,7 @@ A folder found by rule 2 is adopted silently and remembered. A path recorded on 
 | --- | --- |
 | The folder exists and can be read | "Studio can't open that folder." |
 | It is not inside the project folder, and the project is not inside it | "The website folder can't be inside the project folder, or the other way round. Choose a different place." |
-| It is a website folder made by Studio (its own Git folder at its top level, with a tour publishing record) | "That folder has other files in it. Choose the folder Studio made for this tour, or an empty folder." |
+| It is a website folder made by Studio (its own Git folder at its top level, with a tour publishing record) | "That folder has other files in it. Choose an empty folder, or the folder this tour was published to before." |
 | Its publishing ID is this tour's | "That folder is the website for a different tour ('Museum')." |
 | It is not a linked Git worktree | "That folder is a linked Git worktree, which Studio can't publish into. Choose a different place." |
 
@@ -832,7 +832,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | ID | Where | Text |
 | --- | --- | --- |
 | L1 | Field | Folder · **Change…** |
-| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. / That folder holds an unfinished publish that this project did not start. Choose an empty folder, or the folder this tour was published to before. |
+| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. / That folder holds an unfinished publish that this project did not start. Choose an empty folder, or the folder this tour was published to before. / That folder holds a tour website this project did not publish. Choose an empty folder, or the folder this tour was published to before. |
 | L3 | Folder tracked by Git | This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back. |
 | L4 | Folder inside a larger Git repository | This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you. |
 | L5 | Tracked, but Git not installed | This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files. |
@@ -968,7 +968,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M8 | Found, sentence | This is the website folder for "{title}", last published {date}. |
 | M9 | Found, facts | New place · Earlier versions: {count}, all present |
 | M10 | Found, buttons | Use this folder · Back |
-| M11 | Refusals | Studio can't open that folder. / The website folder can't be inside the project folder, or the other way round. Choose a different place. / That folder has other files in it. Choose the folder Studio made for this tour, or an empty folder. / That folder is the website for a different tour ("{title}"). / That folder is inside another folder that Git already tracks. Choose a different place. / That folder is a linked Git worktree, which Studio can't publish into. Choose a different place. |
+| M11 | Refusals | Studio can't open that folder. / The website folder can't be inside the project folder, or the other way round. Choose a different place. / That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / That folder is the website for a different tour ("{title}"). / That folder is inside another folder that Git already tracks. Choose a different place. / That folder is a linked Git worktree, which Studio can't publish into. Choose a different place. / That folder is empty. Choose the folder this tour was published to before. |
 | M12 | New computer, headline | On GitHub, but not set up on this computer |
 | M13 | Sentence | This tour was published from another computer. To publish from here, Studio signs in to GitHub and makes a website folder on this computer. |
 | M14 | Buttons | Set up this computer · Publish somewhere else… |

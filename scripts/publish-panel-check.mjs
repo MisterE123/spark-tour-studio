@@ -145,6 +145,40 @@ for (const id of Object.keys(names)) {
     await page.close();
   }
 }
+// Issue #46, the owner's screen: "That folder has other files in it…" over an empty Folder field. A refusal from finding a
+// folder names the folder it is about and goes with the view it was given in; a folder on this computer that is empty, or
+// holds this tour's unfinished publish, is taken into the Folder field instead.
+{
+  const other = 'That folder has other files in it. Choose an empty folder, or the folder this tour was published to before.';
+  const folder = 'D:/Tours/Harbour tour (3.4 GB)';
+  const page = await open({editor: true, current: 'github', statuses: {github: {...published('github'), state: 'folder-missing', account: 'tour-author', folder: 'C:/Tour preview/Harbour tour website'}},
+    findFolder: {ok: false, reason: 'unreadable', message: other, why: 'other-files', folder}});
+  const pane = dialog(page);
+  await pane.getByRole('button', {name: /Find it/}).click();
+  await page.waitForSelector('.publish-recovery');
+  assert.equal(await pane.locator('[role=alert]').innerText(), other);
+  assert.equal(await pane.locator('.publish-recovery-folder').innerText(), folder, 'the refusal names its folder');
+  assert.match(await pane.innerText(), /It was at C:\/Tour preview\/Harbour tour website\./);
+  await inspect(page, 'find-refused-names-folder');
+  await pane.locator('.publish-folded button').click();
+  await pane.locator('.publish-tile').nth(0).click();
+  await page.waitForSelector('.publish-folder-row input');
+  assert.equal(await pane.locator('[role=alert]').count(), 0, 'the refusal does not follow onto the folder setup');
+  await inspect(page, 'find-refused-then-local-setup');
+  await page.close();
+  for (const [why, found] of [['empty', 'D:/Tours/Empty'], ['unfinished-this-tour', folder]]) {
+    const local = await open({editor: true, current: 'local', statuses: {local: {...published('local'), state: 'folder-missing', folder: 'C:/Tour preview/Harbour tour to share'}},
+      findFolder: {ok: false, reason: 'unreadable', message: 'x', why, folder: found}, folderCheck: {state: why === 'empty' ? 'empty' : 'this-tour', tracked: 'plain'}});
+    const view = dialog(local);
+    assert.match(await view.innerText(), /It was at C:\/Tour preview\/Harbour tour to share\./, 'the missing folder is named');
+    await view.getByRole('button', {name: /Find it/}).click();
+    await local.waitForFunction(value => document.querySelector('.publish-folder-row input')?.value === value, found);
+    assert.equal(await view.locator('[role=alert]').count(), 0, why + ': taken as the folder to publish to, not refused');
+    await local.waitForFunction(() => document.querySelector('.publish-panel button.primary')?.disabled === false);
+    await inspect(local, 'find-local-' + why);
+    await local.close();
+  }
+}
 // The editor's panel shows what its bridge supports: earlier versions and Put back for local and GitHub, Publish changes,
 // Open folder and Move… in Details, Sign out that signs out; Stop publishing only where it has a backend (Cloudflare).
 {

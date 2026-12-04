@@ -341,3 +341,36 @@ test('GitHub: a repository holding another tour stays refused, with or without a
  assert.equal(still.state,'failed');assert.equal(still.problems[0].code,'file-in-the-way');
  assert.equal(await f.remoteHead(),head);
 });
+
+// The owner's screen (1.27.0-test.8): a red "That folder has other files in it…" over an empty Folder field. The
+// refusal came from finding a folder (desktop/publish-folder.cjs) and the field from the status. Now the status
+// names the folder an unfinished first publish started in, and finding a folder says what is in it.
+test('after an interrupted first publish: the status names the folder, and finding it says what it holds',async t=>{
+ const f=await tourFixture(t,'owner screen');
+ const tour=await f.project('Tour'),other=await f.project('Other','Another tour'),dest=await f.folder('Folder');
+ const publishStatus=require('../desktop/publish-status.cjs');
+ const {checkFolder}=require('../desktop/publish-folder.cjs');
+ const failed=await publishTo(f.controller({fault:async({name})=>{if(name===MARKER)throw injected();}}),tour,dest);
+ assert.equal(failed.state,'failed');
+ const shown=await publishStatus.status({projectRoot:tour.root,project:tour.project,hosting:tour.hosting,destination:'local',userData:f.userData});
+ assert.equal(shown.current,'local');assert.equal(shown.state,'never');
+ assert.equal(shown.folder,dest,'the Folder field shows the folder the unfinished publish is in');
+ const find=async(project,folder,destination='local')=>{
+  const place=(await records.readRecord(project.root)).places[destination];
+  try{await checkFolder(folder,{record:place,projectRoot:project.root,requireGit:destination!=='local'});return {ok:true};}
+  catch(error){return {why:error.reason,message:error.message,folder:error.folder};}
+ };
+ assert.deepEqual(await find(tour,dest),{why:'unfinished-this-tour',message:INCOMPLETE_TEXT,folder:dest});
+ assert.deepEqual(await find(other,dest),{why:'unfinished-other',message:L2_UNFINISHED,folder:dest});
+ const empty=await f.folder('Empty');
+ assert.equal((await find(tour,empty)).why,'empty');
+ const stray=await f.folder('Stray');await fs.writeFile(path.join(stray,'notes.txt'),'mine');
+ assert.deepEqual(await find(tour,stray),{why:'other-files',message:L2_OTHER,folder:stray});
+ // One sentence for a folder with other files, wherever it is said.
+ assert.ok(publishWording.M11.split(' / ').includes(L2_OTHER));
+ assert.ok(publishWording.L2.split(' / ').includes(L2_OTHER));
+ // Finished by publishing again: the status is the usual one.
+ assert.equal((await publishTo(f.controller(),tour,dest)).state,'in-sync');
+ const after=await publishStatus.status({projectRoot:tour.root,project:tour.project,hosting:tour.hosting,destination:'local',userData:f.userData});
+ assert.equal(after.state,'in-sync');assert.equal(after.folder,dest);
+});

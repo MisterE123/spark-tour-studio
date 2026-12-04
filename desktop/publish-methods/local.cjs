@@ -22,6 +22,9 @@ const L2_WRITE="Studio can't write to that folder.";
 // Issue #46: a folder with an unfinished publish that this project's record does not name (another tour's, or
 // one whose start this project has no record of). Only the project that started it may finish it.
 const L2_UNFINISHED='That folder holds an unfinished publish that this project did not start. Choose an empty folder, or the folder this tour was published to before.';
+// A folder whose version file names a tour this project's record does not (another tour's website, or this tour's
+// with the record gone): said as such, not as "other files".
+const L2_DIFFERENT='That folder holds a tour website this project did not publish. Choose an empty folder, or the folder this tour was published to before.';
 const L3='This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back.';
 const L4='This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you.';
 const L5='This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files.';
@@ -29,7 +32,7 @@ const L5='This folder is tracked by Git, but Git is not installed on this comput
 const describe=()=>({id:'local',name:'A folder on this computer',needs:[],setup:['folder'],options:['includeHosted'],link:'folder'});
 const blocked=(code,message,details={})=>Object.assign(Error(message),{publishCode:code,...details});
 // Each refusal of a folder carries its own reason, so the panel picks the L2 sentence by code and never by reading the message.
-const REFUSAL={[L2_OTHER]:'other-files',[L2_CONTAINED]:'inside-project',[L2_WRITE]:'not-writable',[L2_UNFINISHED]:'unfinished-other'};
+const REFUSAL={[L2_OTHER]:'other-files',[L2_CONTAINED]:'inside-project',[L2_WRITE]:'not-writable',[L2_UNFINISHED]:'unfinished-other',[L2_DIFFERENT]:'different-tour'};
 const refuse=message=>blocked('folder-not-usable',message,{refusal:REFUSAL[message]});
 const refusal=message=>problem('folder-not-usable',message,{refusal:REFUSAL[message]});
 const gitNote=kind=>kind==='tracked'?L3:kind==='inside-larger-repository'?L4:kind==='tracked-no-git'?L5:'';
@@ -120,7 +123,7 @@ async function inspectFolder(folder,{projectRoot,place={}}){
  // An unfinished update of the folder this project last published to, from before its version file was written.
  const recorded=!!(place?.folder&&sameFolder(await real(place.folder),realFolder));
  const updateOurs=incomplete&&recorded&&(!marker||!marker.siteId);
- if(visible.length&&!ours&&!resumes&&!updateOurs)throw refuse(incomplete?L2_UNFINISHED:L2_OTHER);
+ if(visible.length&&!ours&&!resumes&&!updateOurs)throw refuse(incomplete?L2_UNFINISHED:marker?.siteId?L2_DIFFERENT:L2_OTHER);
  const id=ours?siteId:resumes?pending.siteId:marker?.siteId||'';
  return {path:realFolder,marker,ours:ours||resumes,incomplete,finishes:resumes&&!ours,siteId:id,previousFiles:Array.isArray(marker?.files)?marker.files:[]};
 }
@@ -377,4 +380,4 @@ function localMethod(options={}){
  return {describe,checkSetup,status:async()=>({}),preflight,build,upload,verify,discard,versions,rollback,attach:undefined};
 }
 
-module.exports={localMethod,describe,detectGit,L2_OTHER,L2_CONTAINED,L2_WRITE,L2_UNFINISHED,L3,L4,L5,INCOMPLETE_TEXT};
+module.exports={localMethod,describe,detectGit,L2_OTHER,L2_CONTAINED,L2_WRITE,L2_UNFINISHED,L2_DIFFERENT,L3,L4,L5,INCOMPLETE_TEXT};

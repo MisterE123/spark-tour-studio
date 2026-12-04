@@ -44,7 +44,7 @@ export const local = {
 };
 // L2: one sentence for each refusal of a folder, chosen by the check's state.
 const l2 = slash(w.L2);
-export const folderError = (state?: string): string => state === 'other-files' ? l2[0] : state === 'inside-project' ? l2[1] : state === 'not-writable' ? l2[2] : state === 'unfinished-other' ? l2[3] : '';
+export const folderError = (state?: string): string => state === 'other-files' ? l2[0] : state === 'inside-project' ? l2[1] : state === 'not-writable' ? l2[2] : state === 'unfinished-other' ? l2[3] : state === 'different-tour' ? l2[4] : '';
 const g1 = dot(w.G1), g2 = dot(w.G2), g3 = dot(w.G3), g11 = dot(w.G11), g12 = dot(w.G12), g18 = dot(w.G18), g20 = dot(w.G20), g25 = dot(w.G25), g26 = dot(w.G26);
 const describeChoice = (parts: string[]) => {const rest = parts.slice(1).join(' · '), cut = rest.indexOf('. ');return {label: parts[0], description: cut < 0 ? '' : rest.slice(cut + 2)};};
 export const github = {

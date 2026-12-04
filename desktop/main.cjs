@@ -183,7 +183,7 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
    const result=await folderRecovery.checkFolder(choice,{...ctx,requireGit:destination==='github'});
    foundPublishFolder={root,destination,folder:result.folder};
    return {ok:true,...result};
-  }catch(error){return {...recoveryError(error),reason:'unreadable'};}
+  }catch(error){return {...recoveryError(error),reason:'unreadable',...(error.reason?{why:error.reason}:{}),...(typeof error.folder==='string'?{folder:error.folder}:{})};}
  }));
  handle('publish:use-folder',(destination,choice)=>historyTask(async({root,git})=>{
   if(foundPublishFolder?.root!==root||foundPublishFolder?.destination!==destination||foundPublishFolder?.folder!==choice)throw Error('Find the website folder first.');

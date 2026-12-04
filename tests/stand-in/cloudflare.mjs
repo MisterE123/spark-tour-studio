@@ -209,6 +209,7 @@ export async function startStandIn(options = {}) {
   const sessions = new Map(); // upload session jwt -> session
   const completions = new Map(); // completion jwt -> { accountId, script, manifest, expires }
   const requests = [];
+  const uploads = []; // every asset upload request: { accountId, script, hashes, bytes }
   const rules = [];
   const timers = new Set();
   let signaturesChecked = 0;
@@ -671,7 +672,11 @@ export async function startStandIn(options = {}) {
     const base64 = ctx.url.searchParams.get('base64') === 'true';
     const account = accounts.get(session.accountId);
     const store = account.assetStores.get(session.script);
+    const log = { accountId: session.accountId, script: session.script, hashes: [], bytes: 0 };
+    uploads.push(log);
     for (const part of parts) {
+      log.hashes.push(part.name);
+      log.bytes += part.body.length;
       if (!session.missing.has(part.name)) continue;
       const content = base64 ? Buffer.from(part.body.toString('ascii'), 'base64') : part.body;
       store.set(part.name, { body: content, contentType: part.contentType || 'application/octet-stream' });
@@ -951,7 +956,30 @@ export async function startStandIn(options = {}) {
     const entry = manifest[path] || manifest[`${path}.html`] || manifest[`${path}/index.html`];
     const asset = entry && found.account.assetStores.get(found.script.name)?.get(entry.hash);
     if (!asset) return notFound();
-    return serveBytes(req, res, asset.body, { 'content-type': asset.contentType, etag: `"${entry.hash}"` });
+    // As observed in the trial: website files carry `public, max-age=0, must-revalidate` unless a
+    // `_headers` rule says otherwise, and a Range request is answered with the whole file and 200.
+    const headers = { 'content-type': asset.contentType, etag: `"${entry.hash}"`, 'cache-control': 'public, max-age=0, must-revalidate', ...headerRules(version.assets.config?._headers, url.pathname) };
+    return finish(res, 200, { ...headers, 'content-length': String(asset.body.length) }, req.method === 'HEAD' ? undefined : asset.body);
+  }
+
+  // The `_headers` text sent in assets.config (README 9.2): a line without indentation is a path
+  // pattern (`*` matches anything), indented `Name: value` lines are its headers. Modelled on
+  // Cloudflare's documentation [S34]; not checked against a real account.
+  function headerRules(text, pathname) {
+    const out = {};
+    if (typeof text !== 'string') return out;
+    let applies = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim() || line.trim().startsWith('#')) continue;
+      if (!/^\s/.test(line)) {
+        const pattern = new RegExp('^' + line.trim().split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
+        applies = pattern.test(pathname);
+        continue;
+      }
+      const m = /^\s+([^:]+):\s*(.*)$/.exec(line);
+      if (applies && m) out[m[1].trim().toLowerCase()] = m[2].trim();
+    }
+    return out;
   }
 
   // ----- start -------------------------------------------------------------
@@ -966,6 +994,7 @@ export async function startStandIn(options = {}) {
     accounts,
     tokens,
     requests,
+    uploads,
     addAccount,
     addToken,
     inject,

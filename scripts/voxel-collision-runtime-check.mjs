@@ -127,7 +127,9 @@ try{
  // --- The collision display of the editor ---
  const display=await page.evaluate(()=>{
   const r=window.tourRuntime,view=r.collisionView,out={hiddenAtFirst:!view.group.visible&&view.quads===0};
-  r.setMode('jumps');r.showCollider(true);let frames=0,slowest=0;
+  // back to Viewpoints from Free fly is a flight to the view, which takes its time on the tour's clock however slow the machine
+  r.setMode('jumps');out.flight={started:!!r.flight,seconds:tourSteps.run(5,()=>!r.flight)};
+  r.showCollider(true);let frames=0,slowest=0;
   // Time the display's own work in each frame, not the whole frame: on a CI runner's software
   // GPU a single render can take seconds, which says nothing about how the surface is built.
   const update=view.update.bind(view);view.update=(...args)=>{const started=performance.now();try{return update(...args);}finally{slowest=Math.max(slowest,performance.now()-started);}};
@@ -136,15 +138,17 @@ try{
   const mesh=view.group.getObjectByName('voxel-collision-surface'),bounds=view.group.getObjectByName('voxel-collision-bounds');
   out.shown={frames,slowest,quads:view.quads,capped:view.capped,mesh:!!mesh,inOverlay:view.group.parent===r.overlay,triangles:mesh?mesh.geometry.index.count/3:0,bounds:!!bounds,transparent:mesh?.material.transparent,textured:!!mesh?.material.map};
   // moving on by more than two metres builds it again around the new place
-  const first=mesh;r.rig.position.x+=3;frames=0;while((view.building||view.group.getObjectByName('voxel-collision-surface')===first)&&frames<600){tourSteps.run(1/60);frames++;}
-  out.rebuilt={frames,different:view.group.getObjectByName('voxel-collision-surface')!==first,quads:view.quads};
+  const first=mesh,from=tourSteps.eye();r.rig.position.x+=3;frames=0;while((view.building||view.group.getObjectByName('voxel-collision-surface')===first)&&frames<600){tourSteps.run(1/60);frames++;}
+  const eye=tourSteps.eye();
+  out.rebuilt={frames,different:view.group.getObjectByName('voxel-collision-surface')!==first,quads:view.quads,moved:Math.hypot(eye[0]-from[0],eye[1]-from[1],eye[2]-from[2])};
   const picture=r.thumbnail();out.thumbnail={length:picture.length,stillShown:view.group.visible};
   r.showCollider(false);tourSteps.run(.1);out.hidden={visible:view.group.visible,quads:view.quads,mesh:!!view.group.getObjectByName('voxel-collision-surface')};
   return out;
  });
+ assert.equal(display.flight.started,true);assert.ok(display.flight.seconds>=.85-1e-9&&display.flight.seconds<=2.6+1/60,`the flight back to the view lasts its 0.85 to 2.6 s of the tour's time: ${display.flight.seconds} s`);
  assert.equal(display.hiddenAtFirst,true);assert.ok(display.shown.mesh&&display.shown.inOverlay&&display.shown.bounds&&display.shown.transparent&&display.shown.textured,'a translucent, gridded surface and the edges of the collision area, in the overlay');
  assert.ok(display.shown.quads>500&&display.shown.triangles===display.shown.quads*2,`${display.shown.quads} quads`);assert.equal(display.shown.capped,false);
- assert.ok(display.shown.slowest<250,`building it never holds a frame for long: ${display.shown.slowest} ms`);assert.equal(display.rebuilt.different,true,'built again after moving on');
+ assert.ok(display.shown.slowest<250,`building it never holds a frame for long: ${display.shown.slowest} ms`);near(display.rebuilt.moved,3,1e-6,'the camera moved on by 3 m');assert.equal(display.rebuilt.different,true,'built again after moving on');
  assert.equal(display.thumbnail.stillShown,true);assert.deepEqual(display.hidden,{visible:false,quads:0,mesh:false});
  report.display=display;
 

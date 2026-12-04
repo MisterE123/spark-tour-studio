@@ -5,6 +5,7 @@ import {singleSogFixture} from '../tests/sog-fixtures.mjs';
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 expect.configure({timeout:30000});
 const root=path.resolve('test-output','viewer-onboarding-'+Date.now()),folder=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});await fs.mkdir(out);
@@ -22,7 +23,7 @@ try{
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();
  await choose(folder);await menu('File','Open project');await menu('Tools','Tour settings');await expect(shade).toHaveValue('0.58');await page.getByRole('button',{name:'Close settings',exact:true}).click();
- await choose(out);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByLabel('Asset delivery',{exact:true}).selectOption('portable');await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});
+ await choose(out);await exportTourPortable(page);
  assert.equal(JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8')).appearance.glassShade,.58);
  console.log('PASS: glass shade saved, reopened and exported.');
 }finally{await app.evaluate(({app})=>app.exit(0)).catch(()=>{});await app.close().catch(()=>{});}

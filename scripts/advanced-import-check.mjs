@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
 import {defaultPerformance} from '../shared/performance.mjs';
 import {radFixture,plyFixture,floorGlb} from '../tests/fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 
 const require=createRequire(import.meta.url),{radMeta}=require('../desktop/export.cjs');
 const root=path.resolve('test-output','advanced-import-'+Date.now()),folder=path.join(root,'project'),out=path.join(root,'export');
@@ -115,7 +116,7 @@ try{
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();
  let saved=JSON.parse(await fs.readFile(path.join(folder,'config/tour.json'),'utf8'));assert.equal(saved.performance.presets.find(v=>v.id===saved.performance.defaultPresetId).settings.pagedExtSplats,true);assert.deepEqual(saved.scenes.find(s=>s.id==='authored'),after.scene);
  await page.evaluate(()=>{window.__advancedReopen=window.tourRuntime.active;});await choose([folder]);await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime.active!==window.__advancedReopen&&window.tourRuntime.ready);await waitStream(page,true);assert.equal(await page.evaluate(()=>window.tourRuntime.active.source),replacementSource);
- await page.screenshot({path:path.join(root,'editor.png')});await choose([out]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});
+ await page.screenshot({path:path.join(root,'editor.png')});await choose([out]);await exportTourPortable(page);
  saved=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.equal(saved.performance.presets.find(v=>v.id===saved.performance.defaultPresetId).settings.pagedExtSplats,true);assert.deepEqual(saved.scenes.find(s=>s.id==='authored'),after.scene);assert.deepEqual(saved.pages,authoredBefore.pages);await fs.access(path.join(out,replacementSource));for(const chunk of meta.chunks)await fs.access(path.join(out,path.dirname(replacementSource),chunk.filename));assert.equal(errors.length,0,errors.join('\n'));
  console.log('PASS: native cancelled picker, queued replacement metadata, actual PLY conversion, edits while queued, annotations/media/settings preservation, save/reopen and portable export: '+root);
 }finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.destroy())).catch(()=>{});await app.close();}

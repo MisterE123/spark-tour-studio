@@ -1,6 +1,7 @@
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {plyFixture,radFixture,floorGlb} from '../tests/fixtures.mjs';import {blankProject,newScene} from '../shared/project.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs');
 const root=path.resolve('test-output','polish-'+Date.now()),project=path.join(root,'project'),out=path.join(root,'export'),source=path.join(root,'source with spaces.ply');await fs.mkdir(path.join(project,'config'),{recursive:true});await fs.mkdir(out);await fs.writeFile(source,plyFixture());
 const p=blankProject();p.scenes=[newScene('a','Atrium','test.rad'),newScene('b','Garden','test.rad')];p.startScene='a';p.scenes[0].collider='floor.glb';p.scenes[0].modes.push('explore');p.scenes[0].hotspots.push({id:'bubble',label:'About this place',position:[1,1.7,0],kind:'page',target:'story'});p.pages=[{id:'story',title:'A story',html:'',blocks:[{type:'text',text:'A round bubble opens this page.',url:''}]}];
@@ -16,7 +17,7 @@ try{
  const glb=await fs.readFile(path.join(project,saved.scenes[0].collider)),gltf=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());assert.ok(gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION].min[1]>0);
  await page.screenshot({path:path.join(root,'collision.png')});
  // Restore the floor with undo so the exported navigation check has a walkable fixture.
- await page.getByTitle('Undo',{exact:true}).click();await choose(out);await page.getByRole('button',{name:'Export tour ↗'}).click();await page.getByRole('button',{name:'Choose folder & export'}).click();await page.locator('.dialog').waitFor({state:'hidden',timeout:90000});assert.ok((await fs.readdir(path.join(out,'assets'))).some(n=>n.startsWith('navigation.worker')));
+ await page.getByTitle('Undo',{exact:true}).click();await choose(out);await exportTourPortable(page);assert.ok((await fs.readdir(path.join(out,'assets'))).some(n=>n.startsWith('navigation.worker')));
  console.log('PASS: scene delete/undo, captured thumbnail persistence, bundled GPU collision generation/alignment, portable export.');
 }catch(e){console.error(e);throw e;}finally{await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.destroy();}).catch(()=>{});await app.close();}
 const {server,url}=await startServer({root:out});const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});

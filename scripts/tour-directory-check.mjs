@@ -3,6 +3,7 @@ import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {addContentBubble} from '../shared/authoring.mjs';import {floorVoxels,identity,writeCollider} from './voxel-runtime-harness.mjs';
 import {voxelBinReference} from '../shared/voxel-collision-files.mjs';
+import {exportTourPortable,exportTourToFolder} from './export-tour-portable.mjs';
 const root=path.resolve('test-output','tour-directory-'+Date.now()),folder=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});await fs.mkdir(out);
 const project=blankProject(),a=newScene('a','Zulu gardens','main.sog'),b=newScene('b','Alpha grounds','main.sog'),bad=newScene('bad','Unavailable gallery','missing.sog');
@@ -33,7 +34,7 @@ try{
  await page.getByRole('button',{name:'Help',exact:true}).click();await expect(page.getByRole('menuitem',{name:'Version '+version,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await choose([folder]);await menu('File','Open project');await expect(page.getByRole('tab',{name:'Scenes',exact:true})).toHaveAttribute('aria-selected','true',{timeout:30000});await page.waitForFunction(()=>window.tourRuntime.active?.id==='a'&&window.tourRuntime.ready);assert.deepEqual(await rows(),['Alpha grounds','Zulu gardens','Unavailable gallery']);
  if(await page.getByRole('button',{name:'Use saved version',exact:true}).count())await page.getByRole('button',{name:'Use saved version',exact:true}).click();
- await choose([out]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByLabel('Asset delivery',{exact:true}).selectOption('referenced');await page.getByLabel('Omit local splats',{exact:false}).check();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});
+ await choose([out]);await exportTourToFolder(page,{portable:false,omitSplats:true});
  const saved=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.deepEqual(saved.scenes.map(s=>s.id),['b','a','bad']);assert.equal(saved.startScene,'a');assert.equal(saved.pages[0].blocks[0].richText.doc.content[0].attrs.textAlign,'justify');assert.match(await fs.readFile(path.join(out,'pages/content-story.html'),'utf8'),/text-align:justify/);assert.equal(errors.length,0,errors.join('\n'));
  // Omitted fixture scans are supplied exactly as they would be on a separate host.
  await fs.copyFile(path.join(folder,'main.sog'),path.join(out,'main.sog'));console.log('PASS native scene ordering/undo/reopen/export, rich justification and version/distribution help. '+root);

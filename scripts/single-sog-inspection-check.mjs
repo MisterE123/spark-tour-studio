@@ -38,11 +38,16 @@ try{
   const ids=new WeakMap(),allocated=new Map();
   const collected=new FinalizationRegistry(id=>allocated.delete(id));
   let next=0,sortCreated=0,sortDestroyed=0;
-  const sortBuffer=label=>/^radix_(?:sort|compact|splatDrawArgs)/.test(label);
+  // The sorter's own buffers. Not the visible-count readbacks (radix_compactCount_readback):
+  // three.js makes one per read and destroys it when the read is mapped, which on an idle page
+  // waits for the next GPU submission, so whether one is pending when a cycle is counted is
+  // a matter of timing. They are checked on their own below.
+  const sortBuffer=label=>/^radix_(?:sort|compact|splatDrawArgs)/.test(label)&&!/_readback$/.test(label);
   GPUDevice.prototype.createBuffer=function(descriptor){
    const buffer=create.call(this,descriptor),id=++next;
    ids.set(buffer,id);collected.register(buffer,id,buffer);
-   allocated.set(id,{bytes:descriptor.size,label:descriptor.label||'',usage:descriptor.usage});
+   // where each sorter buffer was made, so that a count that does not balance can name the buffers still alive
+   allocated.set(id,{bytes:descriptor.size,label:descriptor.label||'',usage:descriptor.usage,site:sortBuffer(descriptor.label)?new Error().stack.split('\n').slice(2,6).map(line=>line.trim()).join(' < '):undefined});
    if(sortBuffer(descriptor.label))sortCreated++;
    return buffer;
   };
@@ -60,7 +65,8 @@ try{
     const key=item.label||String(item.usage),group=groups[key]??={count:0,bytes:0};
     group.count++;group.bytes+=item.bytes;
    }
-   return {groups,sortCreated,sortDestroyed};
+   const alive=[...allocated].filter(([,item])=>sortBuffer(item.label)).map(([id,item])=>({id,label:item.label,site:item.site}));
+   return {groups,sortCreated,sortDestroyed,next,alive};
   };
  });
  page.on('pageerror',e=>errors.push(e.message));
@@ -226,15 +232,16 @@ try{
  }
  if(memory.length>1&&!fallback){
   const first=memory[0].gpuBuffers;
-  // The visible-count readback buffer is created on first use, which can fall in any
-  // cycle. It is checked separately: one at most, however many cycles have run.
+  // A visible-count readback buffer lives while its read is pending, and reads are made one
+  // at a time: at most one is alive, however many cycles have run.
   const readback=/_readback$/;
   const sorterCounts=snapshot=>Object.fromEntries(Object.entries(snapshot.groups).filter(([label])=>/^radix_(?:sort|compact|splatDrawArgs)/.test(label)&&!readback.test(label)));
   for(const {gpuBuffers} of memory.slice(1)){
    assert.deepEqual(sorterCounts(gpuBuffers),sorterCounts(first));
    for(const [label,group] of Object.entries(gpuBuffers.groups))if(readback.test(label))assert.ok(group.count<=1,label+' is not recreated per inspection');
    assert.ok(gpuBuffers.sortCreated>first.sortCreated,'the inspector exercised a fresh GPU sorter');
-   assert.equal(gpuBuffers.sortCreated-first.sortCreated,gpuBuffers.sortDestroyed-first.sortDestroyed,'inspector GPU buffers are explicitly destroyed');
+   const alive=gpuBuffers.alive.filter(item=>!first.alive.some(earlier=>earlier.id===item.id));
+   assert.equal(gpuBuffers.sortCreated-first.sortCreated,gpuBuffers.sortDestroyed-first.sortDestroyed,'inspector GPU buffers are explicitly destroyed; sorter buffers made since the first visit and still alive: '+JSON.stringify(alive));
   }
   console.log('Native WebGPU confirmed inspector sort buffers released across',cycles,'completed visits.');
  }

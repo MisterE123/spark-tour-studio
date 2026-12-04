@@ -1,0 +1,19 @@
+/* Recent projects on the welcome screen, File > Open recent, and the Tour tab's project folder line (issue #40). */
+.recent-projects{margin-top:26px;pointer-events:auto;max-width:560px}
+.recent-projects .eyebrow{margin-bottom:8px}
+.recent-projects ul{list-style:none;margin:0;padding:4px;max-height:min(300px,32vh);overflow:auto;border:1px solid #ffffff30;border-radius:12px;background:var(--glass-strong);backdrop-filter:var(--blur)}
+.recent-projects li{display:flex;align-items:center;gap:4px}
+.recent-projects .recent-project-open{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:0;background:none;box-shadow:none;text-align:left;border-radius:8px}
+.recent-projects .recent-project-open:not(:disabled):hover,.recent-projects .recent-project-open:focus-visible{background:#ffffff1f}
+.recent-projects .recent-project-open:disabled{cursor:default;opacity:1}
+.recent-project-name{font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
+.recent-project-path{font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent-projects li.missing .recent-project-path{opacity:.6}
+.recent-project-missing{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:#b3261e;color:#fff}
+.recent-projects .recent-project-remove{flex:none;background:none;border:0;box-shadow:none}
+.editor-menu-popup .menu-detail{display:block;font-size:10px;color:#bbb;max-width:380px;overflow:hidden;text-overflow:ellipsis}
+.editor-menu-popup .menu-text{display:flex;flex-direction:column;min-width:0}
+.editor-submenu{position:relative}
+.editor-submenu>.editor-menu-popup{top:-6px;left:calc(100% + 4px);max-height:70vh;overflow:auto}
+.project-folder-path{user-select:text;cursor:text}
+.project-folder-line .project-folder-open{margin-left:6px;padding:3px 9px;font-size:11px}

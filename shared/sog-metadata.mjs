@@ -49,7 +49,7 @@ export function inspectSogMeta(meta) {
     throw Error('SOG channel codebooks are invalid.');
   }
   // Version 3 stores opacity up to 1.5625 and says so here.
-  if (opacity !== undefined && (version !== 3 || !(opacity?.max > 1 && opacity.max <= 1.5625))) throw Error('SOG opacity range is invalid.');
+  if (opacity !== undefined && (version !== 3 || !(Number.isFinite(opacity?.max) && opacity.max > 1 && opacity.max <= 1.5625))) throw Error('SOG opacity range is invalid.');
   if (shN) {
     if (!resources(shN.files, 2) || (version === 1 && (!Number.isFinite(shN.mins) || !Number.isFinite(shN.maxs)))) throw Error('SOG spherical-harmonics metadata is invalid.');
     // Older version 2 writers omitted the degree. The decoder infers it from the image.

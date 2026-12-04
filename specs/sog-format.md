@@ -111,7 +111,7 @@ says a renderer without that profile must clamp opacity to 1.
   `gpuDecode.ts` on the GPU): exponential-map rotations, the square-root
   opacity byte, third label byte and four bands.
 - Every SOG object carries the screen-space filter of its scene
-  (`sog/sh.ts` `screenFilter`): ordinary and `2dgs` scenes 0.3 px² with no
+  (`sog/screen-filter.ts`, applied in `sog/sh.ts` `sogObject`): ordinary and `2dgs` scenes 0.3 px² with no
   opacity change (Radix `preBlurAmount`), `antialiased` scenes 0.1 px² with
   the compensation (Radix `blurAmount`). A streamed scene uses its manifest's
   model, else each chunk's. Before this change every scene was drawn with

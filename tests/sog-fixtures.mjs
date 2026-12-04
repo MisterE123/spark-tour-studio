@@ -9,3 +9,37 @@ export function singleSogFixture(){
  const {files}=sogLodFixture();
  return zipSync(Object.fromEntries(Object.entries(files).filter(([name])=>name.startsWith('0_0/')).map(([name,data])=>[name.slice(4),data])),{level:0});
 }
+
+// Version 3 streamed SOG written at test time by the installed splat-transform
+// (3.13.x, whose default is version 3), so the fixture is what the real writer
+// produces: 256 splats with one SH band and varied rotations, the PLY tagged
+// `SplatRenderMode: mip` (model "antialiased") unless `antialiased` is false,
+// and two uniformly decimated levels whose merged splats store opacity above 1.
+const v3Fixtures=new Map();
+export function sogV3LodFixture({antialiased=true}={}){
+ if(!v3Fixtures.has(antialiased))v3Fixtures.set(antialiased,buildV3Fixture(antialiased));
+ return v3Fixtures.get(antialiased);
+}
+async function buildV3Fixture(antialiased){
+ const {readFile,createChunkDataPool,decimateSource,stackLods,writeLodSource,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger,version}=await import('@playcanvas/splat-transform');
+ const path=await import('node:path');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const count=256,fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2',...Array.from({length:9},(_,i)=>'f_rest_'+i),'opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ const header=Buffer.from(`ply\nformat binary_little_endian 1.0\n${antialiased?'comment SplatRenderMode: mip\n':''}element vertex ${count}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
+ const data=Buffer.alloc(count*fields.length*4),points=[];
+ for(let i=0;i<count;i++){const a=i*.37,row=[(i%8-3.5)*.12,1.7+(Math.floor(i/8)%8-3.5)*.12,Math.floor(i/64)*.08,0,1,0,...Array.from({length:9},(_,k)=>((i*7+k*3)%11-5)*.02),4,-2.8,-3.2,-3.6,Math.cos(a),Math.sin(a)*.6,0,Math.sin(a)*.8];points.push(row.slice(0,3));row.forEach((v,j)=>data.writeFloatLE(v,(i*fields.length+j)*4));}
+ const readFs=new MemoryReadFileSystem();readFs.set('source.ply',new Uint8Array(Buffer.concat([header,data])));
+ const pool=createChunkDataPool(),open=async name=>(await readFile({filename:name,inputFormat:'ply',fileSystem:readFs}))[0];
+ // A decimated source can only be read once, so each level is written as PLY and read again, as Studio's converter does.
+ const level=async(name,targetCount)=>{const reduced=await decimateSource(await open('source.ply'),pool,{targetCount}),mem=new MemoryFileSystem();await writeSource({filename:name,source:reduced,pool,outputFormat:'ply',options:{}},mem);readFs.set(name,mem.results.get(name));return open(name);};
+ const levels=[await open('source.ply'),await level('level-1.ply',128),await level('level-2.ply',64)];
+ const out=new MemoryFileSystem();
+ await writeLodSource({filename:'lod-meta.json',mainSource:stackLods(levels),envSource:null,iterations:2,chunkCount:128,chunkExtent:8,chunkMin:8},out);
+ const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
+ return {files,points,writer:version,alpha:1/(1+Math.exp(-4))};
+}
+// The finest level of the version 3 fixture as a single-file .sog archive.
+export async function singleSogV3Fixture(options){
+ const {files}=await sogV3LodFixture(options);
+ return zipSync(Object.fromEntries(Object.entries(files).filter(([name])=>name.startsWith('0_0/')).map(([name,data])=>[name.slice(4),data])),{level:0});
+}

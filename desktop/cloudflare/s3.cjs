@@ -199,6 +199,8 @@ function createS3(options = {}) {
       serviceCode: code,
       serviceSays: message || undefined,
       technical: `${response.what} -> ${status}${code ? ` ${code}` : ''}${message ? `: ${message}` : ''}`,
+      // The connection tells "token refused" from "keys refused" by this (connect.cjs use()).
+      reason: problem === 'sign-in-needed' ? 's3-auth' : undefined,
     });
   }
 

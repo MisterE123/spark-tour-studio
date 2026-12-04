@@ -329,7 +329,8 @@ test('tour addresses are reachable only when passed for verification, and get no
   const verifier = createClient({ token: tok.value, network: standIn.network, verifyOrigins: [address] });
   test.after(() => verifier.close());
   const answer = await verifier.fetchAddress(address + 'index.html', { headers: { authorization: 'Bearer nope', range: 'bytes=0-0' } });
-  assert.equal(answer.status, 404); // a module-only Worker has no website files
+  assert.equal(answer.status, 200); // a module-only Worker: its code answers (the stand-in runs it)
+  assert.equal(answer.body.toString(), 'ok');
   const sent = standIn.requests.at(-1);
   assert.equal(sent.host, standIn.tourHost(acct.id, 'verify-me'));
   assert.equal(sent.authorization, undefined);

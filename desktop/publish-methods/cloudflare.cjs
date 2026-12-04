@@ -20,6 +20,8 @@ const { Readable } = require('node:stream');
 const { createWorkersHost, headersText, MAX_FILE_BYTES, FILE_LIMITS } = require('../cloudflare/workers-host.cjs');
 const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-cache.cjs');
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
+const storageModule = require('../cloudflare/storage.cjs');
+const { dashboardLink } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
 const record = require('../publish-record.cjs');
@@ -67,6 +69,42 @@ function suggestedName(title) {
 // author presses Check again.
 const FIRST_WAIT_MS = 20_000;
 
+// The published configuration points scenes and object inspectors whose file went to storage at
+// `./_big/<hash>/<name>` (README 3.2): sceneUrls in config/hosting.json, objectSog in
+// config/tour.json. Other references (a background, audio, video) keep their paths; the Worker
+// answers those too. Changes the objects given; says whether anything changed.
+function pointAtStorage(project, hosting, big) {
+  if (!big.length) return false;
+  const byPath = new Map(big.map((b) => [b.path, b]));
+  const local = (ref) => {
+    if (typeof ref !== 'string' || !ref || /^[a-z][a-z0-9+.-]*:/i.test(ref)) return '';
+    try {
+      return decodeURIComponent(new URL(ref.split(/[?#]/)[0], 'https://spark-tour.local/').pathname.slice(1));
+    } catch {
+      return '';
+    }
+  };
+  let changed = false;
+  hosting.sceneUrls = { ...(hosting.sceneUrls || {}) };
+  for (const scene of project.scenes || []) {
+    const override = hosting.sceneUrls[scene.id];
+    if (!override && hosting.assetBaseUrl && hosting.assetBaseUrl !== './') continue;
+    const found = byPath.get(local(override || scene.source));
+    if (found) {
+      hosting.sceneUrls[scene.id] = storageModule.publicReference(found.key);
+      changed = true;
+    }
+  }
+  for (const page of project.pages || []) {
+    const found = page.objectSog !== undefined && byPath.get(local(page.objectSog));
+    if (found) {
+      page.objectSog = storageModule.publicReference(found.key);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 const isStop = (error, signal) => !!(signal?.aborted || error?.code === 'stopped' || error?.name === 'AbortError');
 
 /**
@@ -92,6 +130,9 @@ function cloudflareMethod(options = {}) {
   const clock = cf.clock || Date.now;
   const plan = cf.plan === 'paid' ? 'paid' : 'free';
   const connection = cf.connection || null;
+  // Files larger than this go to storage (CF6). Tests may lower it; Studio uses Cloudflare's limit.
+  const bigBytes = cf.bigFileBytes ?? MAX_FILE_BYTES;
+  const isBig = (f) => f.size > bigBytes && !f.path.startsWith('config/') && f.path !== 'index.html' && f.path !== marker;
 
   /**
    * One call with the stored connection. `fn({ c, client, host })` runs inside connection.use():
@@ -107,8 +148,14 @@ function cloudflareMethod(options = {}) {
     const outcome = await connection.use(async (client, who) => {
       const c = { accountId: who.accountId, accountName: who.accountName || '' };
       const host = createWorkersHost({ client, accountId: c.accountId, plan, log: (line) => cf.log?.(redact(line)) });
+      // Storage (CF6) reaches R2 only through the S3 client the connection makes for this call.
+      const storage = storageModule.createStorage({
+        client, s3: who.s3 || (() => { throw blocked('storage-keys-refused', 'Studio has no storage keys for this token. Connect to Cloudflare again.'); }),
+        accountId: c.accountId, now: clock, log: (line) => cf.log?.(redact(line)), partBytes: cf.partBytes,
+        stateFile: cache ? path.join(cache, 'r2-uploads.json') : undefined,
+      });
       try {
-        return { value: await fn({ c, client, host }) };
+        return { value: await fn({ c, client, host, storage }) };
       } catch (error) {
         // A stop is not redacted (nothing in it came from Cloudflare) and keeps its identity.
         if (isStop(error, signal)) {
@@ -203,7 +250,8 @@ function cloudflareMethod(options = {}) {
       if (assets?.missing.length) problems.push(problem('files-missing', null, { count: assets.missing.length, files: assets.missing.slice(0, 50) }));
       const name = String(setup.name || place?.name || suggestedName(tour.project?.title)).trim().toLowerCase();
       // The recorded tour keeps its publishing ID; a different name is a new tour at a new link.
-      const siteId = place?.siteId && (!place.name || place.name === name) ? place.siteId : crypto.randomUUID();
+      const recorded = place?.siteId && (!place.name || place.name === name) ? place.siteId : '';
+      let siteId = recorded || crypto.randomUUID();
       if (place?.accountId && place.accountId !== conn.c.accountId) problems.push(problem('place-gone', null, { name }));
       const subdomain = await conn.host.accountAddress();
       if (!subdomain && !NAME.test(setup.accountAddress || '')) problems.push(problem('account-address-needed', null));
@@ -211,16 +259,48 @@ function cloudflareMethod(options = {}) {
         listing = await buildListing({ tour, cache, dist, signal });
         for (const f of listing.flagged) problems.push(problem('looks-private', null, { file: f.path }));
       }
-      const files = listing ? listing.files.concat([{ path: marker, size: 0 }]) : [];
+      // CF6: files over the website-file limit go to storage. What would be stored is reported in
+      // the result (`storage`), whether or not the publish can go ahead, so the panel can show it.
+      const big = listing ? listing.files.filter(isBig) : [];
+      const storage = { count: big.length, bytes: big.reduce((t, f) => t + f.size, 0), files: big.map((f) => ({ path: f.path, bytes: f.size })) };
+      const bucket = place?.storage && place.siteId === siteId && place.name === name ? place.storage : NAME.test(name) ? storageModule.bucketName(name) : '';
+      let storageState = null;
+      if (big.length && bucket) {
+        try {
+          // A first publish that stopped after making the bucket (the record is written only at the
+          // end): the bucket carries Studio's marker for this name and no Worker of that name exists,
+          // so nothing of it is online. This publish continues as that tour, so the files already in
+          // storage are used and the bucket is not refused as another tour's.
+          if (!recorded) {
+            const found = await conn.storage.inspect(bucket, { siteId, name });
+            if (found.state === 'other-tour' && /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(found.marker.siteId) && (await conn.host.inspect(name, siteId)).state === 'free') siteId = found.marker.siteId;
+          }
+          const checked = await conn.storage.preflight(bucket, { siteId, name, confirm });
+          storageState = checked.state;
+          for (const p of checked.problems) {
+            if (p.code === 'storage-off') problems.push(problem('storage-off', null, { n: storage.count, count: storage.count, bytes: storage.bytes, files: storage.files, link: dashboardLink('r2') }));
+            else problems.push(problem(p.code, null, { ...p.values, name }));
+          }
+        } catch (error) {
+          if (error?.code === 'no-permission') problems.push(problem('no-permission', error, { allows: 'use storage' }));
+          else if (error?.code === 'storage-keys-refused') problems.push(problem('storage-keys-refused', error, {}));
+          else throw error;
+        }
+      } else if (bucket && place?.storage === bucket && place.siteId === siteId) {
+        // The tour had large files before: its storage record keeps track of this version too.
+        storageState = await conn.storage.inspect(bucket, { siteId, name }).then((f) => f.state, () => null);
+      }
+      const files = listing ? listing.files.filter((f) => !isBig(f)).concat([{ path: marker, size: 0 }]) : [];
       const found = await conn.host.preflight({ files: files.filter((f, i, all) => all.findIndex((g) => g.path === f.path) === i), name, siteId, firstPublish: !place?.last?.versionId, confirm });
       problems.push(...found.problems.map((p) => ({ code: p.code, values: p.values })));
       // The tour was deleted in Cloudflare (K36): publishing again makes it anew only when the author says so.
       if (found.availability === 'free' && place?.last?.versionId && place.name === name && !confirm.includes('publish-as-new')) problems.push(problem('place-gone', null, { name }));
       if (problems.length) {
         await listing?.discard();
-        return { problems, config: null };
+        return { problems, config: null, storage };
       }
-      return { problems, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing } };
+      const storageConfig = big.length || storageState === 'ours' ? { bucket, state: storageState } : null;
+      return { problems, storage, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing, storage: storageConfig } };
     } catch (error) {
       await listing?.discard().catch(() => {});
       throw error;
@@ -242,16 +322,22 @@ function cloudflareMethod(options = {}) {
     await hashes.hashAll(entries, { signal });
     const flagged = entries.filter((e) => e.flag);
     if (flagged.length) throw blocked('looks-private', `A possible credential was found in ${flagged[0].path}. Nothing was sent.`, { file: flagged[0].path });
+    // CF6: files over the limit leave the website files for storage, under keys named by their content.
+    const mtimes = new Map(listing.files.map((f) => [f.path, f.mtimeMs]));
+    const big = entries.filter(isBig).map((e) => ({ path: e.path, key: storageModule.objectKey(e.hash, e.path), source: e.source, size: e.size, mtimeMs: mtimes.get(e.path), contentType: e.contentType }));
+    if (big.length && !config.storage?.bucket) throw blocked('unexpected', 'Storage was not checked before publishing.');
+    entries = entries.filter((e) => !isBig(e));
     // CF11: scene and collision folders under paths that change only with their content.
     const read = async (name) => JSON.parse(await fs.readFile(entries.find((e) => e.path === name).source, 'utf8'));
     const exported = await read('config/tour.json');
     const exportedHosting = await read('config/hosting.json');
     const { allReferences } = await import('../../shared/project.mjs');
+    const rewritten = pointAtStorage(exported, exportedHosting, big);
     const meta = await hashes.getMeta();
     const limit = (cf.fileLimit ?? FILE_LIMITS[plan] ?? FILE_LIMITS.free) - 1; // the version file
     const stable = stablePaths({ entries, project: exported, hosting: exportedHosting, references: allReferences(exported, exportedHosting), previous: meta.scenePaths, fileLimit: limit });
     entries = stable.entries;
-    if (stable.changed) {
+    if (stable.changed || rewritten) {
       for (const [name, value] of [['config/tour.json', stable.project], ['config/hosting.json', stable.hosting]]) {
         const bytes = Buffer.from(JSON.stringify(value, null, 2));
         const file = await listing.add(name, bytes);
@@ -267,8 +353,13 @@ function cloudflareMethod(options = {}) {
     const bytes = Buffer.from(JSON.stringify(publication, null, 2));
     const file = await listing.add(marker, bytes);
     entries.push({ path: marker, source: file, size: bytes.length, hash: assetHash(bytes, 'json'), contentType: 'application/json', generated: true });
-    return { listing, config, publication, files: entries, headers: headersText(stable.headers), hashes, fingerprint: print.fingerprint };
+    const worker = big.length ? {
+      module: { name: storageModule.MODULE_NAME, source: storageModule.workerModule(Object.fromEntries(big.map((b) => [b.path, b.key]))) },
+      bindings: [{ type: 'r2_bucket', name: storageModule.BINDING, bucket_name: config.storage.bucket }],
+    } : null;
+    return { listing, config, publication, files: entries, big, worker, headers: headersText(stable.headers), hashes, fingerprint: print.fingerprint };
   }
+
 
   // The version file the live tour shows now, so that a publish with no change keeps its revision.
   async function previousVersionFile(config, place) {
@@ -290,14 +381,24 @@ function cloudflareMethod(options = {}) {
 
   async function upload(site, { setup = {}, place, confirm = [], signal, progress = () => {}, onFinal = () => {} } = {}) {
     const { config } = site;
-    return withConnection(async ({ host }) => {
+    const big = site.big || [];
+    const bucket = config.storage?.bucket;
+    const who = { siteId: config.siteId, name: config.name };
+    return withConnection(async ({ host, storage }) => {
       let { subdomain } = config;
       if (!subdomain) subdomain = await host.setAccountAddress(setup.accountAddress);
       const last = place?.siteId === config.siteId ? place.last : undefined;
       let result;
       try {
+        // Large files first (K4: "Sending large files to Cloudflare's storage"); the tour online
+        // does not change until the version that names them is deployed.
+        if (big.length) {
+          progress(`Sending large files to Cloudflare's storage · 0 of ${big.length}`);
+          await storage.ensure(bucket, { ...who, confirm, signal });
+          await storage.upload(bucket, { ...who, files: big, signal, progress: (p) => progress(`Sending large files to Cloudflare's storage · ${p.sentFiles} of ${p.totalFiles}`) });
+        }
         result = await host.upload(
-          { files: site.files, headers: site.headers, revision: site.publication.revision, source: site.fingerprint },
+          { files: site.files, headers: site.headers, revision: site.publication.revision, source: site.fingerprint, worker: site.worker },
           { name: config.name, siteId: config.siteId, confirm, last },
           (p) => progress(`Sending to Cloudflare · ${p.sentFiles} of ${p.totalFiles}`),
           signal,
@@ -310,8 +411,25 @@ function cloudflareMethod(options = {}) {
       onFinal();
       await host.deploy(result, { name: config.name, siteId: config.siteId });
       await site.hashes.save();
+      if (bucket && !result.unchanged) await afterPublish({ host, storage, bucket, who, versionId: result.versionId, keys: big.map((b) => b.key) });
       return { status: 'uploaded', ...result, subdomain, address: host.addressOf(config.name, subdomain) };
     }, [], { signal });
+  }
+
+  // After a version is live: storage records which objects it uses, then removes what no kept version
+  // has used for seven days (README 3.6). The tour is already online, so a failure here is logged and
+  // the publish stands: every object was marked as in use before it was sent, and a version the
+  // record does not know stops any later clean-up.
+  const bindsBucket = (host, who, bucket) => async (id) => (await host.bucketsOf(who.name, who.siteId, id)).includes(bucket);
+  async function afterPublish({ host, storage, bucket, who, versionId, keys }) {
+    try {
+      await storage.recordVersion(bucket, { ...who, versionId, keys });
+      const offered = (await host.versions(who.name, who.siteId)).versions.slice(0, storageModule.KEEP_VERSIONS).map((v) => v.id);
+      const done = await storage.cleanup(bucket, { ...who, offered, bindsBucket: bindsBucket(host, who, bucket) });
+      if (done.deleted.length) cf.log?.(`removed ${done.deleted.length} unused large files from storage`);
+    } catch (error) {
+      cf.log?.(redact(`storage record or clean-up did not finish: ${error?.technical || error?.message || error}`));
+    }
   }
 
   // README 3.5, from the tour's own address with no credentials: the version file shows this
@@ -376,9 +494,10 @@ function cloudflareMethod(options = {}) {
       ...old,
       siteId: site.config.siteId, includeHosted: false,
       name: site.config.name, accountId: site.config.accountId, accountName: site.config.accountName,
-      address: confirmation.address, ownAddress: old.ownAddress || '', usesStorage: false,
+      address: confirmation.address, ownAddress: old.ownAddress || '', usesStorage: (site.big || []).length > 0,
+      storage: site.config.storage?.bucket || (old.siteId === site.config.siteId ? old.storage || '' : ''),
       live: confirmation.versionId,
-      last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes, files: site.files.length },
+      last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes: bytes + (site.big || []).reduce((t, f) => t + f.size, 0), files: site.files.length },
     };
     await record.writePlace(tour.root, 'cloudflare', place, { publishedFrom: tour.root });
     const links = [{ kind: 'web', address: place.ownAddress || confirmation.address, button: 'copy-link' }];
@@ -455,7 +574,16 @@ function cloudflareMethod(options = {}) {
     const saved = await record.readRecord(root);
     const place = saved.places.cloudflare;
     if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');
-    await withConnection(({ host }) => host.rollback(place.name, place.siteId, versionId));
+    await withConnection(async ({ host, storage }) => {
+      await host.rollback(place.name, place.siteId, versionId);
+      // The version's large files stay: it is among the versions storage keeps. Its record is
+      // updated so their seven days start again; a failure here does not undo the put back.
+      if (place.storage) {
+        await storage.putBack(place.storage, { siteId: place.siteId, name: place.name, versionId }).catch((error) => {
+          cf.log?.(redact(`storage record not updated after put back: ${error?.technical || error?.message || error}`));
+        });
+      }
+    });
     await record.writePlace(root, 'cloudflare', { ...place, live: versionId }, { current: saved.current === 'cloudflare' || !saved.current });
     return { state: versionId === place.last.versionId ? 'in-sync' : 'earlier-published', live: versionId };
   }
@@ -465,10 +593,19 @@ function cloudflareMethod(options = {}) {
     if (running) throw blocked('unexpected', 'Wait until publishing has finished.');
     const place = (await record.readRecord(root)).places.cloudflare;
     if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');
-    return withConnection(({ host }) => host.deleteVersions(place.name, place.siteId));
+    // Versions first, then the large files only they used (K53). Run again after an interruption,
+    // it deletes what Cloudflare still lists, then finishes the storage deletion.
+    return withConnection(async ({ host, storage }) => {
+      const out = await host.deleteVersions(place.name, place.siteId);
+      if (place.storage) {
+        const who = { siteId: place.siteId, name: place.name };
+        out.storage = await storage.afterDeleteVersions(place.storage, { ...who, remaining: [out.kept], bindsBucket: bindsBucket(host, who, place.storage) });
+      }
+      return out;
+    });
   }
 
   return { describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
-module.exports = { cloudflareMethod, describe, suggestedName };
+module.exports = { cloudflareMethod, describe, suggestedName, pointAtStorage };

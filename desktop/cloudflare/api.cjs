@@ -36,6 +36,8 @@ const USER_AGENT = '3DGS-Perspectives-Studio';
 const CODES = [
   'no-permission', 'place-gone', 'too-many-files', 'too-many-workers', 'storage-off',
   'no-answer', 'rate-limited', 'unexpected', 'sign-in-needed', 'stopped',
+  // Storage (plan CF6): R2 refused the keys derived from a token the API still accepts.
+  'storage-keys-refused',
 ];
 
 class CloudflareError extends Error {

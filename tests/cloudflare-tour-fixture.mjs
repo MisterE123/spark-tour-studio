@@ -72,15 +72,24 @@ export function fakeConnection({ token, accountId, accountName = '', tokenId, ne
     async use(fn, { client: options = {} } = {}) {
       calls.use += 1;
       if (!connected()) return { state: 'connect', reason: 'no-token' };
-      const secrets = [token, tokenId].filter(Boolean);
+      const { createS3, keysFromToken } = require('../desktop/cloudflare/s3.cjs');
+      const keys = tokenId ? keysFromToken(token, tokenId) : null;
+      const secrets = [token, tokenId, keys?.secretAccessKey].filter(Boolean);
       const client = createClient({ ...options, token, network, secrets });
+      let storage;
+      const s3 = () => {
+        if (!keys) throw new Error('fakeConnection: give tokenId to use storage');
+        storage ??= createS3({ accountId, ...keys, network, secrets, sleep: options.sleep });
+        return storage;
+      };
       try {
-        return { state: 'connected', value: await fn(client, { accountId, accountName }) };
+        return { state: 'connected', value: await fn(client, { accountId, accountName, s3 }) };
       } catch (error) {
         if (error instanceof CloudflareError && error.code === 'sign-in-needed') return { state: 'connect', reason: 'refused', account };
         throw redactValue(error, secrets);
       } finally {
         client.close();
+        storage?.close();
       }
     },
   };

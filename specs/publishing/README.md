@@ -1061,6 +1061,8 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W4 | Each line | Show scene |
 | W5 | While the panel reads the tour and where it is published (a turning ring beside it) | Checking this tour and where it is published. A large tour can take a minute. |
 | W6 | While Studio reads its saved Cloudflare connection (a turning ring beside it) | Checking the Cloudflare connection. |
+| W7 | Headline of the publishing view before its first stage reports | Getting ready to publish |
+| W8 | Beside a turning ring under W7 | Checking the tour and the place it goes to. Nothing has been sent yet. |
 
 ## 7. What is stored where
 

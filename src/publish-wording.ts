@@ -181,7 +181,9 @@ export const publishWording = {
   "W3": "Publish anyway · Back",
   "W4": "Show scene",
   "W5": "Checking this tour and where it is published. A large tour can take a minute.",
-  "W6": "Checking the Cloudflare connection."
+  "W6": "Checking the Cloudflare connection.",
+  "W7": "Getting ready to publish",
+  "W8": "Checking the tour and the place it goes to. Nothing has been sent yet."
 } as const;
 
 export const publishProblems = {

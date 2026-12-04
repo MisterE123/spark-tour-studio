@@ -14,7 +14,7 @@ const when = (date?: string) => date ? formatPublishDate(date) : '';
 const count = (n: number) => n.toLocaleString('en-GB');
 export {formatPublishSize};
 
-export const tile = {name: dash(k.C5)[0], sentence: dash(k.C5)[1]};
+export const tile = {name: dash(k.C5)[0], sentence: dash(k.C5)[1], experimental: l.experimental};
 
 // Connect (K1, K7 to K14, README 15 items 2 and 9)
 const k10 = k.K10, k10cut = k10.indexOf('Create one free ↗'), k12 = k.K12;
@@ -150,6 +150,9 @@ export const tours = {
   rows: dot(l.accountRows),
   thisProject: dot(k49[0])[1], copy: dot(k49[1])[1], open: dot(k49[1])[2],
   size: (files: number, bytes?: number) => bytes === undefined ? fill(dot(k49[2])[0].replace('{size} at the web address, ', ''), {files: count(files)}) : fill(dot(k49[2])[0], {size: formatPublishSize(bytes), files: count(files)}),
+  // K49's storage part and K51's storage row: only when the list says what the tour, or the account, keeps in storage.
+  inStorage: (bytes: number) => fill(dot(k49[2])[1], {size: formatPublishSize(bytes)}),
+  storageUsed: (bytes: number) => fill(k51rows[1], {size: formatPublishSize(bytes)}),
   versions: (n: number, date: string) => fill(k49[3], {n, date: when(date)}),
   cost: (cost: number) => fill(k49[4], {cost}),
   takeDown: dot(k49actions[0])[0], deleteVersions: dot(k49actions[0])[1], deleteAll: dot(k49actions[0])[2],
@@ -157,18 +160,22 @@ export const tours = {
   stopsCosting: l.stopsCosting, loading: l.loading, notDone: l.notDone,
 };
 export const takeDown = (title: string, address: string) => ({title: fill(k52[0], {title}), body: fill(k52[1], {address}), yes: dot(k52[2])[0], no: dot(k52[2])[1]});
-export const deleteVersions = (n: number, title: string) => {
+// K53 and K54 name the storage that goes with them only when the caller knows its size (and deletes it).
+export const deleteVersions = (n: number, title: string, storageBytes?: number) => {
   const body = k53[1].split(' ').filter(Boolean).join(' ');
   const storage = body.indexOf(' {size} of files in storage');
   const end = body.indexOf('This can\'t be undone.');
-  return {title: fill(k53[0], {n, title}), body: storage < 0 ? body : body.slice(0, storage) + ' ' + body.slice(end), yes: dot(k53[2])[0], no: dot(k53[2])[1]};
+  const shown = storageBytes ? fill(body, {size: formatPublishSize(storageBytes)}) : storage < 0 ? body : body.slice(0, storage) + ' ' + body.slice(end);
+  return {title: fill(k53[0], {n, title}), body: shown, yes: dot(k53[2])[0], no: dot(k53[2])[1]};
 };
-export const deleteTour = (title: string, address: string, n: number, name: string) => ({
+export const deleteTour = (title: string, address: string, n: number, name: string, storageBytes?: number) => ({
   title: fill(k54[0], {title}),
-  body: fill(k54[1].replace(", its {n} earlier versions, and {size} of files in Cloudflare's storage", n ? ' and its {n} earlier versions' : ''), {address, n}),
+  body: storageBytes ? fill(k54[1], {address, n, size: formatPublishSize(storageBytes)})
+    : fill(k54[1].replace(", its {n} earlier versions, and {size} of files in Cloudflare's storage", n ? ' and its {n} earlier versions' : ''), {address, n}),
   type: fill(k54[2], {name}), mismatch: l.typeMatch, yes: dot(k54[3])[0], no: dot(k54[3])[1],
 });
 export const onlyYou = {title: k56[0], plan: k56[1], domains: k56[2], storage: k56[3], billing: dot(k56[4])[0], done: dot(k56[4])[1], title2: l.stopPayingTitle};
 
 // Links into the dashboard (README 15 item 6)
 export const dashboardLabel = (page: CloudflareDashboardPage) => cloudflareDashboardPages[page].label;
+export const openStorage = l.openStorage;

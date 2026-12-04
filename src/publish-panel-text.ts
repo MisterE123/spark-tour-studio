@@ -85,6 +85,7 @@ export const versions = {
     if (source.kind === 'project-version') return fill(lines[0], {name: source.name ?? ''});
     if (source.kind === 'unsaved-edits') return lines[1];
     if (source.kind === 'outside-studio') return lines[2];
+    if (source.kind === 'studio') return '';
     return fill(lines[3], {date: source.publishedAt ? formatPublishDate(source.publishedAt) : ''});
   },
   confirm: (destination: PublishDestinationId, date: string) => {const [title, body, buttons] = dash(destination === 'local' ? w.V7 : w.V6); const [yes, no] = dot(buttons); return {title: fill(title, {date: formatPublishDate(date)}), body: fill(body, {date: formatPublishDate(date)}), yes, no};},

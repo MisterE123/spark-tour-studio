@@ -1,7 +1,7 @@
 import type {Project,Hosting,Snapshot} from './model';
 export interface GitAuthor {name:string;email:string}
 export interface GitState {available:boolean;enabled:boolean;repository:boolean;executable?:string;version?:string;branch:string;author:GitAuthor;versions:{id:string;author:string;date:string;message:string}[];changes:{path:string;status:string;managed:boolean}[];remotes:{name:string;url:string;pushUrl:string}[]}
-export interface WebsiteEstimate {bytes:number;limit:number;overPagesLimit:boolean;files:number;remoteCount:number;missing:string[];oversizedFiles:{path:string;bytes:number}[]}
+export interface WebsiteEstimate {bytes:number;limit:number;overPagesLimit:boolean;files:number;remoteCount:number;missing:string[];oversizedFiles:{path:string;bytes:number}[];largeFiles?:{path:string;bytes:number}[]}
 export interface GitResult {snapshot:Snapshot;state:GitState;created:boolean}
 export type PublicationMode='folder'|'local'|'github';
 export interface PublicationResult {mode?:PublicationMode;destination?:string;repository:string;branch:string;url:string;commit?:string;status:string;error?:string;batches?:number}

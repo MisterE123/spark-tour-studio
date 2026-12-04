@@ -638,6 +638,10 @@ export const cloudflareLines = {
   // 5.6 and 10: when each thing stops costing money.
   stopsCosting: 'Taking a tour down stops visits at once; it costs nothing while down, except storage beyond the free 10 GB. Deleting a tour stops everything it used at once. The paid plan is charged until you cancel it in Cloudflare, to the end of the billing period.',
   stopPayingTitle: 'Stop paying…',
+  // The tile's tag: Cloudflare publishing is built on the experimental branch (README 15) and not yet released.
+  experimental: 'Experimental',
+  // storage-holds-something-else: the storage page in the dashboard, to see what is there.
+  openStorage: "Open Cloudflare's storage ↗",
 } as const;
 
 // K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).

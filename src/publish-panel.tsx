@@ -60,6 +60,8 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   const lastRequest = useRef<PublishRequest | null>(null);
   const headline = useRef<HTMLHeadingElement>(null);
   const busyRef = useRef(false);
+  // The editor wires earlier versions for Cloudflare only so far; local and GitHub stay behind the preview gate.
+  const versionsWired = fullWorkflow || status?.current === 'cloudflare';
   const stateKey = status ? status.current + ':' + status.state + ':' + (status.problem?.code ?? '') + ':' + (confirm?.kind ?? '') + ':' + (card?.kind ?? '') + ':' + choosing : '';
 
   const load = useCallback(async () => {
@@ -72,16 +74,15 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
   useEffect(() => { if (status?.current === 'local') setDraft(value => ({...value, folder: status.folder ?? '', includeHosted: status.includeHosted ?? false})); }, [status?.current, status?.folder, status?.includeHosted]);
   useEffect(() => {
-    if (!fullWorkflow || !status?.current || status.state !== 'in-sync' && status.state !== 'changes' && status.state !== 'earlier-published') { setVersions(null); return; }
+    if (!versionsWired || !status?.current || status.state !== 'in-sync' && status.state !== 'changes' && status.state !== 'earlier-published') { setVersions(null); return; }
     let live = true;
-    // The desktop's Cloudflare destination answers {kept, versions}; the stand-in and GitHub answer the list.
-    void bridge.listPublishedVersions().then(list => { if (live) setVersions(Array.isArray(list) ? list : Array.isArray((list as {versions?: unknown}).versions) ? (list as unknown as {versions: PublishedVersion[]}).versions : null); }, () => { if (live) setVersions(null); });
+    void bridge.listPublishedVersions().then(list => { if (live) setVersions(Array.isArray(list) ? list : null); }, () => { if (live) setVersions(null); });
     return () => { live = false; };
-  }, [bridge, fullWorkflow, status?.current, status?.state, status?.last?.id, versionsKey]);
+  }, [bridge, versionsWired, status?.current, status?.state, status?.last?.id, versionsKey]);
   useEffect(() => {
     if (!status?.current) return;
     const id = status.current;
-    if (id === 'local' && !draft.folder) return;
+    if (id === 'local' && !draft.folder || id === 'cloudflare') return;
     if (id !== 'local' && !validName(draft.name)) { setCheck(null); return; }
     let live = true;
     const timer = window.setTimeout(() => {
@@ -296,7 +297,7 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
     const d = status.destinations[id];
     return <button key={id} role="listitem" className={'publish-tile' + (d.available ? '' : ' publish-tile-off')} disabled={!d.available} onClick={() => onChoose(id)}>
       <strong>{d.name}</strong><span>{id === 'cloudflare' ? cfText.tile.sentence : d.sentence}</span>
-      {!d.available ? <em>{text.chooser.comingLater}</em> : d.standing ? <em>{text.standing(d.standing.state, id, d.standing.date)}</em> : null}</button>;
+      {!d.available ? <em>{text.chooser.comingLater}</em> : <>{id === 'cloudflare' && <em className="publish-tag">{cfText.tile.experimental}</em>}{d.standing ? <em>{text.standing(d.standing.state, id, d.standing.date)}</em> : null}</>}</button>;
   })}</div>;
 }
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {

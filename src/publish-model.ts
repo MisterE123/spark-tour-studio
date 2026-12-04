@@ -97,6 +97,8 @@ export interface PublishedVersion {
   publishedAt: string;
   source: {kind: 'project-version'; name: string}
     | {kind: 'unsaved-edits' | 'outside-studio'}
+    /** Published by Studio from a project the desktop cannot name (Cloudflare and local folder lists): no source line. */
+    | {kind: 'studio'}
     | {kind: 'put-back'; publishedAt: string};
   newest: boolean;
 }
@@ -186,9 +188,15 @@ export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 
 export interface CloudflareTour {
   name: string; title: string; address: string; online: boolean; publishedAt: string;
   earlierVersions: number; files?: number; bytes?: number;
+  /** What the tour keeps in Cloudflare's storage (K49), when the list knows it. */
+  storageBytes?: number;
+  /** What only its earlier versions use in storage, deleted with them (K53), when the list knows it. */
+  earlierStorageBytes?: number;
 }
 export interface CloudflareTours {
   state: 'tours'; account: CloudflareAccount; workers: {count: number; mine: number; limit: number}; tours: CloudflareTour[];
+  /** Cloudflare's storage used on the account (K51), when the list knows it. */
+  storage?: {bytes: number};
 }
 export type CloudflareTourResult = {done: true; how: CloudflareTourAction}
   | {done: false; reason: 'confirm' | 'not-studio' | 'not-found'}

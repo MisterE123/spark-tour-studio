@@ -137,7 +137,7 @@ test('tracked folder: three publishes, listPublishedVersions, putBack(first) mak
  f.tour.project.title='Third publish';
  const third=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
  assert.equal(third.state,'in-sync',JSON.stringify(third));
- const versions=await f.controller.listPublishedVersions({destination:'local',root:f.root});
+ const {versions}=await f.controller.listPublishedVersions({destination:'local',root:f.root});
  assert.equal(versions.length,3,JSON.stringify(versions));
  assert.equal(versions[0].newest,true);
  assert.equal(versions[2].id,first.commit);
@@ -146,7 +146,7 @@ test('tracked folder: three publishes, listPublishedVersions, putBack(first) mak
  assert.equal(await remotesBefore(),'');
  const put=await f.controller.putBack(versions[2].id,{destination:'local',root:f.root,tour:f.tour});
  assert.equal(put.state,'earlier-published',JSON.stringify(put));
- const after=await f.controller.listPublishedVersions({destination:'local',root:f.root});
+ const {versions:after}=await f.controller.listPublishedVersions({destination:'local',root:f.root});
  assert.equal(after.length,4,JSON.stringify(after));
  const now=await tree(f.dest);
  for(const [name,bytes] of Object.entries(firstFiles)){
@@ -208,7 +208,7 @@ test('an empty folder inside a larger repository is updated without touching the
  assert.equal((await gitTools.runGit('git',outer,['diff','--cached','--name-only'])).output.trim(),'');
  assert.ok(!status.includes('README.md')||status===indexBefore);
  const versions=await f.controller.listPublishedVersions({destination:'local',root:f.root});
- assert.deepEqual(versions,{kept:false});
+ assert.deepEqual(versions,{kept:false,versions:[]});
 });
 
 test('an interrupted update leaves PUBLISH_INCOMPLETE.txt, the next publish finishes and removes it, and never deletes an unrelated file',async t=>{

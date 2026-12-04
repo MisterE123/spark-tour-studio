@@ -1,9 +1,12 @@
 /* Recent projects on the welcome screen, File > Open recent, and the Tour tab's project folder line (issue #40). */
-.recent-projects{margin-top:26px;pointer-events:auto;max-width:560px}
-.recent-projects .eyebrow{margin-bottom:8px}
-.recent-projects ul{list-style:none;margin:0;padding:4px;max-height:min(300px,32vh);overflow:auto;border:1px solid #ffffff30;border-radius:12px;background:var(--glass-strong);backdrop-filter:var(--blur)}
-.recent-projects li{display:flex;align-items:center;gap:4px}
-.recent-projects .recent-project-open{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:0;background:none;box-shadow:none;text-align:left;border-radius:8px}
+/* With a list below it, the welcome block starts higher and ends above the status bar, so the list never runs to the window's edge. */
+.empty-state:has(.recent-projects){top:clamp(124px,20%,32%);bottom:76px;display:flex;flex-direction:column}
+.empty-state:has(.recent-projects)>*{flex:none}
+.empty-state .recent-projects{margin-top:40px;pointer-events:auto;max-width:560px;display:flex;flex-direction:column;flex:0 1 auto;min-height:96px}
+.recent-projects .eyebrow{margin-bottom:12px;flex:none}
+.recent-projects ul{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:4px;flex:0 1 auto;min-height:0;max-height:340px;overflow:auto;border:1px solid #ffffff30;border-radius:12px;background:var(--glass-strong);backdrop-filter:var(--blur)}
+.recent-projects li{display:flex;align-items:center;gap:8px;flex:none}
+.recent-projects .recent-project-open{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px 12px;border:0;background:none;box-shadow:none;text-align:left;border-radius:8px}
 .recent-projects .recent-project-open:not(:disabled):hover,.recent-projects .recent-project-open:focus-visible{background:#ffffff1f}
 .recent-projects .recent-project-open:disabled{cursor:default;opacity:1}
 .recent-project-name{font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}

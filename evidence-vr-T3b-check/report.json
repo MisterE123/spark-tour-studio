@@ -1,0 +1,134 @@
+{
+ "waiting": {
+  "shell": true,
+  "card": true,
+  "hitCard": 6,
+  "hitShell": 394,
+  "misses": 0,
+  "atHome": false
+ },
+ "eyes": {
+  "w": 1000,
+  "h": 750,
+  "samples": {
+   "leftEye": [
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     11,
+     21,
+     29
+    ],
+    [
+     34,
+     50,
+     61
+    ]
+   ],
+   "rightEye": [
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     34,
+     50,
+     61
+    ],
+    [
+     11,
+     21,
+     29
+    ]
+   ]
+  }
+ },
+ "drawn": {
+  "inOverlay": true,
+  "overlayInScene": false,
+  "sceneMeshInOverlay": false,
+  "sceneMeshInContent": true,
+  "contentOrder": 0,
+  "shellGroupOrder": -1,
+  "shellVisible": true,
+  "depthTest": [
+   false,
+   false
+  ],
+  "depthWrite": [
+   false,
+   false
+  ],
+  "inside": 0,
+  "cardInside": true,
+  "radius": 10,
+  "sphereSide": 1,
+  "cardOrder": 1
+ },
+ "first": {
+  "frames": 7,
+  "horizontal": 1.5,
+  "dy": -0.264,
+  "distance": 1.5230548250145166,
+  "angle": 9.981829287733165
+ },
+ "turn": {
+  "at02": 89.99999999999999,
+  "at18": 0.49915051491456974
+ },
+ "step": 1.5067545577599675,
+ "lowered": {
+  "dy": -0.2550905893151796,
+  "wasDy": -0.264
+ },
+ "updates": {
+  "same": true,
+  "geometries": {
+   "before": 11,
+   "after": 11
+  },
+  "coverRequests": 2
+ },
+ "done": {
+  "panelVisible": false,
+  "hud": false,
+  "loading": false,
+  "ready": true,
+  "shell": false,
+  "card": false,
+  "scene": "b",
+  "head": [
+   30,
+   1.1,
+   3
+  ]
+ },
+ "scale": {
+  "unit": 0.5,
+  "apparentWidth": 1.04
+ },
+ "cancel1": {
+  "active": null,
+  "loading": null,
+  "presenting": true,
+  "atHome": true,
+  "panel": true,
+  "shell": true,
+  "card": false,
+  "titleScreen": true
+ },
+ "cancel0": {
+  "active": null,
+  "loading": null,
+  "presenting": true,
+  "atHome": true,
+  "panel": true,
+  "shell": true,
+  "card": false,
+  "titleScreen": true
+ }
+}

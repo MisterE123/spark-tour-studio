@@ -436,6 +436,34 @@ export async function startStandIn(options = {}) {
     return s.versions.find((v) => v.id === top.version_id) || null;
   };
 
+  // ----- CF2 token verification (begin) ------------------------------------
+  // Registered before the verify routes below, so these answer first. They add what
+  // Cloudflare's verify answer documents beyond { id, status }: `expires_on` and
+  // `not_before` when the token has them. A test gives a token an expiry by setting
+  // `token.expiresOn` (an ISO time); once the stand-in's clock passes it, verify refuses
+  // the token as Cloudflare refuses an expired one (the exact answer Cloudflare gives for
+  // an expired token was not seen; the client treats it like any refusal). Revoking is
+  // `token.status = 'disabled'`, which the existing check refuses on every route.
+  const cf2VerifyAnswer = (ctx) => {
+    const t = ctx.token;
+    if (t.expiresOn && Date.parse(t.expiresOn) <= now()) return err(ctx.res, 401, 1000, 'Invalid API Token');
+    ok(ctx.res, {
+      id: t.id,
+      status: 'active',
+      ...(t.expiresOn ? { expires_on: t.expiresOn } : {}),
+      ...(t.notBefore ? { not_before: t.notBefore } : {}),
+    });
+  };
+  on('GET', /^\/user\/tokens\/verify$/, null, (ctx) => {
+    if (ctx.token.kind !== 'user') return err(ctx.res, 401, 1000, 'Invalid API Token');
+    cf2VerifyAnswer(ctx);
+  });
+  on('GET', /^\/accounts\/([^/]+)\/tokens\/verify$/, null, (ctx) => {
+    if (ctx.token.kind !== 'account') return err(ctx.res, 401, 1000, 'Invalid API Token');
+    cf2VerifyAnswer(ctx);
+  });
+  // ----- CF2 token verification (end) --------------------------------------
+
   // Tokens and accounts
   on('GET', /^\/user\/tokens\/verify$/, null, (ctx) => {
     if (ctx.token.kind !== 'user') return err(ctx.res, 401, 1000, 'Invalid API Token');

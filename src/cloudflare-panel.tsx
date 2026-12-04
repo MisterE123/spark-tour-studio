@@ -228,10 +228,11 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       {code === 'too-many-files' && values.plan !== 'any' && <p className="publish-muted">{cf.guide.paidPath}</p>}
       {Array.isArray((values as Record<string, unknown>).files) && <ul className="cf-instructions">{((values as Record<string, unknown>).files as {path?: string; bytes?: number}[]).slice(0, 20).map(file =>
         <li key={String(file.path)}>{String(file.path)}{typeof file.bytes === 'number' ? ' · ' + cf.formatPublishSize(file.bytes) : ''}</li>)}</ul>}
+      {s.problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{s.problem.technical}</pre></details>}
+      {actions(list)}
       {code === 'storage-keys-refused' && <p className="publish-muted"><button className="publish-link" onClick={() => dashboard('api-tokens')}>{cf.dashboardLabel('api-tokens')}</button></p>}
       {code === 'storage-off' && <p className="publish-muted"><button className="publish-link" onClick={chooseElsewhere}>{cf.details.elsewhere}</button></p>}
-      {s.problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{s.problem.technical}</pre></details>}
-      {actions(list)}{linkRow}{extras}</div>;
+      {linkRow}{extras}</div>;
   }
 
   // ---- Not published yet: the guided setup, then the name (README 5.5, 5.2 step 5) ----
@@ -281,7 +282,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     const address = check?.address || (nameOk ? 'https://' + name + '.…workers.dev/' : '');
     const problemCode: string = nameProblem ? s.problem!.code : '';
     const line = !nameOk ? cf.setup.rule : state === 'not-allowed' ? cf.setup.rule : state === 'holds-something-else' ? cf.setup.somethingElse
-      : problemCode && problemCode !== 'account-address-needed' && (!state || problemCode === 'storage-holds-something-else' && name === s.problem!.values.name) ? cf.problem(problemCode, s.problem!.values).sentence : '';
+      : problemCode === 'storage-holds-something-else' ? (name === s.problem!.values.name ? cf.problem(problemCode, s.problem!.values).sentence : '')
+        : problemCode && problemCode !== 'account-address-needed' && !state ? cf.problem(problemCode, s.problem!.values).sentence : '';
     const needsAccount = !!check?.needsAccountAddress || problemCode === 'account-address-needed';
     const accountOk = !needsAccount || NAME.test(accountAddress);
     const large = facts.largeFiles ?? 0;
@@ -363,7 +365,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { headline.current?.focus(); }, [page]);
   const t = cf.tours;
-  const costs = useMemo(() => list?.state === 'tours' ? estimate(list.tours.map(tour => ({name: tour.name, files: tour.files, storageBytes: tour.bytes})), list.workers) : null, [list]);
+  const costs = useMemo(() => list?.state === 'tours' ? estimate(list.tours.map(tour => ({name: tour.name, files: tour.files, storageBytes: tour.storageBytes})), list.workers) : null, [list]);
   const head = (title: string) => <h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>;
   const back = <div className="publish-actions"><Button onClick={onBack}>{'← ' + t.back}</Button></div>;
 

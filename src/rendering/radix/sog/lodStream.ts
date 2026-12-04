@@ -58,10 +58,14 @@ import type {GpuVisibilitySnapshot} from './gpu-visibility';
 import { Resident } from "./resident.js";
 import { MAX_RANGES, RANGES_BUNDLE, sogObject, type SogArrays, type SogSelection } from "./sh.js";
 import { fetchBytes, urlSource, type SogSource } from "./sog.js";
+import { isRetryable } from "../../../../shared/resilient-fetch.mjs";
 import type { SurfaceProxySource } from '../surface-proxy.js';
 import type { StationaryDetail } from '../desktop-detail';
 
 const MAX_LOADS = 4;
+// A detail file whose downloads failed through every retry (a link that keeps
+// dropping) stays at its coarser level and is asked for again after this long.
+const DETAIL_RETRY_MS = 20000;
 const MIN_SELECT_MS = 100;
 // In stereo the surface evidence behind a selection is renewed several times
 // a second, and between renewals a moving head falls back to plain distance
@@ -107,6 +111,8 @@ interface LodFile {
   boundsRequested?: boolean;
   authoredRanges?: number;
   drawCuts?: (DrawRanges|undefined)[];
+  // Not started again before this time (performance.now()): see DETAIL_RETRY_MS
+  retryAt?: number;
 }
 
 interface FileJob {
@@ -149,6 +155,8 @@ export interface LodStats {
   liveFrontLeaves?:number;
   // Files wanted and not resident, per tier (TIERS order)
   waiting: number[];
+  // Detail files set aside for a while after every retry failed
+  deferred?: number;
 }
 
 // A 45-degree view 1080 pixels tall, the screen PlayCanvas's distance rule
@@ -218,6 +226,8 @@ export class SogLodStream {
   private readonly jobs = new Map<LodFile, FileJob>();
   private demand = new Map<LodFile, Priority>();
   private schedulePending = true;
+  // When the earliest detail file set aside after failed retries may start again
+  private retryWake = Infinity;
   private degree: number;
   private selectedAt = -Infinity;
   private dirty = true;
@@ -334,7 +344,11 @@ export class SogLodStream {
     return false;
   }
   retry() {
-    for (const file of [...this.files, ...(this.environment ? [this.environment] : [])]) if (file.state === 'failed') file.state = 'idle';
+    for (const file of [...this.files, ...(this.environment ? [this.environment] : [])]) {
+      if (file.state === 'failed') file.state = 'idle';
+      file.retryAt = undefined;
+    }
+    this.retryWake = Infinity;
     this.stats.failed = 0;
     this.dirty = this.changed = true;
   }
@@ -428,6 +442,7 @@ export class SogLodStream {
       this.addStationaryDetail(stationary);
     }
     if (this.pendingLevels && !this.changed && !s.freeze && this.settleLevels(now, this.desired)) this.changed = true;
+    if (this.retryWake <= performance.now()) { this.retryWake = Infinity; this.schedulePending = true; }
     if (!this.changed && !this.schedulePending) return false;
     this.schedulePending = false;
     if (this.changed) this.demand = this.priorities();
@@ -801,9 +816,10 @@ export class SogLodStream {
       if (file.state === 'waiting' || file.state === 'idle') queue.push([file, rank]);
     }
     queue.sort((a, b) => byPriority(a[1], b[1]));
-    const starting = !this.yielding;
+    const starting = !this.yielding, clock = performance.now();
     for (const [file] of queue) {
       if (file.state === 'waiting') this.admit(this.jobs.get(file)!);
+      else if (file.retryAt! > clock) this.retryWake = Math.min(this.retryWake, file.retryAt!);
       else if (starting && this.jobs.size < MAX_LOADS) this.start(file);
     }
   }
@@ -910,6 +926,15 @@ export class SogLodStream {
         if (this.files[this.tree.file[leaf * this.tree.levels + level]] === job.file) this.discardPendingUpgrade(leaf);
       }
       this.changed = true;
+      this.endJob(job, 'idle');
+      return;
+    }
+    if (!canceled && !this.base.has(job.file) && isRetryable(error)) {
+      // Detail whose downloads failed through every retry: the link, not the
+      // file. The leaf keeps its coarser level and the file is tried again later.
+      job.file.retryAt = performance.now() + DETAIL_RETRY_MS;
+      this.retryWake = Math.min(this.retryWake, job.file.retryAt);
+      this.stats.deferred = (this.stats.deferred ?? 0) + 1;
       this.endJob(job, 'idle');
       return;
     }

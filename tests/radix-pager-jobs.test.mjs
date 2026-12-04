@@ -203,3 +203,44 @@ test('a turn keeps shared fine work and both coarse jobs when another leaf still
   assert.equal(metaFetches.length, 3);
   assert.ok(metaFetches.every(({signal}) => !signal.aborted));
 });
+
+// Last in this file: it leaves the shared request limiter's cap lowered.
+test('detail whose downloads fail through every retry stays coarse, is not reported, and is asked for again later', {timeout: 60_000}, async t => {
+  const leaves = [-10, 10].map((z, index) => leaf(z, {
+    0: {file: 0, offset: index * 100, count: 100},
+    1: {file: index + 1, offset: 0, count: 10},
+  }));
+  const fetches = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const name = new URL(url).pathname.slice(1);
+    fetches.push(name);
+    // The coarse files are missing (reported, not retried); the detail file's host is overloaded.
+    return new Response('', {status: name.startsWith('shared/') ? 503 : 404});
+  });
+  const tree = parseLod({lodLevels: 2, filenames: ['shared', 'south', 'north'].map(name => `${name}/meta.json`),
+    tree: {bound: {min: [-1, -1, -100], max: [1, 1, 100]}, children: leaves.toReversed()}}, `${origin}lod-meta.json`);
+  const errors = [];
+  const pager = new SogLodStream({renderer: {}, tree, camera: new THREE.PerspectiveCamera(45, 1), matrixWorld: new THREE.Matrix4(),
+    settings: {...defaultLodSettings(false), splatBudget: 120, budgetMode: 'target', underfillLimit: 0, viewPriority: true, behindPenalty: 2},
+    degree: 0, onError: error => errors.push(error.message)});
+  t.after(() => pager.dispose());
+  const detail = () => fetches.filter(name => name === 'shared/meta.json').length;
+  let now = 0;
+  pager.update(now);
+  const deadline = performance.now() + 40_000;
+  while (!pager.stats.deferred && performance.now() < deadline) { await delay(20); pager.update(now += 20); }
+  assert.equal(pager.stats.deferred, 1, 'the detail file is set aside');
+  assert.equal(detail(), 6, 'six attempts');
+  assert.ok(errors.every(message => !message.includes('shared/')), 'not reported: ' + errors.join('; '));
+  assert.ok(errors.some(message => message.includes('south/meta.json: HTTP 404')), 'a missing coarse file is still reported');
+  assert.ok(pager.baseFailed, 'and fails the scene');
+  for (let frame = 0; frame < 20; frame++) { await delay(5); pager.update(now += 20); }
+  assert.equal(detail(), 6, 'not asked for again at once');
+  // Twenty seconds on, the stream asks for it again by itself.
+  const clock = performance.now.bind(performance);
+  const later = t.mock.method(performance, 'now', () => clock() + 21_000);
+  pager.update(now += 20);
+  await delay(5);
+  later.mock.restore();
+  assert.equal(detail(), 7, 'asked for again later');
+});

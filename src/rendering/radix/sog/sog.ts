@@ -45,6 +45,7 @@
 //   shN     labels R | G << 8; centroid n at x = (n % 64) * coefficients,
 //           y = n / 64, one RGB texel per coefficient (v1 between the two
 //           ranges, v2 codebook[b])
+import { fetchWithRetry } from "../../../../shared/resilient-fetch.mjs";
 import { ArrayData, Sh, ShPalette, SplatMath, Splats, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
 import { decodePixels, type Pixels } from "./webp.js";
 import { ZipArchive } from "./zip.js";
@@ -135,14 +136,16 @@ export type SogInput =
   | { kind: "sog"; source: SogSource }
   | { kind: "lod"; json: unknown; url: string };
 
-// The bytes at `url`, reporting the download
+// The bytes at `url`, reporting the download. Every download shares the
+// scene request limiter, and a failed or stalled one is fetched again
+// (../../../../shared/resilient-fetch.mjs); a canceled one is not.
 export async function fetchBytes(url: string, onProgress?: Progress, stage = "downloading", signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   signal?.throwIfAborted();
-  const response = await fetch(url, { signal });
-  if (!response.ok || !response.body) {
-    void response.body?.cancel().catch(() => {});
-    throw new Error(`${url}: HTTP ${response.status}`);
-  }
+  return fetchWithRetry(url, (response, active) => readResponseBytes(url, response, onProgress, stage, active), { signal });
+}
+
+function readResponseBytes(url: string, response: Response, onProgress: Progress | undefined, stage: string, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  if (!response.body) throw new Error(`${url}: HTTP ${response.status}`);
   const length = Number(response.headers.get("content-length")), encoding = response.headers.get("content-encoding");
   if (length > MAX_SOG_FILE_BYTES) {
     void response.body.cancel().catch(() => {});

@@ -233,6 +233,27 @@ try{
  }
  checks.push('Desktop guide keeps the bottom row and the caption');
  console.log('PASS '+checks.at(-1));
+ // While the guide is open the scenes panel can be opened (step 5 says how), so its cards must take a real pointer click (#37).
+ {
+  const p=await browser.newPage({viewport:{width:1280,height:900}});
+  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
+  await p.getByRole('group',{name:'Pointer and help'}).getByRole('button',{name:'Help'}).click();await p.getByRole('button',{name:'Show me around'}).click();
+  const guide=p.getByRole('region',{name:'Tour guide'});
+  for(let i=0;i<3;i++)await guide.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(guide.getByRole('heading',{name:'Discover the stories',exact:true})).toBeVisible();
+  await p.getByRole('button',{name:/^Scenes\. You are in/}).click();
+  const panel=p.getByRole('dialog',{name:'Scenes',exact:true}),card=panel.getByRole('button',{name:second.name+', scene 2 of 2'});
+  await expect(card).toBeVisible();
+  const box=await card.boundingBox(),hit=await p.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {inCard:!!el?.closest('.scene-card'),in:el?.closest('.viewer-guide')?'viewer-guide':el?.tagName};},{x:box.x+box.width/2,y:box.y+box.height/2});
+  await p.screenshot({path:path.join(output,'desktop-guide-scenes-open.png')});
+  assert.ok(hit.inCard,'the scene card takes the pointer while the guide is open, not '+hit.in);
+  await card.click({timeout:5000});
+  await p.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready&&!window.tourRuntime.loading);
+  await p.close();
+ }
+ checks.push('Desktop guide: scene cards in the open scenes panel take a pointer click');
+ console.log('PASS '+checks.at(-1));
  // With the desktop scenes panel open, a click on a control both closes the panel and acts; a click on the scene only closes it.
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}});

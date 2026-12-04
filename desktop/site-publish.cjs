@@ -96,8 +96,40 @@ function publisher({git,gh,cache,dist,launcher,client=github.client(gh),run=gitT
     if(base&&!incremental){await preRun(git.executable,site,['read-tree',base]);if(oldFiles.length)await preRun(git.executable,site,['update-index','--force-remove','-z','--stdin'],{input:Buffer.from(oldFiles.join('\0')+'\0')});}
     const managed=[...new Set([...files.map(file=>file.path),marker])].sort();await checkOverlaps(target.path,overlapFiles(target,branch),managed);
     if(base){const tracked=(await preRun(git.executable,site,['ls-tree','-r','--name-only','-z',base])).output.split('\0').filter(Boolean),prior=new Set(oldFiles);for(const name of managed)if(tracked.includes(name)&&!prior.has(name))throw Error('Publishing would overwrite an unrelated tracked file: '+name);}
-    const priorPlace=(await publishRecord.readRecord(root)).places[mode==='local'&&!pushToGithub?'local':'github'],siteId=priorPlace?.siteId||'';const source=await sourceVersion(root,project,hosting,git,preRun);const print=await tourFiles.fingerprint({projectRoot:root,project,hosting,sources,signal});const fresh={format:'spark-tour-site',version:1,files:managed,source:{...source,fingerprint:print.fingerprint},appVersion};const previousMarker=base?(await preRun(git.executable,site,['show',base+':'+marker],{allowFailure:true})).output:'';const identity=siteVersion.versionFields({previous:previousMarker,fresh,siteId,title:project.title,fingerprint:print.fingerprint});const publication={revision:identity.revision,publishedAt:identity.publishedAt,fingerprint:identity.fingerprint,bytes:print.bytes};await atomicJson(path.join(site,marker),{...fresh,siteId:identity.siteId,revision:identity.revision,publishedAt:identity.publishedAt,title:identity.title});let indexedTree;if(incremental){await textures.check();indexedTree=(await stageDelta({git,root:site,indexFile:path.join(directory,'website-index'),base,previous:oldFiles,written:[...physical.map(file=>file.path),marker],retained,signal,run:preRun})).tree;}else for(let offset=0;offset<managed.length;offset+=128){progress('Saving website files to history · '+offset+' / '+managed.length);await preRun(git.executable,site,['add','--pathspec-from-file=-','--pathspec-file-nul'],{input:Buffer.from(managed.slice(offset,offset+128).join('\0')+'\0')});}progress('Recording website version…');
-    const author=(await gitTools.gitState({root,git})).author;await gitTools.setAuthor(git.executable,site,{name:author.name||'Tour author',email:author.email||'Tour author'+'@local.invalid'});const tree=indexedTree||(await preRun(git.executable,site,['write-tree'])).output.trim(),commit=base&&tree===(await preRun(git.executable,site,['rev-parse',base+'^{tree}'])).output.trim()?base:(await preRun(git.executable,site,['commit-tree',tree,...base?['-p',base]:[],'-m','Publish '+project.title])).output.trim();await preRun(git.executable,site,['update-ref','refs/heads/'+branch,commit]);
+    const priorPlace=(await publishRecord.readRecord(root)).places[mode==='local'&&!pushToGithub?'local':'github'];
+    const source=await sourceVersion(root,project,hosting,git,preRun);
+    const print=await tourFiles.fingerprint({projectRoot:root,project,hosting,sources,signal});
+    const fresh={format:'spark-tour-site',version:1,files:managed,source:{...source,fingerprint:print.fingerprint},appVersion};
+    const previousMarker=base?(await preRun(git.executable,site,['show',base+':'+marker],{allowFailure:true})).output:'';
+    const version={fresh,siteId:priorPlace?.siteId||'',title:project.title,fingerprint:print.fingerprint};
+    let identity=siteVersion.versionFields({...version,previous:previousMarker});
+    const writeMarker=()=>atomicJson(path.join(site,marker),{...fresh,siteId:identity.siteId,revision:identity.revision,publishedAt:identity.publishedAt,title:identity.title});
+    await writeMarker();
+    const indexFile=incremental?path.join(directory,'website-index'):undefined;
+    const indexRun=(args,options={})=>preRun(git.executable,site,args,{...options,...indexFile?{indexFile}:{}});
+    const addPaths=names=>indexRun(['add','--pathspec-from-file=-','--pathspec-file-nul'],{input:Buffer.from(names.join('\0')+'\0')});
+    const writeTree=async()=>(await indexRun(['write-tree'])).output.trim();
+    let tree;
+    if(incremental){
+     await textures.check();
+     tree=(await stageDelta({git,root:site,indexFile,base,previous:oldFiles,written:[...physical.map(file=>file.path),marker],retained,signal,run:preRun})).tree;
+    }else{
+     for(let offset=0;offset<managed.length;offset+=128){progress('Saving website files to history – '+offset+' / '+managed.length);await addPaths(managed.slice(offset,offset+128));}
+     tree=await writeTree();
+    }
+    const baseTree=base?(await preRun(git.executable,site,['rev-parse',base+'^{tree}'])).output.trim():'';
+    // Equal source fingerprints can hide different published bytes, such as a same-size texture edit.
+    // Git already has the answer. Keep its staged assets and restage only the marker in the same index.
+    if(base&&tree!==baseTree&&identity.reusedRevision){
+     identity=siteVersion.versionFields({...version,siteId:identity.siteId});
+     await writeMarker();await addPaths([marker]);tree=await writeTree();
+    }
+    const publication={revision:identity.revision,publishedAt:identity.publishedAt,fingerprint:identity.fingerprint,bytes:print.bytes};
+    progress('Recording website version.');
+    const author=(await gitTools.gitState({root,git})).author;
+    await gitTools.setAuthor(git.executable,site,{name:author.name||'Tour author',email:author.email||'Tour author'+'@local.invalid'});
+    const commit=base&&tree===baseTree?base:(await preRun(git.executable,site,['commit-tree',tree,...base?['-p',base]:[],'-m','Publish '+project.title])).output.trim();
+    await preRun(git.executable,site,['update-ref','refs/heads/'+branch,commit]);
     const audit=pushToGithub&&(!incremental||remoteBase!==commit)?await auditUpload({git,root:site,base:remoteBase,revision:commit,run:preRun,progress,allowBatches:true}):undefined;
     const review={id:crypto.randomUUID(),siteId:identity.siteId,publication,mode,destination:target.path,repository:pushToGithub?repository:'',repositoryUrl:info.url,branch,pushToGithub,private:info.private,url:mode==='github'?'https://'+repository.split('/')[0]+'.github.io/'+repository.split('/')[1]+'/':'',bytes,files:managed.length,remoteAssets:inventory.remoteCount,title:project.title,commit,portable,omitSplats:!portable&&omitSplats,sourceCommit:source.commit,sourceModified:source.modified,currentBranch:target.currentBranch||'',createsBranch:!target.head};prepared.set(review.id,{path:directory,site,root,target,review,textures,audit,remoteBase});return review;
    }catch(error){await removeStage(cache,directory);throw Error(github.redact(error.message));}

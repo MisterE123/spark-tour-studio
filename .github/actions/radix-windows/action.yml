@@ -66,6 +66,11 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/viewer-home-idle-check.mjs
+    - name: Check the scene list order, menu, rename, start scene and delete in the editor
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/scene-list-check.mjs
     - name: Verify nearby detail streams while walking in a low-frame-rate export
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

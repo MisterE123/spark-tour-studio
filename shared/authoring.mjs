@@ -50,6 +50,12 @@ export function deleteViewpoint(project,sceneId,id){
  for(const s of project.scenes)for(const v of s.viewpoints)for(const link of v.extendedDescription?.links||[])if(link.sceneId===sceneId&&link.viewpointId===id)delete link.viewpointId;
  for(const s of project.scenes)for(const h of s.hotspots)if(h.kind==='scene'&&h.target===sceneId&&h.viewpoint===id)delete h.viewpoint;
 }
+/** Moves a scene to index `to` of the tour order (the visitor's scene card numbers). Returns whether it moved. */
+export function moveScene(project,id,to){
+ const from=project.scenes.findIndex(s=>s.id===id);if(from<0||!Number.isInteger(to))return false;
+ const target=Math.max(0,Math.min(project.scenes.length-1,to));if(target===from)return false;
+ const [scene]=project.scenes.splice(from,1);project.scenes.splice(target,0,scene);return true;
+}
 export function reorder(items,id,direction){const index=items.findIndex(x=>x.id===id),to=index+direction;if(index>=0&&to>=0&&to<items.length)[items[index],items[to]]=[items[to],items[index]];}
 function sharedBubbleContent(project,bubble,id){
  return project.scenes.some(scene=>scene.hotspots.some(h=>h!==bubble&&h.kind==='page'&&h.target===id));

@@ -60,7 +60,7 @@ table.cf-compare tr.on td{background:#ffffff10}table.cf-compare button{padding:4
 .cf-account .publish-details{margin:0}
 .cf-tour{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid #ffffff2a;background:#ffffff08}
 .cf-tour-head{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap}.cf-cost{margin-left:auto;color:var(--muted);font-size:12px}
-.cf-tag{font-size:9px;letter-spacing:1px;text-transform:uppercase;border:1px solid #ffffff55;border-radius:20px;padding:3px 7px;color:var(--muted);white-space:nowrap}
+.cf-tag{font-size:10px;letter-spacing:.3px;border:1px solid #ffffff55;border-radius:20px;padding:3px 7px;color:var(--muted);white-space:nowrap}
 .cf-tour-address{padding:6px 8px 6px 10px;gap:8px}.cf-tour-address>span{font-size:12px}.cf-tour-address .publish-copy-button{padding:4px 8px;font-size:11px}
 .cf-confirm{padding:14px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:rgba(0,0,0,.15);display:flex;flex-direction:column;gap:8px}
 .cf-confirm h3{margin:0;font-size:13px}.cf-confirm p{margin:0}.cf-confirm .field{margin:0}

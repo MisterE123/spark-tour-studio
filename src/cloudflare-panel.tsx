@@ -179,7 +179,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     } else if (confirm.kind === 'disconnect') {
       const p = cf.disconnect;
       c = {title: p.title, body: p.body, yes: p.yes, no: p.no, note: <button className="publish-link" onClick={() => dashboard('api-tokens')}>{p.deleteNote}</button>,
-        go: () => done(async () => { if (bridge.disconnectCloudflare) setConn(await bridge.disconnectCloudflare()); await load(); })};
+        go: () => done(async () => { if (bridge.disconnectCloudflare) setConn(await bridge.disconnectCloudflare()); return bridge.getPublishStatus(project, hosting, {online: true}); })};
     } else if (confirm.kind === 'forget') {
       const p = cf.stopPublishing; c = {title: p.title, body: p.body, yes: p.yes, no: p.no, note: p.remove, go: () => done(() => bridge.forgetPublishing('cloudflare'))};
     } else {
@@ -211,7 +211,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       checkLive: () => run(async () => {
         const result = await bridge.checkPublishedAgain?.();
         if (result?.state === 'sign-in-needed') setView('connect');
-        await load();
+        return bridge.getPublishStatus(project, hosting, {online: true});
       }),
     };
     const map: Record<string, (string | null)[]> = {

@@ -165,7 +165,7 @@ for (const id of Object.keys(names)) {
   await page.waitForSelector('.publish-confirm');
   await shot(page, 'github-confirm-put-back');
   await page.locator('.publish-confirm button:not(.primary)').click();
-  await page.locator('summary', {hasText: 'Details'}).click();
+  await page.locator('summary', {hasText: /^Details$/}).click();
   await shot(page, 'github-details');
   await page.close();
 }
@@ -174,7 +174,7 @@ for (const id of Object.keys(names)) {
   const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'in-sync'}}, versions: {github: versions('github')}}, {width: 1050, height: 700});
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => window.harness.closed), 1);
-  await page.locator('summary', {hasText: 'Details'}).click();
+  await page.locator('summary', {hasText: /^Details$/}).click();
   const fits = await page.evaluate(() => { const scroll = document.querySelector('.publish-scroll'), box = document.querySelector('.publish-panel').getBoundingClientRect(); scroll.scrollTop = scroll.scrollHeight;
     const last = [...scroll.querySelectorAll('*')].pop().getBoundingClientRect(); return {inside: box.bottom <= innerHeight + 1, reachable: last.bottom <= scroll.getBoundingClientRect().bottom + 1}; });
   assert.ok(fits.inside && fits.reachable, 'panel scrolls inside itself at 1050 x 700');
@@ -442,18 +442,19 @@ async function cloudflareChecks() {
   // Details (K6), Disconnect (K38), Stop publishing (K30), Technical details (K40), About this setup (K50 again).
   { const page = await openCf(base({cloudflare: {connection: connected(), tours}, statuses: {cloudflare: cfPublished('in-sync', {size: {bytes: 1.2e9, hostedFiles: 0, hostedBytes: 0, files: 6480}})}}));
     await page.waitForSelector('[data-cf-view=synced]');
-    await page.locator('summary', {hasText: 'Details'}).click();
+    await page.locator('summary', {hasText: /^Details$/}).click();
     await page.locator('summary', {hasText: 'Technical details'}).click();
-    await check(page, 'cf-40-details', {view: 'synced', has: ['Published with', 'Cloudflare account', 'Tern Studio', 'Disconnect', 'Size', '1.2 GB at the web address, 6,480 of 20,000 files', 'About this setup', 'Your tours on Cloudflare…', 'Stop publishing to Cloudflare…', 'Worker: harbour-tour', 'Open in Cloudflare ↗']});
+    await check(page, 'cf-40-details', {view: 'synced', has: ['Published with', 'Cloudflare account', 'Tern Studio', 'Disconnect', 'Size', '1.2 GB at the web address, 6,480 of 20,000 files', 'About this setup', 'Your tours on Cloudflare…', 'Stop publishing to Cloudflare…', 'Worker', 'Account ID', '0123456789abcdef0123456789abcdef', 'Version ID', 'Open in Cloudflare ↗']});
     await button(page, 'Open in Cloudflare ↗').click();
     assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'worker');
     await button(page, 'Disconnect').click();
     await check(page, 'cf-41-disconnect-confirm', {view: 'confirm', has: ['Disconnect from Cloudflare on this computer?', 'Published tours stay online.']});
     await page.locator('[data-cf-view=confirm] button', {hasText: 'Cancel'}).click();
-    await page.locator('summary', {hasText: 'Details'}).click().catch(() => {});
+    await page.locator('summary', {hasText: /^Details$/}).click().catch(() => {});
     await button(page, 'Stop publishing to Cloudflare…').click();
     await check(page, 'cf-42-stop-publishing', {view: 'confirm', has: ['Stop publishing to Cloudflare from this project?', 'The tour stays online.']});
     await page.locator('[data-cf-view=confirm] button', {hasText: 'Cancel'}).click();
+    await page.locator('summary', {hasText: /^Details$/}).click();
     await button(page, 'About this setup').click();
     await check(page, 'cf-43-about-this-setup', {view: 'notice', has: ['Before Studio sets anything up']});
     await page.close(); }
@@ -461,7 +462,7 @@ async function cloudflareChecks() {
   // Your tours on Cloudflare (K49, K51 to K56).
   { const page = await openCf(base({cloudflare: {connection: connected(), tours}, statuses: {cloudflare: cfPublished('in-sync')}}));
     await page.waitForSelector('[data-cf-view=synced]');
-    await page.locator('summary', {hasText: 'Details'}).click();
+    await page.locator('summary', {hasText: /^Details$/}).click();
     await button(page, 'Your tours on Cloudflare…').click();
     await check(page, 'cf-50-tours', {view: 'tours', has: ['Your tours on Cloudflare', 'Tern Studio', '5 of 100 Workers used, 3 by tours from Studio', '1 tours need the paid plan', 'Estimated: about $5 a month', 'Cloudflare does not tell Studio about visits', 'Harbour tour', 'This project', '6,480 files', '3 earlier versions kept', 'Taken down', 'Put it back online', 'See what Cloudflare charges ↗', 'Stop paying…']});
     await button(page, 'See what Cloudflare charges ↗').click();

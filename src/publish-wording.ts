@@ -179,7 +179,9 @@ export const publishWording = {
   "W1": "Some scenes are not ready for visitors",
   "W2": "You can publish anyway. Your settings stay as they are, and the published tour leaves out what cannot be shown.",
   "W3": "Publish anyway · Back",
-  "W4": "Show scene"
+  "W4": "Show scene",
+  "W5": "Checking this tour and where it is published. A large tour can take a minute.",
+  "W6": "Checking the Cloudflare connection."
 } as const;
 
 export const publishProblems = {

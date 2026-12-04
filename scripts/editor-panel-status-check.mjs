@@ -59,6 +59,7 @@ try{
  await expect(page.getByRole('menuitem',{name:'Open project folder',exact:true})).toBeDisabled();
  await page.getByRole('menuitem',{name:'Open recent',exact:true}).click();
  const recentMenu=page.getByRole('menu',{name:'Open recent',exact:true});
+ await expect(recentMenu.getByRole('menuitem')).toHaveCount(4);
  assert.deepEqual(await recentMenu.getByRole('menuitem').evaluateAll(items=>items.map(item=>[item.getAttribute('aria-label'),item.disabled])),[
   ['Harbour walk, C:\\Tours\\Harbour walk',false],['Gone tour, Missing · D:\\Old\\Gone tour',true],['Untitled tour, C:\\Tours\\Museum',false],['Remove missing projects from this list',false]]);
  await page.screenshot({path:path.join(out,'file-open-recent.png')});

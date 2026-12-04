@@ -1053,6 +1053,8 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W2 | Sentence | You can publish anyway. Your settings stay as they are, and the published tour leaves out what cannot be shown. |
 | W3 | Buttons | Publish anyway · Back |
 | W4 | Each line | Show scene |
+| W5 | While the panel reads the tour and where it is published (a turning ring beside it) | Checking this tour and where it is published. A large tour can take a minute. |
+| W6 | While Studio reads its saved Cloudflare connection (a turning ring beside it) | Checking the Cloudflare connection. |
 
 ## 7. What is stored where
 

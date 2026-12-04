@@ -1,7 +1,7 @@
 // Work that takes a moment and has no count to show (specs/state-audit.md): a turning ring and a sentence that
 // says what is happening, never bare dots or an empty area. The ring turns slowly when the person asks for
-// reduced motion. Used by the editor's status bar, Tour history, the Assets tab, the object inspector and the
-// visitor viewer; the publishing panel has its own copy (PublishLoading in src/publish-panel.tsx).
+// reduced motion. Used by the editor's status bar, Tour history, the Assets tab, the object inspector, the
+// visitor viewer and the publishing panel (PublishLoading in src/publish-panel.tsx, at its own size).
 import React from 'react';
 import './loading-line.css';
 

@@ -12,6 +12,7 @@ import * as text from './publish-panel-text';
 import {cloudflareProblemKey, cloudflareSignUp} from './publish-wording';
 import {estimate, recommend, type Answers, type CardKind} from './cloudflare-recommend';
 import {SceneFilesLines} from './publish-scene-lines';
+import {LoadingLine} from './loading-line';
 
 // The Cloudflare destination inside the publish panel (specs/publishing/cloudflare/README.md 5.2 to 5.7; plan CF9 and CF10).
 // It talks only to the PublishBridge's Cloudflare calls. The pasted token is read from the field once, at the moment of
@@ -109,7 +110,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const key = [view, confirm?.kind, showConnect, showNotice, status.state, status.problem?.code, guideDone, answer?.state].join(':');
   useEffect(() => { if (view !== 'tours') headline.current?.focus(); }, [key]);
 
-  if (!conn && has) return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{text.checkingConnection}</p>;
+  if (!conn && has) return <LoadingLine className="publish-loading" label={text.checkingConnection}/>;
   const head = (title: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
   const actions = (list: {label: string; run: () => void | Promise<void>; primary?: boolean; disabled?: boolean}[]) =>
     <div className="publish-actions">{list.map(item => <Button key={item.label} primary={item.primary} disabled={busy || item.disabled} onClick={() => { void item.run(); }}>{item.label}</Button>)}</div>;
@@ -341,7 +342,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     <SceneFilesLines status={s} />{actions([{label: cf.changes.publish, primary: true, run: () => publishWith()}])}{extras}</div>;
   // Up to date only once Cloudflare's live version was read and is the one this computer last put online (issue #48).
   if (s.check) return <div className="cf-view" data-cf-view={s.check === 'checking' ? 'checking' : 'unchecked'}>{head(text.unchecked.headline(date), s.check === 'failed' ? text.unchecked.failed(text.placeName.cloudflare) : undefined)}
-    {s.check === 'checking' && <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{text.unchecked.checking(text.placeName.cloudflare)}</p>}{linkRow}
+    {s.check === 'checking' && <LoadingLine className="publish-loading" label={text.unchecked.checking(text.placeName.cloudflare)}/>}{linkRow}
     {actions(s.check === 'failed' ? [{label: text.unchecked.again, primary: true, run: () => load()}] : [])}{extras}</div>;
   return <div className="cf-view" data-cf-view="synced"><div className="publish-done"><Icon name="check_circle" size={28} /><div>{head(cf.synced.headline, cf.synced.sentence(date))}</div></div>{noExpiry}{linkRow}
     {actions(webAddress ? [{label: cf.synced.open, primary: true, run: () => openExternal(webAddress)}] : [])}{extras}</div>;

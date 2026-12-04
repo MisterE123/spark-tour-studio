@@ -175,9 +175,9 @@ try{
  stage('Replace the source of a hosted scene');
  await page.getByRole('tab',{name:'Scenes',exact:true}).click().catch(()=>{});
  await page.locator('.scene-sidebar').getByRole('tab',{name:'Scenes',exact:true}).click().catch(()=>{});await page.locator('.scene-sidebar strong').getByText(hall.name,{exact:true}).first().click();await waitScene(hall.id);
- // Replace scene splat now offers "Use a scene on the web" with the same checks as the chooser.
- await menu('Tools','Replace scene splat');
- const replaceDialog=page.getByRole('dialog',{name:'Replace scene splat',exact:true});await replaceDialog.waitFor();
+ // Replace scene files… (formerly Replace scene splat) offers "Use a scene on the web" with the same checks as the chooser.
+ await menu('Tools','Replace scene files…');
+ const replaceDialog=page.getByRole('dialog',{name:'Replace scene files',exact:true});await replaceDialog.waitFor();
  await replaceDialog.locator('details').filter({hasText:'Use a scene on the web'}).locator('summary').click();
  await replaceDialog.getByLabel('Scene address',{exact:true}).fill(`${origin}/plain/gallery.sog`);
  await replaceDialog.getByRole('button',{name:'Check & replace',exact:true}).click();
@@ -188,14 +188,18 @@ try{
  await replaceDialog.waitFor({state:'detached',timeout:60000});
  let replaced=true;try{await waitScene(hall.id);}catch{replaced=false;}
  snap=await state();const after=snap.project.scenes.find(s=>s.id===hall.id);
- finding('Replacing its source by address (Replace scene splat → Use a scene on the web) keeps the scene, views and collision',replaced&&after.source===sogUrl&&after.viewpoints.length===views.length&&after.collider===saved.collider,{source:after.source,views:after.viewpoints.length,collider:after.collider,refusedFirst:result.messages.replaceCors.said});
+ finding('Replacing its source by address (Replace scene files… → Use a scene on the web) keeps the scene, views and collision',replaced&&after.source===sogUrl&&after.viewpoints.length===views.length&&after.collider===saved.collider,{source:after.source,views:after.viewpoints.length,collider:after.collider,refusedFirst:result.messages.replaceCors.said});
  await page.locator('.inspector-tabs').getByRole('button',{name:'Scene',exact:true}).click();
- const sourceField=page.getByLabel('Splat source / URL',{exact:true});
- const details=page.locator('details.inspector-section').filter({hasText:'Source asset'});if(!await sourceField.isVisible())await details.locator('summary').click(); // Unchecked: the field accepts a plain http:// or a dead address with no check.
- await sourceField.fill(`${origin}/cors/missing/lod-meta.json`);await page.waitForTimeout(3000);
- const issue=await page.locator('.scene-unavailable').innerText().catch(()=>'');
- result.messages.sourceFieldDeadAddress={said:issue};
- await sourceField.fill(hallUrl);await waitScene(hall.id).catch(()=>{});
+ // Issue #42: the unchecked Splat source / URL box is gone, so a typed dead address can no longer reach the scene;
+ // an address always goes through Replace scene files › Use a scene on the web, which checks it. Put the hall's own
+ // address back that way.
+ result.messages.sourceFieldDeadAddress={said:'(no unchecked source box since issue #42)'};
+ await menu('Tools','Replace scene files…');
+ const restoreDialog=page.getByRole('dialog',{name:'Replace scene files',exact:true});await restoreDialog.waitFor();
+ await restoreDialog.locator('details').filter({hasText:'Use a scene on the web'}).locator('summary').click();
+ await restoreDialog.getByLabel('Scene address',{exact:true}).fill(hallUrl);
+ await restoreDialog.getByRole('button',{name:'Check & replace',exact:true}).click();
+ await restoreDialog.waitFor({state:'detached',timeout:60000});await waitScene(hall.id).catch(()=>{});
  await save();
 
  stage('The address stops answering');

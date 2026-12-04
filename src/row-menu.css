@@ -1,0 +1,14 @@
+/* The row menu (src/row-menu.tsx): the editor's menu popup, placed by the script in the window. */
+.row-menu-popup{position:fixed;top:0;left:0;z-index:200;visibility:hidden;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);overflow:auto}
+.row-menu-popup button{border-radius:8px}
+.row-menu-popup button:disabled{opacity:.45;cursor:default}
+.row-menu-popup button:disabled:hover{background:none}
+.row-menu-popup .menu-danger{color:#ffc4bd}
+.row-menu-separator{height:1px;margin:4px 6px;background:#ffffff26}
+
+/* The "…" button: 32 × 32, shown on the hovered, focused and selected row and while its menu is open; always on
+   touch screens, where there is no hover. Hidden, it takes no room, so names get the row's full width. */
+.row-more{display:none;flex:none;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:none;box-shadow:none;color:inherit}
+.row-more:hover,.row-more:focus-visible,.row-more[aria-expanded=true]{background:#ffffff22}
+[data-row-menu]:hover .row-more,[data-row-menu]:focus-within .row-more,[data-row-menu].selected .row-more,[data-row-menu][aria-selected=true] .row-more,.row-more[aria-expanded=true]{display:inline-flex}
+@media (hover:none){.row-more{display:inline-flex}}

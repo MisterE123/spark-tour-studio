@@ -1,0 +1,76 @@
+/* The Assets tab and the Asset inspector (issue #42, specs/assets/README.md section 4). Values from the design's
+   mockup (specs/assets/src/mockup.css, "THE DESIGN"). */
+
+/* The tab's content fills the browser between the tabs and the Add button. */
+.asset-browser{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.asset-chips{display:flex;gap:4px;flex-wrap:wrap}
+.asset-chips button{font-size:10px;padding:4px 9px;border-radius:999px;box-shadow:none;background:none;border-color:#ffffff40}
+.asset-chips button.active{background:rgba(255,255,255,.22);border-color:#ffffff90}
+.asset-list{user-select:none;gap:3px}
+.asset-list .list-empty{font-size:12px;color:var(--muted);line-height:1.6;padding:6px 4px;margin:0}
+.asset-group-head{position:sticky;top:-2px;z-index:2;display:flex;justify-content:flex-start;align-items:center;width:100%;flex:none;gap:6px;padding:7px 4px 5px;border:0;border-radius:6px;box-shadow:none;background:rgba(14,22,28,.88);font-size:9px;letter-spacing:1.4px;font-weight:600;color:var(--muted);text-transform:uppercase;text-shadow:none}
+.asset-group-head:hover{background:rgba(30,38,44,.92)}
+.asset-group-head .count{margin-left:auto;letter-spacing:0;font-weight:400}
+.asset-group-head .material-icon{transition:transform .15s}
+.asset-group-head[aria-expanded=false] .material-icon{transform:rotate(-90deg)}
+
+/* Rows: the editor's .object-row, as a div with a "…" button (src/row-menu.css). */
+.asset-row{align-items:center;border-radius:10px;cursor:default}
+.asset-row:focus-visible{outline:2px solid #fff9;outline-offset:-1px}
+.asset-row .thumb{width:48px;height:33px;border-radius:6px;object-fit:cover;flex:none}
+.asset-row .thumb.icon{display:grid;place-items:center;background:#ffffff10;border:1px solid #ffffff1f;color:#eee}
+.asset-row .row-text{flex:1;min-width:0}
+.asset-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
+.asset-row small.line2{display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px;min-width:0}
+.asset-row small.line2>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-row.renaming{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.5)}
+.asset-row .rename-input{width:100%;padding:4px 6px;font-size:11px;border-radius:6px}
+.asset-row .rename-error{display:block;font-size:9.5px;color:#ffc4bd;margin-top:4px;white-space:normal}
+.asset-pill,.asset-row .pill,.asset-field-box .pill{display:inline-block;flex:none;font-size:7.5px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;padding:1px 5px;border-radius:999px;line-height:1.3;white-space:nowrap}
+.pill.missing{background:#b3261e;color:#fff}
+.pill.large{background:#8a5800;color:#fff}
+
+/* The Asset inspector. */
+.asset-inspector h2{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.asset-preview-wrap{position:relative;margin-bottom:12px}
+.asset-preview{position:relative;height:150px;border-radius:10px;overflow:hidden;border:1px solid #ffffff30;background:#ffffff0d;display:grid;place-items:center}
+.asset-preview img,.asset-preview video{width:100%;height:100%;object-fit:cover}
+.asset-preview video{object-fit:contain;background:#000}
+.asset-preview.sound{grid-template-rows:1fr auto;padding:10px}
+.asset-preview.sound audio{width:100%;height:32px}
+.asset-preview .big-icon{opacity:.85}
+.asset-preview-wrap .preview-action{position:absolute;right:8px;bottom:8px;font-size:11px;padding:6px 10px;background:var(--glass-strong);backdrop-filter:var(--blur)}
+.asset-facts{display:grid;grid-template-columns:62px 1fr;gap:6px 10px;font-size:11.5px;margin:0 0 12px}
+.asset-facts dt{color:var(--muted)}
+.asset-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.asset-state{font-size:12px;line-height:1.55;border-radius:10px;padding:10px 12px;margin:12px 0;border:1px solid var(--border);background:var(--control)}
+.asset-state.missing{background:rgba(65,12,12,.65);border-color:#da8b80}
+.asset-state.large{background:rgba(70,45,0,.6);border-color:#e0b25e}
+.asset-state .actions{margin-top:9px}
+.asset-state button{font-size:11px}
+.asset-used-count{margin:0 0 8px}
+.asset-used-heading{font-size:11px;font-weight:600;margin:16px 0 6px}
+.asset-used-in{display:flex;flex-direction:column;gap:3px;margin:6px 0 4px}
+.asset-used-in button{display:flex;justify-content:flex-start;text-align:left;width:100%;padding:7px 8px;font-size:11.5px;border-color:transparent;background:#ffffff0a;box-shadow:none;border-radius:8px}
+.asset-used-in button:hover{background:#ffffff1c}
+.asset-used-in button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-used-in button .material-icon:last-child{opacity:.6}
+.asset-rule{border:0;border-top:1px solid var(--border);margin:16px 0 12px}
+.asset-actions{flex-wrap:wrap}
+.asset-actions button{font-size:11px}
+
+/* The confirmations. */
+.asset-place-list{margin:0 0 12px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.asset-place-list li{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border-radius:9px;background:#ffffff0d;border:1px solid #ffffff20;margin:0;line-height:1.5}
+.asset-place-list li b{font-weight:600}
+.asset-place-list li .material-icon{margin-top:2px;opacity:.85;flex:none}
+.asset-file-list{margin:0 0 12px;padding:8px 10px;list-style:none;border-radius:9px;background:#ffffff0d;border:1px solid #ffffff20;max-height:170px;overflow:auto}
+.dialog .asset-file-list li{display:flex;gap:10px;margin:0;font-size:12px;padding:2px 0;line-height:1.5}
+.asset-file-list li span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-file-list li span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.asset-file-list li.kept{opacity:.6}
+
+/* Used in → a place: the field flashes once (README 4.6). */
+.asset-flash{animation:asset-flash 1.4s ease-out;border-radius:10px}
+@keyframes asset-flash{0%,30%{box-shadow:0 0 0 3px #fff}100%{box-shadow:0 0 0 0 #fff0}}
+@media (prefers-reduced-motion:reduce){.asset-flash{animation:none;outline:3px solid #fff}}

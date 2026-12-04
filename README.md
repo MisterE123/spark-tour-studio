@@ -27,7 +27,7 @@ See [hosting and loading performance](HOSTING.md) for local gzip delivery, repea
 3. Adjust scene orientation/scale under **Splat transform**. Tour coordinates use meters and Y-up. Set names, thumbnails, allowed modes and entry views. **Scene → Background** offers Solid color, Equirectangular panorama and Gaussian splat.
 4. Drag to look, use Free fly with WASD/arrows and Space/E up or Shift/Q down to position the camera, then **Add → Capture viewpoint**. Select Views in the tour browser to choose a view. Its inspector lets you rename, reorder, duplicate, update or delete it. Thumbnails are captured with each saved camera view.
 5. Set the scene transform, then use **Tools → Set up collision** to build collision for Walk and Free fly. See [collision generation](#collision-generation) for the area, detail and walking-start settings.
-6. Use **Place bubble** or **Add → Information bubble**, then choose **Content** as its bubble type. The bubble label also supplies its popup title. Edit formatted text, headings, lists, quotes, images and links in the Bubble inspector. Rich text supports image URLs, file selection and drop. Separate image/link/embed blocks remain supported; custom HTML lives under Advanced content. Each new content bubble starts with its own content. Image blocks, the tour cover and scene thumbnail accept drag-and-drop, a native file chooser, or a URL/project path. Dropped images are copied into the project. Put custom pages and their dependencies in a dedicated folder: the importer includes the containing folder during export.
+6. Use **Place bubble** or **Add → Information bubble**, then choose **Content** as its bubble type. The bubble label also supplies its popup title. Edit formatted text, headings, lists, quotes, images and links in the Bubble inspector. Rich text supports image URLs, file selection and drop. Separate image/link/embed blocks remain supported; custom HTML lives under Advanced content. Each new content bubble starts with its own content. Every file a tour uses (image blocks, link and embed blocks, the tour cover, the scene picture, backgrounds, sounds, branding images and bubble objects) is chosen with the same asset field: **Choose…** lists the project's files of that kind, adds new ones from this computer, or takes a web address, and a picture can be dropped on it. Dropped and added files are copied into the project and keep their original names. The name in a field opens the file in the Assets tab. Put custom pages and their dependencies in a dedicated folder: the importer includes the containing folder during export.
 7. Scene and View link bubbles derive their labels automatically from their destinations (for example, “Go to Scene: North” and “Go to View: Start”). Refine positions with the gizmo or inspector. Surface picking uses the currently available splat detail. Existing content can be copied from the bubble inspector; older tours remain compatible.
 8. Preview, validate under **Tools → Validate project**, save, then export to an empty folder outside the project.
 
@@ -43,7 +43,13 @@ The studio's existing profile, saved-project identifiers and cache locations rem
 
 Solid-color scene backgrounds have separate **Top hemisphere color** and **Bottom hemisphere color** pickers under Scene → Background. They blend softly at the world horizon and follow both WebXR eyes. Existing single-color scenes keep the same color in both halves; choose identical colors for a uniform background. The exported JSON retains `color` as the legacy fallback and optional `topColor` / `bottomColor` fields. No image asset or external dependency is required.
 
-The tour browser has Scenes, Views and Bubbles tabs. Scenes default to **Tour order**; select a scene and use **Move scene up/down** above the list to reorder it. The saved array order is used by the splash screen, scene chooser and XR scene menu. Name sorting is an editor browsing option and never changes tour order. Reordering supports undo/redo and keeps scene IDs, links and the starting-scene choice intact.
+The tour browser has Scenes, Views, Bubbles and Assets tabs.
+
+**Scenes.** The list is always in tour order, the order of the visitor's scene cards, splash screen and XR scene menu; each row shows its number, and the start scene a **Start** pill. Drag a scene to move it (on a touch screen, hold it for a moment first), or use Alt+↑/↓. Right-click a scene, press the Menu key or Shift+F10, or use its **…** button for **Rename** (also F2), **Set as start scene**, **Duplicate** (also Ctrl+D; the copy uses the same scene files), **Move up**, **Move down**, **Replace scene files…**, **Show in folder** and **Delete scene…** (also Delete). Deleting a scene says what goes with it (its views and bubbles, and bubbles in other scenes that lead to it); its files stay in the project under Assets › Not used, and Undo brings the scene back. A scene whose files cannot be found shows **Missing**, and its menu starts with **Find scene files…**. The Scene inspector's **Scene files** line names the scene's file, its kind, size and where it is, with **Replace scene files…**. Every change can be undone and keeps scene IDs and links intact.
+
+**Assets.** Every picture, sound, video, object, page and background splat the tour uses, and files added but not yet used, grouped by kind, with where each is used. **All**, **Not used** and **Missing** narrow the list. Select an asset to see it in the Asset inspector, with every place it is used; select a place to go there. **Add files…** copies files into the project; they wait under Not used. An asset's menu offers **Replace…** (every place that uses it at once), **Rename** (the name in Studio; the file keeps its name), **Show in folder**, **Remove from tour…** for a file in use (the file stays in the project) and **Delete…** for a file no longer used, which moves it to the Recycle Bin. **Delete all not used…** clears the Not used list. Studio never deletes a file a tour uses, and a file only Undo can bring back is kept until the project closes. A file that is missing can be found again with **Find file…** without changing the tour.
+
+**Edit → Duplicate selected** and **Delete selected** act on what is selected: a scene, view, bubble or collision shape, or, while the Assets tab is open, the selected asset (Delete selected is then Remove from tour… or Delete…; Duplicate selected is not offered for assets).
 
 The Scene inspector includes collision generation and display controls. Finished canceled or failed import jobs offer both **Retry** and **Dismiss**; dismissing one keeps the other jobs intact.
 
@@ -59,7 +65,7 @@ Drag either panel divider to resize it; the dividers also accept arrow keys. Hid
 
 **Help** shows the installed version and includes **Distribution instructions** for Windows viewing, website hosting, separate CDN splat storage and local network/Quest sharing. Rich text offers Left, Center, Right and Justified paragraph/heading alignment, preserved in saved content, browser popups and exported pages. The locally bundled [Tiptap TextAlign extension](https://tiptap.dev/docs/editor/extensions/functionality/textalign) matches the existing MIT editor dependency version; XR keeps the structured text presentation.
 
-Undo/redo covers tour edits. Autosave recovery is offered when reopening a project. Original assets are not deleted when removing scenes. Relink missing assets in the scene/content inspectors. `.sources.json` records authoring-only external file locations; it is not exported.
+Undo/redo covers tour edits. Autosave recovery is offered when reopening a project. Original assets are not deleted when removing scenes. **Tools → Validate project** checks scene links and files; missing files are counted in one line with **Show in Assets**, which opens the Assets tab on its Missing list, where **Find file…** relinks each one. `.sources.json` records authoring-only external file locations; it is not exported.
 
 ## Collision generation
 
@@ -179,7 +185,7 @@ See the [Radix experiment guide](RADIX_EXPERIMENT.md) for the renderer smoke com
 
 ### RAD compatibility
 
-Existing RAD scenes remain in project data. Open a copy of the tour and use **Replace scene splat** to migrate each scene to the equivalent SOGS source. Use the source PLY in the same coordinate system if you need to regenerate the splats.
+Existing RAD scenes remain in project data. Open a copy of the tour and use **Replace scene files…** (in the scene's menu, the Scene inspector or the Tools menu) to migrate each scene to the equivalent SOGS source. Use the source PLY in the same coordinate system if you need to regenerate the splats.
 
 ## Import a PLY
 
@@ -191,7 +197,7 @@ The editor bundles PlayCanvas splat-transform and its pinned GPU and CPU depende
 
 Converted assets travel through Save As and export with the project. Save the project after importing. Large PLY files can require substantial memory and conversion time. Generate collision geometry separately.
 
-To update an existing scan, select its scene and choose **Replace scene splat**. Use a SOGS source or convert a PLY with the same coordinate system. The old source remains active until replacement succeeds. Successful replacement preserves the scene ID, views, stories, links, alignment, audio and colliders.
+To update an existing scan, select its scene and choose **Replace scene files…**. Use a SOGS source or convert a PLY with the same coordinate system. The old source remains active until replacement succeeds. Successful replacement preserves the scene ID, views, stories, links, alignment, audio and colliders.
 
 Developer rebuild uses `npm run bundle:sogs` to fetch and verify pinned converter dependencies. `npm run package:experimental` handles this automatically.
 

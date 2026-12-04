@@ -143,7 +143,8 @@ function githubHistory({git,client,network,run,userData,now=()=>new Date(),revis
     await execute(current.folder,['merge','--ff-only','FETCH_HEAD']);
    }catch{warning='The version was restored on GitHub. Reconnect to update the website folder on this computer.';}
    const webStatus=place.webPage?'queued':'uploaded';
-   await writePlace(root,'github',{...place,last:{...place.last,commit,revision:publication.revision,publishedAt:publication.publishedAt,fingerprint:source.identity.fingerprint,status:webStatus,url:place.webAddress||dest.info.url}});
+   // Published at: when GitHub took the restored version, not when Studio began restoring it.
+   await writePlace(root,'github',{...place,last:{...place.last,commit,revision:publication.revision,publishedAt:now().toISOString(),builtAt:publication.publishedAt,fingerprint:source.identity.fingerprint,status:webStatus,url:place.webAddress||dest.info.url}});
    return {state:'earlier-published',commit,folder:current.folder,unchanged:false,warning};
   });
  }

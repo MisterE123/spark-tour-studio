@@ -1,0 +1,44 @@
+/* Glass scrollbars for the editor and the visitor viewer: one rule set, imported once from style.css.
+   No track or gutter band, no arrow buttons, no corner piece: only a thin, rounded, translucent thumb that sits inside the
+   glass, inset from the panel edge and stopping short of rounded corners. The thumb is white glass with a fine dark rim,
+   so it shows on dark glass (the fill) and on light glass over a bright scene (the rim) at any Glass shade; it composites
+   over the shaded glass, so it darkens and lightens with it. It is quiet at rest and clearer when the pointer is over the
+   scrolling box, when the box has keyboard focus, and when the thumb is hovered or dragged.
+   The exported welcome page keeps a scoped copy of these rules in desktop/branding.cjs. VR panels are drawn on canvases
+   (xr-*.ts, wrist-*.ts) and have no scrollbars. In forced-colors mode none of this applies: system scrollbars return. */
+@property --glass-scrollbar-lit { syntax: '<integer>'; inherits: false; initial-value: 0; }
+@media not (forced-colors: active) {
+ :root {
+  --scrollbar-size: 11px; /* the bar's box; the thumb inside it is narrower */
+  --scrollbar-inset: 3px; /* clear space between the thumb and the panel edge */
+  --scrollbar-end-gap: 11px; /* the thumb stops this far from each end, clear of corner radii up to ~22px */
+  --scrollbar-thumb: rgba(255,255,255,.45);
+  --scrollbar-thumb-active: rgba(255,255,255,.6); /* pointer over the box, or keyboard focus */
+  --scrollbar-thumb-hover: rgba(255,255,255,.76); /* thumb hovered or dragged */
+  --scrollbar-rim: rgba(0,0,0,.6);
+ }
+
+ /* Chromium / Electron. The standard properties are left unset here: Chromium ignores ::-webkit-scrollbar on any
+    element that sets scrollbar-width or scrollbar-color. */
+ ::-webkit-scrollbar { width: var(--scrollbar-size); height: var(--scrollbar-size); background: transparent; }
+ ::-webkit-scrollbar-track, ::-webkit-scrollbar-track-piece { background: transparent; border: 0; box-shadow: none; }
+ ::-webkit-scrollbar-track:vertical { margin-block: var(--scrollbar-end-gap); }
+ ::-webkit-scrollbar-track:horizontal { margin-inline: var(--scrollbar-end-gap); }
+ ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+ ::-webkit-scrollbar-corner { background: transparent; }
+ ::-webkit-scrollbar-thumb {
+  min-height: 28px; min-width: 28px;
+  border: var(--scrollbar-inset) solid transparent; border-radius: 999px; background-clip: padding-box;
+  background-color: var(--scrollbar-thumb); box-shadow: inset 0 0 0 1px var(--scrollbar-rim);
+ }
+ :hover::-webkit-scrollbar-thumb, :focus-visible::-webkit-scrollbar-thumb { background-color: var(--scrollbar-thumb-active); }
+ /* Chromium repaints a scrollbar for :hover / :focus-visible on its box only when some rule on the box itself depends on
+    that state; this inert, non-inherited property is that rule (without it the thumb never brightens). */
+ :where(:hover, :focus-visible) { --glass-scrollbar-lit: 1; }
+ ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--scrollbar-thumb-hover); }
+
+ /* Firefox and other engines without ::-webkit-scrollbar: a thin bar in the same colours (no rim or end gap there). */
+ @supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb-active) transparent; }
+ }
+}

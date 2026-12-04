@@ -32,7 +32,7 @@ export interface BubbleSettings {occlusion?:boolean;translucency?:number;size?:n
 export interface SceneBubbleSettings {occlusion?:boolean;translucency?:number;sizeMultiplier?:number;fadeDistance?:number|null;fadeDistanceMultiplier?:number}
 export interface TourBranding {name?:string;website?:string;logo?:string;favicon?:string;tabTitle?:string;metaDescription?:string;socialImage?:string;publicUrl?:string;footer?:string;themeColor?:string;showStudioCredit?:boolean}
 export interface TourScene {performance?:ScenePerformanceSettings;bubbles?:SceneBubbleSettings;speedMultiplier?:number;vrScale?:number;collisionAuthoring?:CollisionAuthoring;background?:SceneBackground;walkHeight?:number;walkStepHeight?:number;thumbnailMode?:'starting-view'|'custom';audio?:AudioTrack;id:string;name:string;source:string;thumbnail:string;transform:Transform;collider:string;colliderTransform:Transform;modes:Mode[];entry:string;walkStart:string;viewpoints:Viewpoint[];hotspots:Hotspot[]}
-export interface Project {branding?:TourBranding;navigation?:{baseSpeed:number;walkHeight?:number;walkStepHeight?:number};appearance?:{glassShade:number};bubbles?:BubbleSettings;performance?:PerformanceLibrary;version:1;title:string;description:string;cover:string;startScene:string;scenes:TourScene[];pages:Page[]}
+export interface Project {assetNames?:Record<string,string>;branding?:TourBranding;navigation?:{baseSpeed:number;walkHeight?:number;walkStepHeight?:number};appearance?:{glassShade:number};bubbles?:BubbleSettings;performance?:PerformanceLibrary;version:1;title:string;description:string;cover:string;startScene:string;scenes:TourScene[];pages:Page[]}
 export interface Hosting {assetBaseUrl:string;collisionBaseUrl?:string;sceneUrls:Record<string,string>}
 export interface RecoverySnapshot {project:Project;hosting:Hosting}
 export interface Snapshot {project:Project;hosting:Hosting;base:string;path:string;recovery?:RecoverySnapshot}
@@ -54,6 +54,34 @@ declare global {interface Window {studio?:EditorBridge}}
 export interface EditorBridge {
  beginCollisionDiagnostics(summary:{sceneId:string;source:string;format:'voxel'|'paged'|'glb';scope:'selected'|'entire';volumeCount:number;hasBounds:boolean;options:Record<string,unknown>}):Promise<{id:string;path:string}>;
  appendCollisionDiagnostics(id:string,event:{type:'phase'|'success'|'cancelled'|'error';phase?:string;message?:string;ref?:string;completed?:number;total?:number;stats?:Record<string,number>}):Promise<boolean>;
+}
+// The asset manager's desktop side (specs/assets/plan.md T2, desktop/asset-files.cjs).
+export type AssetWhere='project'|'linked'|'web';
+/** What the disk says about one reference: bytes (a folder's sum; null on the web or when missing), missing, where; folder is the containing (or linked) folder. */
+export interface AssetFact {bytes:number|null;missing:boolean;where:AssetWhere;folder?:string}
+/** A file Studio put in the project or linked that no reference uses. `unit` is what Delete moves (a file, or a folder such as assets/sogs/{id}); a linked one without a recorded file name has ref === unit (its imports/{id} prefix). */
+export interface UnusedAssetFile extends AssetFact {ref:string;unit:string;where:'project'|'linked';kind?:string}
+export interface AssetFacts {refs:Record<string,AssetFact>;notUsed:UnusedAssetFile[]}
+export type AssetAddKind='image'|'sound'|'video'|'object'|'background'|'page'|'document';
+/** A file added to the project; name is its original file name without the extension (a SOG folder's meta.json: the folder's name). */
+export interface AddedAsset {ref:string;name:string}
+export type AssetAddResult=AddedAsset|{name:string;error:string};
+/** deleted: moved to the Recycle Bin or (also listed in forgotten) a linked folder taken off the list; kept: Undo can still use them; failed: nothing happened to them, with the sentence why. */
+export interface AssetTrashResult {deleted:string[];forgotten:string[];kept:string[];failed:{ref:string;error:string}[];bytes:number}
+export interface AssetFindResult {ref:string;same:boolean;fact:AssetFact}
+export interface EditorBridge {
+ /** Sizes, missing and where for every reference of the tour (plus `refs`), and the not-used list. Reads no file contents. */
+ assetFacts(project:Project,hosting:Hosting,refs?:string[]):Promise<AssetFacts>;
+ /** Show in folder: Explorer with the file selected. Rejects web references and missing files. */
+ revealAsset(ref:string):Promise<void>;
+ /** Delete…: Recycle Bin for project files, linked folders only forgotten. `keep`: every ref the Undo/Redo history and the recovery copy still use. */
+ trashAssets(project:Project,hosting:Hosting,refs:string[],keep:string[]):Promise<AssetTrashResult>;
+ /** Find file…: null when the dialog is cancelled. No tour change. */
+ findAsset(ref:string):Promise<AssetFindResult|null>;
+ /** Add files…: every kind Studio accepts, or only `kinds`. Pictures are copied into media/, the rest linked. */
+ addAssets(kinds?:AssetAddKind[]):Promise<AssetAddResult[]>;
+ importImageFile(file:File,named:true):Promise<AddedAsset>;
+ importAsset(kind:string,named:true):Promise<AddedAsset|null>;
 }
 export const uid=()=>crypto.randomUUID();
 export const emptyTransform=():Transform=>({position:[0,0,0],rotation:[0,0,0],scale:1});

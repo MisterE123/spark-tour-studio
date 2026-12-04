@@ -2,10 +2,13 @@
 
 - Publish from the **Publish** panel. Choose **A folder on this computer**, **GitHub**, or (later) **Cloudflare**. You can use more than one place; each keeps its own setup. A folder on this computer holds the complete tour and Launch Tour.exe. GitHub keeps every version and can also serve the tour as a web page (off until you ask; private by default). The Publish panel shows the size and, for GitHub, the 1 GB web-page limit.
 - **Tools → Tour history** is only for saved versions of this project and **Online backup of the project**. Publishing is no longer in that dialog.
+- Issue #42. Manage scenes in the scene list: drag to change the order, or right-click a scene (or use its … button) to rename it in place, set it as the start scene, duplicate, move, replace its files, show it in its folder or delete it. The list always shows tour order, with each scene's number and a Start pill on the start scene. The sort and arrow controls above the list, the Scene inspector's Move up, Move down and Delete scene buttons, the Splat source box, Relink SOGS and Tour settings' Starting scene list are gone; the Scene inspector shows a Scene files line instead. Replace scene splat is now **Replace scene files…** everywhere.
+- Issue #42. A new **Assets** tab lists every file the tour uses and every file added but not used yet, with where each is used. Replace a file everywhere at once, rename it, show it in its folder, remove it from the tour, or delete files no longer used (to the Recycle Bin). Every file chooser in the editor is now the same asset field. **Tools → Validate project** now reports missing files in one line with **Show in Assets**. **Edit → Delete selected** acts on the selected asset while the Assets tab is open.
 - Issues #14 and #19. Choose scenes by picture from the scene name. Movement modes and views share the bottom row. On phones, touch the scene to lower the row and tap its handle to restore it. Existing tours use the navigation when published with this viewer.
 
 Upgrading a tour:
 
+- Tours do not change: the start scene, scene order and every file keep working as before. Studio may add names for added files to the tour file (`assetNames`); older Studio versions ignore them.
 - Open **Publish** to finish or reconnect a tour you already published. Existing GitHub destinations and local website folders should be found again; you should not have to set them up twice.
 
 

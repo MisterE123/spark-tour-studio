@@ -17,6 +17,7 @@ import {Quaternion,Vector3} from 'three';
 import {zipSync} from 'fflate';
 import {writeSogScene} from '../tests/voxel-fixtures.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+import {exportTourToFolder} from './export-tour-portable.mjs';
 
 const executable=process.env.SPARK_RADIX_EDITOR_EXE?path.resolve(process.env.SPARK_RADIX_EDITOR_EXE):undefined;
 const root=path.resolve('test-output','hosted-scene-'+Date.now()),site=path.join(root,'site'),projectRoot=path.join(root,'project'),exportRoot=path.join(root,'export');
@@ -142,10 +143,8 @@ try{
  const estimate=await page.evaluate(async()=>{const s=window.__studioCloseState();return window.studio.estimateWebsite(s.project,s.hosting,false);});
  finding('Size estimate counts the hosted scenes as remote and copies nothing',estimate.remoteCount>=2&&estimate.missing.length===0,{bytes:estimate.bytes,remoteCount:estimate.remoteCount,missing:estimate.missing});
  const exportAs=async(mode,folder)=>{
-  await fs.mkdir(folder,{recursive:true});await choose([folder]);await page.getByRole('button',{name:'Export tour',exact:true}).click();
-  await page.getByLabel('Asset delivery',{exact:true}).selectOption(mode);
-  await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();
-  let ok=true,said='';try{await expect.poll(async()=>{try{return !(await fs.readdir(folder)).includes('EXPORT_INCOMPLETE.txt')&&JSON.parse(await fs.readFile(path.join(folder,'config','tour.json'),'utf8')).scenes.length===2&&(await page.locator('.statusbar, [role=status]').allInnerTexts()).some(t=>t.includes('Export complete:'));}catch{return false;}},{timeout:300000}).toBe(true);}catch{ok=false;said=(await page.locator('body').innerText().catch(()=>'')).split('\n').filter(l=>/error|fail|could not/i.test(l)).join(' | ').slice(0,600);await page.getByRole('button',{name:'Cancel',exact:true}).click().catch(()=>{});}
+  await fs.mkdir(folder,{recursive:true});await choose([folder]);
+  let ok=true,said='';try{await exportTourToFolder(page,{portable:mode==='portable',omitSplats:false});await expect.poll(async()=>{try{return !(await fs.readdir(folder)).includes('EXPORT_INCOMPLETE.txt')&&JSON.parse(await fs.readFile(path.join(folder,'config','tour.json'),'utf8')).scenes.length===2;}catch{return false;}},{timeout:30000}).toBe(true);}catch(error){ok=false;said=String(error).slice(0,600);}
   const listing=[];const walk=async dir=>{for(const e of await fs.readdir(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())await walk(p);else listing.push(path.relative(folder,p).replaceAll('\\','/'));}};if(ok)await walk(folder);
   const config=ok?await json(path.join(folder,'config','tour.json')):null;
   return {ok,said,listing,config,splatFiles:listing.filter(f=>/(^|\/)(lod-meta|meta)\.json$|\.sog$|\.webp$/i.test(f))};

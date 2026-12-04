@@ -11,7 +11,7 @@ import type {CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,Publish
 
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
-type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published';problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
+type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
 type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
@@ -53,7 +53,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
- const oldFolder=useRef('');
+ const oldFolder=useRef(''),signInMissing=useRef(false);
  const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
@@ -75,11 +75,14 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
      if(!current.current&&isActive(raw.current))current.current=raw.current;
      const selected=current.current??null;
      const hasRecord=!!selected&&raw.current===selected;
-     const account=selected==='github'&&online&&!raw.account?await desktop.getGithubState().catch(()=>null):null;
+     const account=selected==='github'&&online&&!raw.account&&!signInMissing.current?await desktop.getGithubState().catch(()=>null):null;
+     if(account&&account.available===false)signInMissing.current=true;
      const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated)result.account=account.login;
+     // A build without the GitHub sign-in tool can't sign in: say so (as Tour history does) instead of offering a sign-in that fails.
+     if(selected==='github'&&signInMissing.current&&!result.account&&(result.state==='never'||result.state==='sign-in-needed')){result.state='problem';result.problem=generic('no-github-support');}
      if(selected==='cloudflare'){const size=await sizeOf(p,h,hasRecord?raw.size:undefined,result.state==='never');if(size)result.size=size;}
      if(selected&&selected!=='cloudflare'&&result.state==='never'){
        const value=await estimateOf(p,h);
@@ -167,6 +170,9 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
          input={...request,setup:{...request.setup,folder:request.setup.folder||before.folder||''}};
        }
        const result=await desktop.publishNow(p,h,keepCopyDestination.current?{...input,confirm:[...input.confirm,'keep-copy-destination']}:input);
+       if(result.state==='updated-elsewhere'){
+        const status={...before,state:'updated-elsewhere' as const,remoteHead:result.remoteHead,updatedAt:result.updatedAt};last.current=status;return status;
+       }
        if(result.state==='in-sync')keepCopyDestination.current=false;
        const status=await after(p,h,result,before);
        return dest==='github'&&result.state==='in-sync'?withWebResult(status,result):status;
@@ -204,6 +210,8 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
    };
  },[desktop,project,hosting,onStatus]);
  const signIn=async()=>{
+  const state=await desktop.getGithubState().catch(()=>null);
+  if(state&&state.available===false){signInMissing.current=true;return;}
   setSigning(true);setSignInError(false);
   try{setSignInError(!(await desktop.loginGithub()).authenticated);}
   catch{setSignInError(true);}

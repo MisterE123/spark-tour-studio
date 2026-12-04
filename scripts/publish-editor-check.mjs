@@ -53,7 +53,10 @@ try{
   const realRun=git.runGit;
   const run=async(exe,where,args,opts)=>{
     if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
-    return realRun(exe,where,args.map(arg=>arg===url+'.git'?bare:arg),opts);
+    const network=args.some(arg=>['fetch','push','ls-remote'].includes(arg));
+    // Reconnect restores a canonical URL in the disposable checkout. Keep
+    // every subsequent network operation on the fixture's bare repository.
+    return realRun(exe,where,args.map(arg=>arg===url+'.git'||network&&arg==='origin'?bare:arg),opts);
   };
   const client={
    authState:async()=>account,
@@ -129,7 +132,21 @@ try{
  assert.equal(await publishCount(),'1','turning Pages off must not republish');
  await page.keyboard.press('Escape');await expect(page.locator('.publish-panel')).toHaveCount(0);
  await expect(button('Publish')).toBeFocused();
- await expect(button('Export tour')).toBeVisible();
+ await expect(button('Export tour')).toHaveCount(0);
+ await button('File').click();
+ await expect(page.getByRole('menuitem',{name:'Export tour',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Publish tour…',exact:true})).toBeVisible();
+ await page.getByRole('menuitem',{name:'Export tour',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Leave local scene files out',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Publishing options',exact:true})).toHaveCount(0);
+ await expect(page.getByLabel('Asset delivery',{exact:true})).toHaveCount(0);
+ await page.getByRole('dialog',{name:'Export tour',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Leave local scene files out',exact:true})).toHaveCount(0);
+ await button('Tools').click();
+ await expect(page.getByRole('menuitem',{name:'Publish tour',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'Hosting & delivery',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('menuitem',{name:'Tour history',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');
  await button('File').click();await page.getByRole('menuitem',{name:'Publish tour…',exact:true}).click();
  await expect(page.locator('.publish-panel')).toBeVisible();
  const first=await marker();
@@ -240,10 +257,47 @@ try{
  assert.equal(await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8'),originalRecord);
  assert.equal(JSON.parse(await fs.readFile(path.join(copy,'.spark-tour-publish.json'),'utf8')).current,'');
  assert.deepEqual(await marker(),second,'copy choices alone do not publish');
+ await page.keyboard.press('Escape');
+ await setPick(folder);
+ await button('File').click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
+ await expect(button('Publish')).toBeEnabled();
+ const other=path.join(root,'Other computer');
+ await gitTools.runGit(git.executable,null,['clone','-b','main',bare,other]);
+ await fs.writeFile(path.join(other,'config/site-publication.json'),JSON.stringify({...second,revision:'cf457182-ed7c-43bb-abce-aab2ae592ff7',publishedAt:'2026-12-04T06:00:00Z',title:'Other computer version'}));
+ await gitTools.runGit(git.executable,other,['add','config/site-publication.json']);
+ await gitTools.runGit(git.executable,other,['-c','user.name=Fixture','-c','user.email=test@local.invalid','commit','-m','Other computer version']);
+ await gitTools.runGit(git.executable,other,['push','origin','main']);
+ const remoteTip=(await gitTools.runGit(git.executable,bare,['rev-parse','main'])).output.trim();
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await pane.locator('.publish-tile').filter({hasText:/^GitHub/}).click();
+ await expect(pane.getByRole('heading',{name:/updated from somewhere else/i})).toBeVisible();
+ await pane.getByRole('button',{name:/Publish my version/i}).click();
+ await page.locator('.publish-confirm').getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.equal((await gitTools.runGit(git.executable,bare,['rev-parse','main'])).output.trim(),remoteTip);
+ await pane.getByRole('button',{name:/Publish my version/i}).click();
+ await page.locator('.publish-confirm').getByRole('button',{name:/Publish my version/i}).click();
+ await expect(pane.getByRole('heading',{name:'On GitHub and up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal((await gitTools.runGit(git.executable,bare,['rev-parse','main^'])).output.trim(),remoteTip);
+ await fs.writeFile(path.join(website,'index.html'),'Hand edit kept from desktop');
+ await page.keyboard.press('Escape');
+ await button('Tools').click();await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Publish after hand edit');
+ await button('Close settings').click();await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:/was changed outside Studio/i})).toBeVisible();
+ await expect(pane.getByText('index.html',{exact:true})).toBeVisible();
+ await pane.getByRole('button',{name:'Keep a copy and publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'On GitHub and up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal((await gitTools.runGit(git.executable,bare,['show','main^:index.html'])).output.trim(),'Hand edit kept from desktop');
  // ---- Cloudflare (experimental), against the stand-in: connect with a fake token, publish, republish a change, put back, the management view.
- const script=()=>standIn.accounts.get(cfAccount.id).scripts.get('changed-local-only');
+ const cfName='publish-after-hand-edit';
+ const script=()=>standIn.accounts.get(cfAccount.id).scripts.get(cfName);
  const liveId=()=>script()?.deployments.at(-1)?.versions[0]?.version_id;
- // The panel is on the tiles after "Publish somewhere new" for the copy, which publishes to Cloudflare from here.
+ // From the original project, now on GitHub: choose Cloudflare in the same panel.
+ await page.keyboard.press('Escape');await button('Publish').click();await pane.getByRole('button',{name:'Change',exact:true}).click();
  const cfTile=pane.locator('.publish-tile').filter({hasText:/^Cloudflare/});
  await expect(cfTile).toContainText('Experimental');
  await cfTile.click();
@@ -253,11 +307,11 @@ try{
  await expect(tokenField).toHaveCount(0,{timeout:30000}).catch(async error=>{throw Error('Cloudflare connect did not finish: '+(await pane.getAttribute('[data-cf-view]','data-cf-answer').catch(()=>''))+' / '+(await pane.innerText()),{cause:error});});
  await pane.getByRole('button',{name:'I understand',exact:true}).click();
  await pane.getByRole('button',{name:'Use this setup',exact:true}).click();
- await expect(pane.getByRole('textbox',{name:'Name in the web address',exact:true})).toHaveValue('changed-local-only');
+ await expect(pane.getByRole('textbox',{name:'Name in the web address',exact:true})).toHaveValue(cfName);
  await expect(pane.getByText(/is free\. Studio will create it\./)).toBeVisible({timeout:30000});
  await pane.getByRole('button',{name:'Publish',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'Online and up to date',exact:true})).toBeVisible({timeout:180000});
- await expect(pane.getByText(standIn.tourHost?`https://${standIn.tourHost(cfAccount.id,'changed-local-only')}/`:'https://changed-local-only.tern-studio.workers.dev/',{exact:true}).first()).toBeVisible();
+ await expect(pane.getByText(`https://${standIn.tourHost(cfAccount.id,cfName)}/`,{exact:true}).first()).toBeVisible();
  assert.equal(script().versions.length,1,'one version on Cloudflare');
  const firstVersion=liveId();
  // The token went in once and is kept nowhere in the clear: not in the page, not in Studio's profile.
@@ -294,7 +348,7 @@ try{
  await pane.getByRole('button',{name:'← Back',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'An earlier version is online',exact:true})).toBeVisible();
  assert.ok(standIn.requests.every(r=>r.host),'every Cloudflare call went to the stand-in');
- console.log('PASS editor publishing, scene hosting/Undo, first-publish Save As choices without writing the original site, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
+ console.log('PASS editor publishing, page switches, folder recovery, scene hosting/Undo, Save As, publication confirmation safeguards, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});

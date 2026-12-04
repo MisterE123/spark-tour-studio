@@ -183,8 +183,8 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   const auth=await client.authState({signal});if(!auth.authenticated)return {signedIn:false};
   if(!place?.repository)return {signedIn:true,account:auth.login};
   const info=await client.repository(place.repository,{signal});
-  let commit;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;}catch(error){if(error.status!==404)throw error;}
-  return {signedIn:true,account:auth.login,private:info.private,commit};
+  let commit,updatedAt;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
+  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{}};
  }
  async function preflight(tour, { setup, place, signal }={}) {
   const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
@@ -210,7 +210,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   }
   return {problems,config};
  }
- async function build(tour, {setup={},place={},config,progress,signal}){
+ async function build(tour, {setup={},place={},config,confirm=[],remoteHead,progress,signal}){
   signal?.throwIfAborted();
   let found;
   const same=place.repository?.toLowerCase()===config.repository.toLowerCase();
@@ -224,7 +224,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    config={...config,repository:fresh.name,url:fresh.url,private:fresh.private};
   }
   signal?.throwIfAborted();
-  const review=await publisher.prepare({...tour,mode:'local',destination,repository:config.repository,branch:config.branch,pushToGithub:true,incremental:true,portable:setup.includeHosted??(same&&place.includeHosted),progress,signal});
+  const review=await publisher.prepare({...tour,mode:'local',destination,repository:config.repository,branch:config.branch,pushToGithub:true,incremental:true,replaceRemoteHead:confirm.includes('replace-newer')?remoteHead:'',keepHandEdits:confirm.includes('keep-hand-edits'),portable:setup.includeHosted??(same&&place.includeHosted),progress,signal});
   return {review,config,destination,includeWebPage:wantWebPage(setup,place)};
  }
  async function upload(site,{tour,signal,progress,onFinal}){

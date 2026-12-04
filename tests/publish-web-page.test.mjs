@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs/promises';
@@ -301,4 +302,69 @@ test('checkSetup and a publish with the web page off still do not call Pages',as
  assert.equal(result.state,'in-sync');
  assert.equal(f.pageEnables.length,0);
  assert.equal(f.pagesCalls,0);
+});
+
+test('publishing over the confirmed remote tip keeps both histories and never forces the remote',async t=>{
+ const f=await fixture(t);
+ const tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ const setup={name:'demo',webPage:false};
+ const first=await f.controller.now(tour,{destination:'github',setup});
+ assert.equal(first.state,'in-sync',JSON.stringify(first));
+ const saved=await records.readRecord(f.root),local=saved.places.github.destination;
+ const fanout=async(where,title)=>{
+  const head=(await f.raw(where,['rev-parse','main'])).output.trim();
+  const marker=JSON.parse((await f.raw(where,['show',head+':config/site-publication.json'])).output);
+  marker.title=title;marker.revision=crypto.randomUUID();
+  await fs.writeFile(path.join(where,'config/site-publication.json'),JSON.stringify(marker));
+  await f.raw(where,['add','config/site-publication.json']);
+  await f.raw(where,['-c','user.name=Tester','-c','user.email=test@local.invalid','commit','-m',title]);
+  return (await f.raw(where,['rev-parse','main'])).output.trim();
+ };
+ const writer=path.join(f.base,'Other computer'),reader=path.join(f.base,'Visitor');
+ await f.raw(f.bare,['config','receive.denyNonFastForwards','true']);
+ await f.raw(null,['clone','-b','main',f.bare,writer]);
+ const localOnly=await fanout(local,'Local unpublished version');
+ const other=await fanout(writer,'Other computer version');await f.raw(writer,['push','origin','main']);
+ await f.raw(null,['clone','--no-local','--depth','1','-b','main',f.bare,reader]);
+ const current={...tour,project:{...f.project,title:'Confirmed version'}};
+ const rejected=await f.controller.now(current,{destination:'github',setup});
+ assert.equal(rejected.state,'updated-elsewhere',JSON.stringify(rejected));
+ assert.equal(rejected.remoteHead,other);
+ assert.equal(await f.remoteHead(),other);
+ assert.equal((await f.raw(local,['rev-parse','main'])).output.trim(),localOnly);
+ const stale=await f.controller.now(current,{destination:'github',setup,confirm:['replace-newer'],remoteHead:first.commit});
+ assert.equal(stale.state,'updated-elsewhere');
+ const done=await f.controller.now(current,{destination:'github',setup,confirm:['replace-newer'],remoteHead:other});
+ assert.equal(done.state,'in-sync',JSON.stringify(done));
+ const parents=(await f.raw(f.bare,['show','-s','--format=%P','main'])).output.trim().split(' ');
+ assert.deepEqual(parents,[other,localOnly]);
+ await f.raw(reader,['pull','--ff-only']);
+ assert.equal((await f.raw(reader,['rev-parse','HEAD'])).output.trim(),done.commit);
+});
+
+test('publishing keeps confirmed managed hand edits as a recoverable website version',async t=>{
+ const f=await fixture(t);
+ const tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ const setup={name:'demo',webPage:false};
+ const first=await f.controller.now(tour,{destination:'github',setup});
+ assert.equal(first.state,'in-sync',JSON.stringify(first));
+ const local=(await records.readRecord(f.root)).places.github.destination;
+ const target=path.join(local,'index.html'),original=await fs.readFile(target,'utf8');
+ await fs.writeFile(target,'Locally edited website');
+ const rejected=await f.controller.now(tour,{destination:'github',setup});
+ assert.equal(rejected.problems?.[0]?.code,'folder-changed',JSON.stringify(rejected));
+ assert.match(rejected.problems[0].values.files,/index\.html/);
+ assert.equal(await fs.readFile(target,'utf8'),'Locally edited website');
+ assert.equal(await f.remoteHead(),first.commit);
+ const done=await f.controller.now(tour,{destination:'github',setup,confirm:['keep-hand-edits']});
+ assert.equal(done.state,'in-sync',JSON.stringify(done));
+ assert.equal((await f.raw(f.bare,['show','-s','--format=%s','main^'])).output.trim(),'Changes made outside Studio');
+ assert.equal((await f.raw(f.bare,['show','main^:index.html'])).output.trim(),'Locally edited website');
+ assert.equal((await f.raw(f.bare,['rev-parse','main^^'])).output.trim(),first.commit);
+ assert.equal(await fs.readFile(target,'utf8'),original);
+ assert.equal((await f.raw(local,['status','--porcelain'])).output.trim(),'');
+ // Through the run controller, in the one shape every destination answers ({kept, versions}).
+ const {versions}=await f.controller.listPublishedVersions({destination:'github',root:f.root});
+ assert.equal(versions[1].title,'Changes made outside Studio');
+ assert.deepEqual(versions[1].source,{kind:'outside-studio'});
 });

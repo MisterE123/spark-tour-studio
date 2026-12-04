@@ -74,6 +74,7 @@ test('put back and delete wait while a publish runs', async t => {
 });
 
 test('GitHub (github-history.cjs shape): versions and put back go through the same calls and the same answer', async t => {
+  const {versionsFrom} = await import('../src/editor-publish-map.ts');
   const root = await project(t, 'github', {siteId: 'site-abcdefgh', repository: 'tour-author/harbour', includeHosted: false, last: {status: 'published'}});
   const seen = [];
   const commit = n => String(n).repeat(40);
@@ -99,13 +100,17 @@ test('GitHub (github-history.cjs shape): versions and put back go through the sa
   const put = await run.putBack(commit(1), {destination: 'github', root});
   assert.deepEqual(put, {state: 'earlier-published', commit: commit(3), folder: '/tmp/site', unchanged: false, warning: 'The web page may take a minute.'});
   assert.deepEqual(seen, [['versions', 'tour-author/harbour'], ['rollback', 'tour-author/harbour', commit(1), true, 'undefined']]);
+  // GitHub marks a version made from hand edits with source 'outside-studio': it arrives as that kind, not as a fingerprint.
+  const edited = createPublishRun({methods: new Map([['github', {versions: async () => [{id: commit(4), publishedAt: 'd', source: 'outside-studio', newest: true, title: 'Changes made outside Studio'}]}]])});
+  const editedList = await edited.listPublishedVersions({destination: 'github', root});
+  assert.deepEqual(editedList.versions[0], {id: commit(4), publishedAt: 'd', fingerprint: '', source: {kind: 'outside-studio'}, newest: true, title: 'Changes made outside Studio'});
+  assert.deepEqual(versionsFrom(editedList)[0].source, {kind: 'outside-studio'});
   // A repository with no versions kept answers {kept:false} as every destination does.
   const none = createPublishRun({methods: new Map([['github', {versions: async () => ({kept: false})}]])});
   assert.deepEqual(await none.listPublishedVersions({destination: 'github', root}), {kept: false, versions: []});
   // GitHub has no "delete earlier versions": it says so instead of failing silently.
   assert.equal((await run.deleteEarlierVersions({destination: 'github', root})).state, 'failed');
   // The editor adapter turns the one answer into the panel's list for all three destinations alike.
-  const {versionsFrom} = await import('../src/editor-publish-map.ts');
   assert.deepEqual(versionsFrom(listed).map(v => [v.id, v.newest, v.source.kind]), [[commit(2), true, 'studio'], [commit(1), false, 'studio']]);
   assert.deepEqual(versionsFrom({kept: false, versions: []}), {kept: false});
 });

@@ -44,7 +44,7 @@ test('versions: one desktop shape {kept, versions} becomes the panel list or {ke
 test('setup checks: local and GitHub as before; Cloudflare passes its own shape and rejects on a problem', () => {
   assert.deepEqual(setupCheckFrom('local', {availability: 'empty', git: 'tracked'}), {state: 'empty', tracked: 'tracked'});
   assert.deepEqual(setupCheckFrom('local', {problems: [{code: 'file-in-the-way'}]}), {state: 'other-files', tracked: 'plain'});
-  assert.deepEqual(setupCheckFrom('local', {problems: [{code: 'service-says', technical: 'The folder is inside the project.'}]}), {state: 'inside-project', tracked: 'plain'});
+  assert.deepEqual(setupCheckFrom('local', {problems: [{code: 'folder-not-usable', refusal: 'inside-project', technical: 'any wording'}]}), {state: 'inside-project', tracked: 'plain'});
   assert.deepEqual(setupCheckFrom('github', {availability: 'this-tour', private: true}), {state: 'holds-this-tour', private: true});
   assert.deepEqual(setupCheckFrom('github', {problems: [{code: 'file-in-the-way'}]}), {state: 'holds-something-else', private: undefined});
   assert.deepEqual(setupCheckFrom('cloudflare', {state: 'free', name: 'harbour-tour', address: 'https://harbour-tour.sub.workers.dev/', account: 'A', needsAccountAddress: false, studioTour: false}),

@@ -1,6 +1,7 @@
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {radFixture,floorGlb} from '../tests/fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 const root=path.resolve('test-output','xr-polish-'+Date.now()),folder=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});await fs.mkdir(out);
 const p=blankProject(),a=newScene('a','Garden','main.rad'),b=newScene('b','Gallery','main.rad');
@@ -28,7 +29,7 @@ try{
  await page.getByLabel('Collision asset',{exact:true}).fill('replacement.glb');await page.evaluate(()=>window.tourRuntime.colliderTransition);await page.waitForFunction(()=>window.tourRuntime.colliderSource==='replacement.glb'&&!!window.tourRuntime.collider);assert.ok(await page.evaluate(()=>window.tourRuntime.mesh===saved.mesh&&window.tourRuntime.collider!==saved.collider&&window.tourRuntime.collider.visible));await expect(page.getByLabel('Show collision wireframe')).toBeChecked();
  await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('menuitem',{name:'Undo',exact:true}).click();await page.evaluate(()=>window.tourRuntime.colliderTransition);await page.waitForFunction(()=>window.tourRuntime.colliderSource==='floor.glb'&&!!window.tourRuntime.collider);assert.ok(await page.evaluate(()=>window.tourRuntime.collider.visible&&window.tourRuntime.mesh===saved.mesh));
  await page.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.getByLabel('Collision asset',{exact:true})).toBeVisible();await expect(page.getByLabel('Show collision wireframe',{exact:true})).toBeChecked();assert.equal(await page.getByLabel('Collision coverage',{exact:true}).count(),0);assert.deepEqual(await page.evaluate(()=>window.tourRuntime.rig.position.toArray()),await page.evaluate(()=>saved.position));await page.getByTitle('Preview visitor experience',{exact:true}).click();
- await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await choose([out]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await choose([out]);await exportTourPortable(page);assert.deepEqual(errors,[]);
  console.log('PASS live splat/collider alignment, physics bounds, overlay preference, asset replacement, undo and preview continuity. '+root);
 }finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>{});await app.close();}
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),{server,url}=await startServer({root:out});const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});

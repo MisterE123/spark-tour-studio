@@ -1,17 +1,21 @@
 // What the desktop (desktop/main.cjs, preload.cjs) answers, in the shapes of publish-model.ts that the publish panel reads.
-// Pure functions with type-only imports, so tests/editor-publish-map.test.mjs runs them under Node without Electron.
-import type {PublishDestinationId, PublishFolderCheck, PublishNameCheck, PublishProgress, PublishStatus, PublishStep, PublishedVersion} from './publish-model';
+// Pure functions with type-only imports, so tests/editor-publish-map.test.mjs and tests/publish-setup-map.test.mjs run them
+// under Node without Electron. They read codes and fields only, never the wording, so a reworded sentence can't change which
+// sentence the panel shows (specs/publishing/README.md, L2 and G5–G8).
+import type {PublishDestinationId, PublishFolderCheck, PublishFolderCheckState, PublishGitDetection, PublishNameCheck, PublishProgress, PublishStatus, PublishStep, PublishedVersion} from './publish-model';
 
 export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'waiting' | 'finished';
 // The run controller's event: a step, a line of text for logs, and, from Cloudflare, a structured part:
 // stage ('storage' | 'site' | 'online'), files sent of total, and the seconds Cloudflare asked Studio to wait.
 export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; waitSeconds?: number}
 export interface DesktopProblem {code: string; values?: Record<string, unknown>; technical?: string}
-export interface DesktopCheck {
-  availability?: 'free' | 'empty' | 'this-tour'; private?: boolean; git?: PublishFolderCheck['tracked']; problems?: DesktopProblem[];
+export interface DesktopSetupProblem {code: string; refusal?: string; technical?: string; values?: Record<string, unknown>}
+export interface DesktopSetupCheck {
+  availability?: 'free' | 'empty' | 'this-tour'; private?: boolean; git?: PublishGitDetection; problems?: DesktopSetupProblem[];
   // Cloudflare (desktop/publish-methods/cloudflare.cjs checkSetup) answers in the panel's own shape.
   state?: PublishNameCheck['state']; address?: string; account?: string; needsAccountAddress?: boolean; studioTour?: boolean;
 }
+export type DesktopCheck = DesktopSetupCheck;
 export interface DesktopVersion {id: string; publishedAt: string; fingerprint?: string; source?: PublishedVersion['source']; newest?: boolean; live?: boolean; title?: string}
 export type DesktopVersions = {kept: boolean; versions?: DesktopVersion[]} | DesktopVersion[];
 export interface DesktopEstimate {bytes: number; files: number; largeFiles?: {path: string; bytes: number}[]}
@@ -54,14 +58,31 @@ export function versionsFrom(found: DesktopVersions | null | undefined): Publish
   }));
 }
 
-/** The desktop's setup check as the panel's check for that destination. Cloudflare problems reject: the panel keeps its last check. */
-export function setupCheckFrom(destination: PublishDestinationId, checked: DesktopCheck): PublishFolderCheck | PublishNameCheck {
+// The local method's refusal codes (desktop/publish-methods/local.cjs), each with its own L2 sentence in the panel.
+export const localRefusals = ['other-files', 'inside-project', 'not-writable'] as const satisfies readonly PublishFolderCheckState[];
+const isRefusal = (value: unknown): value is typeof localRefusals[number] => (localRefusals as readonly unknown[]).includes(value);
+
+export function localFolderState(checked: DesktopSetupCheck): PublishFolderCheckState {
+  if (checked.availability === 'this-tour') return 'this-tour';
+  if (checked.availability === 'empty') return 'empty';
   const fail = checked.problems?.[0];
-  if (destination === 'local') {
-    const state = checked.availability === 'this-tour' ? 'this-tour' : checked.availability === 'empty' ? 'empty' : fail?.code === 'file-in-the-way' ? 'other-files' : /inside the project/i.test(fail?.technical ?? '') ? 'inside-project' : 'not-writable';
-    return {state, tracked: checked.git ?? 'plain'};
-  }
+  if (fail?.code === 'folder-not-usable' && isRefusal(fail.refusal)) return fail.refusal;
+  if (fail?.code === 'file-in-the-way') return 'other-files';
+  return 'not-writable';
+}
+export const localFolderCheck = (checked: DesktopSetupCheck): PublishFolderCheck => ({state: localFolderState(checked), tracked: checked.git ?? 'plain'});
+
+export function githubNameState(checked: DesktopSetupCheck): PublishNameCheck['state'] {
+  if (checked.availability === 'this-tour') return 'holds-this-tour';
+  if (checked.availability) return 'free';
+  return checked.problems?.[0]?.code === 'file-in-the-way' ? 'holds-something-else' : 'not-allowed';
+}
+
+/** The desktop's setup check as the panel's check for that destination. Cloudflare problems reject: the panel keeps its last check. */
+export function setupCheckFrom(destination: PublishDestinationId, checked: DesktopSetupCheck): PublishFolderCheck | PublishNameCheck {
+  if (destination === 'local') return localFolderCheck(checked);
   if (destination === 'cloudflare') {
+    const fail = checked.problems?.[0];
     if (!checked.state) throw Object.assign(new Error(fail?.technical || 'The name could not be checked.'), {code: fail?.code ?? 'no-answer'});
     const out: PublishNameCheck = {state: checked.state};
     if (checked.address) out.address = checked.address;
@@ -70,8 +91,7 @@ export function setupCheckFrom(destination: PublishDestinationId, checked: Deskt
     if (checked.studioTour) out.studioTour = true;
     return out;
   }
-  const state = checked.availability === 'this-tour' ? 'holds-this-tour' : checked.availability ? 'free' : fail?.code === 'file-in-the-way' ? 'holds-something-else' : 'not-allowed';
-  return {state, private: checked.private};
+  return {state: githubNameState(checked), private: checked.private};
 }
 
 /**

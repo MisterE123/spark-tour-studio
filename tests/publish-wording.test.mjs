@@ -147,6 +147,9 @@ test('Cloudflare problem wording matches the K rows of the Cloudflare design', (
     ['too-many-workers', 'K29'], ['rate-limited', 'K35'], ['place-gone', 'K36'], ['not-showing', 'K37']]) {
     assert.deepEqual(cloudflareProblems[code], kRow(id), code);
   }
+  // K31 (plan CF6): headline, sentence and buttons, then the dashboard path.
+  const k31 = cloudflareRows.K31.split(' — ');
+  assert.deepEqual(cloudflareProblems['storage-off'], {...kRow('K31'), where: k31[3]});
   const k15 = cloudflareRows.K15.split(' / ');
   assert.equal(cloudflareProblems['holds-something-else'].sentence, k15[2]);
   assert.equal(cloudflareProblems['not-allowed'].sentence, k15[3]);
@@ -155,7 +158,7 @@ test('Cloudflare problem wording matches the K rows of the Cloudflare design', (
   assert.equal(cloudflareProblems['account-address-needed'].sentence, k16[1].split(' / ')[0]);
   // Every code the Cloudflare destination reports has Cloudflare's wording, or the shared one.
   for (const code of ['sign-in-needed', 'account-address-needed', 'holds-something-else', 'different-tour', 'not-allowed', 'too-many-files',
-    'too-many-workers', 'rate-limited', 'not-showing', 'file-too-large', 'place-gone']) {
+    'too-many-workers', 'rate-limited', 'not-showing', 'file-too-large', 'place-gone', 'storage-off', 'storage-holds-something-else', 'storage-keys-refused']) {
     assert.ok(Object.hasOwn(cloudflareProblems, code), code);
   }
   assert.equal(cloudflareProblem('too-many-files', {plan: 'any'}), cloudflareProblems['too-many-files-any-plan']);
@@ -166,7 +169,8 @@ test('Cloudflare problem wording matches the K rows of the Cloudflare design', (
 
 test('Cloudflare problem wording uses plain words', () => {
   for (const [code, {headline, sentence, buttons}] of Object.entries(cloudflareProblems)) {
-    const text = [headline, sentence, ...buttons].join(' ');
+    // README 6: "R2" only in brackets, where the author has to find it in Cloudflare's menu (K31).
+    const text = [headline, sentence, ...buttons].join(' ').replace(code === 'storage-off' ? /\(R2\)/g : /^$/, '');
     assert.doesNotMatch(text, /\b(?:R2|bucket|deploy\w*|static assets?|API|manifest|subdomain|JWT|401|403|GitHub)\b/i, code);
     // "Workers" appears only in K29, the README's own text for an account that has no room left.
     if (code !== 'too-many-workers') assert.doesNotMatch(text, /\bWorkers?\b/, code);

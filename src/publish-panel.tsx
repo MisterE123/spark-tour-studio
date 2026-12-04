@@ -208,10 +208,11 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, openExt
       openFolder: () => bridge.openPublishFolder('current'), keepCopy: () => publish(['keep-hand-edits'], true), signInOther: async () => { await signIn?.(); await load(); },
       git: () => openExternal('https://git-scm.com/download/win'), webOff: () => run(() => bridge.setWebPage(false, {confirm: []})), makePublic: () => setConfirm({kind: 'make-public', then: 'web-page'}),
       openTour: () => openExternal(webAddress), move: async () => setCard({kind: 'move', plan: await bridge.planMovePublishFolder()}), connect: () => setCard({kind: 'connect', address: ''}), host: () => setKeepCopy(true),
+      storage: () => { void bridge.openCloudflareDashboard?.('r2'); },
     };
     const map: Partial<Record<string, string[]>> = {
       'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'], 'files-missing': ['check'], 'file-too-large': ['host', 'elsewhere'], 'web-page-behind': ['check', 'openTour'],
-      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
+      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
       'folder-changed': ['keepCopy', 'openFolder', 'dismiss'], 'file-in-the-way': ['openFolder', 'again'], 'folder-moved-during': ['again'], 'looks-private': ['check'], 'private-in-history': ['openFolder'],
       'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
     };

@@ -342,34 +342,38 @@ test('own addresses: zone not in the account, attached, in use elsewhere, detach
   assert.equal(acct.domains.size, 0);
 });
 
-test('R2 buckets through the API, and /_big/ served from the Worker\'s bucket with ranges', async () => {
+test('R2 buckets through the API, and /_big/ answered by the version\'s own Worker module from its bucket binding', async () => {
   const { acct, tok, api, a } = setup();
   await api.request('POST', `${a}/r2/buckets`, { body: { name: 'big-tour-files' } });
   await assert.rejects(api.request('POST', `${a}/r2/buckets`, { body: { name: 'big-tour-files' } }), (e) => e.status === 409);
   assert.equal((await api.request('GET', `${a}/r2/buckets/big-tour-files`)).name, 'big-tour-files');
   const s3 = createS3({ accountId: acct.id, ...keysFromToken(tok.value, tok.id), network: standIn.network });
   test.after(() => s3.close());
-  await s3.put('big-tour-files', 'big/h1/archive.sog', Buffer.from('0123456789'), { contentType: 'application/octet-stream' });
+  const h = 'ab'.repeat(16);
+  await s3.put('big-tour-files', `big/${h}/archive.sog`, Buffer.from('0123456789'), { contentType: 'application/octet-stream' });
   await assert.rejects(api.request('DELETE', `${a}/r2/buckets/big-tour-files`), (e) => e.status === 409);
   const { completion } = await uploadSite(api, a, 'big-tour', { '/index.html': 'big' });
-  const form = metadataForm({ main_module: 'worker.js', assets: { jwt: completion }, bindings: [{ type: 'r2_bucket', name: 'FILES', bucket_name: 'big-tour-files' }] });
-  form.append('worker.js', new Blob(['export default {}'], { type: 'application/javascript+module' }), 'worker.js');
+  const { workerModule } = require('../desktop/cloudflare/storage.cjs');
+  const form = metadataForm({ main_module: 'worker.js', assets: { jwt: completion }, bindings: [{ type: 'r2_bucket', name: 'BIG', bucket_name: 'big-tour-files' }] });
+  form.append('worker.js', new Blob([workerModule({})], { type: 'application/javascript+module' }), 'worker.js');
   await api.request('PUT', `${a}/workers/scripts/big-tour`, { form });
   await api.request('POST', `${a}/workers/scripts/big-tour/subdomain`, { body: { enabled: true } });
   const host = standIn.tourHost(acct.id, 'big-tour');
   const verifier = createClient({ token: tok.value, network: standIn.network, verifyOrigins: [`https://${host}`] });
   test.after(() => verifier.close());
-  const whole = await verifier.fetchAddress(`https://${host}/_big/h1/archive.sog`);
+  const url = `https://${host}/_big/${h}/archive.sog`;
+  const whole = await verifier.fetchAddress(url);
   assert.equal(whole.status, 200);
   assert.equal(whole.headers['cache-control'], 'public, max-age=31536000, immutable');
-  const first = await verifier.fetchAddress(`https://${host}/_big/h1/archive.sog`, { headers: { range: 'bytes=0-0' } });
+  const first = await verifier.fetchAddress(url, { headers: { range: 'bytes=0-0' } });
   assert.equal(first.status, 206);
   assert.equal(first.body.toString(), '0');
   assert.equal(first.headers['content-range'], 'bytes 0-0/10');
-  assert.equal((await verifier.fetchAddress(`https://${host}/_big/h1/archive.sog`, { headers: { range: 'bytes=-3' } })).body.toString(), '789');
-  assert.equal((await verifier.fetchAddress(`https://${host}/_big/h1/archive.sog`, { headers: { range: 'bytes=7-' } })).body.toString(), '789');
-  assert.equal((await verifier.fetchAddress(`https://${host}/_big/h1/archive.sog`, { method: 'HEAD' })).headers['content-length'], '10');
+  assert.equal((await verifier.fetchAddress(url, { headers: { range: 'bytes=-3' } })).body.toString(), '789');
+  assert.equal((await verifier.fetchAddress(url, { headers: { range: 'bytes=7-' } })).body.toString(), '789');
+  assert.equal((await verifier.fetchAddress(url, { method: 'HEAD' })).headers['content-length'], '10');
   assert.equal((await verifier.fetchAddress(`https://${host}/studio/index.json`)).status, 404);
+  assert.equal((await verifier.fetchAddress(`https://${host}/index.html`)).body.toString(), 'big', 'website files are served without the Worker');
   const metrics = await api.request('GET', `${a}/r2/metrics`);
   assert.equal(metrics.standard.published.payloadSize, 10);
 });

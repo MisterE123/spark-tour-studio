@@ -33,6 +33,7 @@ const api = require('./api.cjs');
 const { redact, redactValue } = require('./redact.cjs');
 const { PERMISSIONS } = require('./links.cjs');
 const { CredentialError } = require('./credentials.cjs');
+const s3 = require('./s3.cjs');
 
 const ACCOUNT_ID = /^[0-9a-f]{32}$/;
 const MAX_ACCOUNTS = 50;
@@ -300,21 +301,44 @@ function createConnection({ store, network, createClient = api.createClient, now
 
   /**
    * use(fn, { expectedAccountId, signal, client: clientOptions }) -> { state: 'connected', value } | state
-   * For the other Cloudflare modules: runs fn(client, { accountId, accountName }) with a
+   * For the other Cloudflare modules: runs fn(client, { accountId, accountName, s3 }) with a
    * client holding the stored token (and nothing secret in the second argument). The token's
    * ID is redacted too: it is the access key ID of the token's S3 credentials. A token that has expired, or that Cloudflare refuses (401, confirmed
    * by a verify call), gives `connect` instead of an error, and is removed from this
    * computer. Other errors are rethrown redacted.
+   *
+   * `s3()` returns an S3 client for this account's storage (plan CF6), made on first call. Its
+   * keys are derived from the stored token (README 2.4: the token's ID, and the SHA-256 of its
+   * value); the derived secret is treated exactly as the token: it exists only for the length of
+   * this call, is named for redaction in both clients and in every error leaving it, and is never
+   * handed to fn. A token stored without its ID cannot give keys: `s3()` then throws
+   * `storage-keys-refused` (connect again). Storage refusing the keys while the API still accepts
+   * the token is `storage-keys-refused` too, not a sign-in: the token stays.
    */
   async function use(fn, { expectedAccountId, signal, client: clientOptions = {} } = {}) {
     const local = status({ expectedAccountId });
     if (local.state !== 'connected') return local;
     const saved = store.load();
     if (!saved) return status({ expectedAccountId });
-    const secrets = [saved.token, saved.tokenId, ...(clientOptions.secrets || [])].filter((s) => typeof s === 'string' && s);
+    const keys = typeof saved.tokenId === 'string' && saved.tokenId ? s3.keysFromToken(saved.token, saved.tokenId) : null;
+    const secrets = [saved.token, saved.tokenId, keys?.secretAccessKey, ...(clientOptions.secrets || [])].filter((s) => typeof s === 'string' && s);
     const client = open(saved.token, { ...clientOptions, secrets });
+    let storage = null;
+    const storageClient = () => {
+      if (!keys) {
+        throw api.internal.fail(secrets, { code: 'storage-keys-refused', message: 'Studio has no storage keys for this token. Connect to Cloudflare again.', reason: 'no-token-id' });
+      }
+      if (!storage) {
+        storage = s3.createS3({
+          accountId: saved.accountId, ...keys, secrets, network, now,
+          sleep: clientOptions.sleep, onWait: clientOptions.onWait, timeoutMs: clientOptions.timeoutMs,
+          log: log ? (line) => say(line, secrets) : undefined,
+        });
+      }
+      return storage;
+    };
     try {
-      const value = await fn(client, { accountId: saved.accountId, accountName: saved.accountName ?? null });
+      const value = await fn(client, { accountId: saved.accountId, accountName: saved.accountName ?? null, s3: storageClient });
       return { state: 'connected', value };
     } catch (error) {
       if (error instanceof api.CloudflareError && error.code === 'sign-in-needed') {
@@ -325,10 +349,14 @@ function createConnection({ store, network, createClient = api.createClient, now
           throw redactValue(again, secrets);
         }
         if (problem) return signedOut(problem, saved);
+        if (error.reason === 's3-auth') {
+          throw api.internal.fail(secrets, { code: 'storage-keys-refused', message: 'Cloudflare\'s storage did not accept the keys made from this token.', status: error.status, serviceCode: error.serviceCode, technical: error.technical, reason: 's3-auth' });
+        }
       }
       throw redactValue(error, secrets);
     } finally {
       client.close();
+      storage?.close();
     }
   }
 

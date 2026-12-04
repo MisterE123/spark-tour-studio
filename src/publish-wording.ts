@@ -444,6 +444,31 @@ export const cloudflareProblems = {
       "Open tour"
     ]
   },
+  // K31. `where` is the row's last part, the dashboard path; "R2" appears only here, in brackets,
+  // where the author has to find it in Cloudflare's menu (README 6).
+  "storage-off": {
+    "headline": "Cloudflare's storage is not switched on for this account",
+    "sentence": "{n} files in this tour are larger than 25 MB and have to go into Cloudflare's storage (R2). It has a free allowance, but Cloudflare asks you to switch it on once. Nothing was sent.",
+    "buttons": [
+      "Switch on storage in Cloudflare ↗",
+      "Check again"
+    ],
+    "where": "In Cloudflare: Storage & databases → R2 → Overview, then follow the steps there."
+  },
+  // No K row in the design for these two (plan CF6); plain placeholders until CF13 words them.
+  "storage-holds-something-else": {
+    "headline": "",
+    "sentence": "Cloudflare's storage already holds something under this tour's name that Studio did not put there. Studio changes nothing there. Choose another name.",
+    "buttons": []
+  },
+  "storage-keys-refused": {
+    "headline": "Cloudflare's storage did not accept this token",
+    "sentence": "Studio could not send the large files with this token. Create a new token; the Cloudflare page has the right permissions chosen.",
+    "buttons": [
+      "Connect again",
+      "Publish somewhere else…"
+    ]
+  },
   "file-too-large": {
     "headline": "One file is too large for Cloudflare",
     "sentence": "Cloudflare takes files up to 25 MB at the web address. Nothing was sent. (The files, scene name first, with sizes)",

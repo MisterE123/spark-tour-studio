@@ -4,7 +4,8 @@
 //   api.cloudflare.com                    the API calls of README 2.2, 2.4, 2.12, 3.3 and 5.6
 //   <account>.r2.cloudflarestorage.com    R2's S3 interface, checking every signature
 //   <worker>.<subdomain>.workers.dev      a tour address: the live version's files, and
-//   any own address attached to a Worker  /_big/… read from the Worker's bucket binding
+//   any own address attached to a Worker  a path that is no website file runs the version's Worker
+//                                         module, if it has one, with its R2 bindings (CF6)
 //
 // Certificates: a certificate authority is made when the stand-in starts (no external tool,
 // no file); a certificate for each requested host name is issued on demand through SNI. Only
@@ -260,6 +261,7 @@ export async function startStandIn(options = {}) {
     const host = (req.headers.host || '').split(':')[0];
     if (match.host && !(match.host instanceof RegExp ? match.host.test(host) : match.host === host)) return false;
     if (match.path && !(match.path instanceof RegExp ? match.path.test(url.pathname) : match.path === url.pathname)) return false;
+    if (match.query && !match.query.test(url.search)) return false;
     return true;
   }
   function inject(match, action, { times = 1 } = {}) {
@@ -280,6 +282,8 @@ export async function startStandIn(options = {}) {
     // Answers with an error that repeats the request's Authorization header and its body,
     // as a careless server might: for the tests that grep for a planted token.
     echo: (status, match, times = 1) => inject(match, { status, echo: true }, { times }),
+    // Carries the request out, then drops the connection instead of answering (an answer lost).
+    dropAnswer: (match, times = 1) => inject(match, { dropAnswer: true }, { times }),
     clear: () => rules.splice(0),
   };
 
@@ -310,6 +314,14 @@ export async function startStandIn(options = {}) {
     const { action } = rule;
     const act = () => {
       if (res.destroyed || res.writableEnded) return;
+      if (action.dropAnswer) {
+        // The request is carried out, then the connection drops before the answer arrives.
+        res.end = () => {
+          res.log.status = 'dropped';
+          res.socket?.destroy();
+        };
+        return proceed();
+      }
       if (action.cutAfterBytes !== undefined) {
         const filler = Buffer.from(JSON.stringify({ success: true, result: { filler: 'x'.repeat(4096) } }));
         res.statusCode = action.status || 200;
@@ -327,7 +339,14 @@ export async function startStandIn(options = {}) {
       headers['cf-ray'] = `${hex(8)}-STANDIN`;
       if (action.echo) {
         const said = `You sent ${req.headers.authorization || ''} with ${body.toString('utf8').slice(0, 500)} to ${url.pathname}${url.search}`;
-        if (req.headers.host?.endsWith('.r2.cloudflarestorage.com')) return s3err(res, action.status, 'AccessDenied', said, `<AWSAccessKeyId>${/Credential=([^/]+)/.exec(req.headers.authorization || '')?.[1] || ''}</AWSAccessKeyId>`);
+        if (req.headers.host?.endsWith('.r2.cloudflarestorage.com')) {
+          // Also repeats the secret key it holds for that access key, broken in two (each half too
+          // short to look like a token): a planted copy of the derived secret (plan CF6).
+          const keyId = /Credential=([^/]+)/.exec(req.headers.authorization || '')?.[1] || '';
+          const owner = [...tokens.values()].find((t) => t.id === keyId);
+          const secret = owner ? sha256hex(owner.value) : '';
+          return s3err(res, action.status, 'AccessDenied', `${said} (secret ${secret.slice(0, 30)} ${secret.slice(30)})`, `<AWSAccessKeyId>${keyId}</AWSAccessKeyId>`);
+        }
         return sendJson(res, action.status, { success: false, errors: [{ code: 10000, message: said }], messages: [], result: null }, headers);
       }
       const b = action.body;
@@ -547,7 +566,8 @@ export async function startStandIn(options = {}) {
         bindings: metadata.bindings || [],
         assets,
         hasModule,
-        modules: modules.map((p) => ({ name: p.name, body: p.body })),
+        mainModule: hasModule ? metadata.main_module : '',
+        modules: modules.map((p) => ({ name: p.name, filename: p.filename, body: p.body })),
       },
     };
   }
@@ -968,27 +988,110 @@ export async function startStandIn(options = {}) {
     const found = findTour(host);
     const notFound = () => finish(res, 404, { 'content-type': 'text/plain' }, req.method === 'HEAD' ? undefined : 'Not found');
     if (!found?.script) return finish(res, 404, { 'content-type': 'text/plain' }, 'There is nothing here yet');
-    if (req.method !== 'GET' && req.method !== 'HEAD') return finish(res, 405, {}, '');
     const version = liveVersion(found.script);
     if (!version) return notFound();
     let path = decodeURIComponent(url.pathname);
-    if (path.startsWith('/_big/')) {
-      const binding = version.bindings.find((b) => b.type === 'r2_bucket');
-      const bucket = binding && found.account.buckets.get(binding.bucket_name);
-      const object = bucket?.objects.get('big/' + path.slice('/_big/'.length));
-      if (!object) return notFound();
-      return serveBytes(req, res, object.body, { 'content-type': object.contentType, etag: object.etag, 'cache-control': 'public, max-age=31536000, immutable' });
-    }
-    if (!version.assets) return notFound();
-    const manifest = version.assets.manifest;
+    // Website files first, as Cloudflare serves them without running the Worker (run_worker_first
+    // off, the default); a path that is no website file goes to the Worker, if the version has one.
+    const manifest = version.assets?.manifest || {};
     if (path.endsWith('/')) path += 'index.html';
-    const entry = manifest[path] || manifest[`${path}.html`] || manifest[`${path}/index.html`];
+    const entry = (req.method === 'GET' || req.method === 'HEAD') && (manifest[path] || manifest[`${path}.html`] || manifest[`${path}/index.html`]);
     const asset = entry && found.account.assetStores.get(found.script.name)?.get(entry.hash);
-    if (!asset) return notFound();
+    if (!asset) {
+      if (version.mainModule) return runWorker(found, version, req, res, url, host);
+      if (req.method !== 'GET' && req.method !== 'HEAD') return finish(res, 405, {}, '');
+      return notFound();
+    }
     // As observed in the trial: website files carry `public, max-age=0, must-revalidate` unless a
     // `_headers` rule says otherwise, and a Range request is answered with the whole file and 200.
     const headers = { 'content-type': asset.contentType, etag: `"${entry.hash}"`, 'cache-control': 'public, max-age=0, must-revalidate', ...headerRules(version.assets.config?._headers, url.pathname) };
     return finish(res, 200, { ...headers, 'content-length': String(asset.body.length) }, req.method === 'HEAD' ? undefined : asset.body);
+  }
+
+  // ----- the Worker runtime, as far as CF6 needs it -------------------------
+  // Runs the version's main module in this process (Node's own Request, Response and Headers) with
+  // its R2 bindings. The binding follows the R2 Workers API reference [S29]: head(key) and
+  // get(key, { range: { offset, length } | { offset } | { suffix } }) resolve an object or null;
+  // the object has size, etag, httpEtag, httpMetadata and (from get) body and range. A range outside
+  // the object throws, as R2 is documented to reject it. Modelled from the documentation; not
+  // observed on a real account.
+  const workerModules = new Map(); // version id -> module namespace
+  const r2Reads = [];
+
+  function r2Binding(account, bucketName) {
+    const bucket = () => account.buckets.get(bucketName);
+    const view = (key, o, extra = {}) => ({
+      key,
+      size: o.body.length,
+      etag: o.etag.replace(/"/g, ''),
+      httpEtag: o.etag,
+      uploaded: new Date(o.lastModified),
+      httpMetadata: { contentType: o.contentType, cacheControl: o.cacheControl },
+      customMetadata: {},
+      writeHttpMetadata(headers) {
+        if (o.contentType) headers.set('content-type', o.contentType);
+        if (o.cacheControl) headers.set('cache-control', o.cacheControl);
+      },
+      ...extra,
+    });
+    return {
+      async head(key) {
+        r2Reads.push({ op: 'head', bucket: bucketName, key });
+        const o = bucket()?.objects.get(key);
+        return o ? view(key, o) : null;
+      },
+      async get(key, options = {}) {
+        r2Reads.push({ op: 'get', bucket: bucketName, key, range: options.range });
+        const o = bucket()?.objects.get(key);
+        if (!o) return null;
+        const size = o.body.length;
+        let start = 0;
+        let end = size;
+        const r = options.range;
+        if (r) {
+          if (r.suffix !== undefined) start = Math.max(0, size - r.suffix);
+          else {
+            start = r.offset ?? 0;
+            end = r.length !== undefined ? start + r.length : size;
+          }
+          if (start < 0 || start > size || end > size || end < start) throw new Error('get: The requested range is not satisfiable (10039)');
+        }
+        const bytes = Buffer.from(o.body.subarray(start, end));
+        return view(key, o, {
+          range: { offset: start, length: bytes.length },
+          body: new Blob([bytes]).stream(),
+          arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length),
+        });
+      },
+    };
+  }
+
+  async function loadModule(version) {
+    if (!workerModules.has(version.id)) {
+      const part = version.modules.find((m) => m.name === version.mainModule || m.filename === version.mainModule);
+      workerModules.set(version.id, import(`data:text/javascript;base64,${part.body.toString('base64')}`));
+    }
+    return workerModules.get(version.id);
+  }
+
+  async function runWorker(found, version, req, res, url, host) {
+    try {
+      const mod = await loadModule(version);
+      const env = {};
+      for (const b of version.bindings) if (b.type === 'r2_bucket') env[b.name] = r2Binding(found.account, b.bucket_name);
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) if (!['host', 'connection', 'content-length'].includes(k)) headers.set(k, String(v));
+      const request = new Request(`https://${host}${url.pathname}${url.search}`, { method: req.method, headers });
+      const response = await mod.default.fetch(request, env, { waitUntil() {}, passThroughOnException() {} });
+      const out = {};
+      response.headers.forEach((v, k) => { out[k] = v; });
+      const body = req.method === 'HEAD' || response.body === null ? undefined : Buffer.from(await response.arrayBuffer());
+      if (body !== undefined && out['content-length'] === undefined) out['content-length'] = String(body.length);
+      if (body !== undefined && Number(out['content-length']) !== body.length) return finish(res, 500, { 'content-type': 'text/plain' }, 'Worker sent a Content-Length that does not match its body');
+      return finish(res, response.status, out, body);
+    } catch (error) {
+      return finish(res, 500, { 'content-type': 'text/plain' }, `Worker threw exception: ${error.message}`); // as error 1101
+    }
   }
 
   // The `_headers` text sent in assets.config (README 9.2): a line without indentation is a path
@@ -1035,6 +1138,7 @@ export async function startStandIn(options = {}) {
     get signaturesChecked() {
       return signaturesChecked;
     },
+    r2Reads,
     tourHost: (accountId, worker) => `${worker}.${accounts.get(accountId).subdomain}.workers.dev`,
     liveVersion: (accountId, worker) => liveVersion(accounts.get(accountId).scripts.get(worker)),
     close: () => new Promise((resolve) => {

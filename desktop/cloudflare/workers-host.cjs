@@ -52,6 +52,17 @@ function stable(value) {
   return JSON.stringify(value);
 }
 
+// The Worker part of a version: one module and its bindings, checked here so nothing else is sent.
+function workerPart(worker) {
+  if (!worker) return null;
+  const { module, bindings = [] } = worker;
+  if (!module || !/^[a-z0-9-]+\.js$/.test(module.name || '') || typeof module.source !== 'string' || !module.source) throw hostError('unexpected', 'The Worker part of this tour is incomplete.');
+  for (const b of bindings) {
+    if (b?.type !== 'r2_bucket' || !/^[A-Z][A-Z0-9_]*$/.test(b.name || '') || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(b.bucket_name || '')) throw hostError('unexpected', 'The Worker part of this tour has a binding Studio does not make.');
+  }
+  return { module: { name: module.name, source: module.source }, bindings: bindings.map((b) => ({ type: 'r2_bucket', name: b.name, bucket_name: b.bucket_name })) };
+}
+
 function parseMessage(text) {
   const m = MESSAGE.exec(typeof text === 'string' ? text : '');
   return m ? { siteId: m[1], revision: m[2], source: m[3] || '' } : null;
@@ -164,7 +175,9 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
 
   /**
    * upload(listing, record, progress, signal)
-   *   listing: { files: [{ path, source, size, hash, contentType }], headers, message, revision, source }
+   *   listing: { files: [{ path, source, size, hash, contentType }], headers, message, revision, source,
+   *              worker? }  worker: { module: { name, source }, bindings } for a tour with files in
+   *              storage (CF6): the version then carries that module and its bucket binding
    *   record:  { name, siteId, confirm, last: { versionId, manifest } }
    *   -> { versionId, created, unchanged, manifest (digest), sent: { files, bytes }, address? }
    */
@@ -179,7 +192,9 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     // a visit) are sent only if Cloudflare still has them; if it asks for one, they are left out.
     let files = listing.files;
     let manifest = manifestOf(files);
-    let digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
+    const worker = workerPart(listing.worker);
+    const digestOf = () => crypto.createHash('sha256').update(stable(worker ? { manifest, config, worker: { module: worker.module, bindings: worker.bindings } } : { manifest, config })).digest('hex');
+    let digest = digestOf();
     if (found.state === 'this-tour' && record.last?.manifest === digest && record.last?.versionId) {
       const live = await liveVersionId(name);
       if (live === record.last.versionId) return { versionId: live, created: false, unchanged: true, manifest: digest, sent: { files: 0, bytes: 0 } };
@@ -244,22 +259,28 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       }
     }
     signal?.throwIfAborted();
-    digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
+    digest = digestOf();
     const annotations = { 'workers/message': `3dgs-studio site=${siteId} revision=${listing.revision || ''} source=${listing.source || ''}`.slice(0, 100) };
     const metadata = { assets: { jwt: completion, config }, compatibility_date: COMPATIBILITY_DATE, annotations };
+    if (worker) Object.assign(metadata, { main_module: worker.module.name, bindings: worker.bindings });
     const form = new FormData();
+    const appendModule = () => {
+      if (worker) form.append(worker.module.name, new Blob([worker.module.source], { type: 'application/javascript+module' }), worker.module.name);
+    };
     let versionId;
     let created = false;
     if (found.state === 'free') {
       // First publish: one call creates the Worker with its tags and this version. Its address stays
       // off until deploy() switches it on, so nothing is reachable yet.
       form.append('metadata', new Blob([JSON.stringify({ ...metadata, tags: [TAG, siteTag(siteId)] })], { type: 'application/json' }));
+      appendModule();
       await client.request('PUT', route(name), { form, signal });
       versionId = await liveVersionId(name);
       created = true;
     } else {
       await assertOursOrConfirmed(name, siteId, record.confirm);
       form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+      appendModule();
       const version = await client.request('POST', route(name, '/versions'), { form, signal });
       versionId = version?.id;
       if (found.state === 'other-tour') {
@@ -313,6 +334,14 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     return { versions: out, liveVersionId: live };
   }
 
+  // The R2 buckets a version of this tour is bound to (CF6: storage keeps what such a version uses).
+  async function bucketsOf(name, siteId, versionId) {
+    await assertOurs(name, siteId);
+    const v = await client.request('GET', route(name, `/versions/${encodeURIComponent(versionId)}`));
+    const bindings = Array.isArray(v?.resources?.bindings) ? v.resources.bindings : [];
+    return bindings.filter((b) => b?.type === 'r2_bucket' && typeof b.bucket_name === 'string').map((b) => b.bucket_name);
+  }
+
   // Put back: deploys an earlier Studio version of this tour at 100 per cent. Nothing is uploaded.
   async function rollback(name, siteId, versionId, { signal } = {}) {
     const { versions: list } = await versions(name, siteId);
@@ -354,7 +383,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     throw new Error('Unknown removal.');
   }
 
-  return { inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
+  return { bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
 }
 
 module.exports = { createWorkersHost, headersText, parseMessage, TAG, siteTag, MAX_FILE_BYTES, FILE_LIMITS, WORKER_LIMITS, SESSION_RENEW_MS };

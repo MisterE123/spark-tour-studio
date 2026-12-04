@@ -45,7 +45,7 @@ function createPublishRun(options){
     report('checking','Checking tour files and destination.');
     const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
-    if(preflight.problems.length)return {state:'failed',problems:preflight.problems};
+    if(preflight.problems.length)return {state:'failed',problems:preflight.problems,...(preflight.storage?{storage:preflight.storage}:{})};
     const context={tour:snapshot,setup,place,confirm,config:preflight.config,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();

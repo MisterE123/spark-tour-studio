@@ -716,12 +716,12 @@ Decisions 1 to 5 of the first review are settled as recommended (section
    touch puts it down again. Other: only the first scene of a visit; after
    that the row stays as the visitor left it. Either is one line in T4.
 
-## 13. Not verified
+## 13. Verification
 
-- Anything in the real viewer. The design exists only in the mockup; this
-  machine has no GPU. The captures in `current/` are from the built viewer
-  under software rendering at 4ce1b2b, before b35f26d; the b35f26d layout is
-  read from its code and its own screenshots, not captured here.
+The built viewer ran in Chrome on Windows with an invented tour. Desktop and emulated phone checks exercised scene and view selection, focus, pointer lock, collision waiting, refusal and retry. The Windows hardware run identified the NVIDIA GeForce RTX 3090 and captured the viewer at 1280 × 800 and 1920 × 1080. The task branches carry before and after pictures. The combined after-captures completed in the Windows clone before its connection dropped. See [the implementation report](implementation-report.md).
+
+### Not verified on hardware or with visitors
+
 - Real phones: safe areas, the 16 px filter text against iOS zoom, the
   sheet's rise next to the browser's own toolbars, `100dvh`, touch on the
   pad while a sheet animates. The mockup draws a notch and a home bar from

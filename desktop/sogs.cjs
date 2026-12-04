@@ -5,6 +5,7 @@ const {localReference}=require('./asset-paths.cjs');
 const {contained,privateStateFile}=require('./server.cjs');
 const {inspectSogMeta,inspectSogLod,MAX_SOG_FILE_BYTES,SOG_FILE_SIZE_ERROR}=require('../shared/sog-metadata.mjs');
 const {sogEntryType,splatEntryName}=require('../shared/splat-format.mjs');
+const {lodMetaBounds,sogMetaBounds}=require('../shared/scene-view.mjs');
 const remote=source=>/^https?:\/\//i.test(source);
 const MAX_JSON=16*1024*1024,MAX_FILES=100000;
 const checkAbort=signal=>{if(signal?.aborted)throw Object.assign(Error('SOG import cancelled.'),{name:'AbortError'});};
@@ -143,15 +144,25 @@ async function archiveInfo(source,signal){
   checkAbort(signal);
   const decoded=entry.method===0?data:inflateRawSync(data,{maxOutputLength:MAX_JSON});
   if(decoded.length!==entry.size)throw Error('Incomplete SOG metadata.');
-  const prefix=name.slice(0,-9),{count,files,model}=textureNames(JSON.parse(decoded.toString('utf8')));
+  const meta=JSON.parse(decoded.toString('utf8')),prefix=name.slice(0,-9),{count,files,model}=textureNames(meta);
   for(const file of files){
    checkAbort(signal);
    const fullName=prefix+localReference(file).path,texture=names.get(fullName);
    if(!texture||texture.size<12)throw Error('Missing SOG texture: '+file);
    await entryDataStart(handle,texture,fullName,offset);
   }
-  return {count,bytes:stat.size,model};
+  return {count,bytes:stat.size,model,bounds:sogMetaBounds(meta)};
  }finally{await handle.close();}
+}
+// The scene's bounds from its entry metadata alone, for its first view (issue #43):
+// a streamed SOG's tree, or a single SOG's position range. Undefined when the
+// metadata has none; nothing is decoded and no chunk is read.
+async function sceneBounds(source,{signal}={}){
+ const entry=entryType(source);
+ if(entry==='archive')return remote(source)?undefined:(await archiveInfo(source,signal)).bounds;
+ if(entry==='lod')return lodMetaBounds(await json(source,signal));
+ if(entry==='meta')return sogMetaBounds(await json(source,signal));
+ return undefined;
 }
 function describeArchive({count,bytes,model}){
  const unit=bytes>=1024**2?'MiB':'KiB',size=bytes/(unit==='MiB'?1024**2:1024);
@@ -161,4 +172,4 @@ function describeArchive({count,bytes,model}){
 function describeModel(model){
  return model==='antialiased'?' · trained with anti-aliasing, drawn with its 0.1 px² filter':model==='2dgs'?' · 2DGS surfels, drawn as flat splats':'';
 }
-module.exports={sogFiles,sogKind:kind,textureNames,portableSogName,describeArchive,describeModel,zipDirectory,entryDataStart};
+module.exports={sogFiles,sceneBounds,sogKind:kind,textureNames,portableSogName,describeArchive,describeModel,zipDirectory,entryDataStart};

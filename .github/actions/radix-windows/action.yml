@@ -211,6 +211,9 @@ runs:
     - name: Check packaged queued imports, source replacement and offline export
       shell: pwsh
       run: node scripts/radix-authoring-check.mjs
+    - name: Check downloaded SOG zips and that scenes far from the origin open in view
+      shell: pwsh
+      run: node scripts/sog-zip-import-check.mjs
     - name: Check retained unsupported scenes, source replacement and retry
       shell: pwsh
       run: node scripts/radix-invalid-scenes-check.mjs

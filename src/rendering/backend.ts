@@ -34,6 +34,8 @@ export interface SplatAssetOptions {
 export abstract class SplatAssetGroup extends THREE.Group {
  abstract readonly initialized:Promise<SplatAssetMetadata>;
  abstract readonly bounds:THREE.Box3;
+ /** The box to frame the scene by: its bounds without far outliers where the metadata tells them apart (issue #43). Empty until loaded. */
+ abstract readonly framingBounds:THREE.Box3;
  abstract readonly stats:SplatAssetStats;
  abstract get maxSh():number;
  abstract set maxSh(value:number);

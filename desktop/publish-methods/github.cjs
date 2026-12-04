@@ -324,8 +324,9 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    throw error;
   }
  }
+ const history=require('./github-history.cjs').githubHistory({git,client,network,run,userData});
  return {describe,checkSetup,available,status,preflight,build,upload,verify,setWebPage,discard:site=>publisher.discard(site.review.id),
-  versions:undefined,rollback:undefined,attach,inspectAttach,webPageAddress,G16};
+  ...history,attach,inspectAttach,webPageAddress,G16};
 }
 
 module.exports={githubMethod,describe,problem,webPageAddress,G16,formatSize,pagesOffReason,attachRepository};

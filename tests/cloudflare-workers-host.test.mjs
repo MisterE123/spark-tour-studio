@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 
 const require = createRequire(import.meta.url);
 const { createClient } = require('../desktop/cloudflare/api.cjs');
@@ -14,6 +14,7 @@ const { assetHash } = require('../desktop/cloudflare/hash-cache.cjs');
 const { contentType } = require('../desktop/publish-listing.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 const SITE = 'site-aaaa-0001';

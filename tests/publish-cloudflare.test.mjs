@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 
 const require = createRequire(import.meta.url);
@@ -17,6 +17,7 @@ const record = require('../desktop/publish-record.cjs');
 const publishStatus = require('../desktop/publish-status.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -278,7 +279,8 @@ test('attach from the tour\'s link: found; another account\'s tour or a Worker n
   const meta = new FormData();
   meta.append('metadata', new Blob([JSON.stringify({ assets: { jwt: done.jwt } })], { type: 'application/json' }));
   await s.api.request('PUT', `/accounts/${s.acct.id}/workers/scripts/forged`, { form: meta });
-  await s.api.request('POST', `/accounts/${s.acct.id}/workers/scripts/forged/subdomain`, { body: { enabled: true } });
+  // Its address is switched on in the stand-in's state: a write by the test would count as a write to a Worker without Studio's tags.
+  standIn.accounts.get(s.acct.id).scripts.get('forged').subdomain = { enabled: true, previews_enabled: false };
   await assert.rejects(s.method.attach({ address: address(s.acct, 'forged') }), (e) => e.publishCode === 'place-gone');
   await assert.rejects(s.method.attach({ address: 'https://elsewhere.example/' }), (e) => e.publishCode === 'place-gone');
 });

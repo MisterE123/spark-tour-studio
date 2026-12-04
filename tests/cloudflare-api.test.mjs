@@ -8,6 +8,8 @@ const require = createRequire(import.meta.url);
 const { createClient, CloudflareError, RETRY_WAITS } = require('../desktop/cloudflare/api.cjs');
 
 const standIn = await startStandIn();
+// No guardForeignWrites here: these tests drive the API client itself against Workers they make
+// without tags; no Studio code decides anything in them.
 test.after(() => standIn.close());
 
 // A fresh account and token for each test, so tests do not see each other's state.

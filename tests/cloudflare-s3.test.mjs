@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import util from 'node:util';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 
 const require = createRequire(import.meta.url);
 const { createS3, keysFromToken, signV4, EMPTY_SHA256 } = require('../desktop/cloudflare/s3.cjs');
@@ -78,6 +78,7 @@ test('R2 keys come from the token: its ID, and the SHA-256 of its value (README 
 // Against the stand-in, which checks every signature on its own
 
 const standIn = await startStandIn({ minPartSize: 16 });
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 let bucketCount = 0;

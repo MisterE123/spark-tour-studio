@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { zipSync } from 'fflate';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 import { sogLodFixture } from './sog-fixtures.mjs';
 import { handle, parseRange } from '../desktop/cloudflare/big-file-worker.js';
@@ -28,6 +28,7 @@ const record = require('../desktop/publish-record.cjs');
 
 const PART = 16 * 1024;
 const standIn = await startStandIn({ minPartSize: PART });
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 const DAY = 24 * 60 * 60 * 1000;

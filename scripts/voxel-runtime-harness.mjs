@@ -126,7 +126,7 @@ function installSteps(){
 }
 
 /** Before any page script: the WebGL layer of a headset, enough for three.js to render stereo into. */
-function xrLayerShim(){
+export function xrLayerShim(){
  Object.defineProperty(window,'XRWebGLBinding',{configurable:true,value:undefined});
  window.XRWebGLLayer=class{
   constructor(session,gl){

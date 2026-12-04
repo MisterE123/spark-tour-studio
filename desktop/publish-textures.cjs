@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const path = require('node:path');
-const { compare, signature } = require('./publish-file-reuse.cjs');
+const { compare } = require('./publish-file-reuse.cjs');
 const { atomicJson } = require('./export.cjs');
 const { contained } = require('./server.cjs');
 const { safeParents } = require('./tour-files.cjs');
@@ -49,10 +49,13 @@ async function textureReuse({ cache, site, target, branch, signal }) {
       signal?.throwIfAborted();
       const live = path.join(target.path, name);
       await safeParents(target.path, live);
-      const [a, b] = await Promise.all([signature(sources.get(name)), signature(live)]);
-      if (JSON.stringify(a) !== JSON.stringify(record.source) || JSON.stringify(b) !== JSON.stringify(record.destination)) {
+      const result = await compare(sources.get(name), live, record, { signal });
+      if (!result.unchanged || result.record.digest !== record.digest
+          || JSON.stringify(result.record.source) !== JSON.stringify(record.source)
+          || JSON.stringify(result.record.destination) !== JSON.stringify(record.destination)) {
         throw Error('A retained website texture changed. Prepare the website again.');
       }
+      verified.set(name, result.record);
     }
   }
   async function remember(commit) {

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
@@ -144,16 +144,34 @@ test('actual CPU PLY conversion commits only a complete SOG source and preserves
  const readPoints=buffer=>{const end=buffer.indexOf(Buffer.from('end_header\n'))+11,header=buffer.subarray(0,end).toString(),fields=[...header.matchAll(/^property (?:float|uint) (\S+)$/gm)].map(m=>m[1]),count=Number(header.match(/element vertex (\d+)/)[1]);return Array.from({length:count},(_,i)=>['x','y','z'].map(name=>buffer.readFloatLE(end+(i*fields.length+fields.indexOf(name))*4)));};
  const originalPoints=readPoints(bytes),decodedPoints=readPoints(await fs.readFile(extracted));assert.equal(decodedPoints.length,originalPoints.length);for(const point of originalPoints)assert.ok(Math.min(...decodedPoints.map(other=>Math.hypot(...point.map((n,i)=>n-other[i]))))<.0001,'SOG conversion changed the signed coordinate frame');
  const job={state:'completed',replaceSceneId:'north',expectedSource:'old.rad',result:{source:reference}};assert.equal(applySceneImport(p,job).status,'replaced');original.scenes[0].source=reference;assert.deepEqual(p,original);const cancelled=convertPlyToSogs({source:input,projectRoot:root,tools:path.resolve('sogs-tools')});cancelled.cancel();await assert.rejects(cancelled.promise,/cancelled/);assert.deepEqual(await fs.readFile(input),bytes);assert.ok(!(await fs.readdir(root)).some(name=>name.startsWith('.sogs-conversion-')));}finally{await fs.rm(root,{recursive:true,force:true});}});
-test('private publishing export may retain one verified SOG texture without writing it', async t=>{
+async function stagingAlias(root) {
+ if (process.platform!=='win32')return root;
+ const canonical=await fs.realpath(root);
+ // Ask Windows for the short spelling if enabled on this volume. Otherwise
+ // use a junction so an aliased stage is still covered on every Windows run.
+ const short=execFileSync('cmd.exe',['/d','/c','for %I in ("%STUDIO_TEST_ROOT%") do @echo %~sI'],{
+  windowsVerbatimArguments:true,encoding:'utf8',env:{...process.env,STUDIO_TEST_ROOT:root}
+ }).trim();
+ if(short.toLowerCase()!==canonical.toLowerCase()){
+  assert.equal(await fs.realpath(short),canonical);
+  return short;
+ }
+ const target=path.join(canonical,'actual');
+ await fs.mkdir(target);
+ const alias=path.join(canonical,'alias');
+ await fs.symlink(target,alias,'junction');
+ return alias;
+}
+test('private publishing export may retain one verified SOG texture through an aliased stage without writing it', async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sogs retained '));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
- const working=path.join(root,'working'),scan=path.join(working,'scan'),dist=path.join(root,'viewer'),destination=path.join(root,'stage');
+ const working=path.join(root,'working'),scan=path.join(working,'scan'),dist=path.join(root,'viewer'),destination=path.join(await stagingAlias(root),'stage');
  await writeScene(scan);
  await viewer(dist);
  const retained=new Map(),selected='scan/fine/means_l.webp',seen=[];
  const opts={projectRoot:working,project:project('scan/lod-meta.json'),dist,websiteOnly:true,portable:false,hosting:{assetBaseUrl:'./',sceneUrls:{}},sources:{}};
  await exportTour({...opts,destination,publishTextures:{retained,async retain(from,to){
-  const name=path.relative(destination,to).replaceAll('\\','/');seen.push(name);
+  const name=path.relative(await fs.realpath(destination),to).replaceAll('\\','/');seen.push(name);
   if(name===selected)return (await fs.stat(from)).size;
  }}});
  const target=await fs.realpath(destination),file=path.join(target,...selected.split('/'));
@@ -172,7 +190,7 @@ test('incremental local publishing retains textures across repeats, then publish
  const {publisher}=require('../desktop/site-publish.cjs');
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sogs incremental '));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
- const working=path.join(root,'working'),scan=path.join(working,'scan'),dist=path.join(root,'viewer'),destination=path.join(root,'site'),cache=path.join(root,'cache');
+ const working=path.join(root,'working'),scan=path.join(working,'scan'),dist=path.join(root,'viewer'),destination=path.join(root,'site'),cache=path.join(await stagingAlias(root),'cache');
  await writeScene(scan);
  await viewer(dist);
  await fs.mkdir(destination);

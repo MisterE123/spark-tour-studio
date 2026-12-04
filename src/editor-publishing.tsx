@@ -32,7 +32,7 @@ type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudf
   detachPublishCopy():Promise<void>;
   findPublishFolder(destination:ActiveDestination):Promise<FindPublishFolderResult>;
   usePublishFolder(destination:ActiveDestination,folder:string):Promise<void>;
-  attachPublished(address:string,connect:boolean,destination?:'cloudflare',options?:{project:Project;hosting:Hosting;how?:AttachChoice}):Promise<{ok:boolean;relation?:FoundPublishedTour['relation'];projectTitle?:string;snapshot?:Snapshot;projectRoot?:string;folder?:string;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
+  attachPublished(address:string,connect:boolean,destination?:'cloudflare',options?:{project:Project;hosting:Hosting;how?:AttachChoice}):Promise<{ok:boolean;unreachable?:boolean;relation?:FoundPublishedTour['relation'];projectTitle?:string;snapshot?:Snapshot;projectRoot?:string;folder?:string;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
   planMovePublishFolder():Promise<PublishMovePlan|null>;
   movePublishFolder(target:string):Promise<{from:string;to:string}>;
   openGithubPublishFolder():Promise<void>;

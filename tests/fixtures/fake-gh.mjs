@@ -24,6 +24,10 @@ if (args[0] === 'auth' && args[1] === 'login') {
     case 'signed-out': err('To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.\n'); process.exit(4); break;
     case 'bad-token': if (include) out('HTTP/2.0 401 Unauthorized\r\nContent-Type: application/json\r\n\r\n'); out('{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest","status":"401"}'); err('gh: Bad credentials (HTTP 401)\n'); process.exit(1); break;
     case 'offline': err('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\nGet "https://api.github.com/user": dial tcp: lookup api.github.com: no such host\n'); process.exit(1); break;
+    // As gh prints them live (issue #48): offline (only these two lines), and a proxy that refuses the connection on Windows.
+    case 'offline-live': err('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n'); process.exit(1); break;
+    case 'proxy-refused': err('Get "https://api.github.com/user": proxyconnect tcp: dial tcp 127.0.0.1:9:connectex: No connection could be made because the target machine actively refused it.\n'); process.exit(1); break;
+    case 'certificate': err('Get "https://api.github.com/user": tls: failed to verify certificate: x509: certificate signed by unknown authority\n'); process.exit(1); break;
     case 'slow': setTimeout(() => process.exit(0), 60000); break;
     default: err('panic: runtime error: index out of range [3] with length 3 (token gho_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8 in use)\n'); process.exit(2);
   }

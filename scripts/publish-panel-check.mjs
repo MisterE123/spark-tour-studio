@@ -118,6 +118,10 @@ for (const id of Object.keys(names)) {
   const other = await findWith([{code: 'not-a-tour', message: 'Studio did not find a tour published from Studio at that address, or this account can\'t open it.'}], 'connect-not-a-tour');
   assert.equal(await dialog(other).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'something else at the address is not a sign-in problem');
   await other.close();
+  // Issue #48: GitHub could not be reached during Connect: no Sign in, Find it again is the way on.
+  const offline = await findWith([{code: 'sign-in-unreachable', message: "Studio can't reach GitHub. Studio could not check the GitHub sign-in. Check your internet connection, then check again. Nothing has changed.", technical: 'error connecting to api.github.com'}], 'connect-unreachable');
+  assert.equal(await dialog(offline).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'offline is not a sign-in problem');
+  await offline.close();
   const out = await findWith([{code: 'sign-in-needed', message: 'Sign in to GitHub to publish. Studio is not signed in to GitHub on this computer.'}], 'connect-sign-in-needed');
   await dialog(out).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
   await out.waitForSelector('.publish-card [role=status]');

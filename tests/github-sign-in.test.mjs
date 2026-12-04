@@ -103,6 +103,13 @@ test('GitHub unreachable, too slow, the tool failing, and the tool missing are e
   const fakeTool = await tool(t, {mode: 'offline'});
   let state = await github.client(gh).authState();
   assert.equal(state.state, 'unreachable'); assert.match(state.technical, /no such host/);
+  // The shapes seen live: offline prints only "error connecting to… / check your internet connection"; a refused proxy on Windows.
+  for (const mode of ['offline-live', 'proxy-refused', 'certificate']) {
+    await fakeTool.set({mode});
+    state = await github.client(gh).authState();
+    assert.equal(state.state, 'unreachable', mode + ': ' + state.technical);
+    assert.equal(github.signInRefusal(state).publishCode, 'sign-in-unreachable');
+  }
   await fakeTool.set({mode: 'slow'});
   state = await github.client(gh).authState({signal: AbortSignal.timeout(400)});
   assert.equal(state.state, 'unreachable');

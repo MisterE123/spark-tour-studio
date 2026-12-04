@@ -173,7 +173,7 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  const folderRecovery=require('./publish-folder.cjs'),publishRecords=require('./publish-record.cjs');
  let foundPublishFolder,plannedPublishMove,inspectedPublishTour;
  const recoveryContext=async (root,git,destination)=>{if(!['local','github'].includes(destination))throw Error('Choose a publishing destination first.');const record=(await publishRecords.readRecord(root)).places[destination];return {projectRoot:root,userData:app.getPath('userData'),git,destination,record};};
- const recoveryError=error=>({ok:false,message:githubTools.redact(String(error.message||error)).slice(0,350),code:error.publishCode||'no-answer',...(error.values&&typeof error.values==='object'?{values:Object.fromEntries(Object.entries(error.values).map(([k,v])=>[k,String(v).slice(0,200)]))}:{}),...(error.technical||!error.publishCode?{technical:githubTools.redact(String(error.technical||error.message||error)).slice(-1500)}:{})});
+ const recoveryError=error=>({ok:false,message:githubTools.redact(String(error.message||error)).slice(0,350),code:error.publishCode||'no-answer',...(!error.publishCode&&githubTools.unreachable(error.message||error)?{unreachable:true}:{}),...(error.values&&typeof error.values==='object'?{values:Object.fromEntries(Object.entries(error.values).map(([k,v])=>[k,String(v).slice(0,200)]))}:{}),...(error.technical||!error.publishCode?{technical:githubTools.redact(String(error.technical||error.message||error)).slice(-1500)}:{})});
  handle('publish:find-folder',destination=>historyTask(async({root,git})=>{
   foundPublishFolder=undefined;
   const choice=await folder('Find the website folder');

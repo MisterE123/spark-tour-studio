@@ -23,7 +23,8 @@ try{
  await choose([folder]);await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready);
  const rows=()=>page.locator('.object-row strong').allTextContents();assert.deepEqual(await rows(),['Zulu gardens','Alpha grounds','Unavailable gallery']);
  await page.evaluate(()=>{window.__orderedMesh=window.tourRuntime.mesh;window.__orderedPosition=window.tourRuntime.rig.position.toArray();});
- await page.getByLabel('Sort scenes',{exact:true}).selectOption('name');assert.equal((await rows())[0],'Alpha grounds');await page.getByRole('button',{name:'Move scene down',exact:true}).click();await expect(page.getByLabel('Sort scenes',{exact:true})).toHaveValue('order');assert.deepEqual(await rows(),['Alpha grounds','Zulu gardens','Unavailable gallery']);
+ // Issue #42: the scene list is always in tour order; Alt+Down on the selected scene moves it.
+ assert.equal(await page.getByLabel('Sort scenes',{exact:true}).count(),0);await page.locator('.scene-list [aria-selected="true"]').focus();await page.keyboard.press('Alt+ArrowDown');assert.deepEqual(await rows(),['Alpha grounds','Zulu gardens','Unavailable gallery']);
  assert.equal(await page.evaluate(()=>window.__orderedMesh===window.tourRuntime.mesh&&JSON.stringify(window.__orderedPosition)===JSON.stringify(window.tourRuntime.rig.position.toArray())),true,'reordering does not reload or move the scene');
  await menu('Edit','Undo');assert.equal((await rows())[0],'Zulu gardens');await menu('Edit','Redo');assert.equal((await rows())[0],'Alpha grounds');
  await page.locator('.object-row strong').getByText('Alpha grounds',{exact:true}).click();await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready);

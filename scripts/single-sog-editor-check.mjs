@@ -216,9 +216,11 @@ try{
  await closeImports();await waitScene(gallery.id);
  assert.deepEqual(await sceneById(gallery.id),{...stable,source:replacement.result.source});
  await page.locator('.inspector-tabs').getByRole('button',{name:'Scene',exact:true}).click();
- await page.locator('.inspector-section summary').getByText('Source asset',{exact:true}).click();
+ // Issue #42: Relink SOGS is gone; the Scene files line's Replace scene files… opens the same replace dialog.
+ await page.locator('.inspector').getByRole('button',{name:'Replace scene files…',exact:true}).click();
  await choose([path.join(projectRoot,gallery.source)]);
- await page.getByRole('button',{name:'Relink SOGS',exact:true}).click();
+ await page.getByRole('button',{name:'Choose .sog & replace',exact:true}).click();
+ await completed(job=>job.replaceSceneId===gallery.id&&job.id!==replacement.id);await closeImports();
  await expect.poll(async()=>(await sceneById(gallery.id)).source).toMatch(/^imports\/.+\/scene\.sog$/);
  await waitScene(gallery.id);
  const relinked=await sceneById(gallery.id);

@@ -555,7 +555,61 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     return { ...done, bytes };
   }
 
-  return { inspect, preflight, ensure, readIndex, upload, recordVersion, putBack, cleanup, afterDeleteVersions };
+  /**
+   * summary(bucket, { siteId, name, remaining }) -> { bytes, earlierBytes } | null
+   * For Your tours on Cloudflare (K49, K51, K53): what Studio's index records in this tour's bucket,
+   * and how much of it only versions other than `remaining` use (what Delete earlier versions frees).
+   * Null when the bucket is not this tour's (its marker is checked first). Reads only Studio's index.
+   */
+  async function summary(bucket, { siteId, name, remaining = [] }) {
+    const found = await inspect(bucket, { siteId, name });
+    if (found.state !== 'ours') return null;
+    const index = await readIndex(bucket, { siteId, name });
+    const used = usedKeys(index, new Set(remaining.filter(Boolean)));
+    let bytes = 0, earlierBytes = 0;
+    for (const [key, o] of Object.entries(index.objects)) {
+      bytes += o.size || 0;
+      if (!used.has(key)) earlierBytes += o.size || 0;
+    }
+    return { bytes, earlierBytes };
+  }
+
+  /**
+   * removeAll(bucket, { siteId, name, signal }) -> { deleted, bytes, bucketDeleted, kept?, skipped? }
+   * Delete completely (K54), after the tour's Worker is gone: every object Studio's index records as
+   * its own (big/ keys only), the marker proved again before each batch; then, only if nothing else is
+   * in the bucket, Studio's index and marker and the bucket itself. Anything Studio did not put there
+   * stays, and so does the bucket with its marker (`kept: 'other-files'`). A bucket that is not this
+   * tour's is not touched (`skipped`). Safe to run again after an interruption.
+   */
+  async function removeAll(bucket, { siteId, name, signal }) {
+    const who = { siteId, name };
+    const found = await inspect(bucket, who);
+    if (found.state !== 'ours') return { deleted: [], bytes: 0, bucketDeleted: false, skipped: found.state };
+    const index = await readIndex(bucket, who);
+    const remove = [...new Set([...Object.keys(index.objects), ...index.deleting])].filter((k) => BIG_KEY.test(k)).sort();
+    const bytes = remove.reduce((t, k) => t + (index.objects[k]?.size || 0), 0);
+    const done = await execute(bucket, { remove, index: { ...index, versions: [], live: '', objects: {}, deleting: remove } }, signal, who);
+    // Whatever is left that Studio did not record stays, and so the bucket stays, marked.
+    const listed = await objects().listV2(bucket, { maxKeys: 10, signal });
+    const others = listed.objects.filter((o) => o.key !== MARKER_KEY && o.key !== INDEX_KEY);
+    if (others.length || listed.isTruncated) return { ...done, bytes, bucketDeleted: false, kept: 'other-files' };
+    signal?.throwIfAborted();
+    await mustBeOurs(bucket, who);
+    const answer = await objects().deleteObjects(bucket, [INDEX_KEY, MARKER_KEY], { signal });
+    if (answer.errors.length) throw storageError('unexpected', `Cloudflare's storage did not delete Studio's own files in ${bucket}. Studio finishes this next time.`);
+    try {
+      await client.request('DELETE', `${a}/r2/buckets/${encodeURIComponent(bucket)}`, { signal });
+    } catch (error) {
+      // Something arrived in the last instant: the bucket stays, marked as this tour's again.
+      await writeMarker(bucket, who).catch(() => {});
+      if (error.status === 409) return { ...done, bytes, bucketDeleted: false, kept: 'other-files' };
+      throw error;
+    }
+    return { ...done, bytes, bucketDeleted: true };
+  }
+
+  return { inspect, preflight, ensure, readIndex, upload, recordVersion, putBack, cleanup, afterDeleteVersions, summary, removeAll };
 }
 
 module.exports = {

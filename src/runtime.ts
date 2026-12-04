@@ -611,10 +611,11 @@ export class TourRuntime {
    this.releasePointer();this.stopFlight();this.routes.cancel();this.cancelTeleport();
    this.keys.clear();this.pointerMove.set(0,0,0);this.setTouch(0,0);this.touchLift=0;this.jumpRequested=false;
    this.interruptFrameObservation();this.gizmoBeforeInspection=this.gizmo.enabled;this.gizmo.enabled=false;
-   if(this.renderer.xr.isPresenting){this.inspectionOverlay.add(this.hud,this.xrIndicators);this.inspection.surround(true);}
+   if(this.renderer.xr.isPresenting)this.inspectionOverlay.add(this.hud,this.xrIndicators);
    else this.captureBackdrop();
   }
   this.currentPage=page;this.inspection.open(page,this.base);
+  if(this.renderer.xr.isPresenting)this.inspection.surround(true);
  }
  private stopObjectInspection(){
   if(!this.inspection.active)return;

@@ -1,7 +1,7 @@
 import {ViewpointStory} from './viewpoint-story';
 import {LinkedDescription} from './linked-description';
-import {TourIdentity,TourFooter,useTourDocumentBranding,brandUrl} from './tour-branding';
-import {resolveBranding} from '../shared/branding.mjs';
+import {TourIdentity,TourFooter,useTourDocumentBranding} from './tour-branding';
+import {ScenePicker} from './scene-picker';
 import {ViewerPerformance} from './performance-editor';
 import {sceneThumbnail,listedViewpoints} from '../shared/viewpoints.mjs';
 import {tourPerformanceSettings} from '../shared/performance.mjs';
@@ -65,7 +65,7 @@ function Viewer(){
  const [liveDetail,setLiveDetail]=useState(loadLiveDetail);
  const base=new URL('./',location.href).href;
  useTourDocumentBranding(project,base);
- const branding=resolveBranding(project),brandLogo=brandUrl(branding.logo,base);
+ const [scenesOpen,setScenesOpen]=useState(false);
  useEffect(()=>{
   Promise.all([
    fetch(new URL('config/tour.json',base)).then(r=>{if(!r.ok)throw Error('No tour configuration found. Check that this website includes the tour files.');return r.json();}),
@@ -96,7 +96,7 @@ function Viewer(){
   });
  },[rt]);
  useEffect(()=>{if(rt&&project)rt.applyPerformance(tourPerformanceSettings(project.performance));},[rt,project]);
- useEffect(()=>{if(!rt)return;const syncBlocked=()=>{if(rt.renderer.xr.isPresenting)return;rt.blocked=!started||settings||!!page||tourControls;if(rt.blocked)rt.releasePointer();};syncBlocked();rt.renderer.xr.addEventListener('sessionend',syncBlocked);return()=>rt.renderer.xr.removeEventListener('sessionend',syncBlocked);},[rt,started,settings,page,tourControls]);
+ useEffect(()=>{if(!rt)return;const syncBlocked=()=>{if(rt.renderer.xr.isPresenting)return;rt.blocked=!started||settings||!!page||tourControls||scenesOpen;if(rt.blocked)rt.releasePointer();};syncBlocked();rt.renderer.xr.addEventListener('sessionend',syncBlocked);return()=>rt.renderer.xr.removeEventListener('sessionend',syncBlocked);},[rt,started,settings,page,tourControls,scenesOpen]);
  useLayoutEffect(()=>{
   if(!settings||!settingsDialog.current)return;
   const dialog=settingsDialog.current,opener=settingsOpener.current;
@@ -115,7 +115,7 @@ function Viewer(){
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
- const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);
+ const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setScenesOpen(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);
  useEffect(()=>{if(!rt)return;rt.onWristHome=goHome;return()=>{rt.onWristHome=undefined;};},[rt,goHome]);
 useEffect(()=>{if(rt&&project)rt.setTour(project,hosting,base);},[rt,project,hosting,base]);
 useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setRequested(null);setStarted(true);setSettings(false);setGuide(false);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId||project.startScene);};return()=>{rt.onXRHomeEnter=undefined;};},[rt,project,hosting,base]);
@@ -124,6 +124,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
  const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} aria-busy={pending?.mode===m||undefined} className={(mode===m?'active':'')+(pending?.mode===m?' pending':'')} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
  const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
+ const scenePicker=project&&current&&<ScenePicker project={project} scene={current} base={base} compact={compact} open={scenesOpen} onOpenChange={setScenesOpen} onScene={id=>{setRequested(null);void rt?.selectScene(id);}}/>;
  return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
@@ -143,12 +144,9 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
    </div>}
-   {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} view={selectedView} mode={mode} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} onScene={id=>{setRequested(null);void rt?.selectScene(id);}} onView={id=>{if(current?.modes.includes('jumps'))rt?.setMode('jumps');rt?.jump(id);}} onMode={m=>rt?.setMode(m)} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
+   {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} view={selectedView} mode={mode} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} scenePicker={scenePicker} onView={id=>{if(current?.modes.includes('jumps'))rt?.setMode('jumps');rt?.jump(id);}} onMode={m=>rt?.setMode(m)} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
    <header className="viewer-header">
-    <nav className="viewer-scene-picker" aria-label="Tour navigation" data-guide="scenes">
-     {brandLogo?<img className="tour-brand-logo" src={brandLogo} alt={branding.name?branding.name+' logo':'Tour logo'}/>:<Icon name="image_arrow_up"/>}
-     <div><small>{branding.name||project?.title}</small><select title={tourSections.scenes} aria-label={tourSections.scenes} value={sceneId} onChange={e=>{setRequested(null);void rt?.selectScene(e.target.value);}}>{project?.scenes.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></div>
-    </nav>
+    <nav className="scene-picker-nav" aria-label="Tour navigation">{scenePicker}</nav>
     <nav className="viewer-tools" aria-label="Tour tools">
      <IconButton icon="home" label="Home" onClick={goHome}/>
      <IconButton icon="help" label="Tour help" onClick={openGuide}/>
@@ -164,8 +162,8 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     </nav>
    </div>
    </>}
-   {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
-   <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls} mode={mode}/>
+   {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls||scenesOpen} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
+   <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls&&!scenesOpen} mode={mode}/>
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>:null}

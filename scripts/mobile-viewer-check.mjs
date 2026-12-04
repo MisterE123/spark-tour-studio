@@ -100,8 +100,11 @@ try{
   await page.getByRole('button',{name:'Tour controls',exact:true}).click();await menu.getByRole('button',{name:'Walk',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime.mode==='explore'&&!window.tourRuntime.preparingMode&&!window.tourRuntime.blocked);
   for(const label of ['Jump','Crouch']){const box=await page.getByRole('button',{name:label,exact:true}).boundingBox();assert.ok(box.y>=size.height-120&&box.y+box.height<=size.height&&box.width>=44&&box.height>=44);}
   await page.screenshot({path:path.join(output,name+'-walk.png')});
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();
-  await menu.getByLabel('Scenes',{exact:true}).selectOption('b');
+  const pick=page.getByRole('button',{name:/^Scenes\. You are in/});await pick.click();
+  const sceneDialog=page.getByRole('dialog',{name:'Scenes',exact:true});await expect(sceneDialog.getByRole('button',{name:/you are here$/})).toBeFocused();
+  assert.equal(await sceneDialog.locator('ul').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),name==='landscape'?3:2);
+  const lastCard=sceneDialog.locator('li button').last();await lastCard.focus();await lastCard.press('Tab');await expect(sceneDialog.getByRole('button',{name:'Close scenes'})).toBeFocused();
+  await sceneDialog.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
   await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready&&!window.tourRuntime.loading);
   assert.equal(await page.getByRole('button',{name:'Choose viewpoint',exact:true}).count(),0);
   await page.getByRole('button',{name:'Tour controls',exact:true}).click();assert.equal(await menu.getByRole('group',{name:'Viewpoints',exact:true}).count(),0);await page.getByRole('button',{name:'Close tour controls',exact:true}).press('Escape');await menu.waitFor({state:'hidden'});
@@ -111,6 +114,49 @@ try{
   console.log('PASS '+checks.at(-1));
   await context.close();
  }
+ // Scene cards follow tour order, including keyboard navigation through filtered results.
+ for (const [count,shade] of [[1,.26],[2,.26],[3,0],[24,.7],[40,.26]]) {
+  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  const sample=structuredClone(project);
+  sample.appearance={glassShade:shade};
+  sample.scenes=Array.from({length:count},(_,i)=>newScene('stop-'+i,
+   i<4?'House '+(i+1):'Shore '+(i+1),'scan/lod-meta.json'));
+  sample.startScene=sample.scenes[0].id;
+  await serveFixture(page,sample);await page.goto(url);
+  await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
+  const pick=page.getByRole('button',{name:/^Scenes\. You are in/});
+  if(count===1){await expect(pick).toHaveCount(0);await expect(page.locator('.scene-trigger')).toHaveText(/House 1/);}
+  else {
+   await pick.click();
+   const panel=page.getByRole('dialog',{name:'Scenes',exact:true}),cards=panel.locator('.scene-card');
+   await expect(cards).toHaveCount(count);await expect(cards.first()).toBeFocused();
+   await expect(cards.first()).toHaveAttribute('aria-current','true');
+   assert.equal(Math.round((await panel.boundingBox()).width),count===2?438:648);
+   assert.equal(Math.round((await cards.first().boundingBox()).width),200);
+   await panel.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
+   const triggerBox=await pick.boundingBox(),panelBox=await panel.boundingBox();
+   assert.equal(Math.round(panelBox.y-triggerBox.y-triggerBox.height),8);
+   await expect(cards.first().locator('.scene-picture svg')).toBeVisible();
+   await cards.first().press('End');await expect(cards.last()).toBeFocused();
+   await cards.last().press('Home');await expect(cards.first()).toBeFocused();
+   if(count>3){await cards.first().press('ArrowDown');await expect(cards.nth(3)).toBeFocused();}
+   const filter=panel.getByRole('searchbox',{name:'Find a scene'});
+   if(count>12){
+    await filter.fill('HoUsE');await expect(cards).toHaveCount(4);
+    await expect(panel.locator('[aria-live]')).toHaveText('4 of '+count);
+    await filter.fill('zz');await expect(panel.getByText('No scene has that name.')).toBeVisible();
+    await filter.press('Escape');await expect(pick).toBeFocused();await pick.click();await expect(filter).toHaveValue('');
+   }else await expect(filter).toHaveCount(0);
+   await cards.first().click();await expect(panel).toBeHidden();await expect(pick).toBeFocused();
+   await pick.click();await panel.getByRole('button',{name:'Close scenes'}).click();await expect(pick).toBeFocused();
+   await pick.click();await pick.click();await expect(panel).toBeHidden();
+   await pick.click();await page.mouse.click(1150,500);await expect(panel).toBeHidden();await expect(pick).toBeFocused();
+  }
+  await page.close();
+ }
+ checks.push('Scene cards: 1, 2, 3, 24 and 40 scenes, dimensions, filter, fallback, keyboard and dismissal');
+ console.log('PASS '+checks.at(-1));
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);
@@ -122,7 +168,7 @@ try{
  const tools=desktop.getByRole('navigation',{name:'Tour tools'}),navigation=desktop.getByRole('navigation',{name:'Tour navigation'}),dock=desktop.getByRole('navigation',{name:'Scene movement'});
  const home=tools.getByRole('button',{name:'Home'}),settingsButton=tools.getByRole('button',{name:'Settings'}),settings=desktop.getByRole('dialog',{name:'Viewing settings'});
  await expect(home).toBeVisible();assert.equal(await home.textContent(),'');
- await expect(navigation.getByRole('combobox',{name:'Scenes'})).toHaveValue('a');
+ await expect(navigation.getByRole('button',{name:'Scenes. You are in '+first.name+', 1 of 2'})).toBeVisible();
  await expect(dock.getByRole('group',{name:'Movement mode'})).toBeVisible();
  await expect(dock.getByRole('group',{name:'Viewpoints'})).toBeVisible();
  assert.ok((await dock.boundingBox()).width<=900,'the dock stays compact even with many viewpoints');
@@ -141,7 +187,7 @@ try{
  await desktop.waitForFunction(()=>!window.tourRuntime.blocked);
  assert.equal(await desktop.evaluate(()=>window.sceneClicks),0);
  await desktop.mouse.click(700,400);await desktop.waitForFunction(()=>window.sceneClicks===1);
- await navigation.getByRole('combobox',{name:'Scenes'}).selectOption('b');
+ await navigation.getByRole('button',{name:/^Scenes\. You are in/}).click();await desktop.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
  await desktop.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready);
  await expect(dock.getByRole('group',{name:'Viewpoints'})).toHaveCount(0);
  await home.click();await expect(desktop.getByRole('button',{name:'Enter tour'})).toBeVisible();
@@ -158,12 +204,12 @@ try{
    tour.scenes[1].modes=['fly','jumps','explore'];tour.scenes[1].collider='floor.voxel.json';
    await serveFixture(page,tour);await page.goto(url);
    await page.getByRole('button',{name:'Enter tour',exact:true}).click();
-   const modes=page.getByRole('group',{name:'Movement mode'}),scenes=page.getByRole('combobox',{name:'Scenes'});
+   const modes=page.getByRole('group',{name:'Movement mode'}),chooseScene=async name=>{await page.getByRole('button',{name:/^Scenes\. You are in/}).click();await page.getByRole('dialog',{name:'Scenes'}).getByRole('button',{name:new RegExp('^'+name+', scene')}).click();};
    const at=(id,mode)=>page.waitForFunction(([id,mode])=>window.tourRuntime?.active?.id===id&&window.tourRuntime?.ready&&window.tourRuntime?.mode===mode,[id,mode]);
    await at('a','explore');await expect(modes.getByRole('button')).toHaveText(['Walk','Free fly']);
-   await scenes.selectOption('b');await at('b','jumps');await expect(modes.getByRole('button')).toHaveText(['Viewpoints','Walk','Free fly']);
+   await chooseScene(second.name);await at('b','jumps');await expect(modes.getByRole('button')).toHaveText(['Viewpoints','Walk','Free fly']);
    await modes.getByRole('button',{name:'Free fly',exact:true}).click();await at('b','fly');
-   await scenes.selectOption('a');await at('a','fly');
+   await chooseScene(first.name);await at('a','fly');
    checks.push('Visitor mode preference, Walk fallback, and explicit Free fly across scenes');
   }finally{await context.close();}
  }

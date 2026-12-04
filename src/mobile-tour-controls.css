@@ -1,9 +1,6 @@
 /* Phone chrome stays at the edges; secondary actions open only on request. */
 .compact-viewer-header{position:absolute;z-index:25;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));display:flex;align-items:flex-start;gap:10px;pointer-events:none}
 .compact-viewer-header button{min-height:44px;pointer-events:auto;background:var(--glass-strong);backdrop-filter:var(--blur);box-shadow:var(--shine),0 3px 12px #0002}
-.compact-scene-name{max-width:calc(100% - 54px);font-size:12px;padding:9px 12px;border-radius:24px;min-width:0}
-.compact-scene-name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px}
-.compact-scene-name>.material-icon{flex:none}
 .compact-viewer-header .compact-menu-button{margin-left:auto;flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;line-height:0;padding:0;border-radius:50%}
 .compact-menu-button>.material-icon{display:block;flex:none;margin:0}
 .compact-viewer-bottom{position:absolute;z-index:10;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
@@ -75,7 +72,7 @@
 .viewer-compact .content-modal>header button{min-width:44px;min-height:44px}
 .viewer-compact .content-modal h2{font-size:17px}
 .viewer-compact .content-body{padding:12px}
-@media(max-width:360px){.mobile-mode-choice button{font-size:11px;padding:8px 6px;gap:4px}.mobile-mode-choice .material-icon{width:18px;height:18px}.compact-view-switcher button>span{max-width:145px}.compact-scene-name{padding:9px 10px;font-size:11px}}
+@media(max-width:360px){.mobile-mode-choice button{font-size:11px;padding:8px 6px;gap:4px}.mobile-mode-choice .material-icon{width:18px;height:18px}.compact-view-switcher button>span{max-width:145px}}
 @media(orientation:landscape){
  .viewer-compact .mobile-tour-menu.floating{left:auto;top:max(10px,env(safe-area-inset-top));width:min(410px,calc(100vw - 24px));max-height:none}
  .viewer-compact .settings.floating{left:auto;width:min(430px,calc(100vw - 24px))}

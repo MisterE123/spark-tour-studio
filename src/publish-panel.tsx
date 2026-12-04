@@ -33,7 +33,7 @@ type Destination = PublishDestinationId;
 interface Action {id: string; label: string; primary?: boolean; run: () => void | Promise<void>}
 type Confirm =
   | {kind: 'put-back'; version: PublishedVersion}
-  | {kind: 'replace-newer'} | {kind: 'make-public'; then: 'web-page' | 'publish'} | {kind: 'web-on'} | {kind: 'web-off'} | {kind: 'forget'};
+  | {kind: 'replace-newer'; remoteHead?:string} | {kind: 'make-public'; then: 'web-page' | 'publish'} | {kind: 'web-on'} | {kind: 'web-off'} | {kind: 'forget'};
 type Card = null | {kind: 'found'; folder: string; title: string; versions: number} | {kind: 'connect'; found?: FoundPublishedTour; address: string; error?: string} | {kind: 'move'; plan: PublishMovePlan};
 
 const ids: Destination[] = ['local', 'github', 'cloudflare'];
@@ -42,6 +42,7 @@ const defaultCopy = (value: string) => navigator.clipboard.writeText(value);
 const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'tour').slice(0, 60);
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
+const remoteDate = (status: PublishStatus) => status.updatedAt ?? status.last?.publishedAt ?? '';
 
 export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, githubPages = !githubPreview, folderRecovery = false, onLegacy, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
@@ -109,9 +110,10 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     ? {destination: 'local', setup: {folder: draft.folder, includeHosted: draft.includeHosted}, confirm: confirmations}
     : id === 'github' ? {destination: 'github', setup: {name: draft.name, private: draft.private, webPage: draft.webPage}, confirm: confirmations}
       : {destination: 'cloudflare', setup: {name: draft.name}, confirm: confirmations};
-  const publish = (confirmations: PublishConfirmation[] = [], again = false) => {
+  const publish = (confirmations: PublishConfirmation[] = [], again = false, remoteHead?: string) => {
     const id = status?.current; if (!id) return;
-    const next = again && lastRequest.current ? {...lastRequest.current, confirm: confirmations} as PublishRequest : request(id, confirmations);
+    const prior=again&&lastRequest.current?.destination===id?lastRequest.current:null;
+    const next = prior ? {...prior, confirm:[...new Set([...prior.confirm,...confirmations])],...(remoteHead?{remoteHead}:{})} as PublishRequest : {...request(id,confirmations),...(remoteHead?{remoteHead}:{})};
     lastRequest.current = next;
     return run(() => bridge.publishNow(project, hosting, next));
   };
@@ -190,7 +192,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const finish = (task: () => Promise<PublishStatus | void> | void) => { setConfirm(null); void run(async () => task()); };
     let view: {title: string; body: string; note?: string; yes: string; no: string; go: () => void};
     if (confirm.kind === 'put-back') { const version = confirm.version, v = text.versions.confirm(current!, version.publishedAt); view = {...v, go: () => finish(() => bridge.putBack(version.id))}; }
-    else if (confirm.kind === 'replace-newer') { const c = text.ahead.confirm(asDate(status!) ?? ''); view = {title: c.title, body: c.body, yes: c.buttons[0], no: c.buttons[1], go: () => finish(() => publish(['replace-newer']))}; }
+    else if (confirm.kind === 'replace-newer') { const c = text.ahead.confirm(remoteDate(status!)); const {remoteHead}=confirm; view = {title: c.title, body: c.body, yes: c.buttons[0], no: c.buttons[1], go: () => finish(() => publish(['replace-newer'],true,remoteHead))}; }
     else if (confirm.kind === 'make-public') { const c = text.makePublic(prospectiveWebAddress); const then = confirm.then; view = {...c, go: () => finish(() => then === 'publish' ? publish(['make-public']) : bridge.setWebPage(true, {confirm: ['make-public']}))}; }
     else if (confirm.kind === 'web-on') { const c = text.webOn(prospectiveWebAddress, status!.private !== false); view = {title: c.title, body: c.body, note: c.privateNote, yes: c.yes, no: c.no, go: () => finish(() => bridge.setWebPage(true, {confirm: []}))}; }
     else if (confirm.kind === 'web-off') { const c = text.webOff(webAddress); view = {...c, go: () => finish(() => bridge.setWebPage(false, {confirm: []}))}; }
@@ -216,7 +218,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const head = (headlineText: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{headlineText}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
     const buttons = (actions: Action[]) => actions.length ? <div className="publish-actions">{actions.map(action => <Button key={action.id} primary={action.primary} disabled={busy} onClick={() => { void action.run(); }}>{action.label}</Button>)}</div> : null;
     if (!recovery && isLocal && state === 'folder-missing' && chooseLocalFolder) return setup(id);
-    if (!fullWorkflow && (state==='updated-elsewhere'||!recovery&&['folder-missing','not-set-up-here'].includes(state))) return head(text.details.whatWent, 'Open existing publishing tools to reconnect this site or check its newer version.');
+    if (!fullWorkflow && (!recovery&&['folder-missing','not-set-up-here'].includes(state))) return head(text.details.whatWent, 'Open existing publishing tools to reconnect this site or check its newer version.');
     if (state === 'never'||rewriteLocal&&isLocal&&state==='folder-missing') return setup(id);
     if (state === 'problem' && s.problem && !dismissed) return <>{problemView(s.problem, head, buttons)}{s.problem.code.startsWith('web-page-')&&linkRows()}</>;
     if (state === 'sign-in-needed') return <>{head(text.signInNeeded.headline, text.signInNeeded.sentence(asDate(s)))}{buttons([{id: 'sign-in', label: text.github.signIn, primary: true, run: async () => { await signIn?.(); await load(); }}])}</>;
@@ -229,8 +231,8 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     }
     if (state === 'not-set-up-here') return <>{head(text.notHere.headline, text.notHere.sentence)}{buttons([
       {id: 'setup', label: text.notHere.buttons[0], primary: true, run: () => setCard({kind:'connect',address:repoAddress})}, {id: 'else', label: text.notHere.buttons[1], run: () => setChoosing(true)}])}</>;
-    if (state === 'updated-elsewhere') return <>{head(text.ahead.headline, text.ahead.sentence(asDate(s) ?? ''))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
-      {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
+    if (state === 'updated-elsewhere') return <>{head(text.ahead.headline, text.ahead.sentence(remoteDate(s)))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
+      {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer',remoteHead:s.remoteHead})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
     if (isLocal && !fullWorkflow && (state === 'changes' || dismissed)) return <>{head(text.local.changesHeadline,text.local.changes(asDate(s)))}{linkRows()}{buttons([{id:'publish',label:text.local.publish,primary:true,run:()=>publish()}])}</>;
     if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
@@ -258,8 +260,8 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       'folder-changed': ['keepCopy', 'openFolder', 'dismiss'], 'file-in-the-way': ['openFolder', 'again'], 'folder-moved-during': ['again'], 'looks-private': ['check'], 'private-in-history': ['openFolder'],
       'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
     };
-    const actions = (map[problem.code] ?? []).filter(id => fullWorkflow || githubPages && (current==='github' && ['webOff','makePublic','openTour'].includes(id) || problem.code.startsWith('web-page-') && id==='check') || ['again','check','elsewhere','signInOther','git'].includes(id) && sCanRetry()).map((id, index): Action => ({id: id + index, label: p.buttons[index] ?? '', primary: index === 0, run: own[id]})).filter(action => action.label);
-    return <div className="publish-problem">{head(p.headline || text.details.whatWent, p.sentence)}{problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{problem.technical}</pre></details>}{buttons(actions)}</div>;
+    const actions = (map[problem.code] ?? []).filter(id => fullWorkflow || githubPages && (current==='github' && ['webOff','makePublic','openTour'].includes(id) || problem.code.startsWith('web-page-') && id==='check') || (['again','check','elsewhere','signInOther','git'].includes(id) || current==='github'&&problem.code==='folder-changed'&&['keepCopy','openFolder','dismiss'].includes(id)) && sCanRetry()).map((id, index): Action => ({id: id + index, label: p.buttons[index] ?? '', primary: index === 0, run: own[id]})).filter(action => action.label);
+    return <div className="publish-problem">{head(p.headline || text.details.whatWent, p.sentence)}{problem.code==='folder-changed' && problem.values.files && <p>{problem.values.files}</p>}{problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{problem.technical}</pre></details>}{buttons(actions)}</div>;
   }
 
   function sCanRetry(){ return !status?.copyOf && (githubPages || !status?.webPage || status.webPage.state === 'off'); }

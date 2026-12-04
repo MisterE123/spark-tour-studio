@@ -317,9 +317,10 @@ try{
    test.event('selectstart','right');
    test.inspectionProbe={counters,initial:{...counters},frames:r.backend.stats.frames,rigPosition:r.rig.position.toArray(),rigRotation:r.rig.quaternion.toArray(),mesh:r.mesh,scene:r.active,session:r.renderer.xr.getSession(),layer:test.layers.at(-1),mainCollection:r.backend.node.collection};
    test.event('selectend','right');test.tick(3);
-   return {active:r.inspection.active,scene:r.active.id,mode:r.mode,mount:r.hudMount};
+   // In a headset the object stands in the VR home's gradient, not a flat picture of the tour (#41).
+   return {active:r.inspection.active,scene:r.active.id,mode:r.mode,mount:r.hudMount,surroundings:!!r.inspection.scene.getObjectByName('inspection-surroundings'),picture:!!r.inspectionBackdrop.element};
   });
-  assert.deepEqual(opened,{active:true,scene:'scene',mode:'fly',mount:'hand'});
+  assert.deepEqual(opened,{active:true,scene:'scene',mode:'fly',mount:'hand',surroundings:true,picture:false});
   await page.waitForFunction(()=>{
    test.tick();
    return test.runtime.getObjectInspectionStatus()==='error'||test.runtime.getObjectInspectionStatus()==='ready'&&test.runtime.hud.children.some(child=>child.userData.imageState==='ready');
@@ -369,7 +370,7 @@ try{
   Object.assign(result,await page.evaluate(()=>{
    const r=test.runtime,p=test.inspectionProbe,draws=p.counters.mainSceneDraws,updates=p.counters.mainTileUpdates;
    test.tick(3);const closed=test.click(test.button('Close content'));test.tick(4);
-   return {closed,mainDrawsAfterClose:p.counters.mainSceneDraws-draws,mainTileUpdatesAfterClose:p.counters.mainTileUpdates-updates,closedPage:!r.currentPage&&!r.inspection.active&&!r.hud.visible,sameSessionAfterClose:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayerAfterClose:test.layers.at(-1)===p.layer,sameSceneAfterClose:r.active===p.scene&&r.mesh===p.mesh,positionAfterClose:r.rig.position.toArray(),rotationAfterClose:r.rig.quaternion.toArray(),errors:test.errors};
+   return {closed,surroundingsAfterClose:!!r.inspection.scene.getObjectByName('inspection-surroundings'),mainDrawsAfterClose:p.counters.mainSceneDraws-draws,mainTileUpdatesAfterClose:p.counters.mainTileUpdates-updates,closedPage:!r.currentPage&&!r.inspection.active&&!r.hud.visible,sameSessionAfterClose:r.renderer.xr.getSession()===p.session&&p.session.ended===0,sameLayerAfterClose:test.layers.at(-1)===p.layer,sameSceneAfterClose:r.active===p.scene&&r.mesh===p.mesh,positionAfterClose:r.rig.position.toArray(),rotationAfterClose:r.rig.quaternion.toArray(),errors:test.errors};
   }));
   assert.ok(result.wrist.text&&result.wrist.image&&result.wrist.extent>0&&result.scrolled&&result.readerPixels.every(count=>count>250),'rich text and photography draw in both eyes and scroll on the wrist reader');
   assert.ok(result.clicks.every(Boolean)&&result.reset&&result.closed,'controller rays activate object controls and close the reader');
@@ -389,6 +390,7 @@ try{
   assert.ok(Math.abs(offsetMotion)<.001,'the wrist card tracks the controller within 1 mm of rotation drift: '+offsetMotion);
   assert.deepEqual(result.held.sameRigPosition,result.position);assert.deepEqual(result.held.sameRigRotation,result.rotation);
   assert.ok(result.closedPage&&result.sameSessionAfterClose&&result.sameLayerAfterClose&&result.sameSceneAfterClose&&result.mainDrawsAfterClose>0&&result.mainTileUpdatesAfterClose>0);
+  assert.equal(result.surroundingsAfterClose,false,'the VR surroundings are released when the inspector closes');
   assert.deepEqual(result.positionAfterClose,result.position);assert.deepEqual(result.rotationAfterClose,result.rotation);
   assert.deepEqual(result.errors,[]);assert.deepEqual(errors,[]);
   await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));

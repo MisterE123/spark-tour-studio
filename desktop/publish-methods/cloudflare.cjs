@@ -599,7 +599,7 @@ function cloudflareMethod(options = {}) {
       const out = await host.deleteVersions(place.name, place.siteId);
       if (place.storage) {
         const who = { siteId: place.siteId, name: place.name };
-        out.storage = await storage.afterDeleteVersions(place.storage, { ...who, remaining: [out.kept], bindsBucket: bindsBucket(host, who, place.storage) });
+        out.storage = await storage.afterDeleteVersions(place.storage, { ...who, remaining: [out.kept, ...(out.skipped || [])], bindsBucket: bindsBucket(host, who, place.storage) });
       }
       return out;
     });

@@ -263,6 +263,19 @@ export async function startStandIn(options = {}) {
     return { name, tags: [], createdOn: t, modifiedOn: t, subdomain: { enabled: false, previews_enabled: true }, versions: [], deployments: [] };
   }
 
+  // A Worker made by other software, straight into the state (no request, so nothing is recorded):
+  // one version with a module, deployed. For tests of what Studio does when such a Worker exists.
+  function addWorker(accountId, name, { tags = [], source = 'export default { fetch() { return new Response("not a tour"); } };' } = {}) {
+    const account = accounts.get(accountId);
+    const s = newScript(name);
+    s.tags = [...tags];
+    const version = { id: crypto.randomUUID(), number: 1, createdOn: now(), annotations: {}, bindings: [], assets: null, hasModule: true, mainModule: 'w.js', modules: [{ name: 'w.js', filename: 'w.js', body: Buffer.from(source) }] };
+    s.versions.push(version);
+    s.deployments.push({ id: crypto.randomUUID(), createdOn: now(), source: 'api', strategy: 'percentage', versions: [{ version_id: version.id, percentage: 100 }], annotations: {} });
+    account.scripts.set(name, s);
+    return s;
+  }
+
   // ----- switches ---------------------------------------------------------
 
   function matches(match = {}, req, url) {
@@ -296,6 +309,8 @@ export async function startStandIn(options = {}) {
     // Runs fn (may be async, may call the stand-in) just before the matching request is handled:
     // something else changing the account in the middle of a publish.
     before: (fn, match, times = 1) => inject(match, { before: fn }, { times }),
+    // Runs fn (synchronously) right after the matching request has been answered.
+    after: (fn, match, times = 1) => inject(match, { after: fn }, { times }),
     clear: () => rules.splice(0),
   };
 
@@ -343,6 +358,10 @@ export async function startStandIn(options = {}) {
         res.write(filler.subarray(0, action.cutAfterBytes));
         later(20, () => res.socket?.destroy());
         return;
+      }
+      if (action.after) {
+        proceed();
+        return action.after();
       }
       if (action.before) {
         // Something else happens on the account just before this request is handled (a race).
@@ -1180,6 +1199,7 @@ export async function startStandIn(options = {}) {
     uploads,
     addAccount,
     addToken,
+    addWorker,
     inject,
     switches,
     now,

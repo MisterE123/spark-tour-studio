@@ -12,7 +12,19 @@
 //   - Every remote call goes through the API client (api.cjs).
 //   - A Worker is written to, deployed, taken down or deleted only when it carries both of
 //     Studio's tags, `3dgs-studio` and `site-<siteId>` (README 2.10). A name that holds anything
-//     else is refused before any write; the check is made again before each write.
+//     else is refused before any write; the check is made again immediately before each write
+//     (each upload session, each bucket, the version, each deployment, each address switch, each
+//     deletion), so that something that changed in between is never written to.
+//   - A first publish creates the Worker with `PUT …/workers/scripts/{name}`, which on Cloudflare
+//     (and on the stand-in) overwrites whatever holds the name. Neither README nor the API notes in
+//     this repository document a create-only form of that call (no `If-None-Match` precondition, no
+//     create endpoint that fails when the name is taken). The newer `…/workers/workers` resource
+//     API (beta, September 2025) creates a Worker separately, but whether it refuses a name that is
+//     taken is not documented, so it is not relied on. Studio therefore proves the name is still free
+//     immediately before the PUT, and proves right after it that the Worker holds exactly one
+//     version, this one: if anything else appeared in that gap it has been replaced, which cannot
+//     be undone, and the publish stops there with `replaced: true` and says so plainly; its address
+//     is not switched on. That small gap is a residual risk this code cannot close.
 //   - The manifest always lists every file; Cloudflare answers with what it lacks, and only that
 //     is sent (three buckets at a time). Uploaded bytes are hashed again as they are read and
 //     compared with the manifest: Cloudflare does not check (trial), so Studio does.
@@ -104,6 +116,20 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     throw hostError('holds-something-else', `${name} holds something Studio did not publish for this tour. Studio changes nothing there.`, { availability: found.state });
   }
 
+  // Proves, immediately before a write, that the name still holds what this publish expects:
+  //   expected 'free'  a first publish: nothing may have appeared under the name since the first look
+  //   expected 'ours'  this tour's two tags, or another Studio tour's with the named confirmation
+  async function prove(name, siteId, expected, confirm = []) {
+    const found = await inspect(name, siteId);
+    if (expected === 'free') {
+      if (found.state === 'free') return found;
+      throw hostError('holds-something-else', `Something appeared under ${name} while Studio was publishing. Studio changes nothing there.`, { availability: found.state });
+    }
+    if (found.state === 'this-tour') return found;
+    if (found.state === 'other-tour' && confirm.includes('different-tour')) return found;
+    throw hostError('holds-something-else', `${name} no longer holds this tour. Studio changes nothing there.`, { availability: found.state });
+  }
+
   async function accountAddress() {
     try {
       const result = await client.request('GET', `${a}/workers/subdomain`);
@@ -148,7 +174,10 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       const count = Array.isArray(scripts) ? scripts.length : 0;
       const workerLimit = WORKER_LIMITS[plan] || WORKER_LIMITS.free;
       if (found.state === 'free' && count >= workerLimit) {
-        const mine = Array.isArray(scripts) ? scripts.filter((s) => Array.isArray(s.tags) && s.tags.includes(TAG)).length : 0;
+        // Studio's own Workers, through the documented tags filter (README 2.10): the plain list
+        // need not carry each Worker's tags. Asked only when the number is shown.
+        const tagged = await client.request('GET', `${a}/workers/scripts?tags=${encodeURIComponent(`${TAG}:yes`)}`);
+        const mine = Array.isArray(tagged) ? tagged.length : 0;
         problems.push({ code: 'too-many-workers', values: { count, limit: workerLimit, mine, plan } });
       }
     }
@@ -187,6 +216,9 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     if (found.state === 'not-allowed') throw hostError('not-allowed', `${name} cannot be a name in a web address.`);
     if (found.state === 'holds-something-else') throw hostError('holds-something-else', `${name} holds something Studio did not publish. Studio changes nothing there.`);
     if (found.state === 'other-tour' && !(record.confirm || []).includes('different-tour')) throw hostError('different-tour', `${name} holds another tour published by Studio.`);
+    const expected = found.state === 'free' ? 'free' : 'ours';
+    const confirm = record.confirm || [];
+    const proveNow = () => prove(name, siteId, expected, confirm);
     const config = { html_handling: 'auto-trailing-slash', not_found_handling: 'none', _headers: listing.headers ?? headersText() };
     // Entries marked `carried` (the previous version's scene files, kept for visitors in the middle of
     // a visit) are sent only if Cloudflare still has them; if it asks for one, they are left out.
@@ -210,6 +242,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       signal?.throwIfAborted();
       if (round > 20) throw hostError('upload-interrupted', 'Cloudflare kept asking for files again.');
       const started = now();
+      await proveNow();
       const session = await client.request('POST', route(name, '/assets-upload-session'), { body: { manifest }, signal });
       const buckets = Array.isArray(session?.buckets) ? session.buckets : [];
       const lacking = new Set(buckets.flat().filter((hash) => !byHash.has(hash)));
@@ -245,6 +278,8 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
             bytes += content.length;
             form.append(hash, new Blob([content.toString('base64')], { type: file.contentType || 'application/octet-stream' }), hash);
           }
+          await proveNow();
+          signal?.throwIfAborted();
           const answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal });
           sent.files += bucket.length;
           sent.bytes += bytes;
@@ -274,16 +309,19 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       // off until deploy() switches it on, so nothing is reachable yet.
       form.append('metadata', new Blob([JSON.stringify({ ...metadata, tags: [TAG, siteTag(siteId)] })], { type: 'application/json' }));
       appendModule();
+      await proveNow();
+      signal?.throwIfAborted();
       await client.request('PUT', route(name), { form, signal });
-      versionId = await liveVersionId(name);
+      versionId = await provenCreated(name, siteId);
       created = true;
     } else {
-      await assertOursOrConfirmed(name, siteId, record.confirm);
       form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
       appendModule();
+      await proveNow();
       const version = await client.request('POST', route(name, '/versions'), { form, signal });
       versionId = version?.id;
       if (found.state === 'other-tour') {
+        await proveNow();
         await client.request('PATCH', route(name, '/settings'), { body: { tags: [...found.tags.filter((t) => !t.startsWith('site-')), siteTag(siteId)] }, signal });
       }
     }
@@ -291,11 +329,20 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     return { versionId, created, unchanged: false, manifest: digest, sent };
   }
 
-  async function assertOursOrConfirmed(name, siteId, confirm = []) {
+  // Right after the create: the Worker carries this tour's tags and holds exactly one version, the
+  // one just made with this tour's message. Anything else means a Worker appeared under the name
+  // between the last check and the create, and Cloudflare replaced it: that cannot be undone, so
+  // the publish stops here (the address is not switched on) and says so.
+  async function provenCreated(name, siteId) {
+    const replaced = () => hostError('holds-something-else', `A Worker named ${name} appeared in Cloudflare while Studio was creating this tour there. Cloudflare may have replaced it with this tour. Studio switched nothing on; check ${name} in Cloudflare's dashboard.`, { replaced: true, problemValues: { name, replaced: true } });
     const found = await inspect(name, siteId);
-    if (found.state === 'this-tour') return;
-    if (found.state === 'other-tour' && confirm.includes('different-tour')) return;
-    throw hostError('holds-something-else', `${name} no longer holds this tour. Studio changes nothing there.`);
+    if (found.state !== 'this-tour') throw replaced();
+    const list = await client.request('GET', route(name, '/versions'));
+    const items = Array.isArray(list?.items) ? list.items : [];
+    if (items.length !== 1 || parseMessage(items[0]?.annotations?.['workers/message'])?.siteId !== siteId) throw replaced();
+    const live = await liveVersionId(name);
+    if (live && live !== items[0].id) throw replaced();
+    return items[0].id;
   }
 
   // Makes the version live. First publish: switches the workers.dev address on and per-version
@@ -304,10 +351,12 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     await assertOurs(name, siteId);
     if (result.unchanged) return { versionId: result.versionId };
     if (!result.created) {
+      await assertOurs(name, siteId);
       await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
     }
     const sub = await client.request('GET', route(name, '/subdomain'), { signal });
     if (!sub?.enabled || sub?.previews_enabled !== false) {
+      await assertOurs(name, siteId);
       await client.request('POST', route(name, '/subdomain'), { body: { enabled: true, previews_enabled: false }, signal });
     }
     return { versionId: result.versionId };
@@ -346,12 +395,15 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
   async function rollback(name, siteId, versionId, { signal } = {}) {
     const { versions: list } = await versions(name, siteId);
     if (!list.some((v) => v.id === versionId)) throw hostError('place-gone', 'That version is not one of this tour\'s versions on Cloudflare.');
+    await assertOurs(name, siteId);
     await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: versionId, percentage: 100 }] }, signal });
     return { versionId };
   }
 
-  // Deletes every version of this tour's Worker except the live one (README 5.6, K53). Safe to run
-  // again after an interruption: it starts from what Cloudflare still lists.
+  // Deletes every version Studio made for this tour except the live one (README 5.6, K53). A version
+  // without Studio's message for this tour (made with another tool) is not Studio's and stays; it is
+  // returned in `skipped`, so storage keeps what it may use. Safe to run again after an
+  // interruption: it starts from what Cloudflare still lists. The tags are checked before each one.
   async function deleteVersions(name, siteId, { signal, onDeleted = () => {} } = {}) {
     await assertOurs(name, siteId);
     const live = await liveVersionId(name);
@@ -359,14 +411,20 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     const list = await client.request('GET', route(name, '/versions'));
     const items = Array.isArray(list?.items) ? list.items : [];
     const deleted = [];
+    const skipped = [];
     for (const v of items) {
       signal?.throwIfAborted();
       if (!v?.id || v.id === live) continue;
+      if (parseMessage(v?.annotations?.['workers/message'])?.siteId !== siteId) {
+        skipped.push(v.id);
+        continue;
+      }
+      await assertOurs(name, siteId);
       await client.request('DELETE', route(name, `/versions/${encodeURIComponent(v.id)}`), { signal });
       deleted.push(v.id);
       onDeleted(v.id);
     }
-    return { deleted, kept: live };
+    return { deleted, kept: live, skipped };
   }
 
   // take-down: the workers.dev address off; online: back on; delete: the Worker and every version.

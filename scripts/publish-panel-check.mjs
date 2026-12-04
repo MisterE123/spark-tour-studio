@@ -117,6 +117,29 @@ for (const id of Object.keys(names)) {
   await shot(hosted, 'local-hosted-tick');
   await hosted.close();
 }
+// Local folder in the editor (issue #35): after a publish the panel offers "Use a different folder…" (L22) and one Open folder, not a second
+// "Open website folder" that opens the same place; choosing another folder sets it up and publishes there.
+{
+  const picked = 'D:/Other place/Harbour tour';
+  for (const state of ['in-sync', 'changes']) {
+    const page = await open({editor: true, picked, current: 'local', statuses: {local: {...published('local'), state}}});
+    await page.waitForTimeout(300);
+    const pane = dialog(page);
+    assert.equal(await pane.getByRole('button', {name: 'Open website folder', exact: true}).count(), 0, state + ': no second button for the same folder');
+    assert.equal(await pane.getByRole('button', {name: 'Open folder', exact: true}).filter({visible: true}).count(), 1, state + ': one Open folder');
+    await pane.locator('summary', {hasText: 'Details'}).click();
+    const other = pane.getByRole('button', {name: 'Use a different folder…', exact: true});
+    assert.equal(await other.count(), 1, state + ': Use a different folder… is offered');
+    await shot(page, 'editor-local-' + state + '-details');
+    await other.click();
+    await page.waitForFunction(value => document.querySelector('.publish-folder-row input')?.value === value, picked);
+    await pane.locator('button.primary').click();
+    await page.waitForSelector('.publish-done');
+    assert.match(await pane.innerText(), /D:\/Other place\/Harbour tour/, state + ': published to the new folder');
+    await shot(page, 'editor-local-' + state + '-other-folder');
+    await page.close();
+  }
+}
 // GitHub: private first, web page ticked selects public unless the author chose; finished state shows the address and Copy address.
 {
   const page = await open({current: 'github'});

@@ -24,8 +24,9 @@ async function tool(t, state) {
   const before = process.env.FAKE_GH_STATE;
   process.env.FAKE_GH_STATE = file;
   t.after(() => { if (before === undefined) delete process.env.FAKE_GH_STATE; else process.env.FAKE_GH_STATE = before; });
-  return {set: async next => fs.writeFile(file, JSON.stringify({...JSON.parse(await fs.readFile(file, 'utf8')), ...next})),
-    calls: async () => JSON.parse(await fs.readFile(file, 'utf8')).calls ?? []};
+  // Replaced whole (written aside, then renamed), as the tool does: a tool run never reads it half written.
+  return {set: async next => { await fs.writeFile(file + '.set', JSON.stringify({...JSON.parse(await fs.readFile(file, 'utf8')), ...next})); await fs.rename(file + '.set', file); },
+    calls: async () => (await fs.readFile(file + '.calls', 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line))};
 }
 const clean = value => { const text = JSON.stringify(value); assert.ok(!text.includes(TOKEN), 'no token: ' + text); assert.ok(!/someone@example\.com/.test(text), 'no e-mail: ' + text); };
 
@@ -103,6 +104,13 @@ test('GitHub unreachable, too slow, the tool failing, and the tool missing are e
   const fakeTool = await tool(t, {mode: 'offline'});
   let state = await github.client(gh).authState();
   assert.equal(state.state, 'unreachable'); assert.match(state.technical, /no such host/);
+  // The shapes seen live: offline prints only "error connecting to… / check your internet connection"; a refused proxy on Windows.
+  for (const mode of ['offline-live', 'proxy-refused', 'certificate']) {
+    await fakeTool.set({mode});
+    state = await github.client(gh).authState();
+    assert.equal(state.state, 'unreachable', mode + ': ' + state.technical);
+    assert.equal(github.signInRefusal(state).publishCode, 'sign-in-unreachable');
+  }
   await fakeTool.set({mode: 'slow'});
   state = await github.client(gh).authState({signal: AbortSignal.timeout(400)});
   assert.equal(state.state, 'unreachable');
@@ -139,6 +147,14 @@ test('the publish status, connect and publish setup report the sign-in state the
   const method = githubMethod({git: {executable: 'git'}, client: github.client(gh), network: async () => ({output: ''})});
   let status = await method.status({place: {repository: 'tour-author/demo'}});
   assert.equal(status.signedIn, false); assert.equal(status.problem.code, 'sign-in-unreachable'); assert.match(status.problem.technical, /no such host/);
+  // Issue #48: Connect while GitHub can't be reached, in the shapes seen live (offline; a proxy refusing the bundled tool on
+  // Windows): "can't reach GitHub", never a sign-in Studio did not expect.
+  for (const mode of ['offline-live', 'proxy-refused']) {
+    await fakeTool.set({mode});
+    await assert.rejects(method.inspectAttach({address: 'tour-author/demo'}), error => error.publishCode === 'sign-in-unreachable' || (console.error(mode, error.publishCode, error.message), false));
+    status = await method.status({place: {repository: 'tour-author/demo'}});
+    assert.equal(status.problem.code, 'sign-in-unreachable', mode);
+  }
   await fakeTool.set({mode: 'signed-out', status: NOBODY});
   status = await method.status({place: {repository: 'tour-author/demo'}});
   assert.deepEqual(status, {signedIn: false});
@@ -148,4 +164,32 @@ test('the publish status, connect and publish setup report the sign-in state the
   await assert.rejects(method.inspectAttach({address: 'tour-author/demo'}), error => error.publishCode === 'sign-in-permission' && error.values.permission === 'repo');
   await assert.rejects(method.setWebPage(true, {place: {repository: 'tour-author/demo'}}), error => error.publishCode === 'sign-in-permission');
   await assert.rejects(githubMethod({git: {executable: 'git'}}).inspectAttach({address: 'tour-author/demo'}), error => error.publishCode === 'no-github-support');
+});
+
+test('the online status asks GitHub whether it serves the web page now (issue #48)', async () => {
+  const client = {authState: async () => ({authenticated: true, login: 'tour-author'}), repository: async () => ({name: 'tour-author/demo', private: false}),
+    api: async () => ({commit: {sha: 'a'.repeat(40), commit: {committer: {date: '2026-12-04T00:00:00Z'}}}}), pages: async () => ({html_url: 'https://tour-author.github.io/demo/', source: {branch: 'main', path: '/'}})};
+  const method = githubMethod({git: {executable: 'git'}, client, network: async () => ({output: ''})});
+  const place = {repository: 'tour-author/demo', branch: 'main', siteId: 'site-0001', last: {commit: 'a'.repeat(40)}};
+  assert.deepEqual((await method.status({place})).webPage, {on: true, address: 'https://tour-author.github.io/demo/'});
+  assert.deepEqual((await githubMethod({git: {executable: 'git'}, client: {...client, pages: async () => null}}).status({place})).webPage, {on: false, address: ''});
+});
+
+test('the online status: GitHub\'s newest version, or that it is missing where Studio sent it; never "the same" without one (issue #48)', async () => {
+  const notFound = () => Object.assign(Error('HTTP 404: Branch not found'), {status: 404});
+  const base = {authState: async () => ({authenticated: true, login: 'tour-author'}), repository: async () => ({name: 'tour-author/demo', private: false}), pages: async () => null};
+  const place = {repository: 'tour-author/demo', branch: 'main', siteId: 'site-0001', last: {commit: 'a'.repeat(40)}};
+  let status = await githubMethod({git: {executable: 'git'}, client: {...base, api: async () => ({commit: {sha: 'a'.repeat(40)}})}}).status({place});
+  assert.equal(status.commit, 'a'.repeat(40)); assert.equal(status.missing, undefined);
+  status = await githubMethod({git: {executable: 'git'}, client: {...base, api: async () => { throw notFound(); }}}).status({place});
+  assert.equal(status.commit, undefined); assert.equal(status.missing, true); assert.equal(status.signedIn, true);
+  // Any other failure is not an answer: the check fails (publish-status says "could not check").
+  await assert.rejects(githubMethod({git: {executable: 'git'}, client: {...base, api: async () => { throw Object.assign(Error('HTTP 502'), {status: 502}); }}}).status({place}));
+});
+
+test('turning the web page off reaches GitHub even when Studio\'s record says it is off (switched on outside Studio, issue #48)', async () => {
+  const calls = [];
+  const client = {authState: async () => ({authenticated: true, login: 'tour-author'}), pages: async () => ({html_url: 'https://tour-author.github.io/demo/', source: {branch: 'main', path: '/'}}), disablePages: async name => { calls.push(name); return {enabled: false}; }};
+  const result = await githubMethod({git: {executable: 'git'}, client}).setWebPage(false, {place: {repository: 'tour-author/demo', branch: 'main', webPage: false}});
+  assert.equal(result.webPage, 'off'); assert.deepEqual(calls, ['tour-author/demo']);
 });

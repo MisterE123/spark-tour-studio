@@ -50,7 +50,11 @@ function parseAuthStatus(text){
  return accounts;
 }
 const SIGNED_OUT=/HTTP 401|Bad credentials|gh auth login|not logged in|no oauth token|GH_TOKEN environment variable|authentication required|requires authentication|token .* (?:is )?(?:invalid|expired|no longer valid)/i;
-const UNREACHABLE=/could not resolve|no such host|dial tcp|connection (?:refused|reset|timed out)|network is unreachable|i\/o timeout|tls handshake|proxyconnect|timeout awaiting|did not respond in time|ETIMEDOUT|ECONNRESET|EAI_AGAIN|HTTP 50[234]/i;
+// Issue #48: what the tool prints when it cannot reach GitHub, as seen on Windows too. Offline, gh prints only
+// "error connecting to api.github.com / check your internet connection…"; a refused proxy, a reset, a certificate the
+// proxy swaps or a timeout print Go's network errors (connectex, wsarecv, x509, Client.Timeout, deadline exceeded).
+const UNREACHABLE=/error connecting to|check your internet connection|could not resolve|no such host|dial tcp|proxyconnect|connectex|wsarecv|wsasend|actively refused|forcibly closed|did not properly respond|connection (?:refused|reset|timed out|was refused)|network is unreachable|host is unreachable|i\/o timeout|tls handshake|x509:|certificate (?:signed by unknown|is not valid|has expired)|Client\.Timeout|deadline exceeded|timeout awaiting|unexpected EOF|did not respond in time|unable to access|Failed to connect|Could not resolve host|Proxy CONNECT aborted|Received HTTP code 40[37] from proxy|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|HTTP 50[234]/i;
+const unreachable=text=>UNREACHABLE.test(String(text||''));
 async function signInState(gh,{run=runGh,signal,env=process.env}={}){
  if(!gh)return {available:false,authenticated:false,login:'',state:'tool-missing',technical:'The GitHub sign-in tool (gh.exe) was not found.'};
  const base={available:true,authenticated:false,login:'',version:gh.version,executable:gh.executable};
@@ -132,4 +136,4 @@ function login(gh,{onDevice=()=>{},openExternal=()=>{},run=runGh}={}){
 }
 // Per-command credential helper: never change a user's global Git configuration.
 function credentialArgs(gh){const executable=gh.executable.replaceAll('\\','/').replaceAll("'","'\\''");return ['-c','credential.https://github.com.helper=','-c',"credential.https://github.com.helper=!'"+executable+"' auth git-credential"];}
-module.exports={runGh,findGh,client,login,githubRepository,credentialArgs,redact,pagesRefusal,signInState,parseAuthStatus,parseIncluded,signInRefusal,signedIn,NEEDED_SCOPES};
+module.exports={runGh,findGh,client,login,githubRepository,credentialArgs,redact,pagesRefusal,signInState,parseAuthStatus,parseIncluded,signInRefusal,signedIn,NEEDED_SCOPES,unreachable};

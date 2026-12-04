@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const { githubRepository, redact, signedIn } = require('../github.cjs');
+const { githubRepository, redact, signedIn, unreachable } = require('../github.cjs');
 const { networkRunner } = require('../git-network.cjs');
 const { siteManifest } = require('../site-publish.cjs');
 const { chooseWebsiteFolder } = require('../publish-folders.cjs');
@@ -46,7 +46,7 @@ function readAttachPlan({git,client,refs}){
   if(!info.canPush)throw cannot(info.name);
   const pages=await client.pages(info.name), heads=await refs(info.name,signal);
   // Issue #45: what is there, said as it is, never as "sign in": nothing yet, something else, or a tour from an earlier Studio.
-  if(!heads.length)throw blocked('not-a-tour','Nothing is published at '+info.name+' yet.',{values:{place:info.name}});
+  if(!heads.length)throw blocked('nothing-published','Nothing is published at '+info.name+' yet.',{values:{place:info.name}});
   let earlier=false;
   const sameRepo=place.repository?.toLowerCase()===info.name.toLowerCase();
   const branches=[sameRepo?place.branch:undefined,pages?.source?.branch,info.defaultBranch,'main','gh-pages'].filter(Boolean);
@@ -132,7 +132,17 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false,...(brought?{projectRoot:publishedFrom,files:brought.files}:{})};
  }
 
-async function checkSetup({setup={},place={},fingerprint,signal}={}) {
+ // The tour's version file at a commit on GitHub, or null when there is none. The contents API leaves out the text of a
+ // file over 1 MB (a tour with many files); then it is read as a blob. Any other failure is thrown as it is.
+ async function markerAt(name,ref,signal){
+  let data;
+  try{data=await client.api('repos/'+name+'/contents/config/site-publication.json?ref='+encodeURIComponent(ref),{signal});}
+  catch(error){if(error.status===404)return null;throw error;}
+  let text=data?.content&&data.encoding!=='none'?Buffer.from(data.content,'base64').toString('utf8'):'';
+  if(!text&&data?.sha&&data.size>0){const blob=await client.api('repos/'+name+'/git/blobs/'+data.sha,{signal});text=Buffer.from(blob?.content||'',blob?.encoding==='base64'?'base64':'utf8').toString('utf8');}
+  return JSON.parse(text);
+ }
+ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   const {repository,same,branch}=await resolveName({setup,place,signal});
   let info;
   try{info=await client.repository(repository,{signal});}
@@ -148,15 +158,13 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   if(!heads.length)return {repository:info.name,branch,availability:'empty',private:info.private,url:info.url,canManagePages:info.canManagePages===true};
   const head=heads.find(([,ref])=>ref==='refs/heads/'+branch)?.[0];
   if(!head)throw blocked('file-in-the-way','The existing GitHub repository contains a different website or project.');
-  let marker;
-  try{
-   const data=await client.api('repos/'+info.name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head),{signal});
-   marker=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
-   siteManifest(marker);
-  }catch(error){
-   if(signal?.aborted)throw signal.reason;
-   throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');
-  }
+  // Issue #48: only what GitHub really has there refuses (no version file, or one that is not a tour's). GitHub not
+  // answering, or answering with an error, is that, never "a file is in the way" (a retry used to work).
+  let marker=null;
+  try{marker=await markerAt(info.name,head,signal);}
+  catch(error){if(signal?.aborted)throw signal.reason;if(!(error instanceof SyntaxError))throw error;}
+  try{if(!marker)throw Error('no version file');siteManifest(marker);}
+  catch{throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');}
   // Issue #38: the repository holds this tour when its version file names this project's publishing ID, under
   // whatever name the project recorded (a renamed or moved repository too). A project with no ID cannot be this
   // tour, except a version 1 record (no ID yet) of this very repository whose last publish is its newest version.
@@ -202,20 +210,41 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
  async function status({place,signal}){
   // Signed out is "sign in"; any other sign-in answer (no permission, another server, no answer, a failed check)
   // is its own problem with the tool's message, never shown as signed out (issue #45).
+  // The three questions go to GitHub at once (each starts the sign-in tool; one after another they could outlast the check).
+  const branchOf=repository=>client.api('repos/'+repository+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});
+  // Issue #48: and whether GitHub serves the web page now (it may have been switched outside Studio).
+  const [signIn,repo,head,site]=await Promise.allSettled([signedIn(client,{signal}),place?.repository?client.repository(place.repository,{signal}):null,place?.repository?branchOf(place.repository):null,place?.repository&&client.pages?client.pages(place.repository):null]);
   let auth;
-  try{auth=await signedIn(client,{signal});}
-  catch(error){if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
+  if(signIn.status==='fulfilled')auth=signIn.value;
+  else{const error=signIn.reason;if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
   if(!place?.repository)return {signedIn:true,account:auth.login};
   let info;
-  try{info=await client.repository(place.repository,{signal});}
+  try{if(repo.status==='rejected')throw repo.reason;info=repo.value;}
   catch(error){
    if(![403,404].includes(error.status))throw error;
    // Signed in, but this account cannot see the tour: another account's tour, or the tour is gone.
    const owner=String(place.repository).split('/')[0].toLowerCase();
    return {signedIn:true,account:auth.login,problem:owner!==String(auth.login).toLowerCase()?{code:'no-permission',values:{account:auth.login,place:place.repository}}:{code:'place-gone',values:{place:place.repository}}};
   }
-  let commit,updatedAt;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
-  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{}};
+  // Issue #48: no published version where Studio sent it (the branch was deleted) is its own answer, never "the same".
+  let commit,updatedAt,missing=false;try{const branch=head.status==='fulfilled'&&info.name.toLowerCase()===place.repository.toLowerCase()?head.value:await branchOf(info.name);commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;missing=true;}
+  const outside=commit&&place.last?.commit&&commit!==place.last.commit?await outsideChange({name:info.name,place,head:commit,signal}).catch(()=>null):null;
+  const webPage=site.status==='fulfilled'&&client.pages?{on:!!site.value&&site.value.build_type!=='workflow',address:site.value?.html_url||''}:null;
+  return {signedIn:true,account:auth.login,private:info.private,commit,...(missing?{missing:true}:{}),...updatedAt?{updatedAt}:{},...(outside?{outside}:{}),...(webPage?{webPage}:{})};
+ }
+ // Issue #48: GitHub's newest commit is not the one Studio last published. Published by Studio elsewhere (its version
+ // file has a new revision of this tour), or changed outside Studio (the version file is as Studio left it, or gone):
+ // then the files changed since Studio's commit, as GitHub lists them.
+ async function outsideChange({name,place,head,signal}){
+  let marker=null;
+  try{marker=await markerAt(name,head,signal);}
+  catch(error){if(!(error instanceof SyntaxError))throw error;}
+  const identity=marker?siteVersion.parseIdentity(marker):null;
+  if(identity?.siteId===place.siteId&&identity.revision&&identity.revision!==place.last.revision)return null;
+  let files=[];
+  try{const compared=await client.api('repos/'+name+'/compare/'+place.last.commit+'...'+head,{signal});files=(compared?.files||[]).map(file=>String(file.filename||'')).filter(Boolean);}
+  catch(error){if(signal?.aborted)throw error;}
+  return {files:files.slice(0,20),count:files.length};
  }
  // The Git work tree the automatic website folder would be inside, if any; nothing when a folder is chosen or found.
  async function trackedParent({tour,setup={},place={},config}){
@@ -243,7 +272,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   }
   const config=await checkSetup({setup,place,signal,fingerprint:target?.fingerprint}).catch(error=>{
    if(signal?.aborted)throw signal.reason;
-   problems.push(problem(error.publishCode||'service-says',error));return null;
+   problems.push(problem(error.publishCode||(unreachable(error.message)?'no-answer':'service-says'),error));return null;
   });
   // Issue #47: the website folder goes next to the project. If that place is inside a folder Git already tracks,
   // say so now, before anything is created on GitHub.
@@ -284,7 +313,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   return {review,config,destination,includeWebPage:wantWebPage(setup,place)};
  }
  async function upload(site,{tour,signal,progress,onFinal}){
-  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal,onBytes:(sent,total)=>progress?.({text:'Sending to GitHub.',sentBytes:sent,totalBytes:total})});}
+  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal});}
   finally{await publisher.discard(site.review.id);}
  }
  async function waitForPage({address,expected,account,signal,progress,onWait}){
@@ -343,10 +372,11 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   const address='https://github.com/'+place.repository;
   await signedIn(client,{signal});
   if(!on){
-   if(place.webPage){
+   // Turned off even when Studio's record says off: GitHub may serve it, switched on outside Studio (issue #48).
+   {
     const site=await client.pages(place.repository);
     if(site&&(site.build_type==='workflow'||site.source?.branch&&site.source.branch!==(place.branch||'main')||site.source?.path&&site.source.path!=='/'))throw blocked('file-in-the-way','This repository already serves a different web page.');
-    await client.disablePages(place.repository,{signal});
+    if(site)await client.disablePages(place.repository,{signal});
    }
    if(root){
     const saved=await record.readRecord(root);

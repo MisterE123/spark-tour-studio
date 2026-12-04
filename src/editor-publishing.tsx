@@ -14,7 +14,7 @@ import {attachError,noEmail,signInLine,signInProblem} from './github-sign-in';
 import type {AttachChoice,SceneReadinessLine,CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
 
 type ActiveDestination=PublishDestinationId;
-type DesktopStatus=Omit<PublishStatus,'destinations'>;
+type DesktopStatus=Omit<PublishStatus,'destinations'>&{checked?:boolean;checkFailed?:boolean};
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
 type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'|'getCloudflareVersionShape'> & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
@@ -32,7 +32,7 @@ type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudf
   detachPublishCopy():Promise<void>;
   findPublishFolder(destination:ActiveDestination):Promise<FindPublishFolderResult>;
   usePublishFolder(destination:ActiveDestination,folder:string):Promise<void>;
-  attachPublished(address:string,connect:boolean,destination?:'cloudflare',options?:{project:Project;hosting:Hosting;how?:AttachChoice}):Promise<{ok:boolean;relation?:FoundPublishedTour['relation'];projectTitle?:string;snapshot?:Snapshot;projectRoot?:string;folder?:string;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
+  attachPublished(address:string,connect:boolean,destination?:'cloudflare',options?:{project:Project;hosting:Hosting;how?:AttachChoice}):Promise<{ok:boolean;unreachable?:boolean;relation?:FoundPublishedTour['relation'];projectTitle?:string;snapshot?:Snapshot;projectRoot?:string;folder?:string;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
   planMovePublishFolder():Promise<PublishMovePlan|null>;
   movePublishFolder(target:string):Promise<{from:string;to:string}>;
   openGithubPublishFolder():Promise<void>;
@@ -86,7 +86,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      const hasRecord=!!selected&&raw.current===selected;
      const account=selected==='github'&&online&&!raw.account&&!signInMissing.current?await desktop.getGithubState().catch(()=>null):null;
      if(account&&account.available===false)signInMissing.current=true;
-     const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
+     const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt,checked:raw.checked===true}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),...(raw.sceneFiles?{sceneFiles:raw.sceneFiles}:{}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated){result.account=account.login;finishedSignIn.current=null;loggedSignIn.current='';}
@@ -106,12 +106,18 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
          result.size={bytes:value.bytes,hostedFiles:raw.sceneFiles?raw.sceneFiles.hostedFiles:hosted.size,hostedBytes:0};
        }
      }
+     // Issue #48: "up to date" only once the place's own newest version was read and matched. From the record alone the
+     // panel says when it was last sent while it asks; asked without an answer, that Studio could not check.
+     const asked=online&&(dest==='github'||dest==='cloudflare');
+     delete result.check;delete (result as DesktopStatus).checked;delete (result as DesktopStatus).checkFailed;
+     if((selected==='github'||selected==='cloudflare')&&hasRecord&&result.state==='in-sync'&&!raw.checked)result.check=asked?'failed':'checking';
      if(keepCopyDestination.current)delete result.copyOf;
      last.current=result;return result;
     }catch{return {current:current.current??null,state:current.current?'problem':'never',links:[],destinations,problem:generic()};}
    };
    const after=async(p:Project,h:Hosting,result:DesktopResult,before:PublishStatus,quiet=false):Promise<PublishStatus>=>{
-    if(result.state==='in-sync'||result.state==='earlier-published'){storage=null;const status=await load(p,h,false);onStatus(status);return status;}
+    // A publish that just finished has checked the place itself: its version is the one sent.
+    if(result.state==='in-sync'||result.state==='earlier-published'){storage=null;const status=await load(p,h,false);if(result.state==='in-sync'&&status.state==='in-sync')delete status.check;onStatus(status);return status;}
     if(result.storage){storage=result.storage;}
     const status=result.state==='problem'?await load(p,h,false):before;
     const shown={...status,state:'problem' as const,problem:issue(result.problems?.[0])};
@@ -298,7 +304,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
  const readStandings=async()=>{
   const places=await Promise.all((['local','github'] as const).map(async id=>[id,await desktop.getPublishStatus(project,hosting,{online:false,destination:id}).catch(()=>null)] as const));
   const out={...destinations};
-  for(const [id,value] of places)if(value?.current===id)out[id]={...out[id],standing:{state:value.state,date:value.last?.publishedAt}};
+  for(const [id,value] of places)if(value?.current===id)out[id]={...out[id],standing:{state:value.state,date:value.last?.publishedAt,checked:value.checked===true}};
   return out;
  };
  const resolveCopy=async(choice:'new'|'keep')=>{

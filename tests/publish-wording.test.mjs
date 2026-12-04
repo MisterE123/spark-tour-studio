@@ -58,6 +58,7 @@ test('formatting uses local clock, decimal sizes, and literal interpolation', ()
   assert.equal(formatPublishDate('invalid'), '');
   assert.equal(formatPublishSize(1424000000), '1.4 GB');
   assert.equal(formatPublishSize(242480000), '242.5 MB');
+  assert.equal(formatPublishSize(0), '0 bytes');assert.equal(formatPublishSize(640), '640 bytes');assert.equal(formatPublishSize(4200), '4 KB');assert.equal(formatPublishSize(999600), '1 MB');assert.equal(formatPublishSize(3.2e6), '3.2 MB');
   assert.equal(fill('{file} {count} {place unchanged} {missing}', {file: '$& {count}', count: 0, 'place unchanged': null}), '$& {count} 0  {missing}');
   assert.equal(fill('{constructor}', {}), '{constructor}');
 });

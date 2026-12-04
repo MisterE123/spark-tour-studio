@@ -19,11 +19,23 @@ export const notNowLabel = publishProblems['upload-interrupted'].buttons[1];
 
 export const placeName: Record<PublishDestinationId, string> = {local: 'A folder on this computer', github: 'GitHub', cloudflare: 'Cloudflare'};
 
+// Issue #48: before Studio has read what GitHub or Cloudflare has now and found the version this project last sent, it
+// says when it last sent it, never "up to date": while it checks (a turning ring), or that it could not check (Try again).
+const w9 = dash(w.W9);
+export const unchecked = {
+  headline: (date?: string) => fill(w9[0], {when: date ? formatPublishDate(date) : ''}).trim(),
+  checking: (destination: string) => fill(slash(w9[1])[0], {destination}),
+  failed: (destination: string) => fill(slash(w9[1])[1], {destination}),
+  again: w9[2],
+};
+
 // Tiles
 export const chooser = {title: w.C1, intro: w.C2, comingLater: w.C6, eachOwnSetup: w.C8, connect: w.C10};
 export const folded = (name: string) => {const [line, change] = dot(w.C9); return {line: fill(line, {destination: name}), change};};
-export function standing(state: PublishState, id: PublishDestinationId, date?: string): string {
+export function standing(state: PublishState, id: PublishDestinationId, date?: string, checked = id === 'local'): string {
   const [upToDate, notSent, notWritten, attention] = slash(w.C7);
+  // Issue #48: GitHub and Cloudflare are "up to date" only when their own version was read and matched.
+  if (state === 'in-sync' && !checked) return unchecked.headline(date);
   if (state === 'in-sync') return fill(dot(upToDate)[0] + ' · ' + dot(upToDate)[1], {date: date ? formatPublishDate(date) : ''}).replace(/ · $/, '');
   if (state === 'changes') return id === 'local' ? notWritten : notSent;
   return attention;
@@ -102,7 +114,14 @@ export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint
   // Issue #47: the open project against the tour found: another tour (named both), or an empty project the tour is put into.
   different: (project: string, title: string) => fill(w.M30, {project, title}), differentButtons: dot(w.M31),
   empty: (title: string) => fill(w.M50, {title}), emptyButtons: dot(w.M51),
-  opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website})};
+  opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website}),
+  // Issue #48: an empty place and a place with something else in it are told apart.
+  nothingYet: (place: string) => fill(w.M56, {place}), somethingElse: (place: string) => fill(w.M57, {place})};
+// Issue #48: changed outside Studio, with the files GitHub names (the first three, then how many more).
+export const outside = {headline: w.M53, sentence: (files: string[], count: number) => {
+  const shown = files.slice(0, 3).map(name => '"' + name + '"').join(', ');
+  return fill(w.M54, {files: count > 3 ? fill(w.M55, {files: shown, count: count - 3}) : shown});
+}};
 export const ahead = {headline: w.M32, sentence: (date: string) => fill(w.M33, {date: formatPublishDate(date)}), buttons: dot(w.M34), note: w.M35, confirm: (date: string) => ({title: fill(w.M36, {date: formatPublishDate(date)}), body: fill(w.M37, {date: formatPublishDate(date)}), buttons: dot(w.M38)})};
 export const signInNeeded = {headline: w.M39, sentence: (date?: string) => fill(w.M40, {date: date ? formatPublishDate(date) : ''})};
 export const moved = {headline: w.M41, sentence: w.M42, plan: dot(w.M43), ok: w.M44, notEmpty: slash(w.M45), buttons: dot(w.M46), note: w.M47, done: (to: string, from: string) => fill(w.M48, {new: to, old: from}), failed: (old: string) => fill(w.M49, {old})};

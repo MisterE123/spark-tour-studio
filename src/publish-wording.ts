@@ -83,7 +83,7 @@ export const publishWording = {
   "G39": "Make it public on GitHub? — Anyone will be able to open the tour at {web page address} and download its files from GitHub, including earlier versions. — Make it public and serve the web page · Cancel",
   "G40": "On GitHub, but GitHub could not build the web page — {GitHub's message} — Publish again · Turn the web page off",
   "G41": "Have GitHub serve it as a web page? — Visitors will be able to open the tour at {web page address} (private: The files on GitHub are private. The web page would still be open to anyone with the link, and GitHub offers this on some plans only; Studio asks GitHub now.) — Turn the web page on · Cancel",
-  "G42": "Stop GitHub serving it as a web page? — {web page address} will stop working. The tour stays on GitHub with every version. — Turn the web page off · Cancel",
+  "G42": "Stop GitHub serving it as a web page? — {web page address} stops working once GitHub has taken it down, usually within a few minutes; until then it may still show the tour. The tour stays on GitHub with every version. — Turn the web page off · Cancel",
   "G43": "Published with: GitHub · {place} ↗ — GitHub account: {account} · Sign out — Who can see it on GitHub: Only you and people you give access (private) / Anyone (public) · Change on GitHub ↗ — Web page: Off · Have GitHub serve it as a web page… / GitHub serves it at {address} · Turn off… — Website folder on this computer · Open folder · Move… — Size: {size} (web page on: of 1 GB that GitHub serves as a web page)",
   "G44": "Repository: {https address} · {git@ address} — Branch — Version ID — Git (Choose another…) — Hosted files are copied into the tour (Stop copying)",
   "G45": "Stop publishing to GitHub from this project? — The tour stays on GitHub, and the website folder stays on this computer. Studio just forgets the link. You can connect again later. — Stop publishing · Cancel — To remove the tour from GitHub, delete it there: {place} ↗",
@@ -150,6 +150,11 @@ export const publishWording = {
   "M50": "This project is empty. Studio puts \"{title}\" in this project's folder and opens it here.",
   "M51": "Download and open · Back",
   "M52": "Studio downloaded \"{title}\" from GitHub and opened it. The project is at {folder}. Its website folder is at {website}.",
+  "M53": "The tour on GitHub was changed outside Studio",
+  "M54": "{files} changed on GitHub, not through Studio. Publishing from here puts this project's tour back over them; files that are not part of the tour stay. The changed version is kept in Earlier versions.",
+  "M55": "{files} and {count} more",
+  "M56": "Nothing is published at {place} yet. Publish the tour there from its project first.",
+  "M57": "{place} has something else in it, not a tour published from Studio.",
   "D1": "Details",
   "D2": "Scene files: Included with the tour · Host them somewhere else… / Loaded from {address} · Change…",
   "D3": "Publish somewhere else…",
@@ -186,7 +191,8 @@ export const publishWording = {
   "W5": "Checking this tour and where it is published. A large tour can take a minute.",
   "W6": "Checking the Cloudflare connection.",
   "W7": "Getting ready to publish",
-  "W8": "Checking the tour and the place it goes to. Nothing has been sent yet."
+  "W8": "Checking the tour and the place it goes to. Nothing has been sent yet.",
+  "W9": "Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again"
 } as const;
 
 export const publishProblems = {
@@ -264,6 +270,14 @@ export const publishProblems = {
     "buttons": [
       "Connect to it at its new address",
       "Publish somewhere else…"
+    ]
+  },
+  "published-missing": {
+    "headline": "The tour is no longer on GitHub",
+    "sentence": "{place} is still there, but the tour Studio sent is not in it. It may have been deleted on GitHub. Publishing puts this project's tour there again.",
+    "buttons": [
+      "Publish my project",
+      "Check again"
     ]
   },
   "folder-changed": {
@@ -610,7 +624,12 @@ export function formatPublishDate(value: string | Date, now = new Date()): strin
 const sizeFormat = new Intl.NumberFormat('en-GB', {maximumFractionDigits: 1, useGrouping: false});
 export function formatPublishSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
-  return bytes >= 1e9 ? sizeFormat.format(bytes / 1e9) + ' GB' : sizeFormat.format(bytes / 1e6) + ' MB';
+  if (bytes >= 1e9) return sizeFormat.format(bytes / 1e9) + ' GB';
+  if (bytes >= 1e6) { const mb = sizeFormat.format(bytes / 1e6); return mb === '1000' ? '1 GB' : mb + ' MB'; }
+  // Below 1 MB the number stays useful (issue #48: a small update said "0 MB of 0 MB"): KB, and bytes below 1 KB.
+  if (bytes < 1e3) return Math.round(bytes) + ' bytes';
+  const kb = Math.round(bytes / 1e3);
+  return kb >= 1000 ? '1 MB' : kb + ' KB';
 }
 
 
@@ -815,6 +834,7 @@ export const problemsWithoutValues: Readonly<Record<string, {headline?: string; 
   'web-page-failed': {sentence: 'GitHub has the new version, but reported a problem building the web page, which still shows an earlier version.'},
   'no-permission': {sentence: 'This account is not allowed to open or upload to the tour. Sign in with the account that owns it, or ask its owner to add you.'},
   'place-gone': {sentence: 'The tour was deleted or renamed, or this account can no longer open it.'},
+  'published-missing': {sentence: 'The tour Studio sent is no longer on GitHub. It may have been deleted there. Publishing puts this project\'s tour there again.'},
   'file-in-the-way': {sentence: 'The website folder has a file Studio did not put there, in a spot the tour needs. Move or rename it, then publish again.'},
   'looks-private': {sentence: 'A file in the tour looks like it contains a password or key. Nothing was uploaded. Take it out of the tour, then publish again.'},
   'private-in-history': {sentence: 'Some private files are in the website folder\'s earlier versions. Nothing was uploaded. Removing them needs a separate tool; see Technical details.'},

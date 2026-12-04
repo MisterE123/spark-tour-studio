@@ -10,6 +10,8 @@ const stopped=()=>Object.assign(Error('Publishing stopped.'),{name:'AbortError'}
 function code(error){
  if(error.publishCode)return error.publishCode;
  const m=String(error.message||error);
+ // GitHub not reached or answering with a server error: "did not answer" with Try again (issue #48).
+ if(require('./github.cjs').unreachable(m))return 'no-answer';
  if(/Git 2\.30|newer is required/i.test(m))return 'git-old';
  if(/local edits/i.test(m))return 'folder-changed';
  if(/unrelated|another site|conflict/i.test(m))return 'file-in-the-way';
@@ -91,7 +93,10 @@ function createPublishRun(options){
    active={controller,final:false};
    let site,pre;
    // A destination reports a line of text, or a structured update ({text, stage, sent, total, waitSeconds}).
-   const report=(step,update,canStop)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:canStop??(!active.final||!!active.waitingForPage)});
+   // GitHub and a folder: the steps only move forward (issue #48); a late line from an earlier step is shown under the step
+   // already reached. Cloudflare may send again after a retry and names its own stage.
+   const rank={checking:0,building:1,uploading:2,confirming:3,waiting:3,finished:4};let reached='checking';
+   const report=(step,update,canStop)=>{if(destination!=='cloudflare'&&rank[step]<rank[reached])step=reached;else reached=step;progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:canStop??(!active.final||!!active.waitingForPage)});};
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     // Scene files set as hosted and found there are left out of what every destination writes; the rest are published as usual.
@@ -107,7 +112,7 @@ function createPublishRun(options){
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
     report('uploading',destination==='local'?'Writing the folder.':destination==='cloudflare'?'Sending to Cloudflare.':'Sending the saved version.');
-    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':destination==='cloudflare'?{text:'Putting it online.',stage:'online'}:'Confirming the final GitHub update.');}});
+    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;if(destination!=='github')report('confirming',destination==='local'?'Checking the folder.':{text:'Putting it online.',stage:'online'});}});
     active.final=true;
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
@@ -119,7 +124,9 @@ function createPublishRun(options){
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
     if(destination==='github'&&updated.places.github){
-     const githubPlace={...updated.places.github,private:site.config.private};
+     const {live:_live,liveAt:_liveAt,...publishedPlace}=updated.places.github;
+     // A publish ends a put back (issue #48): the newest version is this project's again.
+     const githubPlace={...publishedPlace,private:site.config.private};
      if(confirmation.webPage==='on'||confirmation.webPage==='behind'||confirmation.webPage==='failed'){githubPlace.webPage=true;githubPlace.webAddress=confirmation.webAddress||githubPlace.webAddress||'';}
      else if(confirmation.webPage==='refused'){githubPlace.webPage=false;githubPlace.webAddress='';githubPlace.last={...(githubPlace.last||{}),status:'setup-needed',error:confirmation.message||''};}
      await record.writePlace(snapshot.root,destination,githubPlace,{publishedFrom:snapshot.root});

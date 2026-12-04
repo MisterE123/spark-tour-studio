@@ -39,7 +39,8 @@ export interface PublishDestination {
   available: boolean;
   needs: string[];
   limits: {maxBytes?: number; maxFileBytes?: number; maxFiles?: number; maxWebPageBytes?: number};
-  standing?: {state: PublishState; date?: string};
+  /** checked: the place's own version was read and matched (issue #48); a folder is read every time. */
+  standing?: {state: PublishState; date?: string; checked?: boolean};
 }
 export interface PublishLink {
   kind: 'folder' | 'repository' | 'web';
@@ -58,7 +59,12 @@ export interface PublishStatus {
   webPage?: {state: PublishWebPageState; address?: string};
   last?: {id: string; publishedAt: string};
   remoteHead?: string;
+  /** Issue #48: GitHub's newest version was changed outside Studio: the files GitHub names, and how many. */
+  outside?: {files: string[]; count: number};
   updatedAt?: string;
+  /** Issue #48 (GitHub, Cloudflare): 'checking' while Studio has only its own record of what it sent; 'failed' when it asked
+   * and could not find out what is there now. Absent once the place's own version was read and matched. */
+  check?: 'checking' | 'failed';
   account?: string;
   problem?: PublishProblem;
   /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */

@@ -115,9 +115,28 @@ for (const id of Object.keys(names)) {
   assert.equal(await dialog(earlier).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'an older tour is not a sign-in problem');
   assert.equal(await earlier.locator('.publish-card summary', {hasText: 'Technical details'}).count(), 1);
   await earlier.close();
-  const other = await findWith([{code: 'not-a-tour', message: 'Studio did not find a tour published from Studio at that address, or this account can\'t open it.'}], 'connect-not-a-tour');
+  const other = await findWith([{code: 'not-a-tour', message: 'tour-author/harbour-tour has something else in it, not a tour published from Studio.'}], 'connect-not-a-tour');
+  assert.match(await dialog(other).innerText(), /has something else in it/);
   assert.equal(await dialog(other).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'something else at the address is not a sign-in problem');
   await other.close();
+  const nothing = await findWith([{code: 'nothing-published', message: 'Nothing is published at tour-author/harbour-tour yet. Publish the tour there from its project first.'}], 'connect-nothing-published');
+  assert.match(await dialog(nothing).innerText(), /Nothing is published at/, 'an empty place has its own sentence');
+  assert.equal(await dialog(nothing).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0);
+  await nothing.close();
+  // Issue #48: GitHub could not be reached during Connect: no Sign in, Find it again is the way on.
+  const offline = await findWith([{code: 'sign-in-unreachable', message: "Studio can't reach GitHub. Studio could not check the GitHub sign-in. Check your internet connection, then check again. Nothing has changed.", technical: 'error connecting to api.github.com'}], 'connect-unreachable');
+  assert.equal(await dialog(offline).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'offline is not a sign-in problem');
+  assert.match(await dialog(offline).innerText(), /can't reach GitHub/);
+  // Try again finds it once GitHub answers.
+  await dialog(offline).getByRole('button', {name: 'Try again', exact: true}).click();
+  await offline.waitForSelector('.publish-card [role=status]');
+  await offline.close();
+  // The live shape on Windows: the bundled tool's connection refused by a proxy, reported as unreachable ("no-answer").
+  const proxy = await findWith([{code: 'no-answer', message: 'GitHub did not answer. Check your internet connection, then try again. GitHub has not changed.', technical: 'proxyconnect tcp: dial tcp 127.0.0.1:9:connectex: No connection could be made because the target machine actively refused it.'}], 'connect-proxy-refused');
+  assert.equal(await dialog(proxy).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0);
+  assert.doesNotMatch(await dialog(proxy).innerText(), /did not expect|sign-in/i);
+  await dialog(proxy).getByRole('button', {name: 'Try again', exact: true}).waitFor();
+  await proxy.close();
   const out = await findWith([{code: 'sign-in-needed', message: 'Sign in to GitHub to publish. Studio is not signed in to GitHub on this computer.'}], 'connect-sign-in-needed');
   await dialog(out).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
   await out.waitForSelector('.publish-card [role=status]');
@@ -149,6 +168,40 @@ for (const id of Object.keys(names)) {
     assert.deepEqual(choice, ['attachPublished:' + {same: 'connect', empty: 'open-here', different: 'open-new'}[relation]]);
     await page.close();
   }
+}
+// Issue #48: GitHub's newest version was changed outside Studio: said so, with the files named, and publishing asks first.
+{
+  const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'updated-elsewhere', remoteHead: 'f'.repeat(40), outside: {files: ['notes.txt', 'config/tour.json', 'a.txt', 'b.txt'], count: 4}}}});
+  const info = await inspect(page, 'github-changed-outside-studio');
+  assert.match(info.headline, /changed outside Studio/);
+  assert.ok(info.text.includes('"notes.txt", "config/tour.json", "a.txt" and 1 more changed on GitHub'), info.text);
+  await dialog(page).getByRole('button', {name: 'Publish my version…', exact: true}).click();
+  await page.waitForSelector('.publish-confirm');
+  await page.close();
+}
+// Issue #48: "up to date" only once the place's own version was read and matched. From the record alone: when it was last
+// sent, with a turning ring, and the panel asks at once; could not check: said so, with Try again; then the place's answer.
+for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
+  const upToDate = /up to date|the same tour you have here/i;
+  const checking = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}});
+  let info = await inspect(checking, id + '-checking');
+  assert.match(info.headline, /^Last sent /); assert.ok(info.text.includes('Checking what ' + name + ' has now.'), info.text); assert.doesNotMatch(info.text, upToDate);
+  assert.ok(await dialog(checking).locator('.publish-spinner').count() >= 1, 'a turning ring while it checks');
+  await checking.close();
+  const failed = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'failed'}}});
+  info = await inspect(failed, id + '-could-not-check');
+  assert.match(info.headline, /^Last sent /); assert.ok(info.text.includes('Studio could not check ' + name + ' just now.'), info.text); assert.doesNotMatch(info.text, upToDate);
+  await dialog(failed).getByRole('button', {name: 'Try again', exact: true}).waitFor();
+  await failed.close();
+  // Opened from the record, then the place's own answer: up to date, or updated somewhere else.
+  const verified = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}, afterCheck: {state: 'in-sync'}});
+  await verified.waitForSelector('.publish-done');
+  assert.match(await dialog(verified).innerText(), upToDate);
+  await verified.close();
+  const elsewhere = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}, afterCheck: {state: 'updated-elsewhere', remoteHead: 'f'.repeat(40), updatedAt: date}});
+  await elsewhere.waitForFunction(() => /somewhere else|changed outside|updated/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
+  await inspect(elsewhere, id + '-checked-updated-elsewhere');
+  await elsewhere.close();
 }
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {
@@ -336,6 +389,19 @@ for (const id of Object.keys(names)) {
   await page.locator('.publish-confirm button:not(.primary)').click();
   await page.locator('summary', {hasText: /^Details$/}).click();
   await shot(page, 'github-details');
+  await page.close();
+}
+// Issue #48, item 1: after Put back on GitHub the panel says an earlier version is on GitHub, with Publish my project (as Cloudflare).
+{
+  const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'in-sync'}}, versions: {github: versions('github')}});
+  await page.locator('summary', {hasText: 'Earlier versions'}).click();
+  await page.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
+  await page.locator('.publish-confirm button.primary').click();
+  await page.waitForFunction(() => /earlier version/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
+  const info = await inspect(page, 'github-after-put-back');
+  assert.match(info.headline, /An earlier version is on GitHub/);
+  await dialog(page).getByRole('button', {name: 'Publish my project', exact: true}).waitFor();
+  assert.doesNotMatch(info.text, /up to date|You have changes/);
   await page.close();
 }
 // Keyboard: Escape closes when idle; small window scrolls inside itself and the last line is reachable.
@@ -832,7 +898,7 @@ async function cloudflareChecks() {
     await page.waitForSelector('[data-cf-view=synced]');
     await page.locator('summary', {hasText: /^Details$/}).click();
     await button(page, 'Your tours on Cloudflare…').click();
-    await check(page, 'cf-63b-tours-storage-lags', {view: 'tours', has: ['98.2 MB of 10 GB free storage used', "At least this much: Cloudflare's own figure for the account (0 MB) can take a while to catch up.", "98.2 MB in Cloudflare's storage"], not: ['0 MB of 10 GB']});
+    await check(page, 'cf-63b-tours-storage-lags', {view: 'tours', has: ['98.2 MB of 10 GB free storage used', "At least this much: Cloudflare's own figure for the account (0 bytes) can take a while to catch up.", "98.2 MB in Cloudflare's storage"], not: ['0 MB of 10 GB']});
     await page.close(); }
   // Your tours with what each keeps in storage (K49, K51, K53, K54 with their storage parts).
   { const stored = {...tours, storage: {bytes: 3.4e9}, tours: tours.tours.map((tour, i) => i === 1 ? {...tour, storageBytes: 3.4e9, earlierStorageBytes: 1.1e9} : tour)};

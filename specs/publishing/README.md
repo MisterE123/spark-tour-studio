@@ -900,7 +900,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | G39 | Confirmation | Make it public on GitHub? — Anyone will be able to open the tour at {web page address} and download its files from GitHub, including earlier versions. — Make it public and serve the web page · Cancel |
 | G40 | Web page could not be built | On GitHub, but GitHub could not build the web page — {GitHub's message} — Publish again · Turn the web page off |
 | G41 | Turn on later | Have GitHub serve it as a web page? — Visitors will be able to open the tour at {web page address} (private: The files on GitHub are private. The web page would still be open to anyone with the link, and GitHub offers this on some plans only; Studio asks GitHub now.) — Turn the web page on · Cancel |
-| G42 | Turn off later | Stop GitHub serving it as a web page? — {web page address} will stop working. The tour stays on GitHub with every version. — Turn the web page off · Cancel |
+| G42 | Turn off later | Stop GitHub serving it as a web page? — {web page address} stops working once GitHub has taken it down, usually within a few minutes; until then it may still show the tour. The tour stays on GitHub with every version. — Turn the web page off · Cancel |
 | G43 | Details rows | Published with: GitHub · {place} ↗ — GitHub account: {account} · Sign out — Who can see it on GitHub: Only you and people you give access (private) / Anyone (public) · Change on GitHub ↗ — Web page: Off · Have GitHub serve it as a web page… / GitHub serves it at {address} · Turn off… — Website folder on this computer · Open folder · Move… — Size: {size} (web page on: of 1 GB that GitHub serves as a web page) |
 | G44 | Technical details | Repository: {https address} · {git@ address} — Branch — Version ID — Git (**Choose another…**) — Hosted files are copied into the tour (**Stop copying**) |
 | G45 | Stop publishing | Stop publishing to GitHub from this project? — The tour stays on GitHub, and the website folder stays on this computer. Studio just forgets the link. You can connect again later. — Stop publishing · Cancel — To remove the tour from GitHub, delete it there: {place} ↗ |
@@ -939,6 +939,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | `web-page-failed` | On GitHub, but GitHub could not build the web page | GitHub has the new version, but reported a problem building the web page, which still shows the version from {date}. | Publish again · Turn the web page off |
 | `no-permission` | This GitHub account can't change the tour | {account} is not allowed to open or upload to {place}. Sign in with the account that owns it, or ask its owner to add you. | Sign in with a different account · Publish somewhere else… |
 | `place-gone` | Studio can't find the tour on GitHub any more | {place} was deleted or renamed, or this account can no longer open it. | Connect to it at its new address · Publish somewhere else… |
+| `published-missing` | The tour is no longer on GitHub | {place} is still there, but the tour Studio sent is not in it. It may have been deleted on GitHub. Publishing puts this project's tour there again. | Publish my project · Check again |
 | `folder-changed` | The website folder was changed outside Studio | Publishing replaces the changed files. Studio first keeps them as an earlier version, so you can get them back. | Keep a copy and publish · Open website folder · Cancel |
 | `file-in-the-way` | A file is in the way | The website folder has a file Studio did not put there, in a spot the tour needs: {file}. Move or rename it, then publish again. | Open website folder · Try again |
 | `folder-moved-during` | The website folder changed while Studio was publishing | Nothing was uploaded. Publish again. | Publish again |
@@ -1017,6 +1018,11 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M50 | Found, empty project | This project is empty. Studio puts "{title}" in this project's folder and opens it here. |
 | M51 | Buttons for M50 | Download and open · Back |
 | M52 | After opening the downloaded tour | Studio downloaded "{title}" from GitHub and opened it. The project is at {folder}. Its website folder is at {website}. |
+| M53 | Changed outside Studio, headline | The tour on GitHub was changed outside Studio |
+| M54 | Sentence | {files} changed on GitHub, not through Studio. Publishing from here puts this project's tour back over them; files that are not part of the tour stay. The changed version is kept in Earlier versions. |
+| M55 | More files | {files} and {count} more |
+| M56 | Nothing there yet | Nothing is published at {place} yet. Publish the tour there from its project first. |
+| M57 | Something else there | {place} has something else in it, not a tour published from Studio. |
 
 ### 6.7 Scene files, Tour history, Cloudflare
 
@@ -1067,6 +1073,7 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W6 | While Studio reads its saved Cloudflare connection (a turning ring beside it) | Checking the Cloudflare connection. |
 | W7 | Headline of the publishing view before its first stage reports | Getting ready to publish |
 | W8 | Beside a turning ring under W7 | Checking the tour and the place it goes to. Nothing has been sent yet. |
+| W9 | Instead of "up to date" until Studio has read what is there now and found the version this project last sent (GitHub, Cloudflare; issue #48): while it checks, with a turning ring / when it could not check | Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again |
 
 ## 7. What is stored where
 

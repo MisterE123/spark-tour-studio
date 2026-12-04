@@ -266,14 +266,22 @@ async function githubFixture(t){
  const hosting={assetBaseUrl:'./',sceneUrls:{}};
  const repository='tour-author/demo',url='https://github.com/'+repository;
  let exists=false;
- const state={createFault:false,remoteFault:false};
+ const state={createFault:false,remoteFault:false,apiFault:0,bigMarker:false,apiCalls:[]};
  const info=()=>({name:repository,url,canPush:true,private:true});
  const client={
   authState:async()=>({authenticated:true,login:'tour-author'}),
   repository:async()=>{if(!exists)throw Object.assign(Error('Not found'),{status:404});return info();},
   createRepository:async()=>{exists=true;await raw(null,['init','--bare',bare]);if(state.createFault)throw injected();return info();},
   pages:async()=>{throw Error('No Pages calls expected.');},
-  api:async endpoint=>{const head=endpoint.split('=').at(-1);const data=await raw(bare,['show',head+':'+MARKER]);return {content:Buffer.from(data.output).toString('base64')};},
+  api:async endpoint=>{
+   state.apiCalls.push(endpoint);
+   if(state.apiFault>0){state.apiFault--;throw Object.assign(Error('HTTP 502: Server Error (https://api.github.com/'+endpoint+')'),{status:502});}
+   // A version file over 1 MB: the contents API leaves out its text (encoding "none"); the blob API has it.
+   if(endpoint.includes('/git/blobs/')){const data=await raw(bare,['cat-file','blob',endpoint.split('/').at(-1)]);return {encoding:'base64',content:Buffer.from(data.output).toString('base64')};}
+   const head=endpoint.split('=').at(-1);const data=await raw(bare,['show',head+':'+MARKER]);
+   if(state.bigMarker){const sha=(await raw(bare,['rev-parse',head+':'+MARKER])).output.trim();return {encoding:'none',content:'',size:2e6,sha};}
+   return {content:Buffer.from(data.output).toString('base64')};
+  },
  };
  const run=async(exe,dir,args,options)=>{
   if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
@@ -394,7 +402,31 @@ test('GitHub: sending reports the bytes sent of the total, as the wording promis
  assert.ok(sending.length>=1,JSON.stringify(updates.map(u=>u.text)));
  assert.ok(sending.every(u=>u.totalBytes>0&&u.sentBytes<=u.totalBytes));
  assert.equal(sending.at(-1).sentBytes,sending.at(-1).totalBytes);
+ // Issue #48: one count (no second event per count), never backwards, and the step never goes back to Sending.
+ for(let i=1;i<sending.length;i++)assert.ok(sending[i].sentBytes>=sending[i-1].sentBytes,JSON.stringify(sending));
+ assert.ok(!sending.some(u=>u.text==='Sending to GitHub.'),'one event per count');
+ const rank={checking:0,building:1,uploading:2,confirming:3,waiting:3,finished:4};
+ for(let i=1;i<updates.length;i++)assert.ok(rank[updates[i].step]>=rank[updates[i-1].step],updates.map(u=>u.step+': '+u.text).join('\n'));
+ // The final push can no longer be stopped; it is still Sending, with its count.
+ const final=sending.filter(u=>u.canStop===false);
+ assert.ok(final.length>=1&&final.at(-1).sentBytes===final.at(-1).totalBytes,JSON.stringify(sending));
  const {progressFrom}=await import(new URL('../src/editor-publish-map.ts',import.meta.url).href);
  const shown=progressFrom('github',sending.at(-1));
  assert.equal(shown.step,'sending');assert.equal(shown.totalBytes,sending.at(-1).totalBytes);
+});
+
+test('GitHub update: GitHub failing to answer for the version file is not "a file is in the way"; a large version file is read whole (issue #48)',async t=>{
+ const f=await githubFixture(t);
+ assert.equal((await f.controller().now(f.tour,{destination:'github',setup:{name:'demo'}})).state,'in-sync');
+ f.project.title='Edited once';
+ f.state.apiFault=1;
+ const failed=await f.controller().now(f.tour,{destination:'github',setup:{name:'demo'}});
+ assert.equal(failed.state,'failed',JSON.stringify(failed));
+ assert.equal(failed.problems[0].code,'no-answer',JSON.stringify(failed));
+ assert.match(failed.problems[0].technical||'',/502/);
+ // Publishing right after it works, and so does a tour whose version file is too large for the contents API.
+ assert.equal((await f.controller().now(f.tour,{destination:'github',setup:{name:'demo'}})).state,'in-sync');
+ f.project.title='Edited twice';f.state.bigMarker=true;f.state.apiCalls.length=0;
+ assert.equal((await f.controller().now(f.tour,{destination:'github',setup:{name:'demo'}})).state,'in-sync');
+ assert.ok(f.state.apiCalls.some(endpoint=>endpoint.includes('/git/blobs/')),JSON.stringify(f.state.apiCalls));
 });

@@ -74,6 +74,9 @@ function cleanPlace(name,value){
   place.private=typeof value.private==='boolean'?value.private:null;place.webPage=value.webPage===true;place.webAddress=safeAddress(value.webAddress);
   // The path an older Studio recorded (lookup rule 2). Only ever looked at.
   place.destination=safePath(value.destination);
+  // Put back (issue #48): the commit GitHub shows when it is an earlier version put back, and that version's own
+  // time. Cleared by the next publish; status shows "an earlier version is on GitHub" while it is the newest.
+  const live=typeof value.live==='string'&&hex.test(value.live)?value.live:'';if(live){place.live=live;const liveAt=safeTime(value.liveAt);if(liveAt)place.liveAt=liveAt;}
  }else if(name==='cloudflare'){
   // README 7. No secret, and nothing about the person: the record travels with the project (Tour history's
   // online backup, a shared copy). The account ID is an identifier, not a credential; it stays because a
@@ -218,7 +221,8 @@ async function readIdentity(folder){
  const data=await readText(path.join(folder,marker));if(!data)return null;
  let value;try{value=JSON.parse(data);}catch{return null;}
  if(!isObject(value)||value.format!=='spark-tour-site')return null;
- return {siteId:safeId(value.siteId)};
+ // The version the folder holds (issue #48): status says a folder is up to date only when it is the one last written.
+ return {siteId:safeId(value.siteId),revision:typeof value.revision==='string'?value.revision.slice(0,200):'',publishedAt:safeTime(value.publishedAt)};
 }
 const sameFolder=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const sameRepository=(a,b)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();

@@ -136,6 +136,68 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  handle('site:discard',id=>publication?.discard(id));
  const findRecordedLocal=async(root,git)=>(await require('./publish-record.cjs').findFolder({projectRoot:root,place:'local',userData:app.getPath('userData'),git})).folder;
  handle('publish:open-local',async()=>{if(!projectRoot)throw Error('Open a tour project first.');const location=await findRecordedLocal(projectRoot,await getGit());if(!location)throw Error('Choose a publishing folder first.');return shell.openPath(location);});
+ const folderRecovery=require('./publish-folder.cjs'),publishRecords=require('./publish-record.cjs');
+ let foundPublishFolder,plannedPublishMove,inspectedPublishTour;
+ const recoveryContext=async (root,git,destination)=>{if(!['local','github'].includes(destination))throw Error('Choose a publishing destination first.');const record=(await publishRecords.readRecord(root)).places[destination];return {projectRoot:root,userData:app.getPath('userData'),git,destination,record};};
+ const recoveryError=error=>({ok:false,message:githubTools.redact(String(error.message||error)).slice(0,350),code:error.publishCode||'no-answer'});
+ handle('publish:find-folder',destination=>historyTask(async({root,git})=>{
+  foundPublishFolder=undefined;
+  const choice=await folder('Find the website folder');
+  if(!choice)return {ok:false,reason:'cancelled'};
+  try{
+   const ctx=await recoveryContext(root,git,destination);
+   const result=await folderRecovery.checkFolder(choice,{...ctx,requireGit:destination==='github'});
+   foundPublishFolder={root,destination,folder:result.folder};
+   return {ok:true,...result};
+  }catch(error){return {...recoveryError(error),reason:'unreadable'};}
+ }));
+ handle('publish:use-folder',(destination,choice)=>historyTask(async({root,git})=>{
+  if(foundPublishFolder?.root!==root||foundPublishFolder?.destination!==destination||foundPublishFolder?.folder!==choice)throw Error('Find the website folder first.');
+  const ctx=await recoveryContext(root,git,destination);
+  const result=await folderRecovery.useFolder(choice,ctx);
+  foundPublishFolder=undefined;publicationFolders.add(path.resolve(result.folder));return result;
+ }));
+ handle('publish:plan-move',()=>historyTask(async({root,git})=>{
+  plannedPublishMove=undefined;
+  const choice=await folder('Choose an empty folder for the website');
+  if(!choice)return null;
+  try{
+   const ctx=await recoveryContext(root,git,'github'),{folder:source}=await publishRecords.findFolder({...ctx,place:'github'});
+   if(!source)throw Error('Find the current website folder first.');
+   const plan=await folderRecovery.planMove({...ctx,source,target:choice});
+   plannedPublishMove={root,source,target:plan.to,siteId:plan.from.siteId};
+   return {ok:true,from:source,to:plan.to,neededBytes:plan.required,freeBytes:plan.free};
+  }catch(error){return {...recoveryError(error),from:'',to:choice,neededBytes:0,freeBytes:0};}
+ }));
+ handle('publish:move',target=>historyTask(async({root,git})=>{
+  if(plannedPublishMove?.root!==root||plannedPublishMove.target!==target)throw Error('Review the move before continuing.');
+  const ctx=await recoveryContext(root,git,'github');
+  if(ctx.record?.siteId!==plannedPublishMove.siteId)throw Error('The publication changed; review the move again.');
+  const result=await folderRecovery.move({...ctx,source:plannedPublishMove.source,target});
+  plannedPublishMove=undefined;publicationFolders.add(path.resolve(result.folder));publicationFolders.add(path.resolve(result.oldFolder));
+  return {from:result.oldFolder,to:result.folder};
+ }));
+ handle('publish:attach',(address,connect)=>historyTask(async({root,git})=>{
+  const gh=await getGh(),adapter=require('./publish-methods/github.cjs').githubMethod({git,gh,client:gh?githubTools.client(gh):undefined,userData:app.getPath('userData')});
+  try{
+   if(connect!==true){
+    inspectedPublishTour=undefined;
+    const ctx=await recoveryContext(root,git,'github');
+    const plan=await adapter.inspectAttach({address,place:ctx.record,signal:AbortSignal.timeout(25000)});
+    inspectedPublishTour={root,address,plan};return {ok:true,...plan};
+   }
+   if(inspectedPublishTour?.root!==root||inspectedPublishTour.address!==address)throw Error('Find the published tour first.');
+   const result=await adapter.attach({root,address,confirm:inspectedPublishTour.plan,signal:AbortSignal.timeout(900000)});
+   if(result.needsConfirmation)throw Error('The published tour changed. Find it again before connecting.');
+   inspectedPublishTour=undefined;publicationFolders.add(path.resolve(result.folder));
+   return {ok:true,...result};
+  }catch(error){return recoveryError(error);}
+ }));
+ handle('publish:open-website',()=>historyTask(async({root,git})=>{
+  const {folder:source}=await publishRecords.findFolder({projectRoot:root,place:'github',userData:app.getPath('userData'),git});
+  if(!source)throw Error('Find the website folder first.');return shell.openPath(source);
+ }));
+
  let publishRun;
  const makePublishRun=async git=>{const gh=await getGh();return require('./publish-run.cjs').createPublishRun({git,gh,client:gh?githubTools.client(gh):undefined,publisher:git&&gh?await getPublisher():undefined,documents:app.getPath('documents'),userData:app.getPath('userData'),dist,launcher:app.isPackaged?path.join(process.resourcesPath,'Launch Tour.exe'):path.join(__dirname,'..','launcher','Launch Tour.exe'),cache:path.join(app.getPath('userData'),'local-publishing'),appVersion:app.getVersion()});};
  handle('publish:now',(p,h,input)=>historyTask(async({root,git,sources})=>{

@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Icon,IconButton,type IconName} from './icons';
 import {Button,Field} from './ui';
+import {LoadingRing} from './loading-line';
 import {checkHostedScene,HOSTED_SCENE_ACCEPTS} from '../shared/hosted-scene.mjs';
 
 // One place a new scene starts (#27). A further source, such as a storage
@@ -31,7 +32,7 @@ export function HostedSceneForm({submitLabel,disabled,onAccept,onBack,autoFocus=
  return <form noValidate onSubmit={event=>{event.preventDefault();if(!checking&&address.trim())void check();}} onKeyDown={event=>{if(event.key==='Escape'&&checking){event.preventDefault();event.stopPropagation();abort.current?.abort();}}}>
   <p className="muted">{HOSTED_SCENE_ACCEPTS} Studio checks the address first; nothing is copied to the project.</p>
   <Field label="Scene address"><input ref={field} type="url" inputMode="url" spellCheck={false} placeholder="https://example.com/scenes/hall/lod-meta.json" value={address} disabled={checking} onChange={event=>{setAddress(event.target.value);setProblem('');}}/></Field>
-  <p className={'new-scene-status'+(problem?' problem':'')} role={problem?'alert':'status'}>{checking?'Checking the address\u2026':problem}</p>
+  <p className={'new-scene-status'+(problem?' problem':'')} role={problem?'alert':'status'}>{checking?<><LoadingRing small/>Checking the address\u2026</>:problem}</p>
   <div className="actions">{onBack&&<Button onClick={()=>{abort.current?.abort();onBack();}}>Back</Button>}<button type="submit" className="primary" disabled={checking||!address.trim()||disabled}>{submitLabel}</button></div>
  </form>;
 }

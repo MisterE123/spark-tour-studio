@@ -127,7 +127,8 @@ test('near the file limit the previous version\'s scene files are dropped first'
 
 test('a folder that holds anything else the tour refers to keeps its paths', async () => {
   const s = await setup();
-  await fs.copyFile(path.join(s.t.root, 'cover #1.webp'), path.join(s.t.root, 'scene one', 'thumb.webp'));
+  // A scene picture is opened before publishing (issue #44), so it starts as a WebP does.
+  await fs.writeFile(path.join(s.t.root, 'scene one', 'thumb.webp'), Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(64)]));
   s.t.project.scenes[0].thumbnail = 'scene%20one/thumb.webp';
   const { tourJson, hosting } = await s.publish();
   assert.equal(hosting.sceneUrls.scene, undefined, 'the scene folder was not moved');

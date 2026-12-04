@@ -9,7 +9,7 @@ import {createPublishLog,scrub,took} from './publish-log';
 import {progressFrom,setupCheckFrom,sizeFrom,versionsFrom,type DesktopCheck,type DesktopProgress,type DesktopProblem,type DesktopStorage,type DesktopVersions} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
-import type {CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
+import type {SceneReadinessLine,CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
 
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
@@ -34,6 +34,7 @@ type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudf
   planMovePublishFolder():Promise<PublishMovePlan|null>;
   movePublishFolder(target:string):Promise<{from:string;to:string}>;
   openGithubPublishFolder():Promise<void>;
+  checkPublishReadiness?(p:Project,h:Hosting):Promise<{lines:SceneReadinessLine[]}>;
 };
 const destinations:PublishStatus['destinations']={
  local:{name:'A folder on this computer',sentence:'Keep a copy you can open or host.',available:true,needs:[],limits:{}},
@@ -49,7 +50,7 @@ const issue=(problem?:DesktopProblem):PublishProblem=>problem&&known(problem.cod
 export async function readSavedPublishStatus(project:Project,hosting:Hosting){
  return (window.studio as PublishDesktop|undefined)?.getPublishStatus(project,hosting,{online:false});
 }
-export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onLog}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void;onLog?:(line:string)=>void}){
+export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onLog,onShowScene}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void;onLog?:(line:string)=>void;onShowScene?:(sceneId:string)=>void}){
  const desktop=window.studio as PublishDesktop;
  // Read at the time of a failure, so a new function from the editor does not remake the bridge.
  const logTo=useRef(onLog);logTo.current=onLog;
@@ -166,6 +167,8 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
    };
    return {
     ...cloudflare,
+    // The warnings before publishing (issue #44): read from the same file list as Validate project.
+    ...(desktop.checkPublishReadiness?{checkReadiness:(p:Project,h:Hosting)=>desktop.checkPublishReadiness!(p,h)}:{}),
     getPublishStatus:async(p,h,{online})=>{
       const start=firstLoad.current;firstLoad.current=false;
       const first=await load(p,h,online&&!start);
@@ -284,7 +287,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
  };
  if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
  return <>
-   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPages forgetDestinations={['cloudflare']} signOut={signOut} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   <PublishPanel bridge={bridge} onShowScene={onShowScene} project={project} hosting={hosting} githubPages forgetDestinations={['cloudflare']} signOut={signOut} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
    {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
    {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
  </>;

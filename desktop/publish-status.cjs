@@ -51,9 +51,12 @@ async function status(options){
   let state='in-sync';
   if(!last.status&&!last.commit&&!last.revision&&!last.fingerprint)state='never';
   else{
-   const print=await tourFiles.fingerprint({projectRoot,project,hosting,sources,hashes});
+   // Compared as it is published: scene pictures and collision that cannot be used are left out (issue #44), so they
+   // are not counted as missing files and a publish that left them out is up to date.
+   const published=(await require('./publish-readiness.cjs').publishedTour({projectRoot,project,hosting,sources}).catch(()=>({project}))).project;
+   const print=await tourFiles.fingerprint({projectRoot,project:published,hosting,sources,hashes});
    if(print.missing.length){out.problem={code:'files-missing',values:{count:print.missing.length}};state='problem';}
-   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project,hosting,sources,time:last.builtAt||last.publishedAt}):true);
+   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project:published,hosting,sources,time:last.builtAt||last.publishedAt}):true);
    if(state!=='problem')state=changed?'changes':'in-sync';
    if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
   }

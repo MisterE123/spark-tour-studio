@@ -9,6 +9,8 @@ import {blankProject} from '../shared/project.mjs';
 
 const options = JSON.parse(new URLSearchParams(location.search).get('options') ?? '{}');
 const bridge = createPublishStandIn(options);
+// options.readiness: the warnings before publishing (issue #44) the desktop would answer.
+if (options.readiness) bridge.checkReadiness = async () => { bridge.calls.push({call: 'checkReadiness', args: []} as never); return {lines: options.readiness}; };
 (window as unknown as {harness: unknown}).harness = {calls: bridge.calls, release: () => bridge.releasePublish(), problemCodes: Object.keys(publishProblems), placeholders: [...new Set([...JSON.stringify([publishProblems, cloudflareProblems]).matchAll(/\{(\w+)\}/g)].map(match => match[1]))], closed: 0, copied: [] as string[], opened: [] as string[], signedIn: 0, signedOut: 0};
 const state = (window as unknown as {harness: {closed: number; copied: string[]; opened: string[]; signedIn: number; signedOut: number}}).harness;
 const project = {...(blankProject() as object), title: 'Harbour tour'} as never;
@@ -21,4 +23,5 @@ if (options.sceneCheck) {
   createRoot(document.getElementById('root')!).render(<EditorSceneHosting project={hosted} hosting={{assetBaseUrl: 'https://files.example.com/tour/', sceneUrls: {}}}
     onApply={value => { (state as unknown as {applied: unknown}).applied = value; }} onClose={() => { state.closed++; }} />);
 } else createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}} {...editor}
+  onShowScene={options.readiness ? (id: string) => { (state as unknown as {shown: string[]}).shown = [...((state as unknown as {shown?: string[]}).shown ?? []), id]; } : undefined}
   onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; }} signOut={async () => { state.signedOut++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);

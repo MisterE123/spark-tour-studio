@@ -298,12 +298,76 @@ for (const id of Object.keys(names)) {
   }
 }
 }
+await readinessChecks();
 await cloudflareChecks();
 await browser.close();
 await server.close();
 await fs.writeFile(path.join(out, 'headlines.json'), JSON.stringify(summary, null, 1));
 assert.deepEqual(errors, [], 'no page errors');
 console.log('publish panel check ok:', Object.keys(summary).length, 'states;', cloudflareCount, 'Cloudflare states and actions; pictures in', out, 'and', evidence);
+// ---------------------------------------------------------------------------------------------
+// Issue #44: before every publish, for every destination, one compact list of the scenes whose card picture or Walk
+// visitors will not get. Back publishes nothing; Publish anyway sends the very same request; Show scene names the scene.
+async function readinessChecks() {
+  const readiness = [
+    {sceneId: 'attic', sceneName: 'Attic', topic: 'picture', reason: 'moved', fallback: 'other', reference: 'old place/attic.png'},
+    {sceneId: 'vault', sceneName: 'Vault', topic: 'picture', reason: 'none', fallback: 'none'},
+    {sceneId: 'cellar', sceneName: 'Cellar', topic: 'picture', reason: 'missing', fallback: 'none', reference: 'media/cellar.png'},
+    {sceneId: 'study', sceneName: 'Study', topic: 'picture', reason: 'unreadable', fallback: 'other', reference: 'media/study.png'},
+    {sceneId: 'garden', sceneName: 'Garden', topic: 'collision', reason: 'none'},
+    {sceneId: 'cellar', sceneName: 'Cellar', topic: 'collision', reason: 'missing', reference: 'colliders/cellar/scene.voxel.json'},
+    {sceneId: 'hall', sceneName: 'Hall', topic: 'collision', reason: 'unreadable', reference: 'colliders/hall/scene.voxel.json'},
+  ];
+  const expected = [
+    'Attic Its picture points to old place/attic.png, an old place that no longer exists. Visitors see another picture of the scene instead.',
+    'Vault It has no picture yet. Visitors see a plain card. Open the scene and choose Refresh starting screenshot, or choose a picture.',
+    'Cellar Its picture file media/cellar.png is missing. Visitors see a plain card.',
+    'Study Its picture cannot be read as an image.',
+    'Garden No collision is set up, so Walk is not available there.',
+    'Cellar Its collision colliders/cellar/scene.voxel.json is missing from the tour files, so Walk is not available there.',
+    'Hall Its collision file colliders/hall/scene.voxel.json cannot be read, so Walk is not available there.',
+  ];
+  const cloudflare = {connection: {state: 'connected', account: {id: '0123456789abcdef0123456789abcdef', name: 'Tern Studio'}, kind: 'account', expiresOn: '2026-12-10T14:10:00Z', expiry: 'set', noticeAcknowledged: true, storageOn: true}};
+  const statuses = {local: {...published('local'), state: 'changes', folder: 'C:/Tour preview/site'}, github: {...published('github'), state: 'changes', account: 'tour-author'},
+    cloudflare: {links: links.cloudflare, last: {id: 'v1', publishedAt: date}, state: 'changes'}};
+  for (const id of ['local', 'github', 'cloudflare']) {
+    const page = await open({editor: true, current: id, cloudflareAvailable: true, cloudflare, statuses: {[id]: statuses[id]}, readiness}, {width: 1280, height: 800});
+    const publishCalls = () => page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow').map(c => c.args.at(-1)));
+    const press = async () => { await dialog(page).getByRole('button', {name: id === 'cloudflare' ? /^Publish/ : 'Publish changes', exact: id !== 'cloudflare'}).first().click(); await page.waitForSelector('.publish-readiness'); };
+    await press();
+    const info = await inspect(page, id + '-readiness');
+    assert.equal(info.headline, 'Some scenes are not ready for visitors', id + ': the warning headline');
+    const rows = await page.locator('.publish-readiness-lines li').evaluateAll(items => items.map(item => item.querySelector('span').innerText.replace(/\s+/g, ' ').trim()));
+    for (const [index, line] of expected.entries()) assert.ok(rows[index].startsWith(line), id + ': line ' + index + ' reads ' + rows[index]);
+    assert.equal(await page.locator('.publish-readiness-lines li button', {hasText: 'Show scene'}).count(), readiness.length, id + ': each line shows its scene');
+    assert.deepEqual(await publishCalls(), [], id + ': nothing is published while the warnings are shown');
+    // Back: nothing published, the panel is where it was.
+    await page.locator('.publish-readiness button', {hasText: 'Back'}).click();
+    await page.waitForSelector('.publish-readiness', {state: 'detached'});
+    assert.deepEqual(await publishCalls(), [], id + ': Back publishes nothing');
+    // Show scene: the editor is asked for that scene; nothing is published.
+    await press();
+    await page.getByRole('button', {name: 'Show scene Vault', exact: true}).click();
+    assert.deepEqual(await page.evaluate(() => window.harness.shown), ['vault'], id + ': Show scene names the scene');
+    assert.deepEqual(await publishCalls(), [], id + ': Show scene publishes nothing');
+    // Publish anyway: the same request, settings untouched.
+    await page.waitForSelector('.publish-readiness', {state: 'detached'});
+    await press();
+    await page.locator('.publish-readiness button', {hasText: 'Publish anyway'}).click();
+    await page.waitForFunction(() => window.harness.calls.some(c => c.call === 'publishNow'));
+    const [sent] = await publishCalls();
+    assert.equal(sent.destination, id, id + ': Publish anyway publishes to the same destination');
+    assert.deepEqual(sent.confirm, [], id + ': no extra confirmation is invented');
+    summary[id + '/readiness'] = info.headline;
+    await page.close();
+  }
+  // With nothing to warn about, Publish publishes at once.
+  const page = await open({editor: true, current: 'local', statuses: {local: statuses.local}, readiness: []});
+  await dialog(page).getByRole('button', {name: 'Publish changes', exact: true}).click();
+  await page.waitForFunction(() => window.harness.calls.some(c => c.call === 'publishNow'));
+  assert.equal(await page.locator('.publish-readiness').count(), 0, 'no warnings, no warning area');
+  await page.close();
+}
 // ---------------------------------------------------------------------------------------------
 // Cloudflare (plan CF9 and CF10; specs/publishing/cloudflare/README.md 5.2 to 5.7). Every state renders from the stand-in
 // with its wording, at most one main button, labelled fields and no unfilled placeholder; each is pictured at 1280 x 800.

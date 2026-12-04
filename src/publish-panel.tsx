@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {Hosting, Project} from './model';
 import type {
   FoundPublishedTour, PublishBridge, PublishConfirmation, PublishDestinationId, PublishMovePlan, PublishNameCheck, PublishProblem,
-  PublishProgress, PublishRequest, PublishStatus, PublishedVersion,
+  PublishProgress, PublishRequest, PublishStatus, PublishedVersion, SceneReadinessLine,
 } from './publish-model';
 import {Button, Field} from './ui';
 import {Icon, IconButton} from './icons';
@@ -32,6 +32,8 @@ export interface PublishPanelProps {
   signIn?: () => Promise<void>;
   openExternal?: (address: string) => void;
   copyText?: (value: string) => Promise<void>;
+  /** Shows a scene named in the warnings before publishing (issue #44); without it the lines have no button. */
+  onShowScene?: (sceneId: string) => void;
 }
 type Destination = PublishDestinationId;
 interface Action {id: string; label: string; primary?: boolean; run: () => void | Promise<void>}
@@ -48,9 +50,26 @@ const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(na
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 const remoteDate = (status: PublishStatus) => status.updatedAt ?? status.last?.publishedAt ?? '';
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPages = true, forgetDestinations = ids, signOut, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting, onClose, signIn, githubPages = true, forgetDestinations = ids, signOut, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   // One panel for the editor and the harness: what shows depends on what the bridge can do, not on a preview mode.
+  // Before every publish, for every destination: scenes whose card picture or Walk visitors will not get (issue #44).
+  // A warning only: Publish anyway sends the same request, so every setting is kept; Back publishes nothing.
+  const [readiness, setReadiness] = useState<{lines: SceneReadinessLine[]; decide: (go: boolean) => void} | null>(null);
+  const statusRef = useRef<PublishStatus | null>(null);
+  const bridge = useMemo<PublishBridge>(() => {
+    const check = plainBridge.checkReadiness;
+    if (!check) return plainBridge;
+    return {...plainBridge, publishNow: async (p, h, request) => {
+      const lines = await check.call(plainBridge, p, h).then(result => result.lines, () => []);
+      if (lines.length) {
+        const go = await new Promise<boolean>(decide => setReadiness({lines, decide}));
+        setReadiness(null);
+        if (!go) return statusRef.current ?? plainBridge.getPublishStatus(p, h, {online: false});
+      }
+      return plainBridge.publishNow(p, h, request);
+    }};
+  }, [plainBridge]);
   const [recoveryMessage,setRecoveryMessage]=useState('');
   const [movedFrom,setMovedFrom]=useState('');
   const [rewriteLocal,setRewriteLocal]=useState(false);
@@ -73,6 +92,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   const busyRef = useRef(false);
   // Earlier versions are wired for every destination: the run controller answers one shape for local, GitHub and Cloudflare.
   const versionsWired = !!status?.current;
+  statusRef.current = status;
   const stateKey = status ? status.current + ':' + status.state + ':' + (status.problem?.code ?? '') + ':' + (confirm?.kind ?? '') + ':' + (card?.kind ?? '') + ':' + choosing : '';
 
   const load = useCallback(async () => {
@@ -162,6 +182,8 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   };
 
   const body = (() => {
+    if (readiness) return <SceneReadiness lines={readiness.lines} headlineRef={headline} onDecide={readiness.decide}
+      onShowScene={onShowScene ? id => { readiness.decide(false); onShowScene(id); } : undefined} />;
     if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'github' && progress.step==='waiting-for-web-page'?'The files are already on GitHub. Stopping only stops waiting for the web page.':current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
     if (busy && current && !progress) return <Running destination={current} progress={null} onStop={() => { void bridge.stopPublish(); }} note="" headlineRef={headline} />;
     if (showTiles) return <>
@@ -325,6 +347,17 @@ function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose:
   return <div className="modal-shade"><section className="dialog publish-panel" role="dialog" aria-modal="true" aria-label={text.chooser.title}>
     <header><div className="eyebrow">{text.wordingTitle}</div><IconButton icon="close" label={text.closeLabel} disabled={busy} onClick={onClose} /></header>
     <div className="publish-scroll">{children}</div></section></div>;
+}
+function SceneReadiness({lines, onDecide, onShowScene, headlineRef}: {lines: SceneReadinessLine[]; onDecide: (go: boolean) => void; onShowScene?: (sceneId: string) => void; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {
+  const r = text.readiness;
+  useEffect(() => { headlineRef.current?.focus(); }, [headlineRef]);
+  return <div className="publish-card publish-readiness" role="group" aria-label={r.headline}>
+    <h2 className="publish-headline" tabIndex={-1} ref={headlineRef}>{r.headline}</h2><p className="publish-sentence">{r.sentence}</p>
+    <ul className="publish-readiness-lines">{lines.map((line, index) => <li key={line.sceneId + line.topic + index}>
+      <Icon name={line.topic === 'collision' ? 'directions_walk' : 'image_arrow_up'} size={18} />
+      <span><strong>{line.sceneName}</strong> {r.line(line)}</span>
+      {onShowScene && <button className="publish-link" aria-label={r.show + ' ' + line.sceneName} onClick={() => onShowScene(line.sceneId)}>{r.show}</button>}</li>)}</ul>
+    <div className="publish-actions"><Button primary onClick={() => onDecide(true)}>{r.buttons[0]}</Button><Button onClick={() => onDecide(false)}>{r.buttons[1]}</Button></div></div>;
 }
 function ConnectLink({onClick}: {onClick: () => void}) { return <p className="publish-muted"><button className="publish-link" onClick={onClick}>{text.chooser.connect}</button></p>; }
 function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destination) => void}) {

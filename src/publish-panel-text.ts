@@ -2,8 +2,8 @@
 // The tables keep a whole screen in one entry, with its parts joined by " · ", " — " or " / ". The panel
 // never writes a sentence of its own: it takes a part with `dot`, `dash` or `slash`, and tests/publish-panel-text.test.mjs
 // checks that every part is found inside its entry.
-import {fill, fillProblem, formatPublishDate, formatPublishSize, placeUnchanged, publishProblems, publishWording as w} from './publish-wording';
-import type {PublishDestinationId, PublishProblemCode, PublishState, PublishStep, PublishValue} from './publish-model';
+import {fill, fillProblem, formatPublishDate, formatPublishSize, placeUnchanged, publishProblems, publishWording as w, sceneReadinessWording as ready} from './publish-wording';
+import type {PublishDestinationId, PublishProblemCode, PublishState, PublishStep, PublishValue, SceneReadinessLine} from './publish-model';
 
 export type Values = Record<string, PublishValue | null | undefined>;
 export const dot = (text: string): string[] => text.split(' · ');
@@ -149,3 +149,12 @@ export function stepLabel(destination: PublishDestinationId, step: PublishStep, 
   return step === 'sending' && destination === 'github' && sent !== undefined && total ? label + ' · ' + fill(github.steps[3], {sent: formatPublishSize(sent), total: formatPublishSize(total)}) : label;
 }
 export const closeLabel = w.E8;export const wordingTitle = w.E1;
+
+// Before publishing (issue #44): one line per scene.
+export const readiness = {headline: w.W1, sentence: w.W2, buttons: dot(w.W3), show: w.W4,
+  line(line: SceneReadinessLine): string {
+    const values = {reference: line.reference ?? ''};
+    if (line.topic === 'collision') return fill(ready.collision[line.reason as keyof typeof ready.collision] ?? ready.collision.none, values).replace('  ', ' ');
+    const own = fill(ready.picture[line.reason as keyof typeof ready.picture] ?? ready.picture.none, values).replace(' file  is', ' file is');
+    return own + ' ' + ready.fallback[line.fallback ?? 'none'];
+  }};

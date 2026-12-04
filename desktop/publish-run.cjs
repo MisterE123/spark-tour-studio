@@ -96,6 +96,9 @@ function createPublishRun(options){
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     // Scene files set as hosted and found there are left out of what every destination writes; the rest are published as usual.
     if(snapshot.project&&snapshot.hosting)snapshot.hosting=(await sceneHost.forPublishing({root:snapshot.root,project:snapshot.project,hosting:snapshot.hosting})).hosting;
+    // A scene picture that cannot be shown, or a collision file that is missing or unreadable, never stops a publish:
+    // the published copy leaves it out, as the warnings before publishing said (issue #44). The project is unchanged.
+    if(snapshot.project&&snapshot.hosting&&snapshot.root)try{snapshot.project=(await require('./publish-readiness.cjs').publishedTour({projectRoot:snapshot.root,project:snapshot.project,hosting:snapshot.hosting,sources:snapshot.sources||{},signal})).project;}catch(error){if(signal.aborted)throw error;}
     report('checking','Checking tour files and destination.');
     const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();

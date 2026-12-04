@@ -9,7 +9,7 @@ function assetPath(root,name){if(!name||name.includes('\0')||name.includes('\\')
 async function safeParents(root,file){let current=file;while(contained(root,current)&&current!==root){try{if((await fs.lstat(current)).isSymbolicLink())throw Error('Symbolic links cannot be used for versioned tour files.');}catch(error){if(error.code!=='ENOENT')throw error;}current=path.dirname(current);}}
 async function collectTourFiles({projectRoot,project,hosting={},sources={},resolveHosting=false,includeDormantObjects=false,virtualTextures,signal}){
  signal?.throwIfAborted();
- const {allReferences,splatReference,collisionReference,objectSogReference}=await import('../shared/project.mjs');const root=path.resolve(projectRoot),files=new Map(),missing=[],remoteRefs=new Set(),prefixes=new Set();
+ const {allReferences,splatReference,collisionReference,objectSogReference}=await import('../shared/project.mjs');const root=path.resolve(projectRoot),files=new Map(),missing=[],failed=[],remoteRefs=new Set(),prefixes=new Set();
  const delivery=resolveHosting?hosting:{},radRefs=new Set(project.scenes.flatMap(s=>[splatReference(resolveHosting&&hosting.sceneUrls?.[s.id]||s.source,delivery,resolveHosting&&!!hosting.sceneUrls?.[s.id]),s.background?.type==='splat'?splatReference(s.background.source,delivery):'']).filter(Boolean));
  const {normalizeContentResource,richTextReferences}=await import('../shared/rich-text.mjs'),{publicationPages,generatedContentId}=await import('../shared/authoring.mjs');const htmlRefs=new Set(),pages=publicationPages(project),objectRefs=new Set(pages.map(page=>objectSogReference(page.objectSog)).filter(Boolean));
  const required=new Set(allReferences(project,delivery)),references=new Set(required);
@@ -41,9 +41,10 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
    if(objectRefs.has(ref))continue;
    if(radRefs.has(ref)&&sogKind(source)){const graph=await sogFiles(source,{virtualTextures});for(const file of graph.files){if(!file.path)continue;await put(path.posix.join(path.posix.dirname(name),file.path),file.source);}}
    else if(radRefs.has(ref)){const meta=await radMeta(source);for(const chunk of meta.chunks){if(!chunk.filename)continue;const companion=await radCompanion(source,chunk.filename,virtualTextures),to=path.posix.join(path.posix.dirname(name),companion.path);await put(to,companion.source);}}
-  }catch(error){signal?.throwIfAborted();if(required.has(ref))missing.push(name+': '+error.message);}
+  }catch(error){signal?.throwIfAborted();if(required.has(ref)){missing.push(name+': '+error.message);failed.push({ref,name,error});}}
  }
- return {files:[...files.values()],missing,remoteCount:remoteRefs.size,prefixes:[...prefixes]};
+ // `failed`: the same entries as `missing`, with the reference and the error, for the publish warnings (issue #44).
+ return {files:[...files.values()],missing,failed,remoteCount:remoteRefs.size,prefixes:[...prefixes]};
 }
 async function viewerBytes(dist){
  const entries=new Set(['index.html']),manifest=JSON.parse(await fs.readFile(path.join(dist,'.vite/manifest.json'),'utf8')),visited=new Set();

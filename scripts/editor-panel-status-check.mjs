@@ -36,6 +36,7 @@ try{
    getGitState:async()=>{await wait(window.__gitDelay);return git;},saveVersion:async(p,h)=>{await wait(window.__gitDelay);return {snapshot:{project:p,hosting:h},state:git,created:false};},
    // State audit: slow and failing desktop answers, as Electron gives them.
    validateAssets:async()=>{await wait(900);return [];},
+   autosave:async()=>{if(window.__autosaveFail)throw Error("Error invoking remote method 'project:autosave': Error: The disk is full.");},
    save:async()=>{await wait(600);throw Error("Error invoking remote method 'project:save': Error: The folder is read-only.");},
    // A build without github-tools/gh.exe: the desktop answers available:false and login throws.
    getGithubState:async()=>({available:false,authenticated:false,login:''}),loginGithub:async()=>{window.__calls.login++;throw Error('GitHub support is missing from this build.');},
@@ -155,6 +156,16 @@ try{
  await expect(status).toHaveText('Saving the project…');
  await expect(status).toHaveText('The folder is read-only.');
  await page.locator('.statusbar').screenshot({path:path.join(out,'status-save-failed.png')});
+ // Autosave that fails says so; once autosave works again, the failure is not left on the status bar.
+ await page.evaluate(()=>{window.__autosaveFail=true;});
+ await page.getByRole('button',{name:'Tools',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await tourTitle.fill('Harbour at dusk');
+ await expect(status).toHaveText('Autosave failed: The disk is full.',{timeout:5000});
+ await page.evaluate(()=>{window.__autosaveFail=false;});
+ await tourTitle.fill('Harbour at night');
+ await expect(status).toHaveText('Autosaved.',{timeout:5000});
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
  // An empty Scenes list shows its sentence, with no "0 of 0 scenes".
  await expect(page.locator('aside.scene-sidebar .browser-count')).toHaveCount(0);
  assert.deepEqual(errors,[],'no page errors');

@@ -30,7 +30,7 @@
 .scene-filter { display: flex; align-items: center; gap: 6px; width: 150px; padding: 0 8px; border: 1px solid var(--border); background: var(--control); border-radius: 9px; }
 .scene-filter input { all: unset; width: 100%; min-width: 0; font: inherit; font-size: 12px; padding: 6px 0; }
 .scene-filter:focus-within, .scene-panel button:focus-visible, .scene-trigger:focus-visible { outline: 2px solid white; outline-offset: 3px; }
-.scene-cards { display: grid; grid-template-columns: repeat(var(--scene-columns),minmax(0,1fr)); align-content: start; gap: 10px; margin: 0; padding: 14px 13px; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; list-style: none; }
+.scene-cards { display: grid; grid-template-columns: repeat(var(--scene-columns),minmax(0,1fr)); align-content: start; gap: 10px; margin: 0; padding: 14px 13px; overflow: auto; overscroll-behavior: contain; list-style: none; }
 .scene-popover .scene-cards { grid-template-columns: repeat(var(--scene-columns),200px); }
 .scene-cards li { min-width: 0; }
 .scene-empty { grid-column: 1/-1; color: var(--muted); font-size: 12px; }

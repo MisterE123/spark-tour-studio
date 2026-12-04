@@ -832,14 +832,14 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | ID | Where | Text |
 | --- | --- | --- |
 | L1 | Field | Folder · **Change…** |
-| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. |
+| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. / That folder holds an unfinished publish that this project did not start. Choose an empty folder, or the folder this tour was published to before. |
 | L3 | Folder tracked by Git | This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back. |
 | L4 | Folder inside a larger Git repository | This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you. |
 | L5 | Tracked, but Git not installed | This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files. |
 | L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) |
 | L7 | Main button | Publish · About {size} |
 | L8 | Under it | The folder gets the whole tour and Launch Tour.exe, which runs it on a Windows PC without internet. |
-| L9 | Steps | Checking the tour · Building the website · Writing the folder |
+| L9 | Steps | Checking the tour · Building the website · Writing the folder · {sent} of {total} |
 | L10 | Beside Stop | Stopping is safe. Studio finishes or undoes the file it is writing. |
 | L11 | Finished, headline | The folder is up to date |
 | L12 | Its sentence | Written {when}. It has the same tour you have here. |

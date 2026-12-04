@@ -85,7 +85,7 @@ export type PublishRequest = {
     remoteHead?: string;
   };
 }[PublishDestinationId];
-export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable';
+export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable' | 'unfinished-other';
 export interface PublishFolderCheck { state: PublishFolderCheckState; tracked: PublishGitDetection }
 export interface PublishNameCheck {
   state: 'free' | 'holds-this-tour' | 'holds-something-else' | 'not-allowed';

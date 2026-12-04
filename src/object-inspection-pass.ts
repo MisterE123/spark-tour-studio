@@ -3,6 +3,8 @@ import {assetUrl,objectSogReference} from '../shared/project.mjs';
 import type {Page} from './model';
 import {ObjectInspection,type ObjectInspectionStatus} from './object-inspector';
 import type {SplatAssetGroup,SplatBackend} from './rendering/backend';
+import {hemisphereMaterial} from './background';
+import {XR_SHELL_BOTTOM,XR_SHELL_TOP} from './xr-shell';
 
 /** Owns the object's splat order. The tour's resident collection, camera and GPU
  * context survive the entire inspection, including a failed or cancelled load. */
@@ -13,6 +15,7 @@ export class ObjectInspectionPass {
  private readonly listeners=new Set<()=>void>();
  private pass?:SplatBackend;
  private asset?:SplatAssetGroup;
+ private shell?:THREE.Mesh<THREE.SphereGeometry,ReturnType<typeof hemisphereMaterial>>;
  private page?:Page;
  private base='';
  private phase:ObjectInspectionStatus='loading';
@@ -85,8 +88,18 @@ export class ObjectInspectionPass {
    this.phase='ready';this.notify();
   }
  }
+ /** In a headset a flat picture of the tour cannot sit behind the object, so the object is shown
+  * in the VR home's surroundings: its gradient, centred on each eye (#41). Released on close. */
+ surround(on:boolean){
+  if(!on){this.shell?.removeFromParent();this.shell?.geometry.dispose();this.shell?.material.dispose();this.shell=undefined;return;}
+  if(this.shell)return;
+  const shell=this.shell=new THREE.Mesh(new THREE.SphereGeometry(10,32,16),hemisphereMaterial(XR_SHELL_TOP,XR_SHELL_BOTTOM));
+  shell.name='inspection-surroundings';shell.frustumCulled=false;shell.renderOrder=-10000;
+  shell.onBeforeRender=(_renderer,_scene,camera)=>{camera.getWorldPosition(shell.position);shell.updateMatrixWorld(true);};
+  this.scene.add(shell);this.dirty=true;
+ }
  close(){
-  this.page=undefined;this.readyToFrame=false;
+  this.page=undefined;this.readyToFrame=false;this.surround(false);
   this.asset?.dispose();this.asset=undefined;
   this.pass?.dispose();this.pass=undefined;
  }

@@ -6,6 +6,7 @@ import {keyboardMotion,isJumpKey,lookRotation} from '../shared/navigation-input.
 import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleType,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
 import {BackgroundLayer,displayColor} from './background';
 import {ObjectInspectionPass} from './object-inspection-pass';
+import {SceneBackdrop} from './scene-backdrop';
 import {PerformanceSettingsSchema,viewpointPerformanceSettings} from '../shared/performance.mjs';
 import {AdaptiveDetailController} from '../shared/adaptive-detail.mjs';
 import {AdaptiveXRRefreshController} from '../shared/adaptive-xr-refresh.mjs';
@@ -197,6 +198,8 @@ export class TourRuntime {
  project:Project|null=null;hosting:Hosting={assetBaseUrl:'./',sceneUrls:{}};base=location.href;active:TourScene|null=null;viewHeight=1.7;stepHeight=DEFAULT_WALK_STEP_HEIGHT;private visitorSpeed=1;onSpeed=(value:number)=>{};get speedMultiplier(){return this.visitorSpeed;}set speedMultiplier(value:number){if(!Number.isFinite(value)||value<.05||value>20)return;this.visitorSpeed=value;this.onSpeed(value);}private appliedXRScale=1;get speed(){return movementSpeed(this.project,this.active,this.speedMultiplier);}set speed(value:number){this.speedMultiplier=value/movementSpeed(this.project,this.active,1);}quality=1;performanceSettings:PerformanceSettings=PerformanceSettingsSchema.parse({});frameMs=16;snap=true;editing=false;blocked=false;
  private readonly inspection:ObjectInspectionPass;
  private readonly inspectionOverlay=new THREE.Scene();
+ /** The still picture of the tour behind a desktop inspector (#41). */
+ readonly inspectionBackdrop=new SceneBackdrop();
  private viewport:HTMLElement|null=null;
  private homeVisible=false;
  private gizmoBeforeInspection=true;
@@ -416,7 +419,7 @@ export class TourRuntime {
   this.status=text;this.onStatus(text,error,notice);
   if(this.renderer.xr.isPresenting){if(error&&!this.renderIssue)this.menuOpen=true;this.refreshHud(error);}
  }
- private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
+ private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.inspectionBackdrop.release();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
@@ -591,7 +594,7 @@ export class TourRuntime {
   if(this.viewport===element||this.renderer.xr.isPresenting&&element)return;
   if(this.viewport)this.observers.unobserve(this.viewport);
   this.viewport=element;this.renderer.domElement.tabIndex=element?-1:0;
-  if(element){element.append(this.renderer.domElement);this.observers.observe(element);}
+  if(element){this.inspectionBackdrop.showAt(this.renderer.domElement);element.append(this.renderer.domElement);this.observers.observe(element);}
   else this.host.prepend(this.renderer.domElement);
   this.resizeViewport();
  }
@@ -608,16 +611,29 @@ export class TourRuntime {
    this.releasePointer();this.stopFlight();this.routes.cancel();this.cancelTeleport();
    this.keys.clear();this.pointerMove.set(0,0,0);this.setTouch(0,0);this.touchLift=0;this.jumpRequested=false;
    this.interruptFrameObservation();this.gizmoBeforeInspection=this.gizmo.enabled;this.gizmo.enabled=false;
-   if(this.renderer.xr.isPresenting)this.inspectionOverlay.add(this.hud,this.xrIndicators);
+   if(this.renderer.xr.isPresenting){this.inspectionOverlay.add(this.hud,this.xrIndicators);this.inspection.surround(true);}
+   else this.captureBackdrop();
   }
   this.currentPage=page;this.inspection.open(page,this.base);
  }
  private stopObjectInspection(){
   if(!this.inspection.active)return;
   this.inspection.close();this.setObjectViewport(null);
+  // The picture covers the returned canvas until the tour draws again (frame), so neither change shows the empty stage.
+  if(this.renderer.xr.isPresenting||this.dead)this.inspectionBackdrop.release();else this.inspectionBackdrop.releaseAfter(2000);
   if(this.hud.parent===this.inspectionOverlay)this.overlay.add(this.hud,this.xrIndicators);
   this.gizmo.enabled=this.gizmoBeforeInspection;
   this.suspendXRSticks();this.interruptFrameObservation();
+ }
+ /** The tour as the visitor sees it, drawn once more and copied small in the same task: the
+  * canvas keeps no drawing buffer between frames. Without a picture the stage stays as before. */
+ private captureBackdrop(){
+  const canvas=this.renderer.domElement;
+  if(!canvas.isConnected||this.dead)return;
+  this.inspectionBackdrop.capture(canvas,()=>{
+   this.scene.updateMatrixWorld(true);
+   this.withOverlay(this.scene,this.overlay,()=>{this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);});
+  });
  }
  private openContent(page:Page){
   if(page.objectSog!==undefined)this.inspectContent(page);else this.stopObjectInspection();
@@ -1734,7 +1750,7 @@ export class TourRuntime {
    this.renderer.autoClear=true;
    this.renderer.render(this.scene,this.camera);
   }),this.camera);
-  if(drawn!==false)this.backend.markRendered();
+  if(drawn!==false){this.backend.markRendered();if(!this.inspection.active)this.inspectionBackdrop.release();}
   const first=this.firstDisplay;if(first&&(first.mesh!==this.mesh||this.backend.hasPresented(first.mesh))){this.firstDisplay=undefined;if(first.mesh===this.mesh){this.setLoading(null);this.refreshHud();this.fetchCollisionAhead();}}
   if(drawn!==false){
    const interval=xr||this.lastDesktopDraw===undefined?sampleMs:time-this.lastDesktopDraw;

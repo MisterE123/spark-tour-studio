@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 import { splatReference, collisionReference } from '../shared/project.mjs';
 import { voxelBinReference } from '../shared/voxel-collision-files.mjs';
@@ -18,6 +18,7 @@ const { headersText } = require('../desktop/cloudflare/workers-host.cjs');
 const { stablePaths, IMMUTABLE } = require('../desktop/cloudflare/scene-paths.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 async function setup({ fileLimit, tour = {} } = {}) {

@@ -36,6 +36,20 @@ function cleanLast(value){
 }
 const hasLast=last=>!!(last.status||last.commit||last.revision||last.publishedAt||last.fingerprint);
 
+// Cloudflare (issue #32): what Studio is about to create, written before its first remote create
+// and kept until a publish of that tour finishes. A first publish that stopped after making the
+// Worker or the bucket resumes as the same tour by this siteId; a bucket Studio made and could not
+// mark may be marked by the next run (storage.cjs). Not a publish: status ignores it.
+//   { siteId, name, accountId, at, bucket?, bucketAt? }
+function cleanPending(value){
+ if(!isObject(value))return null;
+ const siteId=safeId(value.siteId),name=safeWorkerName(value.name);if(!siteId||!name)return null;
+ const out={siteId,name,accountId:typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'',at:safeTime(value.at)};
+ const bucket=typeof value.bucket==='string'&&/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value.bucket)?value.bucket:'';
+ if(bucket&&safeTime(value.bucketAt)){out.bucket=bucket;out.bucketAt=safeTime(value.bucketAt);}
+ return out;
+}
+
 function cleanPlace(name,value){
  if(!isObject(value))return null;
  const place={siteId:safeId(value.siteId),includeHosted:value.includeHosted===true,last:cleanLast(value.last)};
@@ -51,6 +65,7 @@ function cleanPlace(name,value){
   place.accountId=typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'';
   place.accountName=text(value.accountName,200);place.address=safeAddress(value.address);place.ownAddress=safeAddress(value.ownAddress);
   place.usesStorage=value.usesStorage===true;place.live=safeVersion(value.live);
+  const pending=cleanPending(value.pending);if(pending)place.pending=pending;
  }
  return place;
 }

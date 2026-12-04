@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 
 const require = createRequire(import.meta.url);
 const { createClient } = require('../desktop/cloudflare/api.cjs');
@@ -14,6 +14,7 @@ const { assetHash } = require('../desktop/cloudflare/hash-cache.cjs');
 const { contentType } = require('../desktop/publish-listing.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 const SITE = 'site-aaaa-0001';
@@ -240,9 +241,12 @@ test('preflight counts Workers against the plan\'s limit on a first publish', as
   const { api, acct } = setup();
   const listing = await makeListing(tourFiles(1));
   // An account already holding 100 Workers (the free plan's limit), three of them Studio tours.
+  // The plain list carries no tags; Studio's own are asked for with the tags filter.
   const crowded = { request: async (method, route, options) => (method === 'GET' && /\/workers\/scripts$/.test(route)
-    ? Array.from({ length: 100 }, (_, i) => ({ id: `w${i}`, tags: i < 3 ? ['3dgs-studio'] : [] }))
-    : api.request(method, route, options)) };
+    ? Array.from({ length: 100 }, (_, i) => ({ id: `w${i}` }))
+    : method === 'GET' && /\/workers\/scripts\?tags=3dgs-studio%3Ayes$/.test(route)
+      ? Array.from({ length: 3 }, (_, i) => ({ id: `w${i}` }))
+      : api.request(method, route, options)) };
   const host = createWorkersHost({ client: crowded, accountId: acct.id });
   const { problems } = await host.preflight({ files: listing.files, name: 'one-more', siteId: SITE });
   assert.deepEqual(problems, [{ code: 'too-many-workers', values: { count: 100, limit: 100, mine: 3, plan: 'free' } }]);
@@ -268,4 +272,113 @@ test('a file that changes after it was hashed is not sent under the old hash', a
   const listing = await makeListing(tourFiles(2));
   await fs.writeFile(listing.files.find((f) => f.path === 'config/tour.json').source, '{"v":7}');
   await assert.rejects(host.upload(listing, { name: 'changing-tour', siteId: SITE }), (e) => e.reason === 'changed-while-sending');
+});
+
+// ----- Review findings: proof of ownership immediately before each write -----------------------
+
+const settingsOf = (name) => ({ method: 'GET', path: new RegExp(`/workers/scripts/${name}/settings$`) });
+const foreignSource = 'export default { fetch() { return new Response("their shop"); } };';
+const untouched = (acct, name) => {
+  const s = standIn.accounts.get(acct.id).scripts.get(name);
+  assert.deepEqual(s.tags, ['production']);
+  assert.equal(s.versions.length, 1, 'no version was added to their Worker');
+  assert.equal(standIn.liveVersion(acct.id, name).modules[0].body.toString(), foreignSource);
+  assert.ok(!standIn.accounts.get(acct.id).assetStores.get(name)?.size, 'no file went into their Worker');
+};
+
+test('first publish: a Worker that appears under the name right after the first look gets no upload session, no file and no create', async () => {
+  const { acct, host } = setup();
+  standIn.switches.after(() => standIn.addWorker(acct.id, 'gap-one', { tags: ['production'], source: foreignSource }), settingsOf('gap-one'));
+  await assert.rejects(host.upload(await makeListing(tourFiles(30)), { name: 'gap-one', siteId: SITE }), (e) => e.publishCode === 'holds-something-else');
+  untouched(acct, 'gap-one');
+});
+
+test('first publish: a Worker that appears while files are being sent gets no further file and is never overwritten', async () => {
+  const { acct, host } = setup();
+  let made = false;
+  const progress = (p) => {
+    if (!made && p.step === 'uploading') {
+      made = true;
+      standIn.addWorker(acct.id, 'gap-two', { tags: ['production'], source: foreignSource });
+    }
+  };
+  await assert.rejects(host.upload(await makeListing(tourFiles(30)), { name: 'gap-two', siteId: SITE }, progress), (e) => e.publishCode === 'holds-something-else');
+  assert.ok(made);
+  untouched(acct, 'gap-two');
+});
+
+test('first publish: a Worker that appears in the last instant before the create is detected and reported, and the address is not switched on', async () => {
+  // The residual race: Cloudflare's upload of a Worker overwrites what holds the name, and no
+  // create-only form of it is documented. Studio checks right before, and proves right after.
+  const { acct, host } = setup();
+  standIn.switches.before(() => { standIn.addWorker(acct.id, 'gap-three', { tags: ['production'], source: foreignSource }); }, { method: 'PUT', path: /\/workers\/scripts\/gap-three$/ });
+  const error = await host.upload(await makeListing(tourFiles(5)), { name: 'gap-three', siteId: SITE }).catch((e) => e);
+  assert.equal(error.publishCode, 'holds-something-else');
+  assert.equal(error.replaced, true);
+  assert.match(error.message, /may have replaced/);
+  assert.equal(standIn.accounts.get(acct.id).scripts.get('gap-three').subdomain.enabled, false, 'its address was not switched on');
+  // The overwrite itself is the one write this test provokes on purpose.
+  assert.deepEqual(standIn.foreignWrites.splice(0).map((w) => `${w.method} ${w.name}`), ['PUT gap-three']);
+});
+
+test('update: a Worker that loses this tour\'s tags right after the first look gets no upload session, no file, no version', async () => {
+  const { acct, host } = setup();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cf host '));
+  const one = await publish(host, await makeListing(tourFiles(3), dir), { name: 'retagged', siteId: SITE });
+  const before = standIn.requests.length;
+  standIn.switches.after(() => { standIn.accounts.get(acct.id).scripts.get('retagged').tags = ['production']; }, settingsOf('retagged'));
+  await assert.rejects(host.upload(await makeListing({ ...tourFiles(3), 'config/tour.json': '{"v":5}' }, dir), { name: 'retagged', siteId: SITE, last: { versionId: one.versionId } }), (e) => e.publishCode === 'holds-something-else');
+  assert.ok(!standIn.requests.slice(before).some((r) => r.path.endsWith('/assets-upload-session') || r.path.endsWith('/assets/upload')), 'no session, no file');
+  assert.deepEqual(writesTo(before, 'retagged'), []);
+});
+
+test('deploy and put back check the tags immediately before each write', async () => {
+  const { acct, host } = setup();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cf host '));
+  const one = await publish(host, await makeListing(tourFiles(2), dir), { name: 'late-change', siteId: SITE });
+  const two = await host.upload(await makeListing({ ...tourFiles(2), 'config/tour.json': '{"v":3}' }, dir), { name: 'late-change', siteId: SITE });
+  // The tags go after the deployment is made and before the address is switched on.
+  standIn.accounts.get(acct.id).scripts.get('late-change').subdomain.enabled = false;
+  standIn.switches.after(() => { standIn.accounts.get(acct.id).scripts.get('late-change').tags = ['production']; }, { method: 'POST', path: /\/late-change\/deployments$/ });
+  await assert.rejects(host.deploy(two, { name: 'late-change', siteId: SITE }), (e) => e.publishCode === 'holds-something-else');
+  assert.equal(standIn.accounts.get(acct.id).scripts.get('late-change').subdomain.enabled, false, 'the address was not switched on');
+  // Put back: the tags go after the version list was read.
+  standIn.accounts.get(acct.id).scripts.get('late-change').tags = ['3dgs-studio', `site-${SITE}`];
+  standIn.switches.after(() => { standIn.accounts.get(acct.id).scripts.get('late-change').tags = ['production']; }, { method: 'GET', path: /\/late-change\/versions$/ });
+  const before = standIn.requests.length;
+  await assert.rejects(host.rollback('late-change', SITE, one.versionId), (e) => e.publishCode === 'holds-something-else');
+  assert.deepEqual(writesTo(before, 'late-change'), []);
+});
+
+test('delete earlier versions deletes only versions Studio made for this tour, and checks the tags before each deletion', async () => {
+  const { api, acct, host } = setup();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cf host '));
+  await publish(host, await makeListing(tourFiles(2), dir), { name: 'mixed', siteId: SITE });
+  // A version someone made with another tool: no Studio message.
+  const meta = new FormData();
+  meta.append('metadata', new Blob([JSON.stringify({ main_module: 'w.js', compatibility_date: '2026-12-01' })], { type: 'application/json' }));
+  meta.append('w.js', new Blob(['export default {}'], { type: 'application/javascript+module' }), 'w.js');
+  const theirs = await api.request('POST', `/accounts/${acct.id}/workers/scripts/mixed/versions`, { form: meta });
+  await publish(host, await makeListing({ ...tourFiles(2), 'config/tour.json': '{"v":2}' }, dir), { name: 'mixed', siteId: SITE });
+  await publish(host, await makeListing({ ...tourFiles(2), 'config/tour.json': '{"v":3}' }, dir), { name: 'mixed', siteId: SITE });
+  const out = await host.deleteVersions('mixed', SITE);
+  assert.equal(out.deleted.length, 2);
+  assert.deepEqual(out.skipped, [theirs.id]);
+  assert.ok(standIn.accounts.get(acct.id).scripts.get('mixed').versions.some((v) => v.id === theirs.id), 'their version stays');
+  // With the tags gone after the first deletion, nothing more is deleted.
+  await publish(host, await makeListing({ ...tourFiles(2), 'config/tour.json': '{"v":4}' }, dir), { name: 'mixed', siteId: SITE });
+  await publish(host, await makeListing({ ...tourFiles(2), 'config/tour.json': '{"v":5}' }, dir), { name: 'mixed', siteId: SITE });
+  standIn.switches.after(() => { standIn.accounts.get(acct.id).scripts.get('mixed').tags = ['production']; }, { method: 'DELETE', path: /\/mixed\/versions\/[^/]+$/ });
+  await assert.rejects(host.deleteVersions('mixed', SITE), (e) => e.publishCode === 'holds-something-else');
+  const deletes = standIn.requests.filter((r) => r.method === 'DELETE' && /\/mixed\/versions\//.test(r.path));
+  assert.equal(deletes.length, 3, 'two earlier, then one before the tags went');
+});
+
+test('preflight counts Studio\'s own Workers with the tags filter: the plain list carries no tags', async () => {
+  const { acct, host } = setup();
+  for (let i = 0; i < 97; i += 1) standIn.addWorker(acct.id, `other-${i}`);
+  for (let i = 0; i < 3; i += 1) standIn.addWorker(acct.id, `studio-${i}`, { tags: ['3dgs-studio', `site-studio-000${i}`] });
+  const listing = await makeListing(tourFiles(1));
+  const { problems } = await host.preflight({ files: listing.files, name: 'one-more', siteId: SITE });
+  assert.deepEqual(problems, [{ code: 'too-many-workers', values: { count: 100, limit: 100, mine: 3, plan: 'free' } }]);
 });

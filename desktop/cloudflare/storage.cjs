@@ -14,10 +14,16 @@
 //
 // What Studio changes, and when:
 //   - A bucket is used only when its marker names this tour (siteId and Worker name). A bucket with
-//     no marker, or another's, is refused before anything is written (`storage-holds-something-else`).
-//     The one exception is the author's named confirmation to publish over another Studio tour of
-//     the same name (`different-tour`), which already replaces that tour's Worker; the marker is then
-//     rewritten for this tour.
+//     no marker, or one marked for another Worker, is refused before anything is written
+//     (`storage-holds-something-else`). A bucket marked for another Studio tour of the same name
+//     needs the author's named confirmation (`different-tour`), which already replaces that tour's
+//     Worker; the marker is then rewritten for this tour. It is never taken over silently.
+//   - The one unmarked bucket Studio may mark: one it created itself and could not mark (the marker
+//     write failed after the create). The destination records the intent to create the bucket on
+//     this computer, in the project's publishing record, before the create, and passes it here as
+//     `intent: { at }`. An unmarked bucket is then marked only if Cloudflare says it was created
+//     after that intent (allowing ten minutes of clock difference) and it holds no object at all.
+//     An unmarked bucket that holds anything, or that Studio has no record of creating, is refused.
 //   - An object is uploaded only if `HeadObject` does not find it; always by multipart (32 MiB parts,
 //     four at a time, `Content-MD5` on each), completed with `If-None-Match: *` so nothing is ever
 //     overwritten. An unfinished upload is remembered on this computer (no secret in it) and resumed
@@ -55,6 +61,7 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 const BIG_KEY = /^big\/[0-9a-f]{32}\/[^/]+$/;
 const HASH = /^[0-9a-f]{32}$/;
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const CLOCK_SKEW_MS = 10 * 60 * 1000; // between this computer's clock and Cloudflare's
 
 const WORKER_SOURCE = path.join(__dirname, 'big-file-worker.js');
 const PLACEHOLDER = '/*PATHS*/{}/*END*/';
@@ -173,16 +180,23 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
 
   // What the bucket of this name is: absent, this tour's, another Studio tour's, something else's,
   // or storage is not switched on.
-  async function inspect(bucket, { siteId, name }) {
+  //   intent  { at } when this computer recorded, at that time, that it was about to create this
+  //           bucket for this tour: an unmarked bucket made since then and holding nothing is
+  //           `ours-unmarked` (Studio's own, its marker never written).
+  async function inspect(bucket, { siteId, name, intent }) {
+    let info;
     try {
-      await client.request('GET', `${a}/r2/buckets/${encodeURIComponent(bucket)}`);
+      info = await client.request('GET', `${a}/r2/buckets/${encodeURIComponent(bucket)}`);
     } catch (error) {
       if (error.code === 'place-gone') return { state: 'absent' };
       if (error.code === 'storage-off') return { state: 'storage-off' };
       throw error;
     }
     const got = await objects().get(bucket, MARKER_KEY);
-    if (!got) return { state: 'foreign', reason: 'no-marker' };
+    if (!got) {
+      if (await madeByStudio(bucket, info, intent)) return { state: 'ours-unmarked' };
+      return { state: 'foreign', reason: 'no-marker' };
+    }
     let marker;
     try {
       marker = JSON.parse(got.body.toString('utf8'));
@@ -195,13 +209,22 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     return { state: 'ours', marker };
   }
 
+  // Created after the recorded intent (Cloudflare's creation date), and empty: one request to list
+  // at most one key. Only ever asked for a bucket Studio recorded that it was about to create.
+  async function madeByStudio(bucket, info, intent) {
+    const at = Date.parse(intent?.at || '');
+    const created = Date.parse(info?.creation_date || '');
+    if (!Number.isFinite(at) || !Number.isFinite(created) || created < at - CLOCK_SKEW_MS) return false;
+    const listed = await objects().listV2(bucket, { maxKeys: 1 });
+    return !listed.objects.length;
+  }
+
   // Problems that would stop a publish, before anything is sent.
-  async function preflight(bucket, { siteId, name, confirm = [] }) {
-    const found = await inspect(bucket, { siteId, name });
+  async function preflight(bucket, { siteId, name, confirm = [], intent }) {
+    const found = await inspect(bucket, { siteId, name, intent });
     if (found.state === 'storage-off') return { state: found.state, problems: [{ code: 'storage-off' }] };
-    if (found.state === 'foreign' || (found.state === 'other-tour' && !confirm.includes('different-tour'))) {
-      return { state: found.state, problems: [{ code: 'storage-holds-something-else', values: { bucket } }] };
-    }
+    if (found.state === 'foreign') return { state: found.state, problems: [{ code: 'storage-holds-something-else', values: { bucket } }] };
+    if (found.state === 'other-tour' && !confirm.includes('different-tour')) return { state: found.state, problems: [{ code: 'different-tour', values: { bucket } }] };
     return { state: found.state, problems: [] };
   }
 
@@ -211,25 +234,43 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
   }
 
   // Makes the bucket if it is absent and marks it; refuses one that is not this tour's.
-  async function ensure(bucket, { siteId, name, confirm = [], signal }) {
-    let found = await inspect(bucket, { siteId, name });
+  //   intent          { at }: see inspect()
+  //   beforeCreate()  records on this computer, before the create, that Studio is about to make
+  //                   this bucket; resolves the intent ({ at }) it recorded
+  //   createRefused() Cloudflare said the bucket already exists: it is not Studio's, the intent goes
+  async function ensure(bucket, { siteId, name, confirm = [], signal, intent, beforeCreate, createRefused }) {
+    let found = await inspect(bucket, { siteId, name, intent });
     if (found.state === 'absent') {
       signal?.throwIfAborted();
+      if (beforeCreate) intent = (await beforeCreate()) || intent;
+      let made = false;
       try {
         await client.request('POST', `${a}/r2/buckets`, { body: { name: bucket }, signal });
+        made = true;
+      } catch (error) {
+        if (error.status !== 409) throw error; // someone made it meanwhile: look again, as not Studio's
+        intent = null;
+        await createRefused?.();
+      }
+      if (made) {
         const marked = await writeMarker(bucket, { siteId, name });
         if (marked.created) return { created: true };
-      } catch (error) {
-        if (error.status !== 409) throw error; // someone made it meanwhile: look again
       }
-      found = await inspect(bucket, { siteId, name });
+      found = await inspect(bucket, { siteId, name, intent });
     }
     if (found.state === 'storage-off') throw storageError('storage-off', 'Storage is not switched on in Cloudflare.');
     if (found.state === 'ours') return { created: false };
+    if (found.state === 'ours-unmarked') {
+      // Studio's own bucket whose marker was never written: marked now, never over another marker.
+      const marked = await writeMarker(bucket, { siteId, name });
+      if (marked.created) return { created: false, marked: true };
+      if ((await inspect(bucket, { siteId, name })).state === 'ours') return { created: false };
+    }
     if (found.state === 'other-tour' && confirm.includes('different-tour')) {
       await writeMarker(bucket, { siteId, name }, { overwrite: true });
       return { created: false, adopted: true };
     }
+    if (found.state === 'other-tour') throw storageError('different-tour', `The storage bucket ${bucket} holds another tour published by Studio. Studio changes nothing there without your confirmation.`, { problemValues: { bucket, name } });
     throw storageError('storage-holds-something-else', `The storage bucket ${bucket} holds something Studio did not put there for this tour. Studio changes nothing there.`, { problemValues: { bucket } });
   }
 
@@ -385,6 +426,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     tell();
     for (const file of files) {
       signal?.throwIfAborted();
+      if (file !== files[0]) await mustBeOurs(bucket, who); // again before each further file
       const there = await objects().head(bucket, file.key, { signal });
       if (there) {
         if (there.size !== file.size) throw storageError('storage-holds-something-else', `Storage holds other bytes under ${file.key}. Studio changes nothing there.`, { problemValues: { bucket } });
@@ -444,13 +486,15 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     await writeIndex(bucket, index, signal);
   }
 
-  // Deletes what the plan says, writing the plan into the index first.
-  async function execute(bucket, plan, signal) {
+  // Deletes what the plan says, writing the plan into the index first. The marker is proved again
+  // immediately before each batch of deletions.
+  async function execute(bucket, plan, signal, who) {
     if (!plan.remove.length) return { deleted: [] };
     await writeIndex(bucket, plan.index, signal);
     const deleted = [];
     for (let i = 0; i < plan.remove.length; i += 1000) {
       signal?.throwIfAborted();
+      await mustBeOurs(bucket, who);
       const batch = plan.remove.slice(i, i + 1000);
       const answer = await objects().deleteObjects(bucket, batch, { signal });
       deleted.push(...answer.deleted.filter((k) => batch.includes(k)));
@@ -484,7 +528,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     const unknown = await unknownUser(index, offered, bindsBucket);
     if (unknown) return { deleted: [], skipped: 'unknown-version', version: unknown };
     const plan = planCleanup(index, { now: now(), keep: keptIds(index, offered) });
-    return execute(bucket, plan, signal);
+    return execute(bucket, plan, signal, { siteId, name });
   }
 
   /**
@@ -507,7 +551,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
       await writeIndex(bucket, plan.index, signal);
       return { deleted: [], bytes: 0 };
     }
-    const done = await execute(bucket, plan, signal);
+    const done = await execute(bucket, plan, signal, { siteId, name });
     return { ...done, bytes };
   }
 

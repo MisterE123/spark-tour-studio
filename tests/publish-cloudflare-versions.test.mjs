@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 
 const require = createRequire(import.meta.url);
@@ -16,6 +16,7 @@ const record = require('../desktop/publish-record.cjs');
 const publishStatus = require('../desktop/publish-status.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

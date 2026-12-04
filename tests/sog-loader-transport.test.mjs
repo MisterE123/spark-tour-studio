@@ -20,8 +20,15 @@ test('SOG fetch preserves bytes with a known, absent, mismatched or zero body le
  const progress=[];
  assert.deepEqual(await fetchBytes(url,(value,stage)=>progress.push([value,stage])),expected);
  assert.deepEqual(progress,[[1/3,'downloading'],[2/3,'downloading'],[1,'downloading']]);
- for(const length of [undefined,'3','4','5','7','12','4096','0']){
+ for(const length of [undefined,'3','4','5','0']){
   fetcher.mock.mockImplementation(async()=>readResponse(parts,length===undefined?{}:{'content-length':length}));
+  assert.deepEqual(await fetchBytes(url),expected,length);
+ }
+ // A length above the body is a cut-off where every header is visible (retried:
+ // tests/resilient-fetch.test.mjs). Cross-origin, Content-Encoding is hidden and
+ // the length may count encoded bytes: the body delivered is taken as it is.
+ for(const length of ['7','12','4096']){
+  fetcher.mock.mockImplementation(async()=>Object.defineProperty(readResponse(parts,{'content-length':length}),'type',{value:'cors'}));
   assert.deepEqual(await fetchBytes(url),expected,length);
  }
  fetcher.mock.mockImplementation(async()=>readResponse([],{'content-length':'0'}));

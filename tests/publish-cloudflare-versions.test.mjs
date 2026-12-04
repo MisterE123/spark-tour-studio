@@ -101,7 +101,9 @@ test('delete earlier versions leaves the live version and its files byte for byt
   await s.publish('Tour one');
   await s.publish('Tour two');
   const v3 = await s.publish('Tour three');
-  const files = ['index.html', 'config/tour.json', 'config/site-publication.json', 'collision/tiny.voxel.bin', 'scene%20one/chunks/c0003.radc', 'cover%20%231.webp'];
+  const published = JSON.parse((await s.fetchLive('config/site-publication.json')).body.toString()).files;
+  const files = ['index.html', 'config/tour.json', 'config/site-publication.json', 'cover%20%231.webp', ...published.filter((f) => f.startsWith('_s/')).slice(0, 4).map(encodeURI)];
+  assert.ok(files.length > 6);
   const before = await Promise.all(files.map(async (f) => (await s.fetchLive(f)).body.toString('base64')));
   await assert.rejects(s.method.deleteVersions(s.t.root, { running: true }), /publishing has finished/);
   const result = await s.method.deleteVersions(s.t.root);

@@ -9,12 +9,14 @@
 // through the Cloudflare redaction with the token as a named secret. Nothing here writes to a
 // Worker that does not carry this tour's tags; the host checks before every write.
 
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { createClient } = require('../cloudflare/api.cjs');
 const { createWorkersHost, headersText, MAX_FILE_BYTES, FILE_LIMITS } = require('../cloudflare/workers-host.cjs');
-const { createHashCache, cacheFile } = require('../cloudflare/hash-cache.cjs');
+const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-cache.cjs');
+const { stablePaths } = require('../cloudflare/scene-paths.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
 const record = require('../publish-record.cjs');
@@ -183,25 +185,49 @@ function cloudflareMethod(options = {}) {
 
   const discardConfig = (config) => config?.listing?.discard();
 
-  // The version file, the headers text, and the hashes. Reads only files that changed (CF4).
+  // The hashes (reading only files that changed, CF4), scene paths that never change (CF11), the
+  // headers text, and the version file.
   async function build(tour, { config, place, signal, progress = () => {} }) {
     signal?.throwIfAborted();
     const { listing } = config;
     const { fingerprint } = require('../tour-files.cjs');
     const print = await fingerprint({ projectRoot: tour.root, project: tour.project, hosting: tour.hosting, sources: tour.sources || {}, signal });
-    const files = [...new Set([...listing.files.map((f) => f.path), marker])].sort();
+    progress('Checking which files changed…');
+    const hashes = createHashCache({ userData, siteId: config.siteId, hasher: cf.hasher });
+    let entries = listing.files.filter((f) => f.path !== marker).map((f) => ({ path: f.path, source: f.source, contentType: f.contentType, generated: f.generated }));
+    await hashes.hashAll(entries, { signal });
+    const flagged = entries.filter((e) => e.flag);
+    if (flagged.length) throw blocked('looks-private', `A possible credential was found in ${flagged[0].path}. Nothing was sent.`, { file: flagged[0].path });
+    // CF11: scene and collision folders under paths that change only with their content.
+    const read = async (name) => JSON.parse(await fs.readFile(entries.find((e) => e.path === name).source, 'utf8'));
+    const exported = await read('config/tour.json');
+    const exportedHosting = await read('config/hosting.json');
+    const { allReferences } = await import('../../shared/project.mjs');
+    const meta = await hashes.getMeta();
+    const limit = (cf.fileLimit ?? FILE_LIMITS[(await connectionPlan())] ?? FILE_LIMITS.free) - 1; // the version file
+    const stable = stablePaths({ entries, project: exported, hosting: exportedHosting, references: allReferences(exported, exportedHosting), previous: meta.scenePaths, fileLimit: limit });
+    entries = stable.entries;
+    if (stable.changed) {
+      for (const [name, value] of [['config/tour.json', stable.project], ['config/hosting.json', stable.hosting]]) {
+        const bytes = Buffer.from(JSON.stringify(value, null, 2));
+        const file = await listing.add(name, bytes);
+        Object.assign(entries.find((e) => e.path === name), { source: file, size: bytes.length, hash: assetHash(bytes, 'json') });
+      }
+    }
+    hashes.setMeta({ ...meta, scenePaths: stable.current });
+    const files = [...new Set([...entries.filter((e) => !e.carried).map((e) => e.path), marker])].sort();
     const fresh = { format: 'spark-tour-site', version: 1, files, source: { fingerprint: print.fingerprint } };
     const previous = await previousVersionFile(config, place);
     const identity = siteVersion.versionFields({ previous, fresh, siteId: config.siteId, title: tour.project?.title, fingerprint: print.fingerprint, now: nowDate });
     const publication = { ...fresh, siteId: identity.siteId, revision: identity.revision, publishedAt: identity.publishedAt, title: identity.title };
-    await listing.add(marker, JSON.stringify(publication, null, 2));
-    progress('Checking which files changed…');
-    const hashes = createHashCache({ userData, siteId: config.siteId, hasher: cf.hasher });
-    const entries = listing.files.map((f) => ({ path: f.path, source: f.source, contentType: f.contentType }));
-    const { hashed } = await hashes.hashAll(entries, { signal });
-    const flagged = entries.filter((e) => e.flag);
-    if (flagged.length) throw blocked('looks-private', `A possible credential was found in ${flagged[0].path}. Nothing was sent.`, { file: flagged[0].path });
-    return { listing, config, publication, files: entries, headers: headersText(), hashes, hashed, fingerprint: print.fingerprint };
+    const bytes = Buffer.from(JSON.stringify(publication, null, 2));
+    const file = await listing.add(marker, bytes);
+    entries.push({ path: marker, source: file, size: bytes.length, hash: assetHash(bytes, 'json'), contentType: 'application/json', generated: true });
+    return { listing, config, publication, files: entries, headers: headersText(stable.headers), hashes, fingerprint: print.fingerprint };
+  }
+  async function connectionPlan() {
+    const c = cf.connection ? await cf.connection().catch(() => null) : null;
+    return c?.plan === 'paid' ? 'paid' : 'free';
   }
 
   // The version file the live tour shows now, so that a publish with no change keeps its revision.
@@ -271,7 +297,7 @@ function cloudflareMethod(options = {}) {
       const checks = { version: read.reason };
       const missing = await conn.client.fetchAddress(`${address}${encodeURI(`studio-check-${crypto.randomUUID()}.json`)}`, { method: 'HEAD' });
       checks.missing = missing.status;
-      const sample = site.files.find((f) => !f.path.startsWith('config/') && f.path !== 'index.html');
+      const sample = site.files.find((f) => !f.carried && !f.path.startsWith('config/') && f.path !== 'index.html');
       if (sample) checks.file = (await conn.client.fetchAddress(address + encodeURI(sample.path), { method: 'HEAD' })).status;
       const module = site.files.find((f) => f.path.endsWith('.mjs'));
       if (module) checks.module = String((await conn.client.fetchAddress(address + encodeURI(module.path), { method: 'HEAD' })).headers['content-type'] || '');

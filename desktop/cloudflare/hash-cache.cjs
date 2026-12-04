@@ -149,14 +149,15 @@ function cacheFile(userData, siteId) {
 async function readCache(file) {
   try {
     const value = JSON.parse(await fsp.readFile(file, 'utf8'));
-    if (value?.version !== 1 || !value.files || typeof value.files !== 'object') return {};
+    if (value?.version !== 1 || !value.files || typeof value.files !== 'object') return { files: Object.create(null), meta: {} };
     const out = Object.create(null);
     for (const [name, entry] of Object.entries(value.files)) {
       if (entry && typeof entry.source === 'string' && HASH.test(entry.hash || '')) out[name] = entry;
     }
-    return out;
+    const meta = value.meta && typeof value.meta === 'object' && !Array.isArray(value.meta) ? value.meta : {};
+    return { files: out, meta };
   } catch {
-    return Object.create(null);
+    return { files: Object.create(null), meta: {} };
   }
 }
 
@@ -169,16 +170,24 @@ async function readCache(file) {
  *     write. A file that changes while it is read is an error ('changed-while-reading').
  *   cache.save()  writes the cache atomically, keeping only the entries of the last hashAll.
  *   cache.exists()  whether this computer has a cache for the site (has published it).
+ *   cache.getMeta(), cache.setMeta(value)  a small object saved with the cache.
  */
 function createHashCache({ userData, siteId, hasher }) {
   const file = cacheFile(userData, siteId);
   let entries = null;
+  let meta = {};
   let current = Object.create(null);
+  async function load() {
+    if (entries) return;
+    const read = await readCache(file);
+    entries = read.files;
+    meta = read.meta;
+  }
   const own = !hasher;
   hasher = hasher || createHasher();
 
   async function hashAll(list, { signal, onFile } = {}) {
-    if (!entries) entries = await readCache(file);
+    await load();
     const hashed = [];
     current = Object.create(null);
     let index = 0;
@@ -216,7 +225,7 @@ function createHashCache({ userData, siteId, hasher }) {
   async function save() {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     const temp = `${file}.${process.pid}.tmp`;
-    await fsp.writeFile(temp, JSON.stringify({ version: 1, files: current }));
+    await fsp.writeFile(temp, JSON.stringify({ version: 1, files: current, meta }));
     await fsp.rename(temp, file);
     entries = current;
   }
@@ -230,7 +239,16 @@ function createHashCache({ userData, siteId, hasher }) {
     }
   }
 
-  return { hashAll, save, exists, file };
+  // Small facts about the last publish from this computer (CF11: the previous version's scene paths).
+  async function getMeta() {
+    await load();
+    return meta;
+  }
+  function setMeta(value) {
+    meta = value && typeof value === 'object' ? value : {};
+  }
+
+  return { hashAll, save, exists, file, getMeta, setMeta };
 }
 
 module.exports = { assetHash, extensionOf, createHasher, createHashCache, cacheFile, SECRET };

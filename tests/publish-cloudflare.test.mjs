@@ -89,9 +89,12 @@ test('first publish from a never-published project ends in-sync: record written,
   assert.equal(live.siteId, place.siteId);
   assert.equal(live.revision, place.last.revision);
   assert.equal(live.format, 'spark-tour-site');
-  assert.ok(live.files.includes('scene one/chunks/c0005.radc'));
-  // The project's own scene file is served.
-  assert.equal((await fetchLive(s.tok, link + 'collision/tiny.voxel.bin')).status, 200);
+  const chunk = live.files.find((f) => /^_s\/[0-9a-f]{16}\/scene one\/chunks\/c0005\.radc$/.test(f));
+  assert.ok(chunk, 'scene files are published under _s/<fingerprint>/ (CF11)');
+  // The project's own scene and collision files are served.
+  assert.equal((await fetchLive(s.tok, link + encodeURI(chunk))).status, 200);
+  const bin = live.files.find((f) => f.endsWith('collision/tiny.voxel.bin'));
+  assert.equal((await fetchLive(s.tok, link + encodeURI(bin))).status, 200);
   const status = await s.statusOf(true);
   assert.equal(status.state, 'in-sync');
   assert.deepEqual(status.links, [{ kind: 'web', address: link, button: 'copy-link' }]);

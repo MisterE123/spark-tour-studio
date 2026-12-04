@@ -175,15 +175,18 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     if (found.state === 'holds-something-else') throw hostError('holds-something-else', `${name} holds something Studio did not publish. Studio changes nothing there.`);
     if (found.state === 'other-tour' && !(record.confirm || []).includes('different-tour')) throw hostError('different-tour', `${name} holds another tour published by Studio.`);
     const config = { html_handling: 'auto-trailing-slash', not_found_handling: 'none', _headers: listing.headers ?? headersText() };
-    const manifest = manifestOf(listing.files);
-    const digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
+    // Entries marked `carried` (the previous version's scene files, kept for visitors in the middle of
+    // a visit) are sent only if Cloudflare still has them; if it asks for one, they are left out.
+    let files = listing.files;
+    let manifest = manifestOf(files);
+    let digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
     if (found.state === 'this-tour' && record.last?.manifest === digest && record.last?.versionId) {
       const live = await liveVersionId(name);
       if (live === record.last.versionId) return { versionId: live, created: false, unchanged: true, manifest: digest, sent: { files: 0, bytes: 0 } };
     }
     const byHash = new Map();
-    for (const f of listing.files) if (!byHash.has(f.hash)) byHash.set(f.hash, f);
-    const total = { files: listing.files.length, bytes: listing.files.reduce((t, f) => t + f.size, 0) };
+    for (const f of files) if (!f.carried && !byHash.has(f.hash)) byHash.set(f.hash, f);
+    const total = { files: files.length, bytes: files.reduce((t, f) => t + f.size, 0) };
     const sent = { files: 0, bytes: 0 };
     let completion = '';
     let askedFor = 0;
@@ -194,6 +197,13 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       const started = now();
       const session = await client.request('POST', route(name, '/assets-upload-session'), { body: { manifest }, signal });
       const buckets = Array.isArray(session?.buckets) ? session.buckets : [];
+      const lacking = new Set(buckets.flat().filter((hash) => !byHash.has(hash)));
+      if (lacking.size && files.some((f) => f.carried && lacking.has(f.hash))) {
+        files = files.filter((f) => !(f.carried && lacking.has(f.hash)));
+        manifest = manifestOf(files);
+        log('Cloudflare no longer has some files of the previous version; they are left out');
+        continue;
+      }
       if (!buckets.length) {
         completion = session.jwt;
         break;
@@ -234,6 +244,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       }
     }
     signal?.throwIfAborted();
+    digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
     const annotations = { 'workers/message': `3dgs-studio site=${siteId} revision=${listing.revision || ''} source=${listing.source || ''}`.slice(0, 100) };
     const metadata = { assets: { jwt: completion, config }, compatibility_date: COMPATIBILITY_DATE, annotations };
     const form = new FormData();

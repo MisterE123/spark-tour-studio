@@ -917,11 +917,17 @@ export class SogLodStream {
 
   private failJob(job: FileJob, error: unknown) {
     const canceled = job.controller.signal.aborted;
+    // Downloads are retried before they fail (fetchBytes): a retryable error
+    // here means every attempt failed, a link that keeps dropping.
+    const transient = !canceled && isRetryable(error);
     if (!canceled && job.stationary && this.stationaryFiles.has(job.file)) {
       // Optional detail must never fail the current tour. If normal streaming
       // later requests this file, it can retry and report a genuine error.
+      // The still view does not ask for it again until the viewer moves; after
+      // a link failure, nothing asks for it for a while.
       this.exchange=undefined;
       this.stationaryFailures.add(job.file);
+      if (transient) this.deferFile(job.file);
       for (const [leaf, level] of this.stationaryLevels) {
         if (this.files[this.tree.file[leaf * this.tree.levels + level]] === job.file) this.discardPendingUpgrade(leaf);
       }
@@ -929,12 +935,10 @@ export class SogLodStream {
       this.endJob(job, 'idle');
       return;
     }
-    if (!canceled && !this.base.has(job.file) && isRetryable(error)) {
+    if (transient && !this.base.has(job.file)) {
       // Detail whose downloads failed through every retry: the link, not the
       // file. The leaf keeps its coarser level and the file is tried again later.
-      job.file.retryAt = performance.now() + DETAIL_RETRY_MS;
-      this.retryWake = Math.min(this.retryWake, job.file.retryAt);
-      this.stats.deferred = (this.stats.deferred ?? 0) + 1;
+      this.deferFile(job.file);
       this.endJob(job, 'idle');
       return;
     }
@@ -942,6 +946,13 @@ export class SogLodStream {
     if (canceled) return;
     this.stats.failed++;
     this.onError?.(new Error(`SOG LoD: ${job.file.url}: ${error instanceof Error ? error.message : String(error)}`, {cause: error}));
+  }
+
+  /** Not started again for DETAIL_RETRY_MS. */
+  private deferFile(file: LodFile) {
+    file.retryAt = performance.now() + DETAIL_RETRY_MS;
+    this.retryWake = Math.min(this.retryWake, file.retryAt);
+    this.stats.deferred = (this.stats.deferred ?? 0) + 1;
   }
 
   private discardPendingUpgrade(leaf:number) {
@@ -973,6 +984,9 @@ export class SogLodStream {
       gpu.palette?.dispose();
     });
     this.endJob(next, 'resident');
+    // Arrived after all (normal streaming asked again): no longer a failed refinement.
+    this.stationaryFailures.delete(file);
+    file.retryAt = undefined;
     if (this.base.has(file)) {
       this.residentBaseFiles++;
       this.onBaseResident?.({ key: file.url, arrays: gpu.arrays, retain: () => resident.hold() });

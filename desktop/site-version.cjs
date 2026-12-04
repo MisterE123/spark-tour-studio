@@ -28,6 +28,7 @@ function versionFields({previous,fresh,siteId='',title,fingerprint,now=()=>new D
  let same=false;
  try{const old=typeof previous==='string'?JSON.parse(previous):previous;if(isObject(old)&&typeof old.revision==='string'&&typeof old.publishedAt==='string'){const {revision,publishedAt,...rest}=old;same=strip(rest)===strip({...fresh,siteId,title:next.title,source:{...(fresh.source||{}),fingerprint}});if(same){next.revision=revision;next.publishedAt=publishedAt;}}}catch{}
  if(!same){next.revision=newRevision();next.publishedAt=now().toISOString();}
+ next.reusedRevision=same;
  return next;
 }
 

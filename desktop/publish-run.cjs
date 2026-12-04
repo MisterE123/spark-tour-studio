@@ -33,29 +33,27 @@ function createPublishRun(options){
   },
   // Earlier versions, put back and delete earlier versions, one shape for every destination (issue #31):
   // listPublishedVersions -> {kept, versions:[{id, publishedAt, fingerprint, newest, live?, title?}]}, newest first.
-  // The Cloudflare destination takes positional arguments (versions(place), rollback(root,id), deleteVersions(root,{running}));
-  // the others take the contract's object. `running` is true while a publish runs: put back and delete wait for it.
+  // Every destination takes the contract's object arguments. `running` is true while a publish runs: put back and delete wait for it.
   async listPublishedVersions({destination,root}={}){
    const adapter=method(destination);
    if(!adapter?.versions)return {kept:false,versions:[]};
    const place=(await record.readRecord(root)).places[destination];
-   return versionList(destination==='cloudflare'?await adapter.versions(place):await adapter.versions({place}));
+   return versionList(await adapter.versions({place}));
   },
   async putBack(id,{destination,root,tour,progress,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.rollback)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
    if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
    try{
-    if(destination==='cloudflare')return await adapter.rollback(root,String(id||''));
     const saved=await record.readRecord(root);
-    return await adapter.rollback({place:saved.places[destination],id,tour:tour||{root},progress});
+    return await adapter.rollback({place:saved.places[destination],id:String(id||''),tour:tour||{root},progress});
    }catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
   async deleteEarlierVersions({destination,root,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.deleteVersions)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
    if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
-   try{return {state:'done',...await adapter.deleteVersions(root,{running:false})};}
+   try{const saved=await record.readRecord(root);return {state:'done',...await adapter.deleteVersions({place:saved.places[destination],root,running:false})};}
    catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
   async now(tour,{destination,setup,confirm=[],progress=()=>{}}){

@@ -611,9 +611,9 @@ test('clean-up after publishing: kept while among the newest ten or unused under
   assert.ok(!standIn.requests.some((r) => R2.test(r.host) && r.host.startsWith(`${d.acct.id}.`) && /list-type=2/.test(r.query)), 'Studio never lists the bucket');
 
   // Put back the oldest version Studio offers: its large files are all there.
-  const listed = await d.method.versions((await record.readRecord(d.t.root)).places.cloudflare);
+  const listed = await d.method.versions({ place: (await record.readRecord(d.t.root)).places.cloudflare });
   const oldest = listed.versions.at(-1);
-  assert.equal((await d.method.rollback(d.t.root, oldest.id)).state, 'earlier-published');
+  assert.equal((await d.method.rollback({ id: oldest.id, tour: { root: d.t.root } })).state, 'earlier-published');
   const hosting = JSON.parse((await d.fetchLive('config/hosting.json')).body);
   assert.equal((await d.fetchLive(hosting.sceneUrls.archive.slice(2))).status, 200);
   assert.equal((await d.fetchLive(hosting.sceneUrls.archive.slice(2), { headers: { range: 'bytes=0-9' } })).status, 206);
@@ -650,13 +650,13 @@ test('delete earlier versions: the live version and its files stay byte for byte
 
   // Interrupted twice: once while deleting versions, once while deleting files.
   standIn.switches.forbidden({ method: 'DELETE', path: /\/versions\// }, 1);
-  await assert.rejects(d.method.deleteVersions(d.t.root));
+  await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   assert.ok(d.bucket().objects.has(v1Sog), 'no file is deleted while versions remain');
   standIn.switches.answer(500, { method: 'POST', host: R2, query: /delete/ }, 6, '<Error><Code>InternalError</Code><Message>boom</Message></Error>');
-  await assert.rejects(d.method.deleteVersions(d.t.root));
+  await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   standIn.switches.clear();
   assert.ok(d.index().deleting.length >= 2, 'the deletion was written down before it started');
-  const done = await d.method.deleteVersions(d.t.root);
+  const done = await d.method.deleteVersions({ root: d.t.root });
   assert.deepEqual(done.deleted, [], 'versions were already gone');
   assert.ok(!d.bucket().objects.has(v1Sog) && !d.bucket().objects.has(v2Sog), 'files only earlier versions used are gone');
   assert.deepEqual(d.index().deleting, []);

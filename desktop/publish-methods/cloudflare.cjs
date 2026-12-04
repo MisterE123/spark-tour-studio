@@ -599,7 +599,9 @@ function cloudflareMethod(options = {}) {
   }
 
   // Earlier versions (CF8; README 3.6): the newest ten Studio versions of this tour, newest first.
-  async function versions(place) {
+  // versions, rollback and deleteVersions take the publishing contract's object arguments, as the
+  // local folder does, so the run controller calls every destination the same way (issue #31).
+  async function versions({ place } = {}) {
     if (!place?.name || !place.siteId) return { kept: true, versions: [] };
     return withConnection(async ({ host }) => {
       const { versions: list, liveVersionId } = await host.versions(place.name, place.siteId);
@@ -614,7 +616,9 @@ function cloudflareMethod(options = {}) {
 
   // Put back (K22): deploys an earlier version; nothing is uploaded; the record remembers which
   // version this computer put online, so status can say "an earlier version is online".
-  async function rollback(root, versionId) {
+  async function rollback({ id: versionId, tour } = {}) {
+    const root = tour?.root;
+    if (!root) throw blocked('unexpected', 'Open a tour project first.');
     const saved = await record.readRecord(root);
     const place = saved.places.cloudflare;
     if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');
@@ -633,7 +637,7 @@ function cloudflareMethod(options = {}) {
   }
 
   // Delete earlier versions (K53): every version but the live one. Refused while a publish runs.
-  async function deleteVersions(root, { running = false } = {}) {
+  async function deleteVersions({ root, running = false } = {}) {
     if (running) throw blocked('unexpected', 'Wait until publishing has finished.');
     const place = (await record.readRecord(root)).places.cloudflare;
     if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');

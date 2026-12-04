@@ -264,7 +264,7 @@ export function useAssetManager(o:AssetManagerOptions){
  const footer=filter==='unused'
   ?<button type="button" className="icon-button icon-with-label" disabled={locked||busy||!loaded||!deletable.some(i=>!i.undoKeep)} onClick={()=>askDelete(deletable)}><Icon name="delete"/>{assetText.deleteAllUnused}</button>
   :<button type="button" className="icon-button icon-with-label" title={assetText.addTip} disabled={!path||busy} onClick={addFiles}><Icon name="add"/>{assetText.add}</button>;
- const inspector=<AssetInspector item={item} project={project} base={base} publishTo={publishTo} locked={locked} busy={busy} actions={actions}/>;
+ const inspector=<AssetInspector item={item} project={project} base={base} publishTo={publishTo} locked={locked} busy={busy} actions={actions} reading={facts.reading}/>;
  let dialogs:React.ReactNode=null;
  if(dialog?.kind==='remove'){const target=items.find(i=>i.ref===dialog.ref);dialogs=target?<RemoveDialog item={target} project={project} disabled={locked} onConfirm={()=>confirmRemove(target)} onKeep={()=>closeDialog()}/>:null;}
  if(dialog?.kind==='delete'){const targets=dialog.refs.map(ref=>items.find(i=>i.ref===ref)).filter((i):i is AssetItem=>!!i);dialogs=targets.length?<DeleteDialog items={targets} disabled={busy} onConfirm={()=>confirmDelete(targets)} onKeep={()=>closeDialog()}/>:null;}

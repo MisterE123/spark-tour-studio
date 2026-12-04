@@ -99,6 +99,7 @@ export const publishWording = {
   "V10": "Publish my project",
   "V11": "To make your project match what is on GitHub, restore it from Tools → Tour history.",
   "V12": "Nothing had changed, so no new version was made.",
+  "V13": "Wait until publishing has finished.",
   "M1": "Studio can't find this tour's website folder",
   "M2": "It was at {folder}. GitHub is not affected.",
   "M3": "Download it again · I moved it. Find it…",

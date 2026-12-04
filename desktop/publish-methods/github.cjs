@@ -146,8 +146,15 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    if(signal?.aborted)throw signal.reason;
    throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');
   }
-  if(!(same&&(place.siteId?place.siteId===marker.siteId:place.last?.commit===head))&&(!fingerprint||fingerprint!==marker.source?.fingerprint))throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different tour.');
-  return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head,canManagePages:info.canManagePages===true};
+  // Issue #38: the repository holds this tour when its version file names this project's publishing ID, under
+  // whatever name the project recorded (a renamed or moved repository too). A project with no ID cannot be this
+  // tour, except a version 1 record (no ID yet) of this very repository whose last publish is its newest version.
+  // `fingerprint` comes from a publish's own preflight only, never from the setup check.
+  const identity=siteVersion.parseIdentity(marker);
+  const ours=place.siteId?identity?.siteId===place.siteId:same&&!!place.last?.commit&&place.last.commit===head;
+  if(!ours&&(!fingerprint||fingerprint!==marker.source?.fingerprint))throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different tour.');
+  return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head,canManagePages:info.canManagePages===true,
+   ...(identity?.title?{title:identity.title}:{}),...(identity?.publishedAt?{publishedAt:identity.publishedAt}:{})};
  }
  async function available({setup={},place={},tour,signal}={}){
   let sized={bytes:0,overPagesLimit:false};

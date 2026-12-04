@@ -35,7 +35,9 @@ function closeCollisionLogs(type,message){for(const [id,log]of collisionLogs)voi
 async function snapshot(project,hosting){let recovery;try{const {parseRecovery}=await import('../shared/recovery.mjs');recovery=parseRecovery(await read(path.join(projectRoot,'autosave.json'),undefined),hosting);}catch(e){diagnostic('recovery-invalid',{message:String(e)});}return {project,hosting,base:base+'project/',path:projectRoot,recovery};}
 async function folder(title){return (await dialog.showOpenDialog(win,{title,properties:['openDirectory','createDirectory']})).filePaths[0];}
 let githubLogin,publication;
-function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Invalid editor caller.');if(busy&&!['project:autosave','conversion:cancel','imports:get','imports:action','github:cancel-login','github:device-page','github:copy-code','publish:stop','asset:collision-log'].includes(name))throw Error('Another operation is already running.');return fn(...args);});}
+// While a publish runs, the publishing channels refuse with the publish run's own wording (V13, issue #38).
+const {WAIT_FOR_PUBLISH}=require('./publish-run.cjs');let publishing=()=>false;
+function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Invalid editor caller.');if(busy&&!['project:autosave','conversion:cancel','imports:get','imports:action','github:cancel-login','github:device-page','github:copy-code','publish:stop','asset:collision-log'].includes(name))throw Error(publishing()&&name.startsWith('publish:')?WAIT_FOR_PUBLISH:'Another operation is already running.');return fn(...args);});}
 app.whenReady().then(async()=>{
  const model=await import('../shared/project.mjs');
  const {createRecovery}=await import('../shared/recovery.mjs');
@@ -198,7 +200,7 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
   if(!source)throw Error('Find the website folder first.');return shell.openPath(source);
  }));
 
- let publishRun;
+ let publishRun;publishing=()=>!!publishRun;
  const makePublishRun=async git=>{const gh=await getGh();return require('./publish-run.cjs').createPublishRun({git,gh,client:gh?githubTools.client(gh):undefined,publisher:git&&gh?await getPublisher():undefined,documents:app.getPath('documents'),userData:app.getPath('userData'),dist,launcher:app.isPackaged?path.join(process.resourcesPath,'Launch Tour.exe'):path.join(__dirname,'..','launcher','Launch Tour.exe'),cache:path.join(app.getPath('userData'),'local-publishing'),appVersion:app.getVersion(),cloudflare:cloudflareOptions()});};
  // ---- Cloudflare connection (CF2 wired to CF7) begin ----
  // One credential store (Electron safeStorage) and one connection for the app. The token exists only inside desktop/cloudflare/connect.cjs and credentials.cjs, for the length of one call;

@@ -907,6 +907,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | V10 | After, main button | Publish my project |
 | V11 | After, hint | To make your project match what is on GitHub, restore it from Tools → Tour history. |
 | V12 | Nothing had changed | Nothing had changed, so no new version was made. |
+| V13 | Put back or delete earlier versions while a publish runs | Wait until publishing has finished. |
 
 ### 6.5 Problems, by cause
 

@@ -386,3 +386,19 @@ test('checkSetup and preflight do not require Git or a GitHub sign-in',async t=>
  const result=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
  assert.equal(result.state,'in-sync',JSON.stringify(result));
 });
+
+// Issue #38: the run controller hands the folder check the project's recorded publishing ID, so a folder that
+// holds this tour is this tour; without that ID, or with another, the same folder is "other files".
+test('the folder check through the run controller: empty, this tour, then other files without the ID',async t=>{
+ const f=await fixture(t,{git:false});
+ const check=()=>f.controller.checkSetup(f.root,{destination:'local',setup:{folder:f.dest}});
+ assert.equal((await check()).availability,'empty');
+ const result=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const saved=await records.readRecord(f.root);
+ assert.equal((await check()).availability,'this-tour');
+ await records.writePlace(f.root,'local',{...saved.places.local,siteId:'another-tour-id-0001'});
+ assert.equal((await check()).problems?.[0]?.refusal,'other-files');
+ await fs.rm(path.join(f.root,records.recordName));
+ assert.equal((await check()).problems?.[0]?.refusal,'other-files');
+});

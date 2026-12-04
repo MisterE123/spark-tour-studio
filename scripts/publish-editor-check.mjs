@@ -117,6 +117,22 @@ try{
  const publishCount=async()=>(await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim();
  assert.deepEqual(await getPages(),{pagesBranch:'',privateRepo:true,visibilityChanges:0});
  assert.equal(await publishCount(),'1');
+ // Issue #38: the name check over Studio's IPC answers this tour, with its title, by the publishing ID in the
+ // repository's version file, also when the project's record names the repository differently; without the ID it refuses.
+ {
+  const recordFile=path.join(folder,'.spark-tour-publish.json'),kept=await fs.readFile(recordFile,'utf8');
+  const nameCheck=()=>page.evaluate(()=>window.studio.checkPublishSetup({destination:'github',setup:{name:'publishing-test'}}));
+  let named=await nameCheck();
+  assert.equal(named.availability,'this-tour',JSON.stringify(named));assert.equal(named.title,project.title);
+  const saved=JSON.parse(kept);
+  await fs.writeFile(recordFile,JSON.stringify({...saved,places:{...saved.places,github:{...saved.places.github,repository:'tour-author/old-name'}}}));
+  named=await nameCheck();
+  assert.equal(named.availability,'this-tour',JSON.stringify(named));
+  await fs.writeFile(recordFile,JSON.stringify({...saved,places:{...saved.places,github:{...saved.places.github,siteId:'another-tour-id-0001'}}}));
+  named=await nameCheck();
+  assert.equal(named.problems?.[0]?.code,'file-in-the-way',JSON.stringify(named));
+  await fs.writeFile(recordFile,kept);
+ }
  await page.getByRole('button',{name:/make.*public/i}).click();
  await page.getByRole('button',{name:/^keep private|cancel|back$/i}).first().click();
  assert.deepEqual(await getPages(),{pagesBranch:'',privateRepo:true,visibilityChanges:0});

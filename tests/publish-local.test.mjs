@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -313,6 +314,8 @@ test('a file Studio did not put there at a path the tour now needs is refused an
 
 test('a read-only file in the folder is reported by name and the folder is left consistent',async t=>{
  const f=await fixture(t,{git:false});
+ // Windows refuses to replace a read-only file. Other systems (and an administrator account) allow it, so there is nothing to refuse there.
+ {const probe=path.join(f.root??path.dirname(f.dest),'read-only-probe.txt'),next=probe+'.next';fsSync.writeFileSync(probe,'a');fsSync.chmodSync(probe,0o444);fsSync.writeFileSync(next,'b');let enforced=false;try{fsSync.renameSync(next,probe);}catch{enforced=true;}try{fsSync.chmodSync(probe,0o644);}catch{}fsSync.rmSync(probe,{force:true});fsSync.rmSync(next,{force:true});if(!enforced){t.skip('this system lets a read-only file be replaced');return;}}
  const first=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
  assert.equal(first.state,'in-sync',JSON.stringify(first));
  const target=path.join(f.dest,'index.html');

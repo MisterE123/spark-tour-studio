@@ -208,6 +208,26 @@ for (const id of Object.keys(names)) {
   assert.equal(await pane.locator('[role=alert]').count(), 0, 'the refusal does not follow onto the folder setup');
   await inspect(page, 'find-refused-then-local-setup');
   await page.close();
+  // The owner's second report: the refusal from finding a folder stayed over "The folder is up to date" after he chose a
+  // new empty folder and published there. It belongs to the attempt it describes and goes when another folder is chosen.
+  {
+    const fresh = 'E:/New empty folder';
+    const local = await open({editor: true, picked: fresh, current: 'local', statuses: {local: {...published('local'), state: 'folder-missing', folder: 'C:/Tour preview/Harbour tour to share'}},
+      findFolder: {ok: false, reason: 'unreadable', message: other, why: 'other-files', folder}});
+    const view = dialog(local);
+    await view.getByRole('button', {name: /Find it/}).click();
+    await local.waitForSelector('.publish-recovery');
+    await view.getByRole('button', {name: 'Use a different folder…', exact: true}).click();
+    await local.waitForFunction(value => document.querySelector('.publish-folder-row input')?.value === value, fresh);
+    await local.waitForFunction(() => !document.querySelector('.publish-recovery'), undefined, {timeout: 3000}).catch(() => assert.fail('choosing another folder replaces the refusal'));
+    await local.waitForFunction(() => document.querySelector('.publish-panel button.primary')?.disabled === false);
+    await view.locator('button.primary').click();
+    await local.waitForSelector('.publish-done');
+    assert.equal(await view.locator('[role=alert]').count(), 0, 'no refusal over a successful publish');
+    assert.match(await view.innerText(), /E:\/New empty folder/);
+    await inspect(local, 'find-refused-then-published-elsewhere');
+    await local.close();
+  }
   for (const [why, found] of [['empty', 'D:/Tours/Empty'], ['unfinished-this-tour', folder]]) {
     const local = await open({editor: true, current: 'local', statuses: {local: {...published('local'), state: 'folder-missing', folder: 'C:/Tour preview/Harbour tour to share'}},
       findFolder: {ok: false, reason: 'unreadable', message: 'x', why, folder: found}, folderCheck: {state: why === 'empty' ? 'empty' : 'this-tour', tracked: 'plain'}});

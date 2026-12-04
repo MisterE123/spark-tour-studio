@@ -226,7 +226,8 @@ test('a long folder write reports the bytes written as it goes, up to the whole 
  await fs.writeFile(path.join(tour.root,'cover.png'),big);tour.project.cover='cover.png';
  const updates=[];
  const slow=async()=>new Promise(done=>setTimeout(done,300));
- const result=await f.controller({largeFile:64*1024,fault:async({name})=>{if(name)await slow();}}).now(tour,{destination:'local',setup:{folder:dest},progress:update=>updates.push(update)});
+ let staged=null;
+ const result=await f.controller({largeFile:64*1024,fault:async({name,stage,staging})=>{if(stage==='incomplete')staged=Object.keys(await tree(staging));if(name)await slow();}}).now(tour,{destination:'local',setup:{folder:dest},progress:update=>updates.push(update)});
  assert.equal(result.state,'in-sync',JSON.stringify(result));
  const writing=updates.filter(u=>u.step==='uploading'&&Number.isFinite(u.sentBytes));
  assert.ok(writing.length>=3,JSON.stringify(updates));
@@ -237,6 +238,15 @@ test('a long folder write reports the bytes written as it goes, up to the whole 
  assert.ok(new Set(writing.map(u=>u.sentBytes)).size>=3,'progress moved');
  // The large file, copied in pieces, is the same file.
  assert.equal(Object.values(await tree(dest)).filter(bytes=>bytes.equals(big)).length,1);
+ // Writing counts files as well as bytes.
+ assert.equal(writing.at(-1).sent,writing.at(-1).total);assert.ok(writing.at(-1).total>3);
+ // Building counts the tour's files as the export takes them.
+ const building=updates.filter(u=>u.step==='building'&&Number.isFinite(u.total));
+ assert.ok(building.length>=2,JSON.stringify(updates.filter(u=>u.step==='building')));
+ assert.equal(building.at(-1).sent,building.at(-1).total);
+ // Built once: the tour's own files are written from the project into the folder, not copied into staging first.
+ assert.ok(staged.includes('config/tour.json'),staged.join());
+ assert.ok(!staged.some(name=>name.endsWith('.radc')||name.endsWith('.png')),'no scene or picture file in staging: '+staged.join());
  // The panel says it: the step and how much of the tour is written.
  const {progressFrom}=await import(new URL('../src/editor-publish-map.ts',import.meta.url).href);
  const progress=progressFrom('local',writing[1]);
@@ -373,4 +383,18 @@ test('after an interrupted first publish: the status names the folder, and findi
  assert.equal((await publishTo(f.controller(),tour,dest)).state,'in-sync');
  const after=await publishStatus.status({projectRoot:tour.root,project:tour.project,hosting:tour.hosting,destination:'local',userData:f.userData});
  assert.equal(after.state,'in-sync');assert.equal(after.folder,dest);
+});
+
+test('GitHub: sending reports the bytes sent of the total, as the wording promises ("{sent} of {total}")',async t=>{
+ const f=await githubFixture(t);
+ const updates=[];
+ const result=await f.controller().now(f.tour,{destination:'github',setup:{name:'demo'},progress:update=>updates.push(update)});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const sending=updates.filter(u=>u.step==='uploading'&&Number.isFinite(u.sentBytes));
+ assert.ok(sending.length>=1,JSON.stringify(updates.map(u=>u.text)));
+ assert.ok(sending.every(u=>u.totalBytes>0&&u.sentBytes<=u.totalBytes));
+ assert.equal(sending.at(-1).sentBytes,sending.at(-1).totalBytes);
+ const {progressFrom}=await import(new URL('../src/editor-publish-map.ts',import.meta.url).href);
+ const shown=progressFrom('github',sending.at(-1));
+ assert.equal(shown.step,'sending');assert.equal(shown.totalBytes,sending.at(-1).totalBytes);
 });

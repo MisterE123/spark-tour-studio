@@ -27,7 +27,7 @@ export const publishWording = {
   "L6": "Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more)",
   "L7": "Publish · About {size}",
   "L8": "The folder gets the whole tour and Launch Tour.exe, which runs it on a Windows PC without internet.",
-  "L9": "Checking the tour · Building the website · Writing the folder · {sent} of {total}",
+  "L9": "Checking the tour · Building the website · Writing the folder · Checking the folder · {done} of {total} files · {sent} of {total}",
   "L10": "Stopping is safe. Studio finishes or undoes the file it is writing.",
   "L11": "The folder is up to date",
   "L12": "Written {when}. It has the same tour you have here.",

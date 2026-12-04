@@ -103,4 +103,8 @@ test('a folder being written says how much of the tour is written (issue #46)', 
   const label = text.stepLabel('local', 'writing', 1.2e9, 3.4e9);
   assert.match(label, /^Writing the folder · \S+ GB of \S+ GB$/);
   assert.equal(text.stepLabel('local', 'writing'), 'Writing the folder');
+  assert.equal(text.stepLabel('local', 'writing', 1.2e9, 3.4e9, {done: 2500, total: 7813}), 'Writing the folder · 2,500 of 7,813 files · 1.2 GB of 3.4 GB');
+  assert.equal(text.stepLabel('local', 'building', undefined, undefined, {done: 120, total: 7813}), 'Building the website · 120 of 7,813 files');
+  assert.equal(text.stepLabel('local', 'verifying'), 'Checking the folder');
+  assert.equal(text.stepLabel('github', 'sending', 5e6, 2e7), 'Sending to GitHub · 5 MB of 20 MB');
 });

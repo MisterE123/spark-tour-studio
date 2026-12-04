@@ -398,7 +398,7 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
   })}</div>;
 }
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {
-  const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes) : '';
+  const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes, {done: progress.sentFiles, total: progress.totalFiles}) : '';
   // Before the first stage reports, say that work has begun; never a panel with only Stop in it.
   if (!progress) return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{text.gettingReady}</h2><PublishLoading label={text.gettingReadyNote}/><div className="publish-actions"><Button onClick={onStop}>{text.stopLabel}</Button></div></div>;
   return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{label}</h2>

@@ -45,8 +45,8 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   if (typeof event.canStop === 'boolean') progress.canStop = event.canStop;
   if (Number.isFinite(event.sent) && Number.isFinite(event.total)) { progress.sentFiles = event.sent; progress.totalFiles = event.total; }
   if (Number.isFinite(event.present) && event.present! > 0) progress.presentFiles = event.present;
-  // A folder on this computer: bytes written of the whole tour, so a long write is seen to move (issue #46).
-  if (destination === 'local' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
+  // A folder on this computer, and GitHub: bytes written or sent of the whole, so a long write is seen to move (issue #46).
+  if (destination !== 'cloudflare' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) { progress.waitSeconds = event.waitSeconds; progress.waitReason = event.waitReason === 'retry' || event.waitReason === 'storage' ? event.waitReason : 'rate'; }
   return progress;
 }

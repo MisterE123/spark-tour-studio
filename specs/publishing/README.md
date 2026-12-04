@@ -839,7 +839,7 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) |
 | L7 | Main button | Publish · About {size} |
 | L8 | Under it | The folder gets the whole tour and Launch Tour.exe, which runs it on a Windows PC without internet. |
-| L9 | Steps | Checking the tour · Building the website · Writing the folder · {sent} of {total} |
+| L9 | Steps | Checking the tour · Building the website · Writing the folder · Checking the folder · {done} of {total} files · {sent} of {total} |
 | L10 | Beside Stop | Stopping is safe. Studio finishes or undoes the file it is writing. |
 | L11 | Finished, headline | The folder is up to date |
 | L12 | Its sentence | Written {when}. It has the same tour you have here. |

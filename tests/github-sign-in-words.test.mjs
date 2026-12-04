@@ -35,6 +35,9 @@ test('the connect card says what a refusal is: an earlier Studio, another accoun
   assert.match(earlier.message, /^tour-author\/harbour was published by an earlier version of Studio/); assert.doesNotMatch(earlier.message, /sign in/i);
   assert.match(attachError({code: 'no-permission', values: {account: 'visitor', place: 'tour-author/harbour'}}).message, /^visitor is not allowed to open or upload to tour-author\/harbour/);
   assert.match(attachError({code: 'not-a-tour', message: 'x'}).message, /did not find a tour published from Studio/);
+  // Issue #48: nothing there yet, and something else there, are different sentences.
+  assert.equal(attachError({code: 'nothing-published', message: 'x', values: {place: 'tour-author/harbour'}}).message, 'Nothing is published at tour-author/harbour yet. Publish the tour there from its project first.');
+  assert.equal(attachError({code: 'not-a-tour', message: 'x', values: {place: 'tour-author/harbour'}}).message, 'tour-author/harbour has something else in it, not a tour published from Studio.');
   assert.match(attachError({code: 'sign-in-needed'}).message, /^Sign in to GitHub to publish\. Studio is not signed in/);
   // Issue #48: offline during Connect is "GitHub did not answer", never a sign-in.
   const offline = attachError({code: 'no-answer', message: 'fatal: unable to access', technical: 'fatal: unable to access', unreachable: true});

@@ -102,7 +102,9 @@ export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint
   // Issue #47: the open project against the tour found: another tour (named both), or an empty project the tour is put into.
   different: (project: string, title: string) => fill(w.M30, {project, title}), differentButtons: dot(w.M31),
   empty: (title: string) => fill(w.M50, {title}), emptyButtons: dot(w.M51),
-  opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website})};
+  opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website}),
+  // Issue #48: an empty place and a place with something else in it are told apart.
+  nothingYet: (place: string) => fill(w.M56, {place}), somethingElse: (place: string) => fill(w.M57, {place})};
 // Issue #48: changed outside Studio, with the files GitHub names (the first three, then how many more).
 export const outside = {headline: w.M53, sentence: (files: string[], count: number) => {
   const shown = files.slice(0, 3).map(name => '"' + name + '"').join(', ');

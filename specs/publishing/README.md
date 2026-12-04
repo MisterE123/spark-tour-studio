@@ -1020,6 +1020,8 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M53 | Changed outside Studio, headline | The tour on GitHub was changed outside Studio |
 | M54 | Sentence | {files} changed on GitHub, not through Studio. Publishing from here puts this project's tour back over them; files that are not part of the tour stay. The changed version is kept in Earlier versions. |
 | M55 | More files | {files} and {count} more |
+| M56 | Nothing there yet | Nothing is published at {place} yet. Publish the tour there from its project first. |
+| M57 | Something else there | {place} has something else in it, not a tour published from Studio. |
 
 ### 6.7 Scene files, Tour history, Cloudflare
 

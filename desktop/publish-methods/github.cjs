@@ -46,7 +46,7 @@ function readAttachPlan({git,client,refs}){
   if(!info.canPush)throw cannot(info.name);
   const pages=await client.pages(info.name), heads=await refs(info.name,signal);
   // Issue #45: what is there, said as it is, never as "sign in": nothing yet, something else, or a tour from an earlier Studio.
-  if(!heads.length)throw blocked('not-a-tour','Nothing is published at '+info.name+' yet.',{values:{place:info.name}});
+  if(!heads.length)throw blocked('nothing-published','Nothing is published at '+info.name+' yet.',{values:{place:info.name}});
   let earlier=false;
   const sameRepo=place.repository?.toLowerCase()===info.name.toLowerCase();
   const branches=[sameRepo?place.branch:undefined,pages?.source?.branch,info.defaultBranch,'main','gh-pages'].filter(Boolean);

@@ -153,6 +153,8 @@ export const publishWording = {
   "M53": "The tour on GitHub was changed outside Studio",
   "M54": "{files} changed on GitHub, not through Studio. Publishing from here puts this project's tour back over them; files that are not part of the tour stay. The changed version is kept in Earlier versions.",
   "M55": "{files} and {count} more",
+  "M56": "Nothing is published at {place} yet. Publish the tour there from its project first.",
+  "M57": "{place} has something else in it, not a tour published from Studio.",
   "D1": "Details",
   "D2": "Scene files: Included with the tour · Host them somewhere else… / Loaded from {address} · Change…",
   "D3": "Publish somewhere else…",

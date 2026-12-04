@@ -54,7 +54,7 @@ try{
   assert.equal(await page.locator('.viewer-header,.navigation-coach,.viewer-bottom').count(),0);
   assert.equal(await page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight*.45)?.tagName),'CANVAS');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.getByRole('button',{name:'Next viewpoint',exact:true}).click();
+  if(size.width<380){await page.getByRole('button',{name:/Show all views$/}).click();await page.getByRole('button',{name:'Go to view: '+first.viewpoints[1].name}).click();await page.keyboard.press('Escape');}else await page.getByRole('button',{name:'Next view',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime.currentViewpoint==='view-1');
   await page.screenshot({path:path.join(output,name+'-scene.png')});
   await page.getByRole('button',{name:'About this view',exact:true}).click();
@@ -73,6 +73,7 @@ try{
   await page.screenshot({path:path.join(output,name+'-menu.png')});
   await menu.getByRole('button',{name:'Settings',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Viewing settings',exact:true});await settings.waitFor();
+  await expect(settings.getByRole('group',{name:'Movement mode'})).toHaveCount(0);
   await settings.getByLabel('Mobile controls',{exact:true}).selectOption('off');await settings.getByLabel('Mobile controls',{exact:true}).selectOption('on');
   await expect(settings).toBeVisible();
   await page.screenshot({path:path.join(output,name+'-settings.png')});
@@ -84,21 +85,23 @@ try{
   assert.equal(await page.evaluate(()=>window.sceneClicks),0,'the tap that dismisses Settings never reaches the tour');
   await page.touchscreen.tap(size.width/2,Math.floor(size.height*.45));
   await page.waitForFunction(()=>window.sceneClicks===1);
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();
-  await menu.getByRole('button',{name:'Free fly',exact:true}).click();
+  await page.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Free fly',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime.mode==='fly'&&!window.tourRuntime.blocked);
   const pad=page.getByLabel('Touch movement pad',{exact:true});await pad.waitFor();
   assert.equal(await pad.textContent(),'');
   const padBox=await pad.boundingBox(),upBox=await page.getByRole('button',{name:'Fly up',exact:true}).boundingBox();
-  assert.ok(padBox.y+padBox.height<=size.height&&padBox.y>=size.height-110);
-  assert.ok(upBox.y>=size.height-120&&upBox.x>size.width/2);
+  assert.ok(padBox.y+padBox.height<=size.height&&padBox.y>=size.height-180);
+  assert.ok(upBox.y>=size.height-200&&upBox.x>size.width/2);
   const before=await page.evaluate(()=>window.tourRuntime.rig.position.toArray());
   const touch=await context.newCDPSession(page);await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:padBox.x+padBox.width*.5,y:padBox.y+padBox.height*.2,radiusX:2,radiusY:2}]});
   await page.waitForTimeout(350);assert.equal(await pad.getAttribute('data-active'),'true');const heldKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(heldKnob.y+heldKnob.height/2<padBox.y+padBox.height/2-6);await page.screenshot({path:path.join(output,name+'-joystick-held.png')});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();await page.waitForTimeout(50);assert.equal(await pad.getAttribute('data-active'),'false');const restingKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(Math.abs(restingKnob.x+restingKnob.width/2-padBox.x-padBox.width/2)<.5&&Math.abs(restingKnob.y+restingKnob.height/2-padBox.y-padBox.height/2)<.5);assert.equal(await page.evaluate(()=>window.tourRuntime.touch.length()),0);
   const after=await page.evaluate(()=>window.tourRuntime.rig.position.toArray());assert.ok(after.some((n,i)=>Math.abs(n-before[i])>.02));
   await page.screenshot({path:path.join(output,name+'-drone.png')});
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();await menu.getByRole('button',{name:'Walk',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime.mode==='explore'&&!window.tourRuntime.preparingMode&&!window.tourRuntime.blocked);
-  for(const label of ['Jump','Crouch']){const box=await page.getByRole('button',{name:label,exact:true}).boundingBox();assert.ok(box.y>=size.height-120&&box.y+box.height<=size.height&&box.width>=44&&box.height>=44);}
+  await page.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Walk',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime.mode==='explore'&&!window.tourRuntime.preparingMode&&!window.tourRuntime.blocked);
+  for(const label of ['Jump','Crouch']){const box=await page.getByRole('button',{name:label,exact:true}).boundingBox();assert.ok(box.y>=size.height-200&&box.y+box.height<=size.height&&box.width>=44&&box.height>=44);}
+  const dockBox=await page.getByRole('navigation',{name:'Movement and views'}).boundingBox();
+  for(const target of [pad,page.getByRole('button',{name:'Jump'}),page.getByRole('button',{name:'Crouch'})]){const b=await target.boundingBox();assert.ok(b.x+b.width<=dockBox.x||b.x>=dockBox.x+dockBox.width||b.y+b.height<=dockBox.y||b.y>=dockBox.y+dockBox.height);}
+  await page.getByRole('button',{name:/Show all views$/}).click();await page.getByRole('button',{name:'Go to view: '+first.viewpoints[0].name,exact:true}).click();await expect(page.getByRole('button',{name:'Walk',exact:true})).toHaveAttribute('aria-pressed','true');await page.keyboard.press('Escape');
   await page.screenshot({path:path.join(output,name+'-walk.png')});
   const pick=page.getByRole('button',{name:/^Scenes\. You are in/});await pick.click();
   const sceneDialog=page.getByRole('dialog',{name:'Scenes',exact:true});await expect(sceneDialog.getByRole('button',{name:/you are here$/})).toBeFocused();
@@ -106,8 +109,8 @@ try{
   const lastCard=sceneDialog.locator('li button').last();await lastCard.focus();await lastCard.press('Tab');await expect(sceneDialog.getByRole('button',{name:'Close scenes'})).toBeFocused();
   await sceneDialog.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
   await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready&&!window.tourRuntime.loading);
-  assert.equal(await page.getByRole('button',{name:'Choose viewpoint',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();assert.equal(await menu.getByRole('group',{name:'Viewpoints',exact:true}).count(),0);await page.getByRole('button',{name:'Close tour controls',exact:true}).press('Escape');await menu.waitFor({state:'hidden'});
+  await expect(page.locator('.mode-only')).toHaveText('Free fly');await expect(page.getByRole('group',{name:'Views',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Tour controls',exact:true}).click();assert.equal(await menu.getByRole('group',{name:'Views',exact:true}).count(),0);await page.getByRole('button',{name:'Close tour controls',exact:true}).press('Escape');await menu.waitFor({state:'hidden'});
   assert.equal(await page.getByRole('button',{name:'Tour controls',exact:true}).evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight*.45)?.tagName),'CANVAS');
   checks.push('Mobile '+name+': clear central view, story, controls, outside Settings tap and focus, restored scene interaction, touch movement, scene change and keyboard recovery');
@@ -157,6 +160,35 @@ try{
  }
  checks.push('Scene cards: 1, 2, 3, 24 and 40 scenes, dimensions, filter, fallback, keyboard and dismissal');
  console.log('PASS '+checks.at(-1));
+ // Hold the fixture's collision response until the visitor releases the pending mode.
+ {
+  const p=await browser.newPage({viewport:{width:1280,height:800},reducedMotion:'reduce'});
+  const tour=structuredClone(project);tour.scenes[0].viewpoints=tour.scenes[0].viewpoints.slice(0,9);
+  await serveFixture(p,tour);
+  let release;const held=new Promise(resolve=>{release=resolve;});
+  await p.route('**/floor.voxel.bin',async route=>{await held;await route.fulfill({contentType:'application/octet-stream',body:floorBin});});
+  try {
+   await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+   const dock=p.getByRole('navigation',{name:'Movement and views'});
+   const fly=dock.getByRole('button',{name:'Free fly',exact:true});
+   await fly.click();await expect(fly).toHaveAttribute('aria-busy','true');
+   await expect(dock.getByRole('button',{name:'Viewpoints',exact:true})).toHaveAttribute('aria-pressed','true');
+   await expect(p.locator('.status')).toHaveText(/^Getting Free fly ready · \d+%$/);
+   await expect(fly.locator('.mode-progress')).toBeVisible();await expect(fly).toHaveCSS('animation-name','none');
+   await fly.click();await expect(fly).not.toHaveAttribute('aria-busy','true');
+   await dock.getByRole('button',{name:'Next view'}).click();
+   await dock.getByRole('button',{name:/^View 2 of 9:/}).click();
+   const reel=p.getByRole('group',{name:'All views'});
+   await expect(reel.getByRole('button')).toHaveCount(9);await expect(reel.getByRole('button').nth(1)).toHaveAttribute('aria-pressed','true');
+   await reel.getByRole('button').last().click();await expect(reel).toBeVisible();await p.keyboard.press('Escape');
+   await dock.getByRole('button',{name:'Next view'}).click();await expect(dock.getByRole('button',{name:/^View 1 of 9:/})).toBeVisible();
+   await p.setViewportSize({width:959,height:800});await expect(dock.locator('.view-name')).toHaveCSS('max-width','96px');
+   await p.setViewportSize({width:779,height:800});await expect(dock.locator('.view-name')).toBeHidden();
+   await expect(fly).toBeVisible();await expect(fly.locator('span').first()).toBeHidden();
+  } finally {release();await p.close();}
+  checks.push('Nine-view stepper, reel, wrap, desktop breakpoints and reduced-motion pending progress');
+  console.log('PASS '+checks.at(-1));
+ }
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);
@@ -165,17 +197,18 @@ try{
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await serveFixture(desktop);
  await desktop.goto(url);await desktop.getByRole('button',{name:'Enter tour',exact:true}).click();await desktop.waitForFunction(()=>window.tourRuntime?.ready);
- const tools=desktop.getByRole('navigation',{name:'Tour tools'}),navigation=desktop.getByRole('navigation',{name:'Tour navigation'}),dock=desktop.getByRole('navigation',{name:'Scene movement'});
+ const tools=desktop.getByRole('navigation',{name:'Tour tools'}),navigation=desktop.getByRole('navigation',{name:'Tour navigation'}),dock=desktop.getByRole('navigation',{name:'Movement and views'});
  const home=tools.getByRole('button',{name:'Home'}),settingsButton=tools.getByRole('button',{name:'Settings'}),settings=desktop.getByRole('dialog',{name:'Viewing settings'});
  await expect(home).toBeVisible();assert.equal(await home.textContent(),'');
  await expect(navigation.getByRole('button',{name:'Scenes. You are in '+first.name+', 1 of 2'})).toBeVisible();
  await expect(dock.getByRole('group',{name:'Movement mode'})).toBeVisible();
- await expect(dock.getByRole('group',{name:'Viewpoints'})).toBeVisible();
+ await expect(dock.getByRole('group',{name:'Views'})).toBeVisible();
  assert.ok((await dock.boundingBox()).width<=900,'the dock stays compact even with many viewpoints');
- const viewpoint=dock.getByRole('button',{name:'The grounds · view 2',exact:true});
+ await dock.getByRole('button',{name:/Show all views$/}).click();
+ const viewpoint=desktop.getByRole('button',{name:'Go to view: '+first.viewpoints[1].name,exact:true});
  await viewpoint.click();
  await desktop.waitForFunction(()=>window.tourRuntime.currentViewpoint==='view-1');
- await expect(viewpoint).toHaveAttribute('aria-pressed','true');
+ await expect(viewpoint).toHaveAttribute('aria-pressed','true');await desktop.keyboard.press('Escape');
  await desktop.screenshot({path:path.join(output,'desktop-scene.png')});
  await settingsButton.focus();await desktop.keyboard.press('Enter');
  await expect(settings.getByRole('button',{name:'Close settings'})).toBeFocused();
@@ -189,7 +222,7 @@ try{
  await desktop.mouse.click(700,400);await desktop.waitForFunction(()=>window.sceneClicks===1);
  await navigation.getByRole('button',{name:/^Scenes\. You are in/}).click();await desktop.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
  await desktop.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready);
- await expect(dock.getByRole('group',{name:'Viewpoints'})).toHaveCount(0);
+ await expect(dock.getByRole('group',{name:'Views'})).toHaveCount(0);
  await home.click();await expect(desktop.getByRole('button',{name:'Enter tour'})).toBeVisible();
  const titleSettings=desktop.getByRole('button',{name:'Settings',exact:true});
  await titleSettings.click();await desktop.mouse.click(700,400);await expect(settings).toBeHidden();await expect(titleSettings).toBeFocused();

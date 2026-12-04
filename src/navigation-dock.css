@@ -1,0 +1,69 @@
+.navigation-bottom {
+ position: absolute; z-index: 10; bottom: 16px; left: 18px; right: 18px;
+ display: flex; flex-direction: column; align-items: center; gap: 7px; pointer-events: none;
+}
+.navigation-bottom > :not(.dock-line), .dock-line > * { pointer-events: auto; }
+.navigation-dock, .view-caption, .view-reel {
+ border: 1px solid var(--border); background: var(--glass-strong); backdrop-filter: var(--blur); box-shadow: var(--shine);
+}
+.view-caption { max-width: min(590px,100%); max-height: 100px; overflow: auto; padding: 8px 13px; line-height: 1.55; text-align: center; font-size: 13px; border-radius: 12px; }
+.dock-line, .navigation-dock, .view-stepper, .navigation-dock .mode-tabs { display: flex; align-items: center; min-width: 0; }
+.dock-line { max-width: 100%; gap: 4px; }
+.navigation-dock { max-width: 100%; height: 46px; gap: 6px; padding: 5px; border-radius: 14px; }
+.navigation-dock .mode-tabs { gap: 4px; }
+.navigation-dock button, .mode-only { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 9px; font-size: 11.5px; white-space: nowrap; }
+.navigation-dock button { border-color: transparent; background: transparent; box-shadow: none; }
+.navigation-dock button:hover { background: #ffffff2e; }
+.navigation-dock button[aria-pressed=true], .navigation-dock button[aria-expanded=true] { background: #ffffff2d; border-color: var(--border); }
+.navigation-dock button:focus-visible { outline-offset: -2px; }
+.navigation-dock .material-icon { flex: none; margin: 0; }
+.mode-progress { position: absolute; bottom: 3px; left: 7px; right: 7px; height: 2px; overflow: hidden; background: #ffffff26; border-radius: 2px; }
+.mode-progress > span { display: block; height: 100%; background: white; transition: width .35s ease; }
+.dock-rule { align-self: stretch; flex: none; width: 1px; margin: 4px 2px; background: var(--border); }
+.view-stepper { gap: 2px; }
+.navigation-dock .view-arrow { width: 32px; padding: 0; }
+.navigation-dock .view-choice { gap: 8px; min-width: 0; padding: 4px 8px 4px 5px; }
+.view-thumb { width: 34px; height: 22px; border-radius: 4px; overflow: hidden; display: grid; place-items: center; background: var(--control); }
+.view-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.view-name { overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.view-choice small { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.view-choice > svg { transition: transform .15s; }
+.view-choice[aria-expanded=true] > svg { transform: rotate(180deg); }
+.phone-view-label { display: none; }
+.view-reel { display: flex; max-width: min(900px,100%); padding: 8px; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; border-radius: 14px; animation: reel-appear .14s ease-out; }
+.view-reel .reel-card { position: relative; flex: none; width: 128px; aspect-ratio: 16/9; padding: 0; overflow: hidden; border-radius: 9px; scroll-snap-align: center; }
+.reel-card img { width: 100%; height: 100%; object-fit: cover; }
+.reel-card > span { position: absolute; inset: auto 0 0; padding: 16px 7px 5px; background: linear-gradient(transparent,rgba(0,0,0,.42) 38%,rgba(0,0,0,.78)); text-align: left; }
+.reel-card strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; }
+.reel-card[aria-pressed=true] { border-color: white; box-shadow: 0 0 0 2px white; }
+@keyframes reel-appear { from { opacity: 0; transform: translateY(10px); } }
+.viewer.cursor-captured .navigation-bottom { opacity: .3; transition: opacity .2s; }
+.viewer.cursor-captured .navigation-bottom * { pointer-events: none; }
+.viewer-compact .navigation-bottom { left: max(12px,env(safe-area-inset-left)); right: max(12px,env(safe-area-inset-right)); bottom: max(10px,env(safe-area-inset-bottom)); }
+.viewer-compact .view-caption { font-size: 12px; padding: 7px 12px; max-height: 64px; max-width: min(500px,100%); }
+.viewer-compact .navigation-dock { height: 56px; border-radius: 20px; gap: 4px; padding: 4px; }
+.viewer-compact .navigation-dock .mode-tabs { gap: 2px; }
+.viewer-compact .dock-rule { margin: 4px 0; }
+.viewer-compact .navigation-dock .mode-tabs button, .viewer-compact .mode-only, .viewer-compact .navigation-dock .view-choice {
+ flex-direction: column; gap: 2px; min-height: 46px; min-width: 52px; padding: 4px; font-size: 10.5px; border-radius: 15px; line-height: 1.1;
+}
+.viewer-compact .navigation-dock .view-arrow { width: 36px; min-height: 46px; border-radius: 15px; }
+.viewer-compact .navigation-dock .view-choice { min-width: 56px; padding: 4px 8px; }
+.viewer-compact .view-choice .view-thumb, .viewer-compact .view-choice .view-name, .viewer-compact .view-choice > svg { display: none; }
+.viewer-compact .view-choice small { height: 22px; display: flex; align-items: center; font-size: 13px; font-weight: 550; color: white; }
+.viewer-compact .phone-view-label { display: block; }
+.viewer-compact .view-reel .reel-card { width: 132px; }
+@media (max-width:959px) { .view-name { max-width: 96px; } }
+@media (max-width:779px) { .viewer:not(.viewer-compact) .mode-tabs button:not([aria-pressed=true]):not(.pending) > span:first-of-type, .viewer:not(.viewer-compact) .view-name { display: none; } }
+@media (max-width:379px), (orientation:landscape) and (max-width:639px) { .viewer-compact .view-arrow { display: none; } }
+@media (max-width:359px) { .viewer-compact .navigation-dock .mode-tabs button { min-width: 48px; } }
+@media (orientation:landscape) {
+ .viewer-compact .navigation-dock { height: 50px; }
+ .viewer-compact .navigation-dock .mode-tabs button, .viewer-compact .navigation-dock .view-arrow, .viewer-compact .navigation-dock .view-choice, .viewer-compact .mode-only { min-height: 40px; }
+ .viewer-compact .view-caption { max-height: 40px; padding: 5px 10px; font-size: 11px; }
+ .viewer-compact .navigation-bottom:has(.view-reel) .view-caption { display: none; }
+}
+@media (prefers-reduced-motion:reduce) {
+ .view-reel, .mode-progress > span, .view-choice > svg, .viewer.cursor-captured .navigation-bottom { animation: none; transition: none; }
+}
+@media (prefers-reduced-transparency:reduce) { .navigation-dock, .view-caption, .view-reel { background: #333; backdrop-filter: none; } }

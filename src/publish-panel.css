@@ -79,3 +79,7 @@ table.cf-compare th:nth-child(1){width:26%}table.cf-compare th:nth-child(2){widt
 .publish-spinner{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid #ffffff33;border-top-color:#fff;animation:publish-spin .9s linear infinite}
 @keyframes publish-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.publish-spinner{animation-duration:2.4s}}
+/* While publishing: the stage, its bar, any waiting sentence and Stop each get their own line with room between. */
+.publish-running{display:flex;flex-direction:column;gap:14px}
+.publish-running progress{width:100%}
+.publish-running .publish-actions{margin-top:8px}

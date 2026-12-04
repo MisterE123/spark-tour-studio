@@ -1142,3 +1142,15 @@ touches a real account until the trial and the release gate.
    ignore range requests, so the large-file route must answer them itself;
    browsers are told to revalidate every file, so Studio adds a headers
    file to let them keep scene files.
+9. **Token expiry: 7 days (owner's decision, replacing item 1 of section 15
+   and the "none by default" line of item 8).** The token is meant to expire
+   after 7 days. Cloudflare documents only the permissions and the name as
+   parameters of the token link, and the trial's link opened on "No
+   expiration", with 7 days as a one-click preset. So: first try whether an
+   undocumented parameter on the link pre-selects an expiry (it only opens a
+   form; nothing is created) and record the result. If one works, the link
+   pre-selects 7 days. If none does, the connect screen says in one line to
+   choose "7 days" under Token expiration before creating the token. Either
+   way Studio treats an expired token as "sign-in needed" and asks to
+   connect again; the tour, its address and its versions are untouched.
+   Disconnect still forgets the token at once.

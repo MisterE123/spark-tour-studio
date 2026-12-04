@@ -3,6 +3,7 @@ import {PublishPanel} from './publish-panel';
 import {EditorSceneHosting} from './editor-scene-hosting';
 import {Button} from './ui';
 import {publishProblems} from './publish-wording';
+import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
 import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishStep,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination} from './publish-model';
 
@@ -40,6 +41,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
+ const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
  const bridge=useMemo<PublishBridge>(()=>{
@@ -55,6 +57,14 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated)result.account=account.login;
+     if(selected&&result.state==='never'){
+       if(estimate.current?.project!==p||estimate.current.hosting!==h)estimate.current={project:p,hosting:h,promise:desktop.estimateWebsite(p,h,false)};
+       const value=await estimate.current.promise.catch(()=>null);
+       if(value) {
+         const hosted=new Set(p.scenes.flatMap(scene=>[splatReference(h.sceneUrls[scene.id]||scene.source,h,!!h.sceneUrls[scene.id]),scene.background?.type==='splat'?splatReference(scene.background.source,h):'',collisionReference(scene.collider,h)]).filter(ref=>/^https?:/i.test(ref)));
+         result.size={bytes:value.bytes,hostedFiles:hosted.size,hostedBytes:0};
+       }
+     }
      if(keepCopyDestination.current)delete result.copyOf;
      if(hasRecord&&selected==='github'&&raw.webPage&&raw.webPage.state!=='off'){
        result.state='problem';
@@ -112,6 +122,12 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
   catch{setSignInError(true);}
   finally{setDevice(null);setSigning(false);}
  };
+ const readStandings=async()=>{
+  const places=await Promise.all((['local','github'] as const).map(async id=>[id,await desktop.getPublishStatus(project,hosting,{online:false,destination:id}).catch(()=>null)] as const));
+  const out={...destinations};
+  for(const [id,value] of places)if(value?.current===id)out[id]={...out[id],standing:{state:value.state,date:value.last?.publishedAt}};
+  return out;
+ };
  const resolveCopy=async(choice:'new'|'keep')=>{
   if(copyDecision)return;
   setCopyDecision(true);
@@ -122,7 +138,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  };
  if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
  return <>
-   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview onLegacy={onLegacy} onCopyDecision={resolveCopy} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview onLegacy={onLegacy} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
    {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
    {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
  </>;

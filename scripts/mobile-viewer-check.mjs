@@ -51,7 +51,7 @@ try{
   await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   await page.getByRole('button',{name:'About this view',exact:true}).waitFor();
   const toggle=page.getByRole('button',{name:'Tour controls',exact:true}),toggleBox=await toggle.boundingBox(),glyphBox=await toggle.locator('svg').boundingBox();assert.ok(Math.abs(toggleBox.x+toggleBox.width/2-glyphBox.x-glyphBox.width/2)<.5);assert.ok(Math.abs(toggleBox.y+toggleBox.height/2-glyphBox.y-glyphBox.height/2)<.5);
-  assert.equal(await page.locator('.viewer-header,.navigation-coach,.viewer-bottom').count(),0);
+  assert.equal(await page.locator('.viewer-header,.pointer-help,.viewer-bottom').count(),0);
   assert.equal(await page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight*.45)?.tagName),'CANVAS');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByRole('button',{name:'Next viewpoint',exact:true}).click();
@@ -111,6 +111,29 @@ try{
   console.log('PASS '+checks.at(-1));
   await context.close();
  }
+ // Desktop help remains reachable beside the dock at each pointer breakpoint.
+ for (const width of [1024,1199,1280]) {
+  const p=await browser.newPage({viewport:{width,height:800}});
+  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  const pointer=p.getByRole('group',{name:'Pointer and help'}),help=pointer.getByRole('button',{name:'Help'});
+  await expect(pointer.getByRole('button')).toHaveCount(1);assert.equal(Math.round((await help.boundingBox()).width),34);
+  await p.getByRole('button',{name:'Walk',exact:true}).click();
+  await pointer.getByRole('button',{name:'Mouse look'}).waitFor();
+  await help.click();const card=p.getByRole('complementary',{name:'How to move · Walk'});
+  await expect(card).toBeVisible();await p.keyboard.press('Escape');await expect(help).toBeFocused();
+  await pointer.getByRole('button',{name:'Mouse look'}).click();await p.waitForFunction(()=>!!document.pointerLockElement);
+  const note=await p.locator('.mouse-captured-hint').boundingBox();
+  const row=await p.locator('.viewer-navigation-dock,.navigation-dock').boundingBox();
+  assert.ok(note.x>=row.x+row.width||note.y+note.height<=row.y,'note clears dock at '+width);
+  assert.equal(Math.round(800-note.y-note.height),width<1200?70:16);
+  await p.evaluate(()=>document.exitPointerLock());await p.waitForFunction(()=>!document.pointerLockElement);
+  await help.click();await card.getByRole('button',{name:'Show me around'}).click();
+  const guide=p.getByRole('region',{name:'Tour guide'});await guide.getByRole('button',{name:'Next',exact:true}).click();
+  await guide.getByRole('button',{name:'Try mouse look'}).click();await expect(p.locator('.guide-practice-hint')).toBeVisible();
+  await p.close();
+ }
+ checks.push('Pointer controls, help focus, captured note and guide practice at 1024, 1199 and 1280');
+ console.log('PASS '+checks.at(-1));
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);

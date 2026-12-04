@@ -151,7 +151,6 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     </nav>
     <nav className="viewer-tools" aria-label="Tour tools">
      <IconButton icon="home" label="Home" onClick={goHome}/>
-     <IconButton icon="help" label="Tour help" onClick={openGuide}/>
      <IconButton icon="settings" label={tourSections.options} data-guide="settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}/>
      {supportsVR&&<IconButton icon="head_mounted_device" label="Enter VR" onClick={()=>void rt?.enterXR()}>Enter VR</IconButton>}
     </nav>
@@ -166,7 +165,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
    </>}
    {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
    <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls} mode={mode}/>
-   {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
+   {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>:null}
   {!started&&xrIssue&&<div role="alert" className="status error title-xr-alert"><Icon name="error"/><span>{xrIssue.message}</span>

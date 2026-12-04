@@ -1,3 +1,6 @@
+// Needs Windows with Microsoft Edge (the browser channel is 'msedge').
+// Run from the repository root in PowerShell: npm run build; node scripts/audio-lifecycle-check.mjs
+// Note (December 2026): its scenes are .rad files, which the Radix viewer no longer renders; on Linux with Chrome it stops at 'first RAD' before any scene change.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';

@@ -1,3 +1,6 @@
+// Needs Windows: it drives the Electron editor and makes a portable export, which copies launcher/Launch Tour.exe.
+// Run from the repository root in PowerShell: npm run build; npm run launcher; node scripts/viewer-onboarding-check.mjs
+// (the viewer part uses Microsoft Edge unless SPARK_TEST_BROWSER_CHANNEL names another installed channel).
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {radFixture} from '../tests/fixtures.mjs';

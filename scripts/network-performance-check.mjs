@@ -1,3 +1,5 @@
+// Needs Windows: it copies launcher/Launch Tour.exe and launches Microsoft Edge (channel 'msedge').
+// Run from the repository root in PowerShell: npm run build; npm run launcher; node scripts/network-performance-check.mjs
 import {chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import https from 'node:https';
 import assert from 'node:assert/strict';import {spawn} from 'node:child_process';

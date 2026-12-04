@@ -73,3 +73,9 @@ table.cf-compare th:nth-child(1){width:26%}table.cf-compare th:nth-child(2){widt
 .publish-readiness-lines{list-style:none;margin:8px 0 12px;padding:0;display:grid;gap:6px;max-height:40vh;overflow:auto}
 .publish-readiness-lines li{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:start;font-size:12px;line-height:1.45}
 .publish-readiness-lines .material-icon{margin-top:1px;opacity:.8}
+
+/* A wait with no count to show: a turning ring beside its sentence. */
+.publish-loading{margin:0;display:flex;align-items:center;gap:12px;font-size:13px;line-height:1.6;min-height:44px}
+.publish-spinner{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid #ffffff33;border-top-color:#fff;animation:publish-spin .9s linear infinite}
+@keyframes publish-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.publish-spinner{animation-duration:2.4s}}

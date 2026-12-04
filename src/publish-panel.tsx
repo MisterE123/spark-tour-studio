@@ -165,7 +165,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   const repoParts=repoAddress.replace(/^https:\/\/github\.com\//i,'').replace(/\.git$/i,'').split('/');
   const prospectiveWebAddress=webAddress || (repoParts.length===2?'https://'+repoParts[0]+'.github.io/'+repoParts[1]+'/':'');
 
-  if (!status) return <PanelFrame onClose={onClose} busy={false}><p className="publish-muted" role="status">…</p></PanelFrame>;
+  if (!status) return <PanelFrame onClose={onClose} busy={false}><PublishLoading label={text.checkingTour}/></PanelFrame>;
   const current = status.current;
 
   // ---- the chooser ----
@@ -341,6 +341,11 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   }
 
   return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}</PanelFrame>;
+}
+
+/** Work that takes a moment and has no count to show: a turning ring and a sentence, never bare dots. */
+export function PublishLoading({label}: {label: string}) {
+  return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{label}</p>;
 }
 
 function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose: () => void; busy: boolean}>) {

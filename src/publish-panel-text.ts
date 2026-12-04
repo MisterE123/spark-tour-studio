@@ -158,3 +158,8 @@ export const readiness = {headline: w.W1, sentence: w.W2, buttons: dot(w.W3), sh
     const own = fill(ready.picture[line.reason as keyof typeof ready.picture] ?? ready.picture.none, values).replace(' file  is', ' file is');
     return own + ' ' + ready.fallback[line.fallback ?? 'none'];
   }};
+
+/** Shown with a turning ring while the panel reads where the tour is published. A large tour takes a while. */
+export const checkingTour = 'Checking this tour and where it is published. A large tour can take a minute.';
+/** Shown with a turning ring while Studio reads its saved Cloudflare connection. */
+export const checkingConnection = 'Checking the Cloudflare connection.';

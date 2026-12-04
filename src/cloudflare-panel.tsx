@@ -109,7 +109,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const key = [view, confirm?.kind, showConnect, showNotice, status.state, status.problem?.code, guideDone, answer?.state].join(':');
   useEffect(() => { if (view !== 'tours') headline.current?.focus(); }, [key]);
 
-  if (!conn && has) return <p className="publish-muted" role="status">…</p>;
+  if (!conn && has) return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{text.checkingConnection}</p>;
   const head = (title: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
   const actions = (list: {label: string; run: () => void | Promise<void>; primary?: boolean; disabled?: boolean}[]) =>
     <div className="publish-actions">{list.map(item => <Button key={item.label} primary={item.primary} disabled={busy || item.disabled} onClick={() => { void item.run(); }}>{item.label}</Button>)}</div>;

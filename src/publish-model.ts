@@ -5,7 +5,7 @@ export type PublishState = 'never' | 'in-sync' | 'changes' | 'earlier-published'
   | 'folder-missing' | 'not-set-up-here' | 'updated-elsewhere' | 'sign-in-needed';
 export type PublishWebPageState = 'off' | 'on' | 'behind' | 'refused' | 'failed';
 export type PublishGitDetection = 'plain' | 'tracked' | 'inside-larger-repository' | 'tracked-no-git';
-export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'keep-copy-destination';
+export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'publish-as-new' | 'keep-copy-destination';
 export type PublishStep = 'checking' | 'building' | 'writing' | 'sending' | 'verifying'
   | 'waiting-for-web-page' | 'sending-scene-files' | 'downloading';
 export type PublishValue = string | number;
@@ -23,6 +23,10 @@ export interface PublishProgress {
   canStop?: boolean;
   sentBytes?: number;
   totalBytes?: number;
+  /** Cloudflare: files sent of those asked for, and a wait Cloudflare asked for, in seconds (K4, K19). */
+  sentFiles?: number;
+  totalFiles?: number;
+  waitSeconds?: number;
 }
 
 export interface PublishDestination {
@@ -53,12 +57,13 @@ export interface PublishStatus {
   updatedAt?: string;
   account?: string;
   problem?: PublishProblem;
-  size?: {bytes: number; hostedFiles: number; hostedBytes: number};
+  /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */
+  size?: {bytes: number; hostedFiles: number; hostedBytes: number; files?: number; largeFiles?: number; largeBytes?: number; storageBytes?: number};
   copyOf?: {place: string};
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
-export interface PublishCloudflareSetup { name: string }
+export interface PublishCloudflareSetup { name: string; accountAddress?: string }
 export interface PublishSetupByDestination {
   local: PublishLocalSetup;
   github: PublishGithubSetup;
@@ -76,6 +81,11 @@ export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'i
 export interface PublishFolderCheck { state: PublishFolderCheckState; tracked: PublishGitDetection }
 export interface PublishNameCheck {
   state: 'free' | 'holds-this-tour' | 'holds-something-else' | 'not-allowed';
+  /** Cloudflare (desktop/publish-methods/cloudflare.cjs checkSetup): the link, and whether the account needs its address name first (K16). */
+  address?: string;
+  account?: string;
+  needsAccountAddress?: boolean;
+  studioTour?: boolean;
   title?: string;
   date?: string;
   private?: boolean;
@@ -91,6 +101,8 @@ export interface PublishedVersion {
   publishedAt: string;
   source: {kind: 'project-version'; name: string}
     | {kind: 'unsaved-edits' | 'outside-studio'}
+    /** Published by Studio from a project the desktop cannot name (Cloudflare and local folder lists): no source line. */
+    | {kind: 'studio'}
     | {kind: 'put-back'; publishedAt: string};
   newest: boolean;
 }
@@ -109,7 +121,7 @@ export interface FoundPublishedTour {
 export interface PublishMovePlan {from: string; to: string; neededBytes: number; freeBytes: number; ok: boolean; message?: string; reason?: 'other-files' | 'no-space' | 'inside-project' | 'inside-larger-repository'}
 export interface SceneFilesHostValues {address: string; collisionAddress?: string; scenes?: Record<string, string>}
 export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number}
-export interface PublishBridge {
+export interface PublishBridge extends CloudflareBridge {
   getPublishStatus(project: Project, hosting: Hosting, options: {online: boolean}): Promise<PublishStatus>;
   checkPublishSetup<D extends PublishDestinationId>(destination: D, values: PublishSetupByDestination[D]): Promise<PublishSetupCheckByDestination[D]>;
   publishNow(project: Project, hosting: Hosting, request: PublishRequest): Promise<PublishStatus>;
@@ -130,3 +142,67 @@ export interface PublishBridge {
   showDestination(id: PublishDestinationId): Promise<PublishStatus>;
   forgetPublishing(destination: PublishDestinationId): Promise<PublishStatus>;
 }
+
+// The Cloudflare connection (plan CF2; README 2.4, 5.2, 5.3, 5.7), as preload.cjs exposes it on
+// window.studio. Optional: a bridge without Cloudflare leaves these out. No call returns the token.
+export interface CloudflareAccount {id: string; name: string | null}
+export interface CloudflarePermission {label: string; role: string; allows: string}
+export type CloudflareConnectionState =
+  | {state: 'connected'; account: CloudflareAccount; kind: 'account' | 'user'; expiresOn: string | null; expiry: 'set' | 'none'; noticeAcknowledged: boolean; storageOn?: boolean}
+  | {state: 'connect'; reason: 'no-token' | 'expired' | 'refused' | 'unreadable' | 'disconnected'; account?: CloudflareAccount; canStore: boolean}
+  | {state: 'refused'; reason: 'not-a-token' | 'global-key' | 'invalid' | 'expired' | 'revoked'}
+  | {state: 'lacks'; account: CloudflareAccount | null; kind: 'account' | 'user' | null; lacks: (CloudflarePermission & {id: string})[]}
+  | {state: 'choose-account'; accounts: CloudflareAccount[]}
+  | {state: 'wrong-account'; account: CloudflareAccount | null; accounts: CloudflareAccount[]; expectedAccountId: string}
+  | {state: 'encryption-unavailable'}
+  | {state: 'no-answer'; technical: string}
+  | {state: 'rate-limited'; retryAfter?: number; technical: string}
+  | {state: 'unexpected'; technical: string};
+export type CloudflareDashboardPage = 'api-tokens' | 'r2' | 'workers-overview' | 'workers-plans' | 'billing'
+  | 'billable-usage' | 'subscriptions' | 'worker' | 'worker-settings';
+export interface CloudflareNotice {
+  id: 'K50'; title: string; body: string; licenceLink: string; accept: string; cancel: string;
+  version: string; acknowledged: boolean;
+}
+export interface CloudflareTokenHelp {link: string; userLink: string; instructions: string[]; permissions: CloudflarePermission[]}
+export interface CloudflareCheckLiveResult {
+  state: 'in-sync' | 'problem' | 'sign-in-needed';
+  links?: PublishLink[];
+  problems?: {code: string; values: Record<string, PublishValue>; technical?: string}[];
+}
+export interface CloudflareBridge {
+  connectCloudflare?(token: string, options?: {accountId?: string; expectedAccountId?: string}): Promise<CloudflareConnectionState>;
+  getCloudflareConnection?(options?: {expectedAccountId?: string}): Promise<CloudflareConnectionState>;
+  checkCloudflareConnection?(options?: {expectedAccountId?: string}): Promise<CloudflareConnectionState>;
+  acknowledgeCloudflareNotice?(): Promise<{acknowledged: boolean; reason?: string}>;
+  disconnectCloudflare?(): Promise<CloudflareConnectionState>;
+  getCloudflareTokenHelp?(): Promise<CloudflareTokenHelp>;
+  openCloudflareTokenPage?(form?: 'account' | 'user'): Promise<true>;
+  getCloudflareDashboardLinks?(page: CloudflareDashboardPage, options?: {worker?: string}): Promise<{generic: string; account: string | null}>;
+  openCloudflareDashboard?(page: CloudflareDashboardPage, options?: {worker?: string; form?: 'generic' | 'account'}): Promise<true>;
+  getCloudflareNotice?(): Promise<CloudflareNotice>;
+  openLicence?(): Promise<true>;
+  checkPublishedAgain?(): Promise<CloudflareCheckLiveResult>;
+  deleteEarlierVersions?(): Promise<unknown>;
+  /** Your tours on Cloudflare (CF10; README 5.6): Workers carrying Studio's marks only. */
+  listCloudflareTours?(): Promise<CloudflareTours | CloudflareConnectionState>;
+  /** Take down, put online again, delete earlier versions, delete. `delete` needs the name typed (K54), checked again in the main process. */
+  changeCloudflareTour?(name: string, how: CloudflareTourAction, options?: {confirmName?: string}): Promise<CloudflareTourResult>;
+}
+export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';
+export interface CloudflareTour {
+  name: string; title: string; address: string; online: boolean; publishedAt: string;
+  earlierVersions: number; files?: number; bytes?: number;
+  /** What the tour keeps in Cloudflare's storage (K49), when the list knows it. */
+  storageBytes?: number;
+  /** What only its earlier versions use in storage, deleted with them (K53), when the list knows it. */
+  earlierStorageBytes?: number;
+}
+export interface CloudflareTours {
+  state: 'tours'; account: CloudflareAccount; workers: {count: number; mine: number; limit: number}; tours: CloudflareTour[];
+  /** Cloudflare's storage used on the account (K51), when the list knows it. */
+  storage?: {bytes: number};
+}
+export type CloudflareTourResult = {done: true; how: CloudflareTourAction}
+  | {done: false; reason: 'confirm' | 'not-studio' | 'not-found'}
+  | CloudflareConnectionState;

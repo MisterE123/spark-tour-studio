@@ -47,17 +47,30 @@ function createPublishRun(options){
    try{return await adapter.checkSetup({setup:{...setup,projectRoot:root},place:saved.places[destination],root});}
    catch(error){return {problems:[problem(code(error),error)]};}
   },
+  // Earlier versions, put back and delete earlier versions, one shape for every destination (issue #31):
+  // listPublishedVersions -> {kept, versions:[{id, publishedAt, fingerprint, newest, live?, title?}]}, newest first.
+  // Every destination takes the contract's object arguments. `running` is true while a publish runs: put back and delete wait for it.
   async listPublishedVersions({destination,root}={}){
    const adapter=method(destination);
-   if(!adapter?.versions)return {kept:false};
-   const saved=await record.readRecord(root);
-   return adapter.versions({place:saved.places[destination]});
+   if(!adapter?.versions)return {kept:false,versions:[]};
+   const place=(await record.readRecord(root)).places[destination];
+   return versionList(await adapter.versions({place}));
   },
-  async putBack(id,{destination,root,tour,progress}={}){
+  async putBack(id,{destination,root,tour,progress,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.rollback)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
-   const saved=await record.readRecord(root);
-   return adapter.rollback({place:saved.places[destination],id,tour,progress});
+   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   try{
+    const saved=await record.readRecord(root);
+    return await adapter.rollback({place:saved.places[destination],id:String(id||''),tour:tour||{root},progress});
+   }catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
+  },
+  async deleteEarlierVersions({destination,root,running=false}={}){
+   const adapter=method(destination);
+   if(!adapter?.deleteVersions)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
+   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   try{const saved=await record.readRecord(root);return {state:'done',...await adapter.deleteVersions({place:saved.places[destination],root,running:false})};}
+   catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
   async now(tour,{destination,setup,confirm=[],remoteHead,progress=()=>{}}){
    const adapter=method(destination);
@@ -66,24 +79,27 @@ function createPublishRun(options){
    const snapshot=structuredClone(tour);
    const controller=new AbortController(), signal=controller.signal;
    active={controller,final:false};
-   let site;
-   const report=(step,text,canStop)=>progress({step,text,canStop:canStop??(!active.final||!!active.waitingForPage)});
+   let site,pre;
+   // A destination reports a line of text, or a structured update ({text, stage, sent, total, waitSeconds}).
+   const report=(step,update,canStop)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:canStop??(!active.final||!!active.waitingForPage)});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     report('checking','Checking tour files and destination.');
-    const preflight=await adapter.preflight(snapshot,{setup,place,confirm,signal});
+    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
-    if(preflight.problems.length)return {state:'failed',problems:preflight.problems};
+    if(preflight.problems.length)return {state:'failed',problems:preflight.problems,...(preflight.storage?{storage:preflight.storage}:{})};
     const context={tour:snapshot,setup,place,config:preflight.config,confirm,remoteHead,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
-    report('uploading',destination==='local'?'Writing the folder.':'Sending the saved version.');
-    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':'Confirming the final GitHub update.');}});
+    report('uploading',destination==='local'?'Writing the folder.':destination==='cloudflare'?'Sending to Cloudflare.':'Sending the saved version.');
+    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':destination==='cloudflare'?{text:'Putting it online.',stage:'online'}:'Confirming the final GitHub update.');}});
     active.final=true;
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
     report('confirming',destination==='local'?'Checking the folder.':'Checking the published version.');
     const confirmation=await adapter.verify(site,result,{signal,progress:text=>report(site.includeWebPage?'waiting':'confirming',text),onPagesWait(){active.waitingForPage=true;report('waiting','Waiting for GitHub to show the web page.',true);}});
+    // A destination without a website folder writes its own record entry and names its own links.
+    if(adapter.finish){const done=await adapter.finish(site,confirmation,{tour:snapshot});report('finished',done.unchanged?'Nothing had changed.':'The tour online is up to date.');return {state:done.state||'in-sync',unchanged:done.unchanged,links:done.links,...(done.problems?.length?{problems:done.problems}:{})};}
     const siteId=site.review?.siteId||confirmation.place?.siteId;
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
@@ -101,12 +117,22 @@ function createPublishRun(options){
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
     if(error.publishCode==='updated-elsewhere')return {state:'updated-elsewhere',remoteHead:error.remoteHead,updatedAt:error.updatedAt};
-    return {state:'failed',problems:[problem(code(error),error,error.files?{values:{files:error.files.join(', ')}}:{})]};
+    return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:error.files?{values:{files:error.files.join(', ')}}:{})]};
    }finally{
     if(site)try{await adapter.discard(site);}catch{}
+    else if(pre?.config&&adapter.discardConfig)try{await adapter.discardConfig(pre.config);}catch{}
     active=null;
    }
   },
  };
 }
-module.exports={createPublishRun};
+// Any destination's list of earlier versions in the one shape above.
+function versionList(found){
+ if(found?.kept===false)return {kept:false,versions:[]};
+ const list=Array.isArray(found)?found:Array.isArray(found?.versions)?found.versions:[];
+ const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'&&v.source!=='outside-studio'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',...(v.source&&typeof v.source==='object'&&typeof v.source.kind==='string'?{source:v.source}:v.source==='outside-studio'?{source:{kind:'outside-studio'}}:{}),newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
+ return {kept:true,versions};
+}
+// The built site as a listing (path, source file, size, time, type) for destinations without a website folder.
+const listing=(...args)=>require('./publish-listing.cjs').buildListing(...args);
+module.exports={createPublishRun,listing,versionList};

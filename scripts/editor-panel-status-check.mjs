@@ -53,8 +53,8 @@ try{
  await history.getByRole('button',{name:'Close tour history',exact:true}).click();
 
  // Publish panel, GitHub, no sign-in tool: the designed no-github-support words, and no sign-in to offer.
- await page.getByRole('button',{name:'Tools',exact:true}).click();
- await page.getByRole('menuitem',{name:'Publish tour',exact:true}).click();
+ // J2 removed Tools > Publish tour: the header's Publish button opens the panel.
+ await page.getByRole('button',{name:'Publish',exact:true}).click();
  const panel=page.locator('.publish-panel');
  await panel.locator('.publish-tile').filter({hasText:/^GitHub/}).click();
  await expect(panel.getByRole('heading',{name:"This copy of Studio can't sign in to GitHub",exact:true})).toBeVisible();

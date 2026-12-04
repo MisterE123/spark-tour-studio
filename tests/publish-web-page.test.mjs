@@ -363,7 +363,8 @@ test('publishing keeps confirmed managed hand edits as a recoverable website ver
  assert.equal((await f.raw(f.bare,['rev-parse','main^^'])).output.trim(),first.commit);
  assert.equal(await fs.readFile(target,'utf8'),original);
  assert.equal((await f.raw(local,['status','--porcelain'])).output.trim(),'');
- const versions=await f.controller.listPublishedVersions({destination:'github',root:f.root});
+ // Through the run controller, in the one shape every destination answers ({kept, versions}).
+ const {versions}=await f.controller.listPublishedVersions({destination:'github',root:f.root});
  assert.equal(versions[1].title,'Changes made outside Studio');
- assert.equal(versions[1].source,'outside-studio');
+ assert.deepEqual(versions[1].source,{kind:'outside-studio'});
 });

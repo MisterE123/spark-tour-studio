@@ -18,9 +18,11 @@ function safeAddress(value){try{const url=new URL(value);if(url.protocol==='http
 function safeRepository(value){try{return github.githubRepository(value);}catch{return '';}}
 function safeBranch(value,fallback){return typeof value==='string'&&branchPattern.test(value)&&!value.includes('..')?value:fallback;}
 function newId(){return crypto.randomUUID();}
+const safeVersion=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,79}$/.test(value)?value:'';
+const safeWorkerName=value=>typeof value==='string'&&/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value)?value:'';
 
 function cleanLast(value){
- const last={revision:'',commit:'',publishedAt:'',fingerprint:'',status:'',bytes:0,url:'',error:'',batches:0};
+ const last={revision:'',commit:'',publishedAt:'',fingerprint:'',status:'',bytes:0,url:'',error:'',batches:0,versionId:'',manifest:'',files:0,storageBytes:0};
  if(!isObject(value))return last;
  last.revision=typeof value.revision==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value.revision)?value.revision:'';
  last.commit=typeof value.commit==='string'&&hex.test(value.commit)?value.commit:'';
@@ -28,9 +30,25 @@ function cleanLast(value){
  last.fingerprint=typeof value.fingerprint==='string'&&/^[A-Za-z0-9:_-]{1,200}$/.test(value.fingerprint)?value.fingerprint:'';
  last.status=text(value.status,80);last.bytes=safeCount(value.bytes);last.batches=safeCount(value.batches);
  last.url=safeAddress(value.url);last.error=github.redact(text(value.error,3000)).slice(0,3000);
+ // Cloudflare (README 7): the version Cloudflare gave the publish, the digest of its manifest, its file count.
+ last.versionId=safeVersion(value.versionId);last.manifest=typeof value.manifest==='string'&&/^[0-9a-f]{64}$/.test(value.manifest)?value.manifest:'';last.files=safeCount(value.files);last.storageBytes=safeCount(value.storageBytes);
  return last;
 }
 const hasLast=last=>!!(last.status||last.commit||last.revision||last.publishedAt||last.fingerprint);
+
+// Cloudflare (issue #32): what Studio is about to create, written before its first remote create
+// and kept until a publish of that tour finishes. A first publish that stopped after making the
+// Worker or the bucket resumes as the same tour by this siteId; a bucket Studio made and could not
+// mark may be marked by the next run (storage.cjs). Not a publish: status ignores it.
+//   { siteId, name, accountId, at, bucket?, bucketAt? }
+function cleanPending(value){
+ if(!isObject(value))return null;
+ const siteId=safeId(value.siteId),name=safeWorkerName(value.name);if(!siteId||!name)return null;
+ const out={siteId,name,accountId:typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'',at:safeTime(value.at)};
+ const bucket=typeof value.bucket==='string'&&/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value.bucket)?value.bucket:'';
+ if(bucket&&safeTime(value.bucketAt)){out.bucket=bucket;out.bucketAt=safeTime(value.bucketAt);}
+ return out;
+}
 
 function cleanPlace(name,value){
  if(!isObject(value))return null;
@@ -41,7 +59,14 @@ function cleanPlace(name,value){
   place.private=typeof value.private==='boolean'?value.private:null;place.webPage=value.webPage===true;place.webAddress=safeAddress(value.webAddress);
   // The path an older Studio recorded (lookup rule 2). Only ever looked at.
   place.destination=safePath(value.destination);
- }else if(name==='cloudflare'){place.name=text(value.name,200);place.storage=text(value.storage,200);}
+ }else if(name==='cloudflare'){
+  // README 7. No secret: an account ID is an identifier, not a credential.
+  place.name=safeWorkerName(value.name);place.storage=text(value.storage,200);
+  place.accountId=typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'';
+  place.accountName=text(value.accountName,200);place.address=safeAddress(value.address);place.ownAddress=safeAddress(value.ownAddress);
+  place.usesStorage=value.usesStorage===true;place.live=safeVersion(value.live);
+  const pending=cleanPending(value.pending);if(pending)place.pending=pending;
+ }
  return place;
 }
 

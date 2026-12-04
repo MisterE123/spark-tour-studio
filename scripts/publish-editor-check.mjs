@@ -140,6 +140,11 @@ try{
  assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
  assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
  assert.deepEqual(await marker(),second,'GitHub was not touched by local publish');
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await expect(pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/})).toContainText('Up to date');
+ await expect(pane.locator('.publish-tile').filter({hasText:/^GitHub/})).toContainText('Changes not sent');
+ await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
  await pane.getByRole('button',{name:'Scene files',exact:true}).click();
  const host=page.getByRole('dialog',{name:'Host the scene files somewhere else',exact:true});
  const address=host.getByRole('textbox',{name:'Web address of the folder that holds the scene files',exact:true});
@@ -158,11 +163,26 @@ try{
  await page.keyboard.press('Control+z');
  await button('Save').click();
  await expect.poll(async()=>(await getHosting()).assetBaseUrl).toBe('./');
+ const originalRecord=await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8');
+ const copy=path.join(root,'Copied tour');await fs.mkdir(copy);
+ await app.evaluate(({dialog},copy)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[copy]});},copy);
+ await button('File').click();await page.getByRole('menuitem',{name:'Save as',exact:true}).click();
+ await expect.poll(async()=>{try{await fs.stat(path.join(copy,'.spark-tour-publish.json'));return true;}catch{return false;}}).toBe(true);
+ await button('Publish').click();
+ await expect(pane.getByText(/Publishing from here would replace that tour/)).toBeVisible();
+ await expect(pane.getByRole('button',{name:'Publish',exact:true})).toHaveCount(0);
+ await pane.getByRole('button',{name:'Keep publishing there',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish somewhere new',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'Publish this tour',exact:true})).toBeVisible();
+ assert.equal(await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8'),originalRecord);
+ assert.equal(JSON.parse(await fs.readFile(path.join(copy,'.spark-tour-publish.json'),'utf8')).current,'');
+ assert.deepEqual(await marker(),second,'copy choices alone do not publish');
  // ---- Cloudflare (experimental), against the stand-in: connect with a fake token, publish, republish a change, put back, the management view.
  const script=()=>standIn.accounts.get(cfAccount.id).scripts.get('changed-local-only');
  const liveId=()=>script()?.deployments.at(-1)?.versions[0]?.version_id;
- await button('Publish').click();
- await pane.getByRole('button',{name:'Change',exact:true}).click();
+ // The panel is on the tiles after "Publish somewhere new" for the copy, which publishes to Cloudflare from here.
  const cfTile=pane.locator('.publish-tile').filter({hasText:/^Cloudflare/});
  await expect(cfTile).toContainText('Experimental');
  await cfTile.click();
@@ -210,7 +230,7 @@ try{
  await pane.getByRole('button',{name:'← Back',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'An earlier version is online',exact:true})).toBeVisible();
  assert.ok(standIn.requests.every(r=>r.host),'every Cloudflare call went to the stand-in');
- console.log('PASS editor one-step GitHub and local publish, saved destination, scene hosting checks, persisted setting, Ctrl+Z restoration, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
+ console.log('PASS editor publishing, scene hosting/Undo, first-publish Save As choices without writing the original site, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});

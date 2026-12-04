@@ -149,11 +149,13 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  // ---- Cloudflare connection end ----
  const cloudflareMethod=()=>require('./publish-methods/cloudflare.cjs').cloudflareMethod({userData:app.getPath('userData'),cloudflare:cloudflareOptions()});
  handle('publish:now',(p,h,input)=>historyTask(async({root,git,sources})=>{
+  if(!Array.isArray(input?.confirm)||!input.confirm.includes('keep-copy-destination')){const records=require('./publish-record.cjs');if(await records.isCopy({projectRoot:root}))throw Error('Choose whether this copy should publish to the original tour’s destination first.');}
   const folder=input?.setup?.folder;if(folder){if(typeof folder!=='string'||!path.isAbsolute(folder))throw Error('Choose a website folder first.');const allowed=publicationFolders.has(path.resolve(folder));if(!allowed){const previous=input.destination==='local'&&await findRecordedLocal(root,git);if(!previous||path.relative(previous,folder)!=='')throw Error('Choose a website folder first.');}}
   const project=model.ProjectSchema.parse(p),hosting=model.HostingSchema.parse(h);
   publishRun=await makePublishRun(git);try{return await publishRun.now({root,project,hosting,sources},{destination:input?.destination,setup:input?.setup,confirm:Array.isArray(input?.confirm)?input.confirm.filter(c=>typeof c==='string'):[],progress:update=>win.webContents.send('publish:progress',update)});}finally{publishRun=undefined;}
  }));
  handle('publish:stop',()=>publishRun?.stop()||false);
+ handle('publish:detach-copy',()=>historyTask(async({root})=>{const store=require('./publish-record.cjs'),record=await store.readRecord(root);if(!await store.isCopy({projectRoot:root,record}))throw Error('Only a copy can start a new publication this way.');await store.writeRecord(root,{version:2,current:'',places:{},publishedFrom:''});}));
  handle('publish:check-scene-files',(p,h)=>{if(!projectRoot)throw Error('Open a tour project first.');return require('./publish-scene-host.cjs').checkSceneFiles({projectRoot,project:model.ProjectSchema.parse(p),hosting:model.HostingSchema.parse(h),sources});});
  // Earlier versions, put back and delete earlier versions for whichever destination the project uses, through the run controller (issue #31).
  const recordedDestination=async()=>(await require('./publish-record.cjs').readRecord(projectRoot)).current||'';

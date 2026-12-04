@@ -490,15 +490,19 @@ function cloudflareMethod(options = {}) {
         throw wrap(error, [], { during: 'upload', stage });
       }
       onFinal();
+      let onlineAt = '';
       try {
-        await host.deploy(result, { name: config.name, siteId: config.siteId });
+        const deployed = await host.deploy(result, { name: config.name, siteId: config.siteId });
+        // When this version went online: Cloudflare's time for the deployment, else the moment it was done
+        // here. Never the start of the run (a large tour takes many minutes to send).
+        if (!result.unchanged) onlineAt = deployed?.onlineAt || new Date(clock()).toISOString();
       } catch (error) {
         if (signal?.aborted || error?.code === 'sign-in-needed') throw error;
         throw wrap(error, [], { during: 'online', stage: { stage: 'online' } });
       }
       await site.hashes.save();
       if (bucket && !result.unchanged) await afterPublish({ host, storage, bucket, who, versionId: result.versionId, keys: big.map((b) => b.key), known: place?.siteId === config.siteId ? knownIds(place) : [] });
-      return { status: 'uploaded', ...result, subdomain, address: host.addressOf(config.name, subdomain) };
+      return { status: 'uploaded', ...result, ...(onlineAt ? { onlineAt } : {}), subdomain, address: host.addressOf(config.name, subdomain) };
     }, [], { signal, onWait });
   }
 
@@ -557,7 +561,7 @@ function cloudflareMethod(options = {}) {
 
   async function verify(site, result) {
     const look = await lookAtLive({ address: result.address, siteId: site.config.siteId, revision: site.publication.revision, files: site.files, wait: verifyTimeoutMs });
-    return { address: result.address, versionId: result.versionId, manifest: result.manifest, unchanged: !!result.unchanged, pending: !look.shows, checks: look.checks };
+    return { address: result.address, versionId: result.versionId, manifest: result.manifest, unchanged: !!result.unchanged, pending: !look.shows, checks: look.checks, ...(result.onlineAt ? { onlineAt: result.onlineAt } : {}) };
   }
 
   // Check again (K37, K21): after a publish ended with `not-showing`, looks at the live tour once
@@ -584,7 +588,11 @@ function cloudflareMethod(options = {}) {
     const old = saved.places.cloudflare || {};
     // At the web address (the website files) and in storage, kept apart so Details says each truly.
     const bytes = site.files.reduce((t, f) => t + (f.size || 0), 0);
-    const { pending: done, unfinished: before, ...rest } = old;
+    const { pending: done, unfinished: before, liveAt: _putBackAt, ...rest } = old;
+    // "Published at" is when this version went online (verify passes on upload's onlineAt). A publish that
+    // changed nothing put nothing new online: the time the record had for that same version stays.
+    const sameVersion = old.siteId === site.config.siteId && old.last?.versionId && old.last.versionId === confirmation.versionId;
+    const onlineAt = confirmation.onlineAt || (confirmation.unchanged && sameVersion && old.last.publishedAt) || new Date(clock()).toISOString();
     // The attempt that just finished is this tour; an attempt under another name stays noted.
     const unfinished = keepUnfinished(before, done && done.name !== site.config.name ? done : null, site.config);
     const place = {
@@ -596,7 +604,7 @@ function cloudflareMethod(options = {}) {
       storage: site.config.storage?.bucket || (old.siteId === site.config.siteId ? old.storage || '' : ''),
       live: confirmation.versionId,
       versionIds: [confirmation.versionId, ...(old.siteId === site.config.siteId && Array.isArray(old.versionIds) ? old.versionIds : [])].filter(Boolean),
-      last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes, files: site.files.length, storageBytes: (site.big || []).reduce((t, f) => t + f.size, 0) },
+      last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: onlineAt, builtAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes, files: site.files.length, storageBytes: (site.big || []).reduce((t, f) => t + f.size, 0) },
     };
     await record.writePlace(tour.root, 'cloudflare', place, { publishedFrom: tour.root });
     const links = [{ kind: 'web', address: place.ownAddress || confirmation.address, button: 'copy-link' }];

@@ -59,7 +59,12 @@ function createPublishRun(options){
    const adapter=method(destination);
    if(!adapter?.versions)return {kept:false,versions:[]};
    const place=(await record.readRecord(root)).places[destination];
-   return versionList(await adapter.versions({place}));
+   const found=versionList(await adapter.versions({place}));
+   // The version this project last published shows the time it went online, as the status line does; the
+   // others keep the time their destination gives (on GitHub and in a folder, when each was built).
+   const own=place?.last?.versionId||place?.last?.commit,at=place?.last?.publishedAt;
+   if(own&&at)for(const v of found.versions)if(v.id===own)v.publishedAt=at;
+   return found;
   },
   async putBack(id,{destination,root,tour,progress,running=false}={}){
    const adapter=method(destination);

@@ -53,7 +53,7 @@ async function status(options){
   else{
    const print=await tourFiles.fingerprint({projectRoot,project,hosting,sources,hashes});
    if(print.missing.length){out.problem={code:'files-missing',values:{count:print.missing.length}};state='problem';}
-   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.publishedAt?await tourFiles.changedSince({projectRoot,project,hosting,sources,time:last.publishedAt}):true);
+   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project,hosting,sources,time:last.builtAt||last.publishedAt}):true);
    if(state!=='problem')state=changed?'changes':'in-sync';
    if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
   }

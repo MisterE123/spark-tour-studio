@@ -62,6 +62,12 @@ function headersText(extra = []) {
 
 const { validSitePath } = require('../site-paths.cjs');
 
+// A time Cloudflare gave, as ISO text; '' when it is missing or not a time.
+function timeOf(value) {
+  const t = typeof value === 'string' && value.length <= 64 ? Date.parse(value) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : '';
+}
+
 function hostError(code, message, fields = {}) {
   return Object.assign(new Error(message), { publishCode: code, code, ...fields });
 }
@@ -160,12 +166,17 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
 
   const addressOf = (name, subdomain) => `https://${name}.${subdomain}.workers.dev/`;
 
-  async function liveVersionId(name) {
+  // The latest deployment: the version it serves to most visitors, and when Cloudflare made it (its own
+  // created_on, '' when it gives none or one that is not a time).
+  async function liveDeployment(name) {
     const result = await client.request('GET', route(name, '/deployments'));
     const latest = result?.deployments?.[0];
-    if (!latest) return '';
+    if (!latest) return { versionId: '', createdOn: '' };
     const top = [...(latest.versions || [])].sort((x, y) => y.percentage - x.percentage)[0];
-    return top?.version_id || '';
+    return { versionId: top?.version_id || '', createdOn: timeOf(latest.created_on) };
+  }
+  async function liveVersionId(name) {
+    return (await liveDeployment(name)).versionId;
   }
 
   // Which versions are Studio's for this tour (README 3.6). Cloudflare's API reference documents no annotations
@@ -425,6 +436,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       if (worker) form.append(worker.module.name, new Blob([worker.module.source], { type: 'application/javascript+module' }), worker.module.name);
     };
     let versionId;
+    let deployedOn = '';
     let created = false;
     if (found.state === 'free') {
       // First publish: one call creates the Worker with its tags and this version. Its address stays
@@ -434,7 +446,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       await proveNow();
       signal?.throwIfAborted();
       await client.request('PUT', route(name), { form, signal });
-      versionId = await provenCreated(name, siteId);
+      ({ versionId, deployedOn } = await provenCreated(name, siteId));
       created = true;
     } else {
       form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
@@ -448,7 +460,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       }
     }
     if (!versionId) throw hostError('unexpected', 'Cloudflare did not name the new version.');
-    return { versionId, created, unchanged: false, manifest: digest, sent };
+    return { versionId, created, unchanged: false, manifest: digest, sent, ...(deployedOn ? { deployedOn } : {}) };
   }
 
   // Right after the create: the Worker carries this tour's tags and holds exactly one version, the
@@ -465,26 +477,31 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     // something else was there). Without any message, the tags (checked above) and the single version stand.
     const message = (await messagesOf(name, items)).get(items[0]?.id);
     if (message !== undefined && parseMessage(message)?.siteId !== siteId) throw replaced();
-    const live = await liveVersionId(name);
-    if (live && live !== items[0].id) throw replaced();
-    return items[0].id;
+    const live = await liveDeployment(name);
+    if (live.versionId && live.versionId !== items[0].id) throw replaced();
+    // When the version went online: the deployment Cloudflare made with it, else the version's own time.
+    return { versionId: items[0].id, deployedOn: (live.versionId && live.createdOn) || timeOf(items[0]?.metadata?.created_on) };
   }
 
   // Makes the version live. First publish: switches the workers.dev address on and per-version
   // preview addresses off (README 8). Later: one deployment at 100 per cent.
+  // -> { versionId, onlineAt }: onlineAt is the deployment's time as Cloudflare gives it ('' when it gives
+  // none; the caller then uses its own clock). Unchanged: nothing new went online, so no time.
   async function deploy(result, { name, siteId, signal }) {
     await assertOurs(name, siteId);
-    if (result.unchanged) return { versionId: result.versionId };
+    if (result.unchanged) return { versionId: result.versionId, onlineAt: '' };
+    let onlineAt = result.created ? timeOf(result.deployedOn) : '';
     if (!result.created) {
       await assertOurs(name, siteId);
-      await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
+      const made = await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
+      onlineAt = timeOf(made?.created_on);
     }
     const sub = await client.request('GET', route(name, '/subdomain'), { signal });
     if (!sub?.enabled || sub?.previews_enabled !== false) {
       await assertOurs(name, siteId);
       await client.request('POST', route(name, '/subdomain'), { body: { enabled: true, previews_enabled: false }, signal });
     }
-    return { versionId: result.versionId };
+    return { versionId: result.versionId, onlineAt };
   }
 
   async function status(name, siteId) {

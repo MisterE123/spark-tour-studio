@@ -26,7 +26,11 @@ function cleanLast(value){
  if(!isObject(value))return last;
  last.revision=typeof value.revision==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value.revision)?value.revision:'';
  last.commit=typeof value.commit==='string'&&hex.test(value.commit)?value.commit:'';
- last.publishedAt=safeTime(value.publishedAt);
+ // publishedAt: when this version went online (Cloudflare's own time for the deployment where it gives one, else
+ // the moment the publish finished here), shown as "published at" and "online since". builtAt: the time written
+ // into the version file when the publish began, the line for "changed since" (a file saved while a long upload
+ // ran is newer than it). Records from before builtAt have only publishedAt, which was that build time.
+ last.publishedAt=safeTime(value.publishedAt);const builtAt=safeTime(value.builtAt);if(builtAt)last.builtAt=builtAt;
  last.fingerprint=typeof value.fingerprint==='string'&&/^[A-Za-z0-9:_-]{1,200}$/.test(value.fingerprint)?value.fingerprint:'';
  last.status=text(value.status,80);last.bytes=safeCount(value.bytes);last.batches=safeCount(value.batches);
  last.url=safeAddress(value.url);last.error=github.redact(text(value.error,3000)).slice(0,3000);
@@ -244,7 +248,12 @@ async function isCopy({projectRoot,record}){
 
 // Today's publish settings (the `review` of site-publish) as a version 2 entry.
 function placeFromReview(review,existing,last){
- const base={siteId:existing?.siteId||safeId(review.siteId),includeHosted:review.portable===true,last:cleanLast({...(isObject(last)?last:{}),...(isObject(review.publication)?review.publication:{})})};
+ const done=isObject(last)?last:{},publication=isObject(review.publication)?review.publication:{};
+ // publishedAt: when the version reached its place (the publish sets it once the push or the folder write is
+ // done); a publish that changed nothing keeps the time recorded for that same version; else the build time.
+ const kept=existing?.last?.revision&&existing.last.revision===publication.revision?existing.last.publishedAt:'';
+ const publishedAt=safeTime(done.publishedAt)||kept||publication.publishedAt;
+ const base={siteId:existing?.siteId||safeId(review.siteId),includeHosted:review.portable===true,last:cleanLast({...done,...publication,...(publication.publishedAt?{builtAt:publication.publishedAt}:{}),publishedAt})};
  if(review.mode==='local'&&review.pushToGithub!==true)return {name:'local',place:{...(existing||{}),...base,folder:safePath(review.destination)}};
  const webPage=review.mode==='github';
  return {name:'github',place:{...(existing||{}),...base,repository:safeRepository(review.repository),branch:safeBranch(review.branch,'main'),private:existing?.private??null,webPage,webAddress:webPage?cleanLast(last).url:existing?.webAddress||'',destination:safePath(review.destination)}};

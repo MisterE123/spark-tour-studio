@@ -248,10 +248,11 @@ test('a bucket is created and marked only when needed; a foreign bucket, or anot
   assert.deepEqual(standIn.requests.slice(before).filter((r) => WRITES.has(r.method)), [], 'not one write');
   assert.equal(s.acct.buckets.get('other-tour-files').objects.size, 1);
 
-  // Another Studio tour of the same name: refused, unless the author confirmed replacing it.
+  // Another Studio tour of the same name: refused with the named confirmation's question, and taken
+  // over only once the author confirmed replacing it.
   const other = { siteId: 'site-1111-bbbb', name: 'harbour-tour' };
-  assert.deepEqual((await storage.preflight('harbour-tour-files', other)).problems.map((p) => p.code), ['storage-holds-something-else']);
-  await assert.rejects(storage.ensure('harbour-tour-files', other), (e) => e.publishCode === 'storage-holds-something-else');
+  assert.deepEqual((await storage.preflight('harbour-tour-files', other)).problems.map((p) => p.code), ['different-tour']);
+  await assert.rejects(storage.ensure('harbour-tour-files', other), (e) => e.publishCode === 'different-tour');
   assert.deepEqual((await storage.preflight('harbour-tour-files', { ...other, confirm: ['different-tour'] })).problems, []);
   assert.deepEqual(await storage.ensure('harbour-tour-files', { ...other, confirm: ['different-tour'] }), { created: false, adopted: true });
   assert.equal((await storage.inspect('harbour-tour-files', other)).state, 'ours');
@@ -506,6 +507,81 @@ test('a bucket of that name that Studio did not make for this tour is refused, a
   assert.equal(d.acct.scripts.size, 0, 'no Worker either');
 });
 
+// ----- Issue #32 and the review: a first publish stopped part-way; a bucket left unmarked -------
+
+const scriptCreate = { method: 'PUT', path: /\/workers\/scripts\/harbour-tour$/ };
+const markerPut = { method: 'PUT', host: R2, path: /\/harbour-tour-files\/studio\/marker\.json$/ };
+async function failing(d, match, title) {
+  standIn.switches.serverError(match, 10, 500);
+  try {
+    const result = await d.publish(title);
+    assert.equal(result.state, 'failed', JSON.stringify(result));
+    return result;
+  } finally {
+    standIn.switches.clear();
+  }
+}
+
+test('a first publish stopped after the bucket was created continues as the same tour, with no confirmation', async () => {
+  const d = await destination();
+  await failing(d, scriptCreate, 'Stopped');
+  assert.ok(d.bucket(), 'the bucket was made');
+  assert.equal(d.acct.scripts.size, 0, 'no Worker');
+  const marked = JSON.parse(d.bucket().objects.get(MARKER_KEY).body).siteId;
+  assert.equal((await record.readRecord(d.t.root)).places.cloudflare.pending.siteId, marked);
+  const again = await d.publish('Continued');
+  assert.equal(again.state, 'in-sync', JSON.stringify(again.problems));
+  const place = (await record.readRecord(d.t.root)).places.cloudflare;
+  assert.equal(place.siteId, marked);
+  assert.equal(JSON.parse(d.bucket().objects.get(MARKER_KEY).body).siteId, marked);
+});
+
+test('a leftover bucket of another Studio tour, with the Worker name free, asks for the named confirmation and is never taken over silently', async () => {
+  const d = await destination();
+  const api = createClient({ token: d.tok.value, network: standIn.network });
+  const s3c = createS3({ accountId: d.acct.id, ...keysFromToken(d.tok.value, d.tok.id), network: standIn.network });
+  test.after(() => { api.close(); s3c.close(); });
+  await api.request('POST', `/accounts/${d.acct.id}/r2/buckets`, { body: { name: 'harbour-tour-files' } });
+  const theirs = JSON.stringify({ format: 'spark-tour-storage', version: 1, siteId: 'site-other-tour-0001', worker: 'harbour-tour' });
+  await s3c.put('harbour-tour-files', MARKER_KEY, Buffer.from(theirs));
+  const before = standIn.requests.length;
+  const asked = await d.publish('Mine');
+  assert.equal(asked.state, 'failed');
+  assert.deepEqual(asked.problems.map((p) => p.code), ['different-tour']);
+  assert.deepEqual(standIn.requests.slice(before).filter((r) => WRITES.has(r.method)), [], 'nothing written');
+  assert.equal(d.bucket().objects.get(MARKER_KEY).body.toString(), theirs);
+  assert.equal(d.acct.scripts.size, 0);
+  // With the author's confirmation, it is replaced for this tour.
+  const confirmed = await d.publish('Mine', ['different-tour']);
+  assert.equal(confirmed.state, 'in-sync', JSON.stringify(confirmed.problems));
+  assert.equal(JSON.parse(d.bucket().objects.get(MARKER_KEY).body).siteId, (await record.readRecord(d.t.root)).places.cloudflare.siteId);
+});
+
+test('a bucket Studio created but could not mark is marked by the next publish', async () => {
+  const d = await destination();
+  await failing(d, markerPut, 'Unmarked');
+  assert.ok(d.bucket(), 'the bucket was made');
+  assert.equal(d.bucket().objects.size, 0, 'and left unmarked');
+  const pending = (await record.readRecord(d.t.root)).places.cloudflare.pending;
+  assert.equal(pending.bucket, 'harbour-tour-files', 'the intent to create it was recorded');
+  const again = await d.publish('Marked');
+  assert.equal(again.state, 'in-sync', JSON.stringify(again.problems));
+  assert.equal(JSON.parse(d.bucket().objects.get(MARKER_KEY).body).siteId, pending.siteId);
+});
+
+test('an unmarked bucket Studio meant to create is not taken once it holds anything', async () => {
+  const d = await destination();
+  await failing(d, markerPut, 'Unmarked');
+  const s3c = createS3({ accountId: d.acct.id, ...keysFromToken(d.tok.value, d.tok.id), network: standIn.network });
+  test.after(() => s3c.close());
+  await s3c.put('harbour-tour-files', 'their/file.txt', Buffer.from('theirs'));
+  const before = standIn.requests.length;
+  const refused = await d.publish('Refused');
+  assert.deepEqual(refused.problems.map((p) => p.code), ['storage-holds-something-else']);
+  assert.deepEqual(standIn.requests.slice(before).filter((r) => WRITES.has(r.method)), [], 'nothing written');
+  assert.deepEqual([...d.bucket().objects.keys()], ['their/file.txt']);
+});
+
 test('clean-up after publishing: kept while among the newest ten or unused under seven days; foreign objects never touched; put back still finds its files', async () => {
   const d = await destination();
   assert.equal((await d.publish('v1')).state, 'in-sync');
@@ -532,7 +608,7 @@ test('clean-up after publishing: kept while among the newest ten or unused under
   assert.ok(d.bucket().objects.has('notes/readme.txt') && d.bucket().objects.has(foreignBig), 'foreign objects untouched');
   assert.ok(d.bucket().objects.has(MARKER_KEY) && d.bucket().objects.has(INDEX_KEY));
   assert.deepEqual(d.index().deleting, []);
-  assert.ok(!standIn.requests.some((r) => R2.test(r.host) && /list-type=2/.test(r.query)), 'Studio never lists the bucket');
+  assert.ok(!standIn.requests.some((r) => R2.test(r.host) && r.host.startsWith(`${d.acct.id}.`) && /list-type=2/.test(r.query)), 'Studio never lists the bucket');
 
   // Put back the oldest version Studio offers: its large files are all there.
   const listed = await d.method.versions((await record.readRecord(d.t.root)).places.cloudflare);

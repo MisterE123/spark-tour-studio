@@ -156,3 +156,19 @@ test('the publish status, connect and publish setup report the sign-in state the
   await assert.rejects(method.setWebPage(true, {place: {repository: 'tour-author/demo'}}), error => error.publishCode === 'sign-in-permission');
   await assert.rejects(githubMethod({git: {executable: 'git'}}).inspectAttach({address: 'tour-author/demo'}), error => error.publishCode === 'no-github-support');
 });
+
+test('the online status asks GitHub whether it serves the web page now (issue #48)', async () => {
+  const client = {authState: async () => ({authenticated: true, login: 'tour-author'}), repository: async () => ({name: 'tour-author/demo', private: false}),
+    api: async () => ({commit: {sha: 'a'.repeat(40), commit: {committer: {date: '2026-12-04T00:00:00Z'}}}}), pages: async () => ({html_url: 'https://tour-author.github.io/demo/', source: {branch: 'main', path: '/'}})};
+  const method = githubMethod({git: {executable: 'git'}, client, network: async () => ({output: ''})});
+  const place = {repository: 'tour-author/demo', branch: 'main', siteId: 'site-0001', last: {commit: 'a'.repeat(40)}};
+  assert.deepEqual((await method.status({place})).webPage, {on: true, address: 'https://tour-author.github.io/demo/'});
+  assert.deepEqual((await githubMethod({git: {executable: 'git'}, client: {...client, pages: async () => null}}).status({place})).webPage, {on: false, address: ''});
+});
+
+test('turning the web page off reaches GitHub even when Studio\'s record says it is off (switched on outside Studio, issue #48)', async () => {
+  const calls = [];
+  const client = {authState: async () => ({authenticated: true, login: 'tour-author'}), pages: async () => ({html_url: 'https://tour-author.github.io/demo/', source: {branch: 'main', path: '/'}}), disablePages: async name => { calls.push(name); return {enabled: false}; }};
+  const result = await githubMethod({git: {executable: 'git'}, client}).setWebPage(false, {place: {repository: 'tour-author/demo', branch: 'main', webPage: false}});
+  assert.equal(result.webPage, 'off'); assert.deepEqual(calls, ['tour-author/demo']);
+});

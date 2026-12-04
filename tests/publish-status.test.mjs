@@ -204,3 +204,15 @@ test('status carries no UI strings: its fields are ids, states and codes',async(
  f=await setup('github',{place:{live:'b'.repeat(40),liveAt}});
  assert.equal((await publishStatus.status(f.args())).state,'in-sync');
 });
+test('status: the web page state is read from GitHub, also when it was switched outside Studio (issue #48)',async()=>{
+ const readVersion=async()=>({shows:true,reason:'shows-it'});
+ let f=await setup('github');
+ let s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'a'.repeat(40),webPage:{on:true,address:'https://tour-author.github.io/my-tour/'}})}));
+ assert.deepEqual(s.webPage,{state:'on',address:'https://tour-author.github.io/my-tour/'});
+ assert.ok(s.links.some(link=>link.kind==='web'&&link.address==='https://tour-author.github.io/my-tour/'));
+ f=await setup('github',{place:{webPage:true,webAddress:'https://tour-author.github.io/my-tour/'}});
+ s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'a'.repeat(40),webPage:{on:false,address:''}})}));
+ assert.deepEqual(s.webPage,{state:'off'});assert.ok(!s.links.some(link=>link.kind==='web'));
+ // Offline, the record is all there is.
+ assert.equal((await publishStatus.status(f.args())).webPage.state,'on');
+});

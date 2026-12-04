@@ -201,7 +201,8 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   // is its own problem with the tool's message, never shown as signed out (issue #45).
   // The three questions go to GitHub at once (each starts the sign-in tool; one after another they could outlast the check).
   const branchOf=repository=>client.api('repos/'+repository+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});
-  const [signIn,repo,head]=await Promise.allSettled([signedIn(client,{signal}),place?.repository?client.repository(place.repository,{signal}):null,place?.repository?branchOf(place.repository):null]);
+  // Issue #48: and whether GitHub serves the web page now (it may have been switched outside Studio).
+  const [signIn,repo,head,site]=await Promise.allSettled([signedIn(client,{signal}),place?.repository?client.repository(place.repository,{signal}):null,place?.repository?branchOf(place.repository):null,place?.repository&&client.pages?client.pages(place.repository):null]);
   let auth;
   if(signIn.status==='fulfilled')auth=signIn.value;
   else{const error=signIn.reason;if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
@@ -216,7 +217,8 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   }
   let commit,updatedAt;try{const branch=head.status==='fulfilled'&&info.name.toLowerCase()===place.repository.toLowerCase()?head.value:await branchOf(info.name);commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
   const outside=commit&&place.last?.commit&&commit!==place.last.commit?await outsideChange({name:info.name,place,head:commit,signal}).catch(()=>null):null;
-  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{},...(outside?{outside}:{})};
+  const webPage=site.status==='fulfilled'&&client.pages?{on:!!site.value&&site.value.build_type!=='workflow',address:site.value?.html_url||''}:null;
+  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{},...(outside?{outside}:{}),...(webPage?{webPage}:{})};
  }
  // Issue #48: GitHub's newest commit is not the one Studio last published. Published by Studio elsewhere (its version
  // file has a new revision of this tour), or changed outside Studio (the version file is as Studio left it, or gone):
@@ -350,10 +352,11 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   const address='https://github.com/'+place.repository;
   await signedIn(client,{signal});
   if(!on){
-   if(place.webPage){
+   // Turned off even when Studio's record says off: GitHub may serve it, switched on outside Studio (issue #48).
+   {
     const site=await client.pages(place.repository);
     if(site&&(site.build_type==='workflow'||site.source?.branch&&site.source.branch!==(place.branch||'main')||site.source?.path&&site.source.path!=='/'))throw blocked('file-in-the-way','This repository already serves a different web page.');
-    await client.disablePages(place.repository,{signal});
+    if(site)await client.disablePages(place.repository,{signal});
    }
    if(root){
     const saved=await record.readRecord(root);

@@ -97,7 +97,15 @@ async function status(options){
       else if(remote?.versionId&&place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';
      }
     }
-    if(name==='github'&&place.webPage&&place.webAddress&&remote?.signedIn!==false&&state!=='problem'){
+    // Issue #48: the web page as GitHub serves it now, which can differ from Studio's record (switched outside Studio).
+    const page=name==='github'&&remote?.webPage&&typeof remote.webPage.on==='boolean'?remote.webPage:null;
+    if(page&&page.on!==!!place.webPage){
+     const address=page.address||place.webAddress||'';
+     out.links=out.links.filter(link=>link.kind!=='web');
+     if(page.on){out.webPage={state:'on',...(address?{address}:{})};if(address)out.links.push({kind:'web',address,button:'copy-link'});}
+     else out.webPage={state:'off'};
+    }
+    if(name==='github'&&place.webPage&&place.webAddress&&page?.on!==false&&remote?.signedIn!==false&&state!=='problem'){
      const read=await readVersion(place.webAddress,{siteId:place.siteId,revision:last.revision},{account:remote?.account||(place.repository||'').split('/')[0],timeoutMs,transport});
      out.webPage={state:read.shows||!last.revision?'on':read.reason==='unreachable'||read.reason==='timeout'?'failed':'behind',address:place.webAddress};
     }

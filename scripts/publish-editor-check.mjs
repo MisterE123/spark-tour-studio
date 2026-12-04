@@ -1,0 +1,174 @@
+// Drives actual authoring Electron IPC and the publishing backend, with a disposable GitHub stand-in.
+import {_electron as electron,expect} from '@playwright/test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {createRequire} from 'node:module';
+import {blankProject,newScene} from '../shared/project.mjs';
+import {radFixture} from '../tests/fixtures.mjs';
+
+const require=createRequire(import.meta.url),gitTools=require('../desktop/git.cjs'),git=await gitTools.findGit();
+assert.ok(git);
+const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-publish-editor-')),folder=path.join(root,'Tour'),bare=path.join(root,'github.git'),output=path.join(root,'Local website'),launcher=path.join(root,'fixture-launcher.exe');
+await fs.mkdir(output);
+await fs.writeFile(launcher,'Disposable launcher fixture');
+await fs.mkdir(path.join(folder,'config'),{recursive:true});
+const project=blankProject();project.title='Publishing test';project.scenes=[newScene('scene','Scene','scene.rad')];project.startScene='scene';
+const {rad,chunk}=radFixture('scene.radc');
+await fs.writeFile(path.join(folder,'scene.rad'),rad);
+await fs.writeFile(path.join(folder,'scene.radc'),chunk);
+await fs.writeFile(path.join(folder,'config/tour.json'),JSON.stringify(project));
+await fs.writeFile(path.join(folder,'config/hosting.json'),JSON.stringify({assetBaseUrl:'./',sceneUrls:{}}));
+await gitTools.runGit(git.executable,null,['init','--bare','-b','main',bare]);
+const app=await electron.launch({
+ args:['.','--disable-background-timer-throttling','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader'],
+ env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000,
+});
+try{
+ await app.evaluate(({app,dialog,shell},{root,folder,bare,launcher})=>{
+  const get=name=>process.mainModule.require(app.getAppPath()+'/desktop/'+name);
+  const git=get('git.cjs'),gh=get('github.cjs'),site=get('site-publish.cjs'),publish=get('publish-run.cjs');
+  const repo='tour-author/publishing-test',url='https://github.com/'+repo,documents=app.getPath.bind(app);
+  app.getPath=key=>key==='documents'?root:documents(key);
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
+  shell.openExternal=async()=>{throw Error('Unexpected external link in fixture');};
+  let exists=false,privateRepo=true;
+  const account={available:true,authenticated:true,login:'tour-author',version:'fixture'};
+  const info=()=>({name:repo,url,private:privateRepo,canPush:true,canManagePages:true,defaultBranch:'main'});
+  const realRun=git.runGit;
+  const run=async(exe,where,args,opts)=>{
+    if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
+    return realRun(exe,where,args.map(arg=>arg===url+'.git'?bare:arg),opts);
+  };
+  const client={
+   authState:async()=>account,
+   repository:async name=>{if(name!==repo||!exists)throw Object.assign(Error('Not found'),{status:404});return info();},
+   createRepository:async args=>{if(args.owner!=='tour-author'||args.name!=='publishing-test')throw Error('Unexpected repository');exists=true;privateRepo=args.visibility==='private';return info();},
+   api:async endpoint=>{
+    const exe=(await git.findGit()).executable;
+    if(endpoint.endsWith('/branches/main'))return {commit:{sha:(await realRun(exe,bare,['rev-parse','main'])).output.trim()}};
+    if(endpoint.includes('/contents/config/site-publication.json?ref=')){const head=endpoint.split('=').at(-1),result=await realRun(exe,bare,['show',head+':config/site-publication.json']);return {content:Buffer.from(result.output).toString('base64')};}
+    throw Error('Unexpected API call: '+endpoint);
+   },
+   pages:async()=>{throw Error('Pages must not be touched by the panel preview');},
+  };
+  gh.findGh=async()=>({executable:process.execPath,version:'fixture'});
+  gh.client=()=>client;
+  const sceneHost=get('publish-scene-host.cjs'),realCheck=sceneHost.checkSceneFiles;
+  sceneHost.checkSceneFiles=options=>realCheck({...options,probe:async url=>url.startsWith('https://fixture.example.test/')});
+  const createPublisher=site.publisher;
+  site.publisher=options=>createPublisher({...options,gh:undefined,launcher:undefined,client,run});
+  const createPublishRun=publish.createPublishRun;
+  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run,launcher});
+ },{root,folder,bare,launcher});
+ const page=await app.firstWindow();page.setDefaultTimeout(15000);
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const enter=async()=>{await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();await expect(page.getByText(/Signed in to GitHub as tour-author/)).toBeVisible();};
+ await expect(button('Publish')).toBeDisabled();
+ await button('File').click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
+ await expect(button('Publish')).toBeEnabled();await button('Publish').click();
+ await expect(page.locator('.publish-panel')).toBeVisible();
+ await expect(page.locator('.publish-tile:disabled')).toHaveCount(1);
+ await enter();
+ const start=page.locator('.publish-panel').getByRole('button',{name:'Publish',exact:true});
+ await expect(start).toBeEnabled();await start.click();
+ await expect(page.getByText('https://github.com/tour-author/publishing-test',{exact:true})).toBeVisible({timeout:120000});
+ const marker=async()=>JSON.parse((await gitTools.runGit(git.executable,bare,['show','main:config/site-publication.json'])).output);
+ assert.equal((await marker()).title,project.title);
+ assert.match((await marker()).revision,/^[0-9a-f-]{36}$/);
+ await page.keyboard.press('Escape');await expect(page.locator('.publish-panel')).toHaveCount(0);
+ await expect(button('Publish')).toBeFocused();
+ await expect(button('Export tour')).toBeVisible();
+ await button('File').click();await page.getByRole('menuitem',{name:'Publish tour…',exact:true}).click();
+ await expect(page.locator('.publish-panel')).toBeVisible();
+ const first=await marker();
+ await page.keyboard.press('Escape');
+ await button('Tools').click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Renamed after the first publish');
+ await button('Close settings').click();
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ await button('Publish').click();
+ await page.locator('.publish-panel').getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'On GitHub and up to date',exact:true})).toBeVisible({timeout:120000});
+ const second=await marker();
+ assert.equal(second.siteId,first.siteId);
+ assert.notEqual(second.revision,first.revision);
+ assert.equal(second.title,'Renamed after the first publish');
+ assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2');
+ const pane=page.locator('.publish-panel');
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
+ await app.evaluate(({dialog},output)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[output]});},output);
+ await pane.locator('.publish-folder-row button').click();
+ await expect(pane.getByRole('textbox',{name:'Folder',exact:true})).toHaveValue(output);
+ await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal(await fs.readFile(path.join(output,'Launch Tour.exe'),'utf8'),'Disposable launcher fixture');
+ const localMarker=JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8'));
+ assert.equal(localMarker.title,second.title);
+ await fs.writeFile(path.join(output,'notes.txt'),'Author notes');
+ await page.keyboard.press('Escape');
+ await button('Publish').click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
+ assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
+ await page.keyboard.press('Escape');
+ await button('Tools').click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Changed local only');
+ await button('Close settings').click();
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
+ assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
+ assert.deepEqual(await marker(),second,'GitHub was not touched by local publish');
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await expect(pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/})).toContainText('Up to date');
+ await expect(pane.locator('.publish-tile').filter({hasText:/^GitHub/})).toContainText('Changes not sent');
+ await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
+ await pane.getByRole('button',{name:'Scene files',exact:true}).click();
+ const host=page.getByRole('dialog',{name:'Host the scene files somewhere else',exact:true});
+ const address=host.getByRole('textbox',{name:'Web address of the folder that holds the scene files',exact:true});
+ await address.fill('http://fixture.example.test/files/');
+ await expect(host.getByRole('alert')).toContainText('https://');
+ await address.fill('https://fixture.example.test/files/');
+ await host.getByRole('button',{name:'Check scene files',exact:true}).click();
+ await expect(host.getByRole('status')).toContainText('found all 2 scene files');
+ await host.getByRole('button',{name:'Done',exact:true}).click();
+ await expect(pane).toBeVisible();
+ await page.keyboard.press('Escape');
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ const getHosting=async()=>JSON.parse(await fs.readFile(path.join(folder,'config/hosting.json'),'utf8'));
+ assert.equal((await getHosting()).assetBaseUrl,'https://fixture.example.test/files/');
+ await page.keyboard.press('Control+z');
+ await button('Save').click();
+ await expect.poll(async()=>(await getHosting()).assetBaseUrl).toBe('./');
+ const originalRecord=await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8');
+ const copy=path.join(root,'Copied tour');await fs.mkdir(copy);
+ await app.evaluate(({dialog},copy)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[copy]});},copy);
+ await button('File').click();await page.getByRole('menuitem',{name:'Save as',exact:true}).click();
+ await expect.poll(async()=>{try{await fs.stat(path.join(copy,'.spark-tour-publish.json'));return true;}catch{return false;}}).toBe(true);
+ await button('Publish').click();
+ await expect(pane.getByText(/Publishing from here would replace that tour/)).toBeVisible();
+ await expect(pane.getByRole('button',{name:'Publish',exact:true})).toHaveCount(0);
+ await pane.getByRole('button',{name:'Keep publishing there',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish somewhere new',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'Publish this tour',exact:true})).toBeVisible();
+ assert.equal(await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8'),originalRecord);
+ assert.equal(JSON.parse(await fs.readFile(path.join(copy,'.spark-tour-publish.json'),'utf8')).current,'');
+ assert.deepEqual(await marker(),second,'copy choices alone do not publish');
+ console.log('PASS editor publishing, scene hosting/Undo, and first-publish Save As choices without writing the original site');
+} finally {
+ // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
+ await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});
+ await app.close().catch(()=>{});
+}

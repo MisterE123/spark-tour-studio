@@ -23,8 +23,10 @@ async function status(options){
  const out={current:null,state:'never',links:[],checked:false};
  try{
   const saved=await record.readRecord(projectRoot);
-  if(!saved.current)return out;
-  const name=saved.current,place=saved.places[name];out.current=name;
+  const name=options.destination??saved.current,place=name?saved.places[name]:null;
+  if(!place)return out;
+  out.current=name;
+  out.includeHosted=place.includeHosted===true;
   if(await record.isCopy({projectRoot,record:saved}))out.copyOf={place:saved.publishedFrom};
   const found=await record.findFolder({projectRoot,place:name,userData,git,run}).catch(()=>({folder:''}));
   if(found.folder)out.folder=found.folder;

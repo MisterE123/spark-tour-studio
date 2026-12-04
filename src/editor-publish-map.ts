@@ -2,7 +2,7 @@
 // Pure functions with type-only imports, so tests/editor-publish-map.test.mjs runs them under Node without Electron.
 import type {PublishDestinationId, PublishFolderCheck, PublishNameCheck, PublishProgress, PublishStatus, PublishStep, PublishedVersion} from './publish-model';
 
-export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'finished';
+export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'waiting' | 'finished';
 // The run controller's event: a step, a line of text for logs, and, from Cloudflare, a structured part:
 // stage ('storage' | 'site' | 'online'), files sent of total, and the seconds Cloudflare asked Studio to wait.
 export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; waitSeconds?: number}
@@ -12,7 +12,7 @@ export interface DesktopCheck {
   // Cloudflare (desktop/publish-methods/cloudflare.cjs checkSetup) answers in the panel's own shape.
   state?: PublishNameCheck['state']; address?: string; account?: string; needsAccountAddress?: boolean; studioTour?: boolean;
 }
-export interface DesktopVersion {id: string; publishedAt: string; fingerprint?: string; newest?: boolean; live?: boolean; title?: string}
+export interface DesktopVersion {id: string; publishedAt: string; fingerprint?: string; source?: PublishedVersion['source']; newest?: boolean; live?: boolean; title?: string}
 export type DesktopVersions = {kept: boolean; versions?: DesktopVersion[]} | DesktopVersion[];
 export interface DesktopEstimate {bytes: number; files: number; largeFiles?: {path: string; bytes: number}[]}
 export interface DesktopStorage {count: number; bytes: number; files?: {path: string; bytes: number}[]}
@@ -20,7 +20,7 @@ export interface DesktopStorage {count: number; bytes: number; files?: {path: st
 // The steps each destination goes through, in order (README 5.2 step 6 for Cloudflare, K4).
 export const publishSteps: Record<PublishDestinationId, PublishStep[]> = {
   local: ['checking', 'building', 'writing', 'verifying'],
-  github: ['checking', 'building', 'sending', 'verifying'],
+  github: ['checking', 'building', 'sending', 'verifying', 'waiting-for-web-page'],
   cloudflare: ['checking', 'building', 'sending-scene-files', 'sending', 'waiting-for-web-page', 'verifying'],
 };
 
@@ -30,6 +30,8 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   if (event?.step === 'checking' || event?.step === 'building') step = event.step;
   else if (event?.step === 'uploading') step = destination === 'local' ? 'writing' : event.stage === 'storage' ? 'sending-scene-files' : 'sending';
   else if (event?.step === 'confirming') step = event.stage === 'online' ? 'waiting-for-web-page' : 'verifying';
+  // GitHub's web page (main's P): waiting for GitHub to show it.
+  else if (event?.step === 'waiting') step = 'waiting-for-web-page';
   else if (event?.step === 'finished') step = 'verifying';
   else return null;
   const list = publishSteps[destination];
@@ -48,7 +50,7 @@ export function versionsFrom(found: DesktopVersions | null | undefined): Publish
   return list.filter(v => v && typeof v.id === 'string' && v.id).map((v, index) => ({
     id: v.id, publishedAt: String(v.publishedAt ?? ''), newest: index === 0,
     // A version Studio published carries the project's fingerprint; Studio cannot tell which project version it was.
-    source: v.fingerprint ? {kind: 'studio'} : {kind: 'outside-studio'},
+    source: v.source && typeof v.source === 'object' && 'kind' in v.source ? v.source : v.fingerprint ? {kind: 'studio'} : {kind: 'outside-studio'},
   }));
 }
 

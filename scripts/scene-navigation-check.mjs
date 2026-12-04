@@ -32,7 +32,7 @@ const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),{ser
 const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
  const page=await browser.newPage();await page.goto(url+'?diagnostics=1');await page.getByRole('button',{name:'Enter tour',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime?.ready);
- assert.equal(await page.locator('.tour-viewpoint').count(),1);assert.equal(await page.locator('.tour-viewpoint').filter({hasText:'Private entry'}).count(),0);
+ await page.getByRole('button',{name:/Show all views$/}).click();assert.equal(await page.getByRole('group',{name:'All views'}).getByRole('button').count(),1);assert.equal(await page.getByRole('button',{name:'Go to view: Private entry'}).count(),0);await page.keyboard.press('Escape');
  await page.evaluate(async()=>{
   const r=window.tourRuntime,require=(value,message)=>{if(!value)throw Error(message);};
   r.renderer.setAnimationLoop(null);
@@ -68,7 +68,7 @@ try{
   try{const labels=r.wristDock.children.map(object=>object.userData.label);require(labels.includes('Starting view')&&!labels.includes('Private entry'),'XR menu filters unlisted views');}
   finally{xr.isPresenting=original;r.menuOpen=false;r.refreshHud();}
  });
- assert.equal(await page.locator('.tour-viewpoint').count(),1);
+ await page.getByRole('button',{name:/Show all views$/}).click();assert.equal(await page.getByRole('group',{name:'All views'}).getByRole('button').count(),1);
  await page.screenshot({path:path.join(root,'visitor.png')});
  console.log('PASS: exported scene-mode continuity, rapid loads, failure/retry, fallback, unlisted links/entries and XR menu filtering');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

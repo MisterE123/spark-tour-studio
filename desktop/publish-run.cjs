@@ -23,7 +23,23 @@ function createPublishRun(options){
  let active;
  const method=destination=>methods.get(destination);
  return {
-  stop(){if(!active||active.final)return false;active.controller.abort(stopped());return true;},
+  stop(){if(!active)return false;if(active.waitingForPage){active.controller.abort(stopped());return true;}if(active.final)return false;active.controller.abort(stopped());return true;},
+  async setWebPage(on,{root,confirm,progress=()=>{}}={}){
+   const adapter=method('github');
+   if(!adapter?.setWebPage)return {state:'failed',problems:[problem('service-says','This destination cannot change the web page.')]};
+   const saved=await record.readRecord(root);
+   const controller=new AbortController();
+   active={controller,final:true};
+   try{return await adapter.setWebPage(on,{place:saved.places.github,root,confirm,signal:controller.signal,progress:text=>progress({step:'waiting',text,canStop:!!active.waitingForPage}),onPagesWait(){active.waitingForPage=true;}});}
+   catch(error){return {state:'failed',problems:[problem(code(error),error)]};}
+   finally{active=null;}
+  },
+  async webPageAvailable(root,{setup,tour,signal}={}){
+   const adapter=method('github');
+   if(!adapter?.available)return {available:false,reason:'This destination cannot serve a web page.'};
+   const saved=await record.readRecord(root);
+   return adapter.available({setup,place:saved.places.github,tour:{...tour,root},signal});
+  },
   async checkSetup(root,{destination,setup}){
    const adapter=method(destination);
    if(!adapter)return {problems:[problem('service-says','This destination is not ready.')]};
@@ -65,7 +81,7 @@ function createPublishRun(options){
    active={controller,final:false};
    let site,pre;
    // A destination reports a line of text, or a structured update ({text, stage, sent, total, waitSeconds}).
-   const report=(step,update)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:!active.final});
+   const report=(step,update,canStop)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:canStop??(!active.final||!!active.waitingForPage)});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     report('checking','Checking tour files and destination.');
@@ -81,17 +97,23 @@ function createPublishRun(options){
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
     report('confirming',destination==='local'?'Checking the folder.':'Checking the published version.');
-    const confirmation=await adapter.verify(site,result);
+    const confirmation=await adapter.verify(site,result,{signal,progress:text=>report(site.includeWebPage?'waiting':'confirming',text),onPagesWait(){active.waitingForPage=true;report('waiting','Waiting for GitHub to show the web page.',true);}});
     // A destination without a website folder writes its own record entry and names its own links.
     if(adapter.finish){const done=await adapter.finish(site,confirmation,{tour:snapshot});report('finished',done.unchanged?'Nothing had changed.':'The tour online is up to date.');return {state:done.state||'in-sync',unchanged:done.unchanged,links:done.links,...(done.problems?.length?{problems:done.problems}:{})};}
     const siteId=site.review?.siteId||confirmation.place?.siteId;
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
-    if(destination==='github'&&updated.places.github)await record.writePlace(snapshot.root,destination,{...updated.places.github,private:site.config.private},{publishedFrom:snapshot.root});
+    if(destination==='github'&&updated.places.github){
+     const githubPlace={...updated.places.github,private:site.config.private};
+     if(confirmation.webPage==='on'||confirmation.webPage==='behind'||confirmation.webPage==='failed'){githubPlace.webPage=true;githubPlace.webAddress=confirmation.webAddress||githubPlace.webAddress||'';}
+     else if(confirmation.webPage==='refused'){githubPlace.webPage=false;githubPlace.webAddress='';githubPlace.last={...(githubPlace.last||{}),status:'setup-needed',error:confirmation.message||''};}
+     await record.writePlace(snapshot.root,destination,githubPlace,{publishedFrom:snapshot.root});
+    }
     if(destination==='local'&&confirmation.place)await record.writePlace(snapshot.root,'local',confirmation.place,{publishedFrom:snapshot.root});
     const unchanged=confirmation.unchanged||preflight.config.head===confirmation.head;
     report('finished',unchanged?'Nothing had changed.':destination==='local'?'The folder is up to date.':'GitHub has the latest version.');
-    return {state:'in-sync',commit:confirmation.head,unchanged,links:confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}],folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept};
+    const links=confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}];
+    return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
     return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};
@@ -107,7 +129,7 @@ function createPublishRun(options){
 function versionList(found){
  if(found?.kept===false)return {kept:false,versions:[]};
  const list=Array.isArray(found)?found:Array.isArray(found?.versions)?found.versions:[];
- const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
+ const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',...(v.source&&typeof v.source==='object'&&typeof v.source.kind==='string'?{source:v.source}:{}),newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
  return {kept:true,versions};
 }
 // The built site as a listing (path, source file, size, time, type) for destinations without a website folder.

@@ -218,6 +218,21 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
   const project=model.ProjectSchema.parse(p),hosting=model.HostingSchema.parse(h);
   publishRun=await makePublishRun(git);try{return await publishRun.now({root,project,hosting,sources},{destination:input?.destination,setup:input?.setup,confirm:Array.isArray(input?.confirm)?input.confirm.filter(c=>typeof c==='string'):[],progress:update=>win.webContents.send('publish:progress',update)});}finally{publishRun=undefined;}
  }));
+ handle('publish:set-web-page',(on,options)=>historyTask(async({root,git})=>{
+  if(typeof on!=='boolean')throw Error('Choose whether to serve a web page.');
+  const saved=await publishRecords.readRecord(root);
+  if(!saved.places.github?.repository||await publishRecords.isCopy({projectRoot:root,record:saved}))throw Error('Connect the original GitHub publication first.');
+  const confirm=on&&Array.isArray(options?.confirm)&&options.confirm.includes('make-public')?['make-public']:[];
+  publishRun=await makePublishRun(git);
+  try{return await publishRun.setWebPage(on,{root,confirm,progress:update=>win.webContents.send('publish:progress',update)});}
+  finally{publishRun=undefined;}
+ }));
+ handle('publish:web-page-available',async(p,h,setup)=>{
+  if(!projectRoot)throw Error('Open a tour project first.');
+  const root=projectRoot,git=await getGit().catch(()=>undefined);
+  const tour={project:model.ProjectSchema.parse(p),hosting:model.HostingSchema.parse(h),sources};
+  return (await makePublishRun(git)).webPageAvailable(root,{setup:{name:String(setup?.name||'').slice(0,200),private:setup?.private!==false},tour,signal:AbortSignal.timeout(9500)});
+ });
  handle('publish:stop',()=>publishRun?.stop()||false);
  handle('publish:detach-copy',()=>historyTask(async({root})=>{const store=require('./publish-record.cjs'),record=await store.readRecord(root);if(!await store.isCopy({projectRoot:root,record}))throw Error('Only a copy can start a new publication this way.');await store.writeRecord(root,{version:2,current:'',places:{},publishedFrom:''});}));
  handle('publish:check-scene-files',(p,h)=>{if(!projectRoot)throw Error('Open a tour project first.');return require('./publish-scene-host.cjs').checkSceneFiles({projectRoot,project:model.ProjectSchema.parse(p),hosting:model.HostingSchema.parse(h),sources});});

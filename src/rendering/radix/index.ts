@@ -21,6 +21,7 @@ import {DesktopDetail,type StationaryDetail} from './desktop-detail';
 import {XrDetail} from './xr-detail';
 import {GpuVisibility,type GpuVisibilitySnapshot} from './sog/gpu-visibility';
 import {SOURCE_BLOCK_MAX_STD_DEV} from './sog/source-block-bounds';
+import {lodMetaBounds,sogMetaBounds} from '../../../shared/scene-view.mjs';
 import {XRFarField} from './xr-far-field';
 
 const DEFAULTS:RadixRenderSettings=radixRenderSettings({});
@@ -30,6 +31,7 @@ const finite=(value:number,min:number,max:number,fallback:number)=>Number.isFini
 
 class RadixAsset extends SplatAssetGroup {
  readonly bounds=new THREE.Box3();
+ readonly framingBounds=new THREE.Box3();
  readonly stats:SplatAssetStats={phase:'loading',selected:0,shown:0,residentSplats:0,residentFiles:0,loading:0,failed:0,error:'',get selectionFloor(){return this.coarseCoverageSplats;}};
  private completion!:Promise<SplatAssetMetadata>;
  private resolve!:(metadata:SplatAssetMetadata)=>void;
@@ -84,6 +86,7 @@ class RadixAsset extends SplatAssetGroup {
   else if(this.settled==='ready')this.options.onError?.(failure);
  }
  private finish(){if(this.settled!=='pending'||!this.metadata||this.dead)return;this.settled='ready';this.stats.phase='ready';this.resolve(this.metadata);this.options.onProgress?.(1,'Scene ready');}
+ private setFraming(box?:{min:number[];max:number[]}){if(box)this.framingBounds.set(new THREE.Vector3().fromArray(box.min),new THREE.Vector3().fromArray(box.max));else this.framingBounds.copy(this.bounds);}
  private async load(){
   try{
    const parsed=new URL(this.url,location.href);
@@ -91,7 +94,7 @@ class RadixAsset extends SplatAssetGroup {
    const opened=await openSogInput(parsed.href,{signal:this.abort.signal,onProgress:this.options.onProgress,requireArchive:this.options.requireArchive});
    this.abort.signal.throwIfAborted();
    if(opened.kind==='lod'){
-    const tree=parseLod(opened.json,opened.url);this.bounds.set(new THREE.Vector3(...tree.min),new THREE.Vector3(...tree.max));
+    const tree=parseLod(opened.json,opened.url);this.bounds.set(new THREE.Vector3(...tree.min),new THREE.Vector3(...tree.max));this.setFraming(lodMetaBounds(opened.json));
     this.metadata={format:'sog-lod',lod:true,splatCount:tree.levelTotals[0]||Math.max(...tree.levelTotals),levels:tree.levels,bounds:this.bounds};
     this.stream=new SogLodStream({renderer:this.owner.renderer,tree,camera:this.owner.head,matrixWorld:this.matrixWorld,settings:this.lod,degree:Math.min(this.degree,this.ownSettings.maxShDegree),signal:this.abort.signal,onError:error=>this.fail(error),onBaseResident:this.proxy?.enqueue,selection:this.selection});if(this.heldLoads)this.stream.holdLoads(true);
     this.stats.phase='streaming';this.applySettings(this.ownSettings);this.options.onProgress?.(0,'Loading initial LoD coverage');
@@ -103,7 +106,7 @@ class RadixAsset extends SplatAssetGroup {
     this.single={gpu,resident,object};this.current=new SplatCollection([object]);
     this.proxy?.enqueue({key:this.url,arrays:gpu.arrays,retain:()=>resident.hold()});
     const unlog=(value:number)=>Math.sign(value)*Math.expm1(Math.abs(value)),meta=opened.source.meta;
-    this.bounds.set(new THREE.Vector3(...meta.means.mins.map(unlog)),new THREE.Vector3(...meta.means.maxs.map(unlog)));
+    this.bounds.set(new THREE.Vector3(...meta.means.mins.map(unlog)),new THREE.Vector3(...meta.means.maxs.map(unlog)));this.setFraming(sogMetaBounds(meta));
     this.metadata={format:meta.version===1?'sogs':'sog',lod:false,splatCount:meta.count,levels:1,bounds:this.bounds};
     Object.assign(this.stats,{selected:meta.count,shown:meta.count,residentSplats:meta.count,residentFiles:1});this.finish();
    }

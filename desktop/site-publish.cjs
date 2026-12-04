@@ -72,7 +72,7 @@ function publisher({git,gh,cache,dist,launcher,client=github.client(gh),run=gitT
  const discard=async id=>{const stage=prepared.get(id);if(stage){prepared.delete(id);await removeStage(cache,stage.path);}};
  const savePreferences=async(root,review,last)=>{if((await gitTools.gitState({root,git})).repository)await gitTools.ensureIgnore(root);const record=await publishRecord.readRecord(root);if(review.mode==='folder'){if(Object.keys(record.places).length)return;await atomicJson(path.join(root,preference),{mode:review.mode,destination:review.destination,repository:review.repository,branch:review.branch,pushToGithub:review.pushToGithub,portable:review.portable,omitSplats:false,last});return;}const {name,place}=publishRecord.placeFromReview(review,record.places[review.mode==='local'&&!review.pushToGithub?'local':'github'],last);await publishRecord.writePlace(root,name,place,{publishedFrom:path.resolve(root)});};
  return {discard,dispose:async()=>{for(const id of [...prepared.keys()])await discard(id);},
-  prepare:async({root,project,hosting,sources,destination,mode='github',repository='',branch=mode==='local'?'main':'gh-pages',pushToGithub=false,portable=false,incremental=false,replaceRemoteHead='',keepHandEdits=false,signal,progress=()=>{}})=>{
+  prepare:async({root,project,hosting,sources,destination,mode='github',repository='',branch=mode==='local'?'main':'gh-pages',pushToGithub=false,portable=false,incremental=false,replaceRemoteHead='',keepHandEdits=false,siteId:intended='',signal,progress=()=>{}})=>{
    signal?.throwIfAborted();
    const preRun=(exe,dir,args,options={})=>{signal?.throwIfAborted();return run(exe,dir,args,{...options,signal});};
    const preNet=(dir,args,options={})=>{signal?.throwIfAborted();return net(dir,args,{...options,signal});};
@@ -133,7 +133,8 @@ function publisher({git,gh,cache,dist,launcher,client=github.client(gh),run=gitT
     const print=await tourFiles.fingerprint({projectRoot:root,project,hosting,sources,signal});
     const fresh={format:'spark-tour-site',version:1,files:managed,source:{...source,fingerprint:print.fingerprint},appVersion};
     const previousMarker=base?(await preRun(git.executable,site,['show',base+':'+marker],{allowFailure:true})).output:'';
-    const version={fresh,siteId:priorPlace?.siteId||'',title:project.title,fingerprint:print.fingerprint};
+    // `intended`: the ID a first publish recorded before it made or wrote anything (issue #46).
+    const version={fresh,siteId:priorPlace?.siteId||intended||'',title:project.title,fingerprint:print.fingerprint};
     let identity=siteVersion.versionFields({...version,previous:previousMarker});
     const writeMarker=()=>atomicJson(path.join(site,marker),{...fresh,siteId:identity.siteId,revision:identity.revision,publishedAt:identity.publishedAt,title:identity.title});
     await writeMarker();

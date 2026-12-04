@@ -41,6 +41,8 @@ import {
   GpuArrayReader, Sh, SplatGenerator, TSL, defineBundle,
   type AnySplatObject, type GpuArrays, type ShCodecName, type ShDegree, type SplatLayout, type StoredSplats, type TslNode,
 } from "../vendor/radix.module.js";
+import { WIDE_LABEL_BUNDLE, type SogModel } from "./sog.js";
+import { screenFilter } from "./screen-filter.js";
 
 const { If, Loop, uint, uniform, texture, ivec2, mat4, vec4, vec3, bool, max, abs, mix, select } = TSL;
 
@@ -89,10 +91,12 @@ emptySelection.needsUpdate = true;
 
 const WHITE = new THREE.Color(1, 1, 1);
 
-function makeGenerator(layout: SplatLayout, sh: { codec: ShCodecName; degree: ShDegree } | undefined, remap: boolean): SplatGenerator<SogData> {
+// sh.wide: 32-bit palette labels (palettes past 65,536 entries)
+type PaletteSh = { codec: ShCodecName; degree: ShDegree; wide?: boolean };
+function makeGenerator(layout: SplatLayout, sh: PaletteSh | undefined, remap: boolean): SplatGenerator<SogData> {
   const ranges = remap ? new GpuArrayReader(RANGES_BUNDLE) : undefined;
   const base = SplatGenerator.fromSplats({
-    layout, remap: ranges ? (i) => rangeLookup(ranges, i) : undefined, sh: sh && { ...sh, palette: true },
+    layout, remap: ranges ? (i) => rangeLookup(ranges, i) : undefined, sh: sh && { codec: sh.codec, degree: sh.degree, palette: true, ...(sh.wide ? { labels: WIDE_LABEL_BUNDLE } : {}) },
   });
   const tint = uniform(new THREE.Color(1, 1, 1));
   const selection = texture(emptySelection);
@@ -136,8 +140,8 @@ const generators = new Map<string, SplatGenerator<SogData>>();
 
 // The shared generator of objects of `layout`, with a palette of `sh`
 // (none: base colors), whole or through a table of ranges
-export function sogGenerator({ layout = "extSplats", sh, remap = false }: { layout?: SplatLayout; sh?: { codec: ShCodecName; degree: ShDegree }; remap?: boolean } = {}) {
-  const key = `${layout}|${sh ? `${sh.codec}|${sh.degree}` : ""}|${remap}`;
+export function sogGenerator({ layout = "extSplats", sh, remap = false }: { layout?: SplatLayout; sh?: PaletteSh; remap?: boolean } = {}) {
+  const key = `${layout}|${sh ? `${sh.codec}|${sh.degree}|${sh.wide ? 32 : 16}` : ""}|${remap}`;
   if (!generators.has(key)) {
     generators.set(key, makeGenerator(layout, sh, remap));
   }
@@ -151,19 +155,24 @@ export interface SogArrays {
   palette?: GpuArrays;
   degree: number;
   layout: SplatLayout;
+  // How the file's scene was trained (a streamed scene's manifest may say
+  // otherwise for all its files)
+  model?: SogModel;
 }
 
-// The codec and degree of a file's palette
-export function paletteOf(file: SogArrays): { codec: ShCodecName; degree: ShDegree } | undefined {
+// The codec and degree of a file's palette, and whether its labels are 32-bit
+export function paletteOf(file: SogArrays): PaletteSh | undefined {
   const meta = file.palette?.bundle("shPalette").meta;
-  return meta && { codec: Sh.codec(meta.codec as string).name, degree: meta.degree as ShDegree };
+  const wide = file.arrays.bundles.shLabel?.channels.label?.format === "uint32";
+  return meta && { codec: Sh.codec(meta.codec as string).name, degree: meta.degree as ShDegree, wide };
 }
 
 // A splat object drawing `file` (all of it, or the `count` splats of a
 // RANGES_BUNDLE table `ranges`) through SH degree min(degree, the file's),
 // placed by `matrixWorld`
-export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection }: {
+export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, count, tint, release, selection, model = file.model }: {
   degree?: number;
+  model?: SogModel;
   matrixWorld?: THREE.Matrix4;
   ranges?: GpuArrays;
   count?: number;
@@ -179,7 +188,7 @@ export function sogObject(file: SogArrays, { degree = 3, matrixWorld, ranges, co
     data,
     count: count ?? file.arrays.count,
     matrixWorld,
-    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0) },
+    params: { maxShDegree: Math.min(degree, sh?.degree ?? 0), ...screenFilter(model) },
     release: releaseSelection ? () => { release?.(); releaseSelection(); } : release,
   };
 }

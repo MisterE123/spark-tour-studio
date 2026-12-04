@@ -4,11 +4,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {build} from 'esbuild';
 import {chromium} from '@playwright/test';
-import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+import {PNG} from 'pngjs';
+import {sogLodFixture,sogV3LodFixture,sogV3WidePaletteFixture} from '../tests/sog-fixtures.mjs';
 
 const out = path.resolve('test-output', 'radix stream recovery ' + Date.now());
 await fs.mkdir(out, {recursive:true});
 const files = sogLodFixture().files;
+// SOG version 3 streamed scenes as splat-transform 3.13 writes them, trained with and without anti-aliasing
+// and one whose palette passes 65,536 entries (70,000), drawn through 32-bit labels
+const v3 = {v3:(await sogV3LodFixture()).files, v3plain:(await sogV3LodFixture({antialiased:false})).files, v3wide:(await sogV3WidePaletteFixture()).files};
 const sourceMeta = JSON.parse(Buffer.from(files['0_0/meta.json']));
 const dimSH = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvD8ADEAfQ/+pXvw2BiOh/AAA=', 'base64'); // 16x16 SH0, alpha 13/255.
 const bound = {min:[-2,0,-11], max:[2,3,11]};
@@ -31,6 +35,9 @@ backend.renderer.setSize(192,192);document.body.append(backend.renderer.domEleme
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(45,1,.01,100);scene.add(backend.node);camera.position.y=1.7;
 const t=window.t={backend,camera,frames:0,errors:[],asset:null,
   load:async(which)=>{t.asset?.dispose();t.asset=backend.createAsset('/'+which+'/lod-meta.json',{onError:e=>t.errors.push(e.message)});scene.add(t.asset);await t.asset.initialized;},
+  gpuLabels:async()=>{const arrays=backend.node.collection.objects[0].object.data.splats,data=await arrays.read({bundles:['shLabel'],count:arrays.count});return Array.from(data.bundles.shLabel.channels.label.data.subarray(0,arrays.count));},
+  labels:()=>backend.node.collection.objects.map(({object})=>object.data?.splats?.bundles?.shLabel?.channels?.label?.format??null),
+  filters:()=>backend.node.collection.objects.map(({object})=>({preBlurAmount:object.params?.preBlurAmount,blurAmount:object.params?.blurAmount})),
   state:()=>{const a=t.asset,s=a.stream,order=backend.node.view?.order;return {frames:t.frames,shown:a.stats.shown,visible:order?.visible,sorted:!!order&&order.collection===backend.node.collection,presented:backend.hasPresented(a),base:s.baseReady,failed:a.stats.failed,levels:Array.from(s.inspect().shown),wanted:Array.from(s.inspect().desired)};}
 };
 backend.renderer.setAnimationLoop(now=>{try{backend.update(camera,now);backend.renderer.render(scene,camera);backend.markRendered();t.frames++;}catch(e){t.errors.push(e.message);}});
@@ -42,6 +49,8 @@ const server=http.createServer((req,res)=>{
   if(url==='/'){res.setHeader('Content-Type','text/html');res.end('<link rel="icon" href="data:,"><script type="module" src="/app.js"></script>');return;}
   if(url==='/app.js'){res.setHeader('Content-Type','text/javascript');res.end(app);return;}
   if(url==='/tour/lod-meta.json'||url==='/blank/lod-meta.json'){res.end(JSON.stringify(url.startsWith('/tour')?manifest:blankManifest));return;}
+  const v3match=url.match(/^\/(v3|v3plain|v3wide)\/(.+)$/);
+  if(v3match){const bytes=v3[v3match[1]][v3match[2]];if(!bytes){res.writeHead(404).end();return;}res.setHeader('Content-Type',v3match[2].endsWith('.json')?'application/json':'image/webp');res.end(bytes);return;}
   const match=url.match(/^\/(tour|blank)\/(base|north[0-3]|south[4-7])\/(.+)$/);
   if(!match){res.writeHead(404).end();return;}
   const [,kind,name,file]=match;
@@ -89,7 +98,31 @@ try{
   await page.evaluate(()=>{t.backend.applySettings({minAlpha:.001});t.camera.position.x+=.12;});
   await page.waitForFunction(()=>t.state().visible>0&&t.state().presented);
   const visible=await page.evaluate(()=>t.state());assert.equal(visible.visible,256);
+  // SOG version 3: each streamed scene renders, with the screen-space filter its manifest's model asks for
+  // The fixture's splats are green over the page's white: count the pixels they colour
+  const lit=async(name,colored=(r,g,b)=>g-r>40)=>{const png=PNG.sync.read(await page.locator('canvas').screenshot({path:path.join(out,name+'.png')}));let count=0;for(let i=0;i<png.data.length;i+=4)if(colored(png.data[i],png.data[i+1],png.data[i+2]))count++;return {count,of:png.width*png.height};};
+  const versions={};
+  for(const [which,filter] of [['v3',{preBlurAmount:0,blurAmount:.1}],['v3plain',{preBlurAmount:.3,blurAmount:0}]]){
+    await page.evaluate(async which=>{t.camera.position.set(0,1.7,3.2);t.camera.rotation.set(0,0,0);await t.load(which);},which);
+    await page.waitForFunction(()=>t.state().presented&&t.state().sorted&&t.state().visible>0,undefined,{timeout:30000});
+    const state=await page.evaluate(()=>t.state()),filters=await page.evaluate(()=>t.filters());
+    assert.ok(state.shown>0&&state.failed===0,which+' shows splats');
+    assert.ok(filters.length>0&&filters.every(f=>f.preBlurAmount===filter.preBlurAmount&&f.blurAmount===filter.blurAmount),which+' filter '+JSON.stringify(filters));
+    versions[which]={state,filters,litPixels:await lit(which)};
+    assert.ok(versions[which].litPixels.count>500&&versions[which].litPixels.count<versions[which].litPixels.of/2,which+' draws its splats '+JSON.stringify(versions[which].litPixels));
+  }
+  // 70,000 splats whose palette passes 65,536 entries: drawn whole, with 32-bit labels; the wall covers most of the view
+  await page.evaluate(async()=>{t.backend.applySettings({selectedSplatBudget:200000});t.camera.position.set(0,1.7,2.4);t.camera.rotation.set(0,0,0);await t.load('v3wide');});
+  await page.waitForFunction(()=>t.state().presented&&t.state().sorted&&t.state().visible>60000,undefined,{timeout:60000});
+  const wide={state:await page.evaluate(()=>t.state()),labels:await page.evaluate(()=>t.labels()),litPixels:await lit('v3wide',(r,g,b)=>r+g+b<720)};
+  assert.equal(wide.state.shown,70000);assert.ok(wide.labels.length>0&&wide.labels.every(format=>format==='uint32'),'32-bit labels '+JSON.stringify(wide.labels));
+  assert.ok(wide.litPixels.count>wide.litPixels.of/2,'the wall fills the view '+JSON.stringify(wide.litPixels));
+  // The GPU decoder's labels are the file's 24-bit labels, entry by entry
+  const {WebPCodec}=await import('@playcanvas/splat-transform'),rgba=(await WebPCodec.create()).decodeRGBA(v3.v3wide['0_0/shN_labels.webp']).rgba,gpuLabels=await page.evaluate(()=>t.gpuLabels());
+  assert.equal(gpuLabels.length,70000);let mismatched=0,past=0;for(let i=0;i<70000;i++){const label=rgba[i*4]|rgba[i*4+1]<<8|rgba[i*4+2]<<16;if(label>=65536)past++;if(gpuLabels[i]!==label)mismatched++;}
+  assert.equal(mismatched,0,'GPU labels differ from the file');assert.equal(past,70000-65536);wide.labelsPast65535=past;
+  versions.v3wide=wide;
   assert.deepEqual(await page.evaluate(()=>t.errors),[]);assert.deepEqual(pageErrors,[]);
-  await fs.writeFile(path.join(out,'result.json'),JSON.stringify({start,turned,empty,visible,requested,channels},null,2));
-  console.log('PASS real CPU first-view presentation, streamed direction changes and cancellation: '+out);
+  await fs.writeFile(path.join(out,'result.json'),JSON.stringify({start,turned,empty,visible,versions,requested,channels},null,2));
+  console.log('PASS real CPU first-view presentation, streamed direction changes and cancellation; SOG v3 antialiased and ordinary scenes render with their own filters: '+out);
 }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

@@ -9,3 +9,62 @@ export function singleSogFixture(){
  const {files}=sogLodFixture();
  return zipSync(Object.fromEntries(Object.entries(files).filter(([name])=>name.startsWith('0_0/')).map(([name,data])=>[name.slice(4),data])),{level:0});
 }
+
+// Version 3 streamed SOG written at test time by the installed splat-transform
+// (3.13.x, whose default is version 3), so the fixture is what the real writer
+// produces: 256 splats with one SH band and varied rotations, the PLY tagged
+// `SplatRenderMode: mip` (model "antialiased") unless `antialiased` is false,
+// and two uniformly decimated levels whose merged splats store opacity above 1.
+const v3Fixtures=new Map();
+export function sogV3LodFixture({antialiased=true}={}){
+ if(!v3Fixtures.has(antialiased))v3Fixtures.set(antialiased,buildV3Fixture(antialiased));
+ return v3Fixtures.get(antialiased);
+}
+async function buildV3Fixture(antialiased){
+ const {readFile,createChunkDataPool,decimateSource,stackLods,writeLodSource,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger,version}=await import('@playcanvas/splat-transform');
+ const path=await import('node:path');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const count=256,fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2',...Array.from({length:9},(_,i)=>'f_rest_'+i),'opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ const header=Buffer.from(`ply\nformat binary_little_endian 1.0\n${antialiased?'comment SplatRenderMode: mip\n':''}element vertex ${count}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
+ const data=Buffer.alloc(count*fields.length*4),points=[];
+ for(let i=0;i<count;i++){const a=i*.37,row=[(i%8-3.5)*.12,1.7+(Math.floor(i/8)%8-3.5)*.12,Math.floor(i/64)*.08,0,1,0,...Array.from({length:9},(_,k)=>((i*7+k*3)%11-5)*.02),4,-2.8,-3.2,-3.6,Math.cos(a),Math.sin(a)*.6,0,Math.sin(a)*.8];points.push(row.slice(0,3));row.forEach((v,j)=>data.writeFloatLE(v,(i*fields.length+j)*4));}
+ const readFs=new MemoryReadFileSystem();readFs.set('source.ply',new Uint8Array(Buffer.concat([header,data])));
+ const pool=createChunkDataPool(),open=async name=>(await readFile({filename:name,inputFormat:'ply',fileSystem:readFs}))[0];
+ // A decimated source can only be read once, so each level is written as PLY and read again, as Studio's converter does.
+ const level=async(name,targetCount)=>{const reduced=await decimateSource(await open('source.ply'),pool,{targetCount}),mem=new MemoryFileSystem();await writeSource({filename:name,source:reduced,pool,outputFormat:'ply',options:{}},mem);readFs.set(name,mem.results.get(name));return open(name);};
+ const levels=[await open('source.ply'),await level('level-1.ply',128),await level('level-2.ply',64)];
+ const out=new MemoryFileSystem();
+ await writeLodSource({filename:'lod-meta.json',mainSource:stackLods(levels),envSource:null,iterations:2,chunkCount:128,chunkExtent:8,chunkMin:8},out);
+ const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
+ const bundle=new MemoryFileSystem();await writeSource({filename:'scene.sog',source:await open('source.ply'),pool,outputFormat:'sog-bundle',options:{iterations:2}},bundle);
+ return {files,sog:[...bundle.results.values()][0],points,writer:version,alpha:1/(1+Math.exp(-4))};
+}
+// The same 256 splats as a single-file .sog archive, as splat-transform bundles it.
+export async function singleSogV3Fixture(options){
+ return (await sogV3LodFixture(options)).sog;
+}
+
+// A streamed SOG version 3 scene whose one chunk has a color palette past
+// 65,536 entries, as superspl.at's Casual_03_Urban has (206,144): 70,000
+// splats with one SH band, written by the installed splat-transform with a
+// palette larger than the splat count, so every splat keeps its own entry and
+// no clustering runs. The chunk is splat-transform's output; the one-level
+// manifest that points at it is written here.
+let widePalette;
+export function sogV3WidePaletteFixture(){return widePalette??=buildWidePalette();}
+async function buildWidePalette(){
+ const {readFile,createChunkDataPool,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger}=await import('@playcanvas/splat-transform');
+ const path=await import('node:path');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const count=70000,side=Math.ceil(Math.sqrt(count)),fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2',...Array.from({length:9},(_,i)=>'f_rest_'+i),'opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ const header=Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${count}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
+ const data=Buffer.alloc(count*fields.length*4),min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ // A wall facing +z: each splat's view-dependent color is its own, so palette entries matter
+ for(let i=0;i<count;i++){const u=i%side,v=Math.floor(i/side),row=[(u/side-.5)*1.6,1.7+(v/side-.5)*1.6,0,(u%7-3)*.15,(v%5-2)*.15,.4,...Array.from({length:9},(_,k)=>Math.sin(i*.013+k*1.7)*.3),4,-5.2,-5.2,-7,1,0,0,0];for(let a=0;a<3;a++){min[a]=Math.min(min[a],row[a]);max[a]=Math.max(max[a],row[a]);}row.forEach((value,j)=>data.writeFloatLE(value,(i*fields.length+j)*4));}
+ const readFs=new MemoryReadFileSystem();readFs.set('wall.ply',new Uint8Array(Buffer.concat([header,data])));
+ const source=(await readFile({filename:'wall.ply',inputFormat:'ply',fileSystem:readFs}))[0],out=new MemoryFileSystem();
+ await writeSource({filename:'0_0/meta.json',source,pool:createChunkDataPool(),outputFormat:'sog',options:{iterations:1,sogPaletteSize:count+1}},out);
+ const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
+ files['lod-meta.json']=Buffer.from(JSON.stringify({version:1,count,counts:[count],lodLevels:1,filenames:['0_0/meta.json'],tree:{bound:{min,max},lods:{0:{file:0,offset:0,count}}}}));
+ return {files,count,ply:readFs};
+}

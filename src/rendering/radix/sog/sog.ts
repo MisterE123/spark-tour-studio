@@ -27,7 +27,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
-// PlayCanvas SOG (v2: codebooks) and SOGS (v1: per-channel ranges): the
+// PlayCanvas SOG (v3 and v2: codebooks) and SOGS (v1: per-channel ranges): the
 // meta.json, where its files come from (SogSource: a meta.json URL with
 // its WebPs beside it, a .sog / .zip archive, or dropped files), and the CPU
 // decoder into a table of splats of a standard layout plus a per-splat
@@ -37,16 +37,19 @@
 // PlayCanvas's reference loader and Spark's (spark-lib sogs.rs):
 //   means   16-bit (means_l low byte, means_u high byte) between mins and
 //           maxs, then sign(v) (exp |v| - 1)
-//   quats   the three smallest components as (b / 255 - 0.5) sqrt 2; alpha
-//           252 + the index of the largest (x y z w), rebuilt positive
-//   scales  log scales: v1 between mins and maxs, v2 codebook[b]
-//   sh0     color 0.5 + SH_C0 f_dc (v1 ranges, v2 codebook); alpha a logit
-//           between v1's ranges, or v2's linear b / 255
-//   shN     labels R | G << 8; centroid n at x = (n % 64) * coefficients,
-//           y = n / 64, one RGB texel per coefficient (v1 between the two
-//           ranges, v2 codebook[b])
+//   quats   v1/v2: the three smallest components as (b / 255 - 0.5) sqrt 2;
+//           alpha 252 + the index of the largest (x y z w), rebuilt positive.
+//           v3: an exponential map p = (b - 128) / 127 in RGB, half angle
+//           (pi / 2) |p| (specs/sog-format.md)
+//   scales  log scales: v1 between mins and maxs, v2/v3 codebook[b]
+//   sh0     color 0.5 + SH_C0 f_dc (v1 ranges, v2/v3 codebook); alpha a logit
+//           between v1's ranges, v2's linear b / 255, or v3's (b / 204)^2,
+//           which may exceed 1 and is drawn clamped to 1
+//   shN     labels R | G << 8 (v3: | B << 16); centroid n at
+//           x = (n % 64) * coefficients, y = n / 64, one RGB texel per
+//           coefficient (v1 between the two ranges, v2/v3 codebook[b])
 import { fetchWithRetry } from "../../../../shared/resilient-fetch.mjs";
-import { ArrayData, Sh, ShPalette, SplatMath, Splats, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
+import { ArrayData, Sh, ShPalette, SplatMath, Splats, defineBundle, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
 import { decodePixels, type Pixels } from "./webp.js";
 import { ZipArchive } from "./zip.js";
 import { readBytes } from "./bytes.js";
@@ -58,12 +61,20 @@ export const SH_C0 = 0.28209479177387814;
 export const SH_COEFFICIENTS = Sh.COEFFICIENTS;
 
 export const LABEL_BUNDLE = Sh.LABEL;
+// Palettes past 65,536 entries (SOG v3) take 32-bit labels; smaller ones keep
+// Radix's 16-bit labels, so their memory is unchanged
+export const WIDE_LABEL_BUNDLE = defineBundle({ label: "uint32" });
+export const labelBundle = (paletteSize: number | undefined) => (paletteSize ?? 0) > 65536 ? WIDE_LABEL_BUNDLE : LABEL_BUNDLE;
 
 // --- meta.json ---
 
+export type SogModel = "default" | "antialiased" | "2dgs";
+
 export interface SogMeta {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   count: number;
+  // How the scene was trained (absent: ordinary gaussians)
+  model?: SogModel;
   means: { mins: number[]; maxs: number[]; files: string[] };
   scales: { mins?: number[]; maxs?: number[]; codebook?: number[]; files: string[] };
   quats: { files: string[] };
@@ -94,12 +105,13 @@ function patchCodebook(codebook?: (number | null)[]): number[] | undefined {
 }
 
 export function parseSogMeta(json: unknown): SogMeta {
-  const {version, count} = inspectSogMeta(json);
+  const {version, count, model} = inspectSogMeta(json);
   const raw = json as RawMeta;
 
   const meta: SogMeta = {
     version,
     count,
+    ...(model ? { model } : {}),
     means: raw.means,
     scales: { ...raw.scales, codebook: patchCodebook(raw.scales.codebook) },
     quats: raw.quats,
@@ -108,13 +120,13 @@ export function parseSogMeta(json: unknown): SogMeta {
   const shN = raw.shN;
   if (shN) {
     meta.shN = { ...shN, codebook: patchCodebook(shN.codebook) };
-    if (version === 2 && shN.bands) {
-      meta.degree = Math.min(3, shN.bands);
+    if (version !== 1 && shN.bands) {
+      meta.degree = Math.min(4, shN.bands);
     } else if (version === 1 && shN.shape) {
       const values = shN.shape[1];
       meta.degree = values >= 42 ? 3 : values >= 24 ? 2 : values >= 9 ? 1 : undefined;
     }
-    meta.paletteSize = version === 2 ? shN.count : undefined;
+    meta.paletteSize = version !== 1 ? shN.count : undefined;
   }
   return meta;
 }
@@ -314,9 +326,35 @@ export function colorTables(meta: SogMeta): Float32Array[] {
   return [0, 1, 2].map((c) => table((b) => 0.5 + SH_C0 * (codebook ? codebook[b] : lerp(mins![c], maxs![c], b))));
 }
 
+// A byte's stored opacity: up to 1.5625 in v3, where above 1 is the mass a
+// decimator merged into one splat
 export function alphaTable(meta: SogMeta): Float32Array {
   const { mins, maxs } = meta.sh0;
-  return table((b) => (meta.version === 2 ? b / 255 : 1 / (1 + Math.exp(-lerp(mins![3], maxs![3], b)))));
+  return table((b) => (meta.version === 3 ? (b / 204) ** 2 : meta.version === 2 ? b / 255 : 1 / (1 + Math.exp(-lerp(mins![3], maxs![3], b)))));
+}
+
+// The opacity drawn. Radix gives opacity above 1 a meaning of its own (its
+// LoD inflation), and has no opaque-core profile for SOG's, so it is clamped
+// to 1, as the format requires of such renderers (specs/sog-format.md).
+export function drawnAlphaTable(meta: SogMeta): Float32Array {
+  return alphaTable(meta).map((alpha) => Math.min(alpha, 1));
+}
+
+// A byte's quaternion component: v1/v2 smallest-three, v3 exponential map
+export function quatTable(meta: SogMeta): Float32Array {
+  return table((b) => (meta.version === 3 ? (b - 128) / 127 : (b / 255 - 0.5) * Math.SQRT2));
+}
+
+// The v3 rotation of exponential-map components p (each (b - 128) / 127)
+export function expMapQuat(px: number, py: number, pz: number, out: { x: number; y: number; z: number; w: number }) {
+  const r = Math.sqrt(px * px + py * py + pz * pz);
+  const half = (Math.PI / 2) * r;
+  const k = r > 1e-12 ? Math.sin(half) / r : Math.PI / 2;
+  out.x = px * k;
+  out.y = py * k;
+  out.z = pz * k;
+  out.w = Math.cos(half);
+  return out;
 }
 
 export function shTable(meta: SogMeta): Float32Array {
@@ -379,8 +417,9 @@ export async function decodeSog(source: SogSource, { layout = "extSplats", onPro
   const encode = Splats.encoder(Splats.get(data).bundle);
   const [sx, sy, sz] = scaleTables(meta);
   const [cr, cg, cb] = colorTables(meta);
-  const alpha = alphaTable(meta);
-  const quat = table((b) => (b / 255 - 0.5) * Math.SQRT2);
+  const alpha = drawnAlphaTable(meta);
+  const quat = quatTable(meta);
+  const expMap = meta.version === 3;
   const { mins, maxs } = meta.means;
   const unlog = (v: number) => Math.sign(v) * (Math.exp(Math.abs(v)) - 1);
 
@@ -395,12 +434,16 @@ export async function decodeSog(source: SogSource, { layout = "extSplats", onPro
     s.center.z = unlog(mins[2] + ((maxs[2] - mins[2]) * (lo[i4 + 2] | (hi[i4 + 2] << 8))) / 65535);
 
     const a = quat[qs[i4]], b = quat[qs[i4 + 1]], c = quat[qs[i4 + 2]];
-    const r = Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c));
-    const mode = qs[i4 + 3] - 252;
-    q.x = mode === 0 ? a : mode === 1 ? r : b;
-    q.y = mode <= 1 ? b : mode === 2 ? r : c;
-    q.z = mode <= 2 ? c : r;
-    q.w = mode === 0 ? r : a;
+    if (expMap) {
+      expMapQuat(a, b, c, q);
+    } else {
+      const r = Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c));
+      const mode = qs[i4 + 3] - 252;
+      q.x = mode === 0 ? a : mode === 1 ? r : b;
+      q.y = mode <= 1 ? b : mode === 2 ? r : c;
+      q.z = mode <= 2 ? c : r;
+      q.w = mode === 0 ? r : a;
+    }
     SplatMath.normalizeQuat(q, s.quaternion);
 
     s.scales.x = sx[ss[i4]];
@@ -421,10 +464,10 @@ export async function decodeSog(source: SogSource, { layout = "extSplats", onPro
   if (!centroids || !labels) {
     return { data, degree: 0, meta };
   }
-  const label = data.addBundle("shLabel", LABEL_BUNDLE).bundles.shLabel.channels.label.data;
+  const label = data.addBundle("shLabel", labelBundle(meta.paletteSize)).bundles.shLabel.channels.label.data;
   const l = labels.rgba;
   for (let i = 0; i < count; i += 1) {
-    label[i] = l[i * 4] | (l[i * 4 + 1] << 8);
+    label[i] = l[i * 4] | (l[i * 4 + 1] << 8) | (meta.version === 3 ? l[i * 4 + 2] << 16 : 0);
   }
   const { palette, degree } = decodePalette(meta, centroids);
   return { data, palette, degree, meta };

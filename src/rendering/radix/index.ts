@@ -435,7 +435,9 @@ export class RadixBackend implements SplatBackend {
   this.node.method=s.method;this.node.sortBits=s.sortBits;this.node.sortMode=s.sortMode==='cpu'?'cpu':this.stats.backend==='webgpu'?'gpu':'cpu';
   this.node.autoSort={distance:s.autoSortDistance,angle:THREE.MathUtils.degToRad(s.autoSortAngle)};
   Object.assign(this.node.params,{minAlpha:s.minAlpha,maxStdDev:s.maxStdDev});
-  Object.assign(this.node.objectParams,{minPixelRadius:s.minPixelRadius,maxPixelRadius:s.maxPixelRadius,minContribution:s.minContribution,blurAmount:s.blurAmount,preBlurAmount:s.preBlurAmount,sortGuard:s.sortGuard,maxShDegree:s.maxShDegree});
+  // The screen-space filter is not a setting: each SOG object carries the
+  // one its scene was trained with (sog/sh.ts screenFilter).
+  Object.assign(this.node.objectParams,{minPixelRadius:s.minPixelRadius,maxPixelRadius:s.maxPixelRadius,minContribution:s.minContribution,sortGuard:s.sortGuard,maxShDegree:s.maxShDegree});
   if(this.node.sortMode==='cpu'&&(previous.minAlpha!==s.minAlpha||previous.sortGuard!==s.sortGuard))this.node.requestSort();
   if(!this.sharedPool&&!this.renderer.xr.isPresenting)this.renderer.setPixelRatio(Math.min(devicePixelRatio,s.pixelRatio));
   for(const asset of this.assets)asset.applySettings(s);

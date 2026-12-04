@@ -18,10 +18,10 @@
     "note": "The last npm release, kept for reference and for repros/radix-buffer-growth, which demonstrates the scratch-buffer growth that upstream pull request 6 fixed after it."
   },
   "moduleSha256": "9b4487c8851c549e17f54e2a3d299f3ca6ca1ba59ddd6efb926668ef620717c9",
-  "patchedModuleSha256": "203568aabd4b083f5050d78a4d6e285ceed7ca1c4b2161a93347e1128044b991",
+  "patchedModuleSha256": "433702fec0bcc4b84e624b47f06189c5cfd1d498060868e8e07733c81ef513c9",
   "coreModuleSha256": "2f4b9ca2ec506c100d815a42870efba625ec2d66f2393013b7a3d47ed6c8b640",
   "thirdPartyNoticesSha256": "d64ea6167347709a82e2fcac4b045f07077c869fdb218d42d6b082d01c4fcc19",
-  "distribution": "radix.module.js carries the local stereo color conversion patch; moduleSha256 records the file as built from packageCommit and patchedModuleSha256 records the vendored file. radix-core.module.js, the source maps, THIRD_PARTY_NOTICES.txt and types/ are unmodified build outputs; adjacent .d.ts entries are local type-export glue",
+  "distribution": "radix.module.js carries the local stereo color conversion patch and the palette label patch; moduleSha256 records the file as built from packageCommit and patchedModuleSha256 records the vendored file. types/gpu/sh.tsl.d.ts and types/gpu/splatGenerator.d.ts declare the palette label option. radix-core.module.js, the source maps, THIRD_PARTY_NOTICES.txt and the other types/ files are unmodified build outputs; adjacent .d.ts entries are local type-export glue",
   "sogAdapter": "../sog contains adapted upstream example code, not a published SOG API",
   "originalExampleSha256": {
     "lod.ts": "b0dfcda111d21f8cadc933b582407383ea9d748a84d5c2d6d148cf8fae7328c2",
@@ -43,6 +43,7 @@
     "Texture-only pre-disposal cleanup of simultaneous WebGL 2D and 2D-array decoder bindings through the pinned Three texture cache, preserving active unit and XR framebuffer/draw-buffer/viewport state",
     "Application wrapper supplies physical stereo eye midpoint rather than Three's offset union/culling camera to both SOG LoD selection and Radix projection/shared sorting; tracked eyes and camera rig are unchanged",
     "Application wrapper retires CPU orders on an empty collection and retries failed sorts with bounded backoff",
-    "In radix.module.js, native WebGPU XR stereo splats apply the existing conditional sRGB decoding in the vertex shader, preserving fragment alpha and blending"
+    "In radix.module.js, native WebGPU XR stereo splats apply the existing conditional sRGB decoding in the vertex shader, preserving fragment alpha and blending",
+    "In radix.module.js, GpuShReader takes an optional palette label bundle (default Sh.LABEL, 16 bits) so SOG v3 palettes past 65,536 entries draw with 32-bit labels; files with smaller palettes keep 16-bit labels"
   ]
 }

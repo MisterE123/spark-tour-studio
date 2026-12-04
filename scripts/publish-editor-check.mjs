@@ -243,7 +243,10 @@ try{
  await button('Save').click();
  await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
  await button('Publish').click();
+ // Cloudflare asks Studio to wait once while the change is sent: the panel says so (K19) and goes on by itself.
+ standIn.switches.rateLimit(4,{method:'POST',path:`/client/v4/accounts/${cfAccount.id}/workers/assets/upload`});
  await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByText(/Cloudflare asked Studio to slow down\. Continuing in 4 seconds\./)).toBeVisible({timeout:60000});
  await expect(pane.getByRole('heading',{name:'Online and up to date',exact:true})).toBeVisible({timeout:180000});
  assert.equal(script().versions.length,2,'the change made a second version');
  assert.notEqual(liveId(),firstVersion);

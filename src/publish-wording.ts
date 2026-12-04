@@ -328,6 +328,48 @@ export const publishProblems = {
     "sentence": "It was built without the GitHub sign-in tool. Install Studio from its release page.",
     "buttons": []
   },
+  "sign-in-needed": {
+    "headline": "Sign in to GitHub to publish",
+    "sentence": "Studio is not signed in to GitHub on this computer. Your browser opens for this; Studio never sees your password.",
+    "buttons": [
+      "Sign in to GitHub"
+    ]
+  },
+  "sign-in-permission": {
+    "headline": "Signed in as {account}, but without permission to publish",
+    "sentence": "This sign-in does not let Studio change files on GitHub. It needs the \"{permission}\" permission. Sign in again and allow it when GitHub asks.",
+    "buttons": [
+      "Sign in again",
+      "Publish somewhere else…"
+    ]
+  },
+  "sign-in-other-host": {
+    "headline": "Signed in to {host}, not to github.com",
+    "sentence": "Studio publishes to github.com. Sign in to github.com; the sign-in to {host} stays as it is.",
+    "buttons": [
+      "Sign in to github.com"
+    ]
+  },
+  "sign-in-unreachable": {
+    "headline": "Studio can't reach GitHub",
+    "sentence": "Studio could not check the GitHub sign-in. Check your internet connection, then check again. Nothing has changed.",
+    "buttons": [
+      "Check again"
+    ]
+  },
+  "sign-in-check-failed": {
+    "headline": "Studio could not check the GitHub sign-in",
+    "sentence": "The GitHub sign-in tool gave an answer Studio did not expect. Its own message is in Technical details.",
+    "buttons": [
+      "Check again",
+      "Sign in again"
+    ]
+  },
+  "published-by-earlier": {
+    "headline": "Published by an earlier version of Studio",
+    "sentence": "{place} was published by an earlier version of Studio, and this version can't connect to it. Open the tour's project, publish it again from there, then connect to it here.",
+    "buttons": []
+  },
   "no-answer": {
     "headline": "GitHub did not answer",
     "sentence": "Check your internet connection, then try again. GitHub has not changed.",
@@ -820,6 +862,9 @@ export const publishLogLines = {
   putBackDone: 'Put back on {destination} in {took}: version {id} is online.',
   deleteStart: 'Deleting the earlier versions on {destination}.',
   deleteDone: '{destination}: {outcome}',
+  // Issue #45: why Studio cannot use the GitHub sign-in, once per change; no token, no e-mail.
+  signIn: 'GitHub sign-in: {headline}. {technical}',
+  connect: 'Connecting to the tour on {destination} did not finish: {headline}. {technical}',
 };
 
 // Before publishing (issue #44): scenes whose card picture or Walk visitors will not get. A warning, never a refusal:

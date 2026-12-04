@@ -40,7 +40,7 @@ interface Action {id: string; label: string; primary?: boolean; run: () => void 
 type Confirm =
   | {kind: 'put-back'; version: PublishedVersion}
   | {kind: 'replace-newer'; remoteHead?:string} | {kind: 'make-public'; then: 'web-page' | 'publish'} | {kind: 'web-on'} | {kind: 'web-off'} | {kind: 'forget'};
-type Card = null | {kind: 'found'; folder: string; title: string; versions: number} | {kind: 'connect'; found?: FoundPublishedTour; address: string; error?: string} | {kind: 'move'; plan: PublishMovePlan};
+type Card = null | {kind: 'found'; folder: string; title: string; versions: number} | {kind: 'connect'; found?: FoundPublishedTour; address: string; error?: string; errorCode?: string; technical?: string} | {kind: 'move'; plan: PublishMovePlan};
 
 const ids: Destination[] = ['local', 'github', 'cloudflare'];
 const defaultOpen = (address: string) => { window.open(address, '_blank', 'noopener'); };
@@ -128,6 +128,15 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     return () => { live = false; window.clearTimeout(timer); };
   }, [bridge, status?.current, status?.state, rewriteLocal, draft.folder, draft.includeHosted, draft.name, draft.private, draft.webPage]);
 
+  // Issue #45: after a sign-in attempt ends, the panel checks again by itself (and not while it runs: a focus while
+  // the browser is open must not show a half-finished answer), then `then` carries on, e.g. finds the tour again.
+  const signInThenCheck = async (then?: () => Promise<void> | void) => {
+    if (!signIn || busyRef.current) return;
+    busyRef.current = true;
+    try { await signIn(); } finally { busyRef.current = false; }
+    await load();
+    await then?.();
+  };
   const run = async (task: () => Promise<PublishStatus | void>) => {
     busyRef.current = true; setBusy(true);
     try { const next = await task(); if (next) { setStatus(next); setDismissed(false); } } finally { busyRef.current = false; setBusy(false); setProgress(null); }
@@ -210,13 +219,16 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       {card.plan.ok&&<p className="publish-muted">Space needed: {Math.ceil(card.plan.neededBytes/1048576)} MB. Free space: {Math.floor(card.plan.freeBytes/1048576)} MB.</p>}
       <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { try{const moved=await bridge.movePublishFolder(card.plan.to); setMovedFrom(moved.from);setCard(null);return bridge.getPublishStatus(project, hosting, {online: false});}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not move that website.');} })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
     const c = card;
+    // Find it: a refusal keeps its code, so only a sign-in problem offers Sign in (issue #45); after signing in it finds again.
+    const find = (value: typeof c) => run(async () => { try { const {found} = await bridge.attachPublished({address: value.address, folder: status!.folder ?? ''}); setCard({...value, found, error: undefined, errorCode: undefined, technical: undefined}); } catch (error) { const e = error as Error & {code?: string; technical?: string}; setCard({...value, found: undefined, error: e instanceof Error ? e.message : text.connect.notFound, errorCode: e?.code ?? '', technical: e?.technical ?? ''}); } });
     return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.connect.headline}</h2><p className="publish-muted">{text.connect.sentence}</p>
       <Field label={text.connect.find[0]}><input value={c.address} placeholder={text.connect.hint} onChange={event => setCard({...c, address: event.target.value, found: undefined, error: undefined})} /></Field>
       {c.error && <p className="publish-problem-line" role="alert">{c.error}</p>}
       {c.found && <p role="status">{text.connect.found(c.found.title)} {c.found.sameTour ? text.connect.matches : c.found.hasProjectIdentity===false ? 'Connect this project to the published tour.' : text.connect.different}{c.found.publishedAt&&<> Last published {new Date(c.found.publishedAt).toLocaleDateString()}.</>}{c.found.bytes>0&&<> Download estimate: {Math.ceil(c.found.bytes/1048576)} MB.</>}</p>}
       <div className="publish-actions">{c.found
         ? <>{!c.found.sameTour&&c.found.hasProjectIdentity!==false&&<Button primary onClick={()=>setCard(null)}>Back</Button>}<Button primary={c.found.sameTour||c.found.hasProjectIdentity===false} onClick={() => run(async () => { try{const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: 'connect'}); setCard(null); return next;}catch(error){setCard({...c,found:undefined,error:error instanceof Error?error.message:text.connect.notFound});} })}>{c.found.sameTour||c.found.hasProjectIdentity===false ? text.connect.buttons[0] : text.connect.differentButtons[1]}</Button>{(c.found.sameTour||c.found.hasProjectIdentity===false)&&<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button>}</>
-        : <><Button primary disabled={!c.address} onClick={() => run(async () => { try { const {found} = await bridge.attachPublished({address: c.address, folder: status!.folder ?? ''}); setCard({...c, found}); } catch (error) { setCard({...c,error:error instanceof Error?error.message:text.connect.notFound}); } })}>{text.connect.find[1]}</Button>{c.error&&signIn&&<Button onClick={()=>void signIn()}>{text.github.signIn}</Button>}<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button></>}</div></div>;
+        : <><Button primary disabled={!c.address} onClick={() => void find(c)}>{text.connect.find[1]}</Button>{c.error&&signIn&&signInFixes(c.errorCode)&&<Button onClick={()=>void signInThenCheck(()=>find(c))}>{text.github.signIn}</Button>}<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button></>}</div>
+      {c.error && c.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{c.technical}</pre></details>}</div>;
   }
 
   function renderConfirm() {
@@ -251,7 +263,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     const buttons = (actions: Action[]) => actions.length ? <div className="publish-actions">{actions.map(action => <Button key={action.id} primary={action.primary} disabled={busy} onClick={() => { void action.run(); }}>{action.label}</Button>)}</div> : null;
     if (state === 'never'||rewriteLocal&&isLocal&&state!=='problem') return setup(id);
     if (state === 'problem' && s.problem && !dismissed) return <>{problemView(s.problem, head, buttons)}{s.problem.code.startsWith('web-page-')&&linkRows()}</>;
-    if (state === 'sign-in-needed') return <>{head(text.signInNeeded.headline, text.signInNeeded.sentence(asDate(s)))}{buttons([{id: 'sign-in', label: text.github.signIn, primary: true, run: async () => { await signIn?.(); await load(); }}])}</>;
+    if (state === 'sign-in-needed') return <>{head(text.signInNeeded.headline, text.signInNeeded.sentence(asDate(s)))}{buttons([{id: 'sign-in', label: text.github.signIn, primary: true, run: () => signInThenCheck()}])}</>;
     if (state === 'folder-missing') {
       const gone = s.folder ?? '';
       if (isLocal) return <>{head(text.local.missingHeadline, text.local.missing(gone))}<p className="publish-muted">{text.local.lost}</p>{buttons([
@@ -279,14 +291,14 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     const p = text.problemText(problem.code, problem.values, current ?? 'github');
     const own: Record<string, () => void | Promise<void>> = {
       again: () => publish([], true), check: () => load(), dismiss: () => setDismissed(true), elsewhere: () => setChoosing(true), details: () => undefined,
-      openFolder: () => bridge.openPublishFolder('current'), keepCopy: () => publish(['keep-hand-edits'], true), signInOther: async () => { await signIn?.(); await load(); },
+      openFolder: () => bridge.openPublishFolder('current'), keepCopy: () => publish(['keep-hand-edits'], true), signInOther: () => signInThenCheck(),
       git: () => openExternal('https://git-scm.com/download/win'), webOff: () => status?.webPage?.state==='refused'||status?.webPage?.state==='off'?run(() => bridge.setWebPage(false, {confirm: []})):setConfirm({kind:'web-off'}), makePublic: () => setConfirm({kind: 'make-public', then: 'web-page'}),
       openTour: () => openExternal(webAddress), move: planMove, connect: () => setCard({kind: 'connect', address: ''}), host: () => setKeepCopy(true),
       storage: () => { void bridge.openCloudflareDashboard?.('r2'); },
     };
     const map: Partial<Record<string, string[]>> = {
       'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'], 'files-missing': ['check'], 'file-too-large': ['host', 'elsewhere'], 'web-page-behind': ['check', 'openTour'],
-      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
+      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'sign-in-needed': ['signInOther'], 'sign-in-permission': ['signInOther', 'elsewhere'], 'sign-in-other-host': ['signInOther'], 'sign-in-unreachable': ['check'], 'sign-in-check-failed': ['check', 'signInOther'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
       'folder-changed': ['keepCopy', 'openFolder', 'dismiss'], 'file-in-the-way': ['openFolder', 'again'], 'folder-moved-during': ['again'], 'looks-private': ['check'], 'private-in-history': ['openFolder'],
       'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
     };
@@ -318,7 +330,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
         {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{s.size!.hostedBytes?text.local.hosted(s.size!.hostedFiles,s.size!.hostedBytes):'Also download hosted scene files so the folder works offline'}</label>}
         <p className="publish-muted">{text.local.note}</p><SceneFilesLines status={s} everything={draft.includeHosted} />{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
-    if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void (async () => { await signIn?.(); await load(); })(); }}>{text.github.signIn}</Button></div></>;
+    if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void signInThenCheck(); }}>{text.github.signIn}</Button></div></>;
     const name = check as PublishNameCheck | null;
     const place = (s.account ?? '') + '/' + draft.name;
     const message = !validName(draft.name) ? text.github.nameRule : name?.state === 'free' ? text.github.free(place) : name?.state === 'holds-something-else' ? text.github.somethingElse(place) : name?.state === 'not-allowed' ? text.github.accountPage : '';
@@ -364,6 +376,8 @@ function SceneReadiness({lines, onDecide, onShowScene, headlineRef}: {lines: Sce
       {onShowScene && <button className="publish-link" aria-label={r.show + ' ' + line.sceneName} onClick={() => onShowScene(line.sceneId)}>{r.show}</button>}</li>)}</ul>
     <div className="publish-actions"><Button primary onClick={() => onDecide(true)}>{r.buttons[0]}</Button><Button onClick={() => onDecide(false)}>{r.buttons[1]}</Button></div></div>;
 }
+// The connect card's refusals that signing in can fix: signed out, a sign-in Studio cannot use, another account.
+function signInFixes(code?: string) { return code === 'sign-in-needed' || code === 'sign-in-permission' || code === 'sign-in-other-host' || code === 'sign-in-check-failed' || code === 'no-permission'; }
 function ConnectLink({onClick}: {onClick: () => void}) { return <p className="publish-muted"><button className="publish-link" onClick={onClick}>{text.chooser.connect}</button></p>; }
 function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destination) => void}) {
   return <div className="publish-tiles" role="list">{ids.map(id => {

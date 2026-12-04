@@ -2,6 +2,7 @@
 
 - Publish from the **Publish** panel. Choose **A folder on this computer**, **GitHub**, or (later) **Cloudflare**. You can use more than one place; each keeps its own setup. A folder on this computer holds the complete tour and Launch Tour.exe. GitHub keeps every version and can also serve the tour as a web page (off until you ask; private by default). The Publish panel shows the size and, for GitHub, the 1 GB web-page limit.
 - **Tools → Tour history** is only for saved versions of this project and **Online backup of the project**. Publishing is no longer in that dialog.
+- Issues #14 and #19. Choose scenes by picture from the scene name. Movement modes and views share the bottom row. On phones, touch the scene to lower the row and tap its handle to restore it. Existing tours use the navigation when published with this viewer.
 
 Upgrading a tour:
 

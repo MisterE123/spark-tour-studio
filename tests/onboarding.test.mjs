@@ -6,6 +6,8 @@ import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
 test('tour guide follows the available input and movement mode',()=>{
  for(const mode of ['jumps','fly','explore'])for(const touch of [false,true]){
   const steps=guideSteps(mode,touch);assert.equal(steps.length,7);assert.ok(steps.every(step=>step.title&&step.body&&step.icon));
+  assert.doesNotMatch(steps.map(step=>step.body).join(' '),/Tour controls|scene selector/i);
+  assert.match(steps[4].body,touch?/More/:/top left/);
   if(touch){assert.match(steps[1].body,/Tap/);assert.doesNotMatch(steps[1].body,/Mouse look/);}else assert.match(steps[1].body,/Escape/);
  }
  assert.match(guideSteps('fly')[2].body,/Space or E rises; Shift or Q descends/);

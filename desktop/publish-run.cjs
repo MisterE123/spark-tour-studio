@@ -28,8 +28,20 @@ function createPublishRun(options){
    const adapter=method(destination);
    if(!adapter)return {problems:[problem('service-says','This destination is not ready.')]};
    const saved=await record.readRecord(root);
-   try{return await adapter.checkSetup({setup,place:saved.places[destination]});}
+   try{return await adapter.checkSetup({setup:{...setup,projectRoot:root},place:saved.places[destination],root});}
    catch(error){return {problems:[problem(code(error),error)]};}
+  },
+  async listPublishedVersions({destination,root}={}){
+   const adapter=method(destination);
+   if(!adapter?.versions)return {kept:false};
+   const saved=await record.readRecord(root);
+   return adapter.versions({place:saved.places[destination]});
+  },
+  async putBack(id,{destination,root,tour,progress}={}){
+   const adapter=method(destination);
+   if(!adapter?.rollback)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
+   const saved=await record.readRecord(root);
+   return adapter.rollback({place:saved.places[destination],id,tour,progress});
   },
   async now(tour,{destination,setup,progress=()=>{}}){
    const adapter=method(destination);
@@ -49,19 +61,21 @@ function createPublishRun(options){
     const context={tour:snapshot,setup,place,config:preflight.config,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
-    report('uploading','Sending the saved version.');
-    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming','Confirming the final GitHub update.');}});
+    report('uploading',destination==='local'?'Writing the folder.':'Sending the saved version.');
+    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':'Confirming the final GitHub update.');}});
     active.final=true;
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
-    report('confirming','Checking the published version.');
+    report('confirming',destination==='local'?'Checking the folder.':'Checking the published version.');
     const confirmation=await adapter.verify(site,result);
-    if(options.userData)await record.rememberFolder(options.userData,site.review.siteId,site.destination);
+    const siteId=site.review?.siteId||confirmation.place?.siteId;
+    if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
     if(destination==='github'&&updated.places.github)await record.writePlace(snapshot.root,destination,{...updated.places.github,private:site.config.private},{publishedFrom:snapshot.root});
-    const unchanged=preflight.config.head===confirmation.head;
-    report('finished',unchanged?'Nothing had changed.':'GitHub has the latest version.');
-    return {state:'in-sync',commit:confirmation.head,unchanged,links:[{kind:'repository',address:confirmation.address,button:'copy-address'}],folder:site.destination};
+    if(destination==='local'&&confirmation.place)await record.writePlace(snapshot.root,'local',confirmation.place,{publishedFrom:snapshot.root});
+    const unchanged=confirmation.unchanged||preflight.config.head===confirmation.head;
+    report('finished',unchanged?'Nothing had changed.':destination==='local'?'The folder is up to date.':'GitHub has the latest version.');
+    return {state:'in-sync',commit:confirmation.head,unchanged,links:confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}],folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
     return {state:'failed',problems:[problem(code(error),error)]};

@@ -5,9 +5,11 @@ import fs from 'node:fs';
 const file = process.env.FAKE_GH_STATE;
 const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
-const save = () => fs.writeFileSync(file, JSON.stringify(state));
+// Studio runs several of these at once (the status asks GitHub its questions together): the state file is only ever
+// replaced whole (written aside, then renamed), so no run reads it half written, and each call is appended to its own log.
+const save = () => { const {calls: _calls, ...rest} = state; fs.writeFileSync(file + '.next', JSON.stringify(rest)); fs.renameSync(file + '.next', file); };
 const out = text => process.stdout.write(text), err = text => process.stderr.write(text);
-const calls = state.calls ?? [];calls.push(args.join(' '));state.calls = calls;save();
+fs.appendFileSync(file + '.calls', JSON.stringify(args.join(' ')) + '\n');
 if (args[0] === '--version') { out('gh version 2.102.0 (2026-11-20)\n'); process.exit(0); }
 if (args[0] === 'auth' && args[1] === 'status') { out(state.status ?? ''); process.exit(state.statusCode ?? 0); }
 if (args[0] === 'auth' && args[1] === 'login') {

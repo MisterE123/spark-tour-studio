@@ -24,8 +24,9 @@ async function tool(t, state) {
   const before = process.env.FAKE_GH_STATE;
   process.env.FAKE_GH_STATE = file;
   t.after(() => { if (before === undefined) delete process.env.FAKE_GH_STATE; else process.env.FAKE_GH_STATE = before; });
-  return {set: async next => fs.writeFile(file, JSON.stringify({...JSON.parse(await fs.readFile(file, 'utf8')), ...next})),
-    calls: async () => JSON.parse(await fs.readFile(file, 'utf8')).calls ?? []};
+  // Replaced whole (written aside, then renamed), as the tool does: a tool run never reads it half written.
+  return {set: async next => { await fs.writeFile(file + '.set', JSON.stringify({...JSON.parse(await fs.readFile(file, 'utf8')), ...next})); await fs.rename(file + '.set', file); },
+    calls: async () => (await fs.readFile(file + '.calls', 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line))};
 }
 const clean = value => { const text = JSON.stringify(value); assert.ok(!text.includes(TOKEN), 'no token: ' + text); assert.ok(!/someone@example\.com/.test(text), 'no e-mail: ' + text); };
 

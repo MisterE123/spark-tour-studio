@@ -1,0 +1,314 @@
+// Plan CF7: the Cloudflare destination behind the publishing contract, against the stand-in.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
+import { startStandIn } from './stand-in/cloudflare.mjs';
+import { makeTour } from './cloudflare-tour-fixture.mjs';
+
+const require = createRequire(import.meta.url);
+const { createPublishRun } = require('../desktop/publish-run.cjs');
+const { cloudflareMethod } = require('../desktop/publish-methods/cloudflare.cjs');
+const { createHasher } = require('../desktop/cloudflare/hash-cache.cjs');
+const { createClient } = require('../desktop/cloudflare/api.cjs');
+const record = require('../desktop/publish-record.cjs');
+const publishStatus = require('../desktop/publish-status.cjs');
+
+const standIn = await startStandIn();
+test.after(() => standIn.close());
+
+const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// One tour project, one Cloudflare account and token, and Studio's pieces wired as main.cjs does.
+async function setup({ account = {}, chunks = 6, connected = true } = {}) {
+  const t = await makeTour({ chunks });
+  const acct = standIn.addAccount({ name: 'Private Account Name', subdomain: `sub${Math.random().toString(36).slice(2, 8)}`, ...account });
+  const tok = standIn.addToken({ accounts: [acct.id] });
+  const logs = [];
+  const state = { connected };
+  const connection = async () => (state.connected ? { token: tok.value, accountId: acct.id, accountName: acct.name, tokenId: tok.id } : null);
+  const methodFor = (userData) => cloudflareMethod({
+    userData,
+    cloudflare: {
+      connection, network: standIn.network, cache: path.join(userData, 'site-staging'), dist: t.dist,
+      sleep: async () => {}, apiSleep: async () => {}, verifyTimeoutMs: 50, verifyEveryMs: 1,
+      hasher: createHasher({ threads: 0 }), log: (l) => logs.push(l),
+    },
+  });
+  const method = methodFor(t.userData);
+  const run = createPublishRun({ methods: new Map([['cloudflare', method]]) });
+  const tour = () => ({ root: t.root, project: t.project, hosting: t.hosting, sources: t.sources });
+  const events = [];
+  const publish = (setupValues = { name: 'harbour-tour' }, extra = {}) => run.now(tour(), { destination: 'cloudflare', setup: setupValues, progress: (e) => events.push(e), ...extra });
+  const statusOf = (online, m = method, userData = t.userData) => publishStatus.status({
+    projectRoot: t.root, project: t.project, hosting: t.hosting, sources: t.sources, online, userData,
+    localStatus: ({ place }) => m.localStatus({ place }), destinationStatus: ({ place }) => m.status({ place }),
+  });
+  const api = createClient({ token: tok.value, network: standIn.network });
+  test.after(() => api.close());
+  return { t, acct, tok, logs, state, method, methodFor, run, publish, statusOf, events, api, tour };
+}
+
+const address = (acct, name) => `https://${standIn.tourHost(acct.id, name)}/`;
+async function fetchLive(tok, url) {
+  const v = createClient({ token: tok.value, network: standIn.network, verifyOrigins: [new URL(url).origin + '/'] });
+  try {
+    return await v.fetchAddress(url);
+  } finally {
+    v.close();
+  }
+}
+async function allFiles(folder) {
+  const out = [];
+  for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    const file = path.join(folder, entry.name);
+    if (entry.isDirectory()) out.push(...await allFiles(file));
+    else out.push(file);
+  }
+  return out;
+}
+
+test('first publish from a never-published project ends in-sync: record written, link to the address, version file shows the revision', async () => {
+  const s = await setup();
+  const result = await s.publish({ name: 'harbour-tour' });
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+  const link = address(s.acct, 'harbour-tour');
+  assert.deepEqual(result.links, [{ kind: 'web', address: link, button: 'copy-link' }]);
+  const saved = await record.readRecord(s.t.root);
+  assert.equal(saved.current, 'cloudflare');
+  const place = saved.places.cloudflare;
+  assert.equal(place.name, 'harbour-tour');
+  assert.equal(place.address, link);
+  assert.equal(place.accountId, s.acct.id);
+  assert.match(place.last.versionId, /^[0-9a-f-]{36}$/);
+  assert.equal(place.live, place.last.versionId);
+  assert.match(place.last.manifest, /^[0-9a-f]{64}$/);
+  const live = JSON.parse((await fetchLive(s.tok, link + 'config/site-publication.json')).body.toString());
+  assert.equal(live.siteId, place.siteId);
+  assert.equal(live.revision, place.last.revision);
+  assert.equal(live.format, 'spark-tour-site');
+  assert.ok(live.files.includes('scene one/chunks/c0005.radc'));
+  // The project's own scene file is served.
+  assert.equal((await fetchLive(s.tok, link + 'collision/tiny.voxel.bin')).status, 200);
+  const status = await s.statusOf(true);
+  assert.equal(status.state, 'in-sync');
+  assert.deepEqual(status.links, [{ kind: 'web', address: link, button: 'copy-link' }]);
+  // Staging is removed.
+  assert.deepEqual(await allFiles(path.join(s.t.userData, 'site-staging')), []);
+});
+
+test('an update sends only the changed configuration; publishing again with no change sends nothing and makes no version', async () => {
+  const s = await setup();
+  await s.publish();
+  s.t.project.scenes[0].viewpoints[0].name = 'Front door';
+  const before = standIn.uploads.length;
+  const second = await s.publish();
+  assert.equal(second.state, 'in-sync');
+  assert.equal(second.unchanged, false);
+  const sent = standIn.uploads.slice(before).flatMap((u) => u.hashes);
+  assert.equal(sent.length, 2, 'config/tour.json and config/site-publication.json');
+  const live = JSON.parse((await fetchLive(s.tok, address(s.acct, 'harbour-tour') + 'config/tour.json')).body.toString());
+  assert.equal(live.scenes[0].viewpoints[0].name, 'Front door');
+  const versions = standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.length;
+  const from = standIn.requests.length;
+  const third = await s.publish();
+  assert.equal(third.state, 'in-sync');
+  assert.equal(third.unchanged, true);
+  assert.equal(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.length, versions);
+  assert.ok(!standIn.requests.slice(from).some((r) => WRITES.has(r.method)), 'no write call at all');
+});
+
+test('failure rows: each cause gives its code, and nothing online changes', async (t) => {
+  const cases = [
+    ['token revoked', async (s) => { s.tok.status = 'revoked'; }, 'sign-in-needed'],
+    ['no permission', async () => standIn.switches.forbidden({ path: /\/workers\/subdomain$/ }), 'no-permission'],
+    ['not connected', async (s) => { s.state.connected = false; }, 'sign-in-needed'],
+    ['files missing', async (s) => fs.rm(path.join(s.t.root, 'scene one/chunks/c0001.radc')), 'files-missing'],
+    ['looks private', async (s) => { s.t.project.description = `cfut_${'Q'.repeat(40)}`; }, 'looks-private'],
+    ['name holds something else', async (s) => {
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify({ main_module: 'w.js' })], { type: 'application/json' }));
+      form.append('w.js', new Blob(['export default {}'], { type: 'application/javascript+module' }), 'w.js');
+      await s.api.request('PUT', `/accounts/${s.acct.id}/workers/scripts/harbour-tour`, { form });
+    }, 'holds-something-else'],
+    ['name not allowed', async (s) => { s.name = 'Harbour Tour!'; }, 'not-allowed'],
+    ['account has no address name', async (s) => { standIn.accounts.get(s.acct.id).subdomain = null; }, 'account-address-needed'],
+    ['Cloudflare refuses the manifest', async (s) => { standIn.accounts.get(s.acct.id).fileLimit = 5; }, 'too-many-files'],
+    ['no room for another Worker', async (s) => { standIn.accounts.get(s.acct.id).workerLimit = 0; }, 'too-many-workers'],
+    ['rate limited for too long', async () => standIn.switches.rateLimit(400, { path: /\/assets-upload-session$/ }), 'rate-limited'],
+    ['upload interrupted', async () => standIn.switches.serverError({ path: /\/workers\/assets\/upload$/ }, 6, 502), 'upload-interrupted'],
+  ];
+  for (const [label, provoke, code] of cases) {
+    await t.test(label, async () => {
+      const s = await setup();
+      s.name = 'harbour-tour';
+      await provoke(s);
+      try {
+        const result = await s.publish({ name: s.name });
+        assert.equal(result.state, 'failed', label);
+        assert.equal(result.problems[0].code, code, `${label}: ${JSON.stringify(result.problems)}`);
+        assert.ok(!JSON.stringify(result).includes(s.tok.value));
+        const script = standIn.accounts.get(s.acct.id).scripts.get('harbour-tour');
+        assert.ok(!script || !script.tags.includes('3dgs-studio'), `${label}: no tour was created`);
+        assert.equal((await record.readRecord(s.t.root)).places.cloudflare, undefined);
+      } finally {
+        standIn.switches.clear();
+      }
+    });
+  }
+});
+
+test('the tour deleted in Cloudflare gives place-gone; publishing it again as new is a named choice', async () => {
+  const s = await setup();
+  await s.publish();
+  await s.api.request('DELETE', `/accounts/${s.acct.id}/workers/scripts/harbour-tour?force=true`);
+  assert.equal((await s.statusOf(true)).problem?.code, 'place-gone');
+  const refused = await s.publish();
+  assert.equal(refused.problems[0].code, 'place-gone');
+  const again = await s.publish({ name: 'harbour-tour' }, { confirm: ['publish-as-new'] });
+  assert.equal(again.state, 'in-sync');
+});
+
+test('Stop during the upload: state stopped, the tour online unchanged, the next publish sends only the rest', async () => {
+  const s = await setup({ chunks: 60 });
+  await s.publish();
+  const firstLive = standIn.liveVersion(s.acct.id, 'harbour-tour').id;
+  for (let i = 0; i < 60; i += 1) await fs.writeFile(path.join(s.t.root, 'scene one/chunks', `c${String(i).padStart(4, '0')}.radc`), `changed ${i}`);
+  const before = standIn.uploads.length;
+  let stopped = false;
+  const result = await s.run.now(s.tour(), { destination: 'cloudflare', setup: { name: 'harbour-tour' }, progress: (e) => {
+    if (!stopped && /Sending to Cloudflare · [1-9]/.test(e.text || '')) { stopped = true; s.run.stop(); }
+  } });
+  assert.equal(result.state, 'stopped');
+  assert.equal(result.problems[0].code, 'upload-stopped');
+  assert.equal(standIn.liveVersion(s.acct.id, 'harbour-tour').id, firstLive);
+  const partly = standIn.uploads.slice(before).flatMap((u) => u.hashes);
+  const resume = standIn.uploads.length;
+  const done = await s.publish();
+  assert.equal(done.state, 'in-sync');
+  const rest = standIn.uploads.slice(resume).flatMap((u) => u.hashes);
+  assert.ok(partly.length > 0 && rest.length > 0);
+  // Every changed chunk was sent exactly once. The version file is new on each attempt (a new revision).
+  const all = [...partly, ...rest];
+  assert.equal(new Set(all).size, all.length, 'nothing sent twice');
+  assert.ok(all.length === 61 || all.length === 62, `${all.length}: 60 chunks and one or two version files`);
+});
+
+test('verify: keeps checking while Cloudflare is still switching; done when the address shows the revision, not-showing after the whole wait', async () => {
+  const s = await setup();
+  await s.publish();
+  s.t.project.title = 'Renamed tour';
+  standIn.inject({ host: standIn.tourHost(s.acct.id, 'harbour-tour'), path: '/config/site-publication.json' }, { status: 404, body: 'Not found' }, { times: 1000 });
+  const pending = await s.publish();
+  assert.equal(pending.state, 'problem');
+  assert.equal(pending.problems[0].code, 'not-showing', 'K37 after the wait');
+  const place = (await record.readRecord(s.t.root)).places.cloudflare;
+  assert.equal(place.live, standIn.liveVersion(s.acct.id, 'harbour-tour').id, 'the record follows what was deployed');
+  standIn.switches.clear();
+  // The method's own check, against the same site, now sees the new version.
+  const late = await setup();
+  standIn.inject({ host: standIn.tourHost(late.acct.id, 'harbour-tour'), path: '/config/site-publication.json' }, { status: 404, body: 'Not found' }, { times: 2 });
+  const slowFirst = await late.publish();
+  assert.equal(slowFirst.state, 'in-sync');
+  assert.equal(slowFirst.problems, undefined, 'the third look found it');
+  standIn.switches.clear();
+});
+
+test('two computers: not set up here until connected; then in-sync with nothing downloaded', async () => {
+  const s = await setup();
+  await s.publish();
+  const otherUserData = await fs.mkdtemp(path.join(os.tmpdir(), 'second computer '));
+  s.state.connected = false;
+  const other = s.methodFor(otherUserData);
+  const before = standIn.requests.length;
+  assert.equal((await s.statusOf(false, other, otherUserData)).state, 'not-set-up-here');
+  assert.equal((await s.statusOf(true, other, otherUserData)).state, 'not-set-up-here');
+  assert.equal(standIn.requests.length, before, 'no request without a connection');
+  // This computer, disconnected, published the tour: sign-in needed (K24).
+  assert.equal((await s.statusOf(false)).state, 'sign-in-needed');
+  s.state.connected = true;
+  assert.equal((await s.statusOf(true, other, otherUserData)).state, 'in-sync');
+  assert.deepEqual(await allFiles(path.join(otherUserData, 'site-staging')), [], 'nothing was downloaded');
+});
+
+test('offline status returns the last known state without a request and without throwing', async () => {
+  const s = await setup();
+  await s.publish();
+  const before = standIn.requests.length;
+  const status = await s.statusOf(false);
+  assert.equal(status.state, 'in-sync');
+  assert.equal(standIn.requests.length, before);
+  const broken = cloudflareMethod({ userData: s.t.userData, cloudflare: { connection: async () => { throw new Error('keychain locked'); } } });
+  const quiet = await publishStatus.status({ projectRoot: s.t.root, project: s.t.project, hosting: s.t.hosting, sources: {}, online: false, userData: s.t.userData, localStatus: ({ place }) => broken.localStatus({ place }) });
+  assert.equal(quiet.state, 'sign-in-needed');
+});
+
+test('attach from the tour\'s link: found; another account\'s tour or a Worker not made by Studio is place-gone', async () => {
+  const s = await setup();
+  await s.publish();
+  const link = address(s.acct, 'harbour-tour');
+  const { found } = await s.method.attach({ address: link });
+  assert.equal(found.name, 'harbour-tour');
+  assert.equal(found.siteId, (await record.readRecord(s.t.root)).places.cloudflare.siteId);
+  // A second project connects to it without uploading.
+  const copy = await makeTour({ chunks: 1 });
+  const from = standIn.requests.length;
+  await s.method.connectFound(copy.root, found);
+  assert.equal((await record.readRecord(copy.root)).places.cloudflare.name, 'harbour-tour');
+  assert.ok(!standIn.requests.slice(from).some((r) => WRITES.has(r.method)));
+  // Another account's tour: never fetched, refused.
+  const other = await setup();
+  await other.publish({ name: 'their-tour' });
+  const before = standIn.requests.length;
+  await assert.rejects(s.method.attach({ address: address(other.acct, 'their-tour') }), (e) => e.publishCode === 'place-gone');
+  assert.ok(!standIn.requests.slice(before).some((r) => r.host.startsWith('their-tour.')), 'the other account\'s address was not contacted');
+  // A Worker of this account that Studio did not make, showing a forged version file.
+  const fake = { 'config/site-publication.json': JSON.stringify({ format: 'spark-tour-site', version: 1, files: [], siteId: found.siteId, revision: 'r' }) };
+  const crypto = await import('node:crypto');
+  const manifest = Object.fromEntries(Object.entries(fake).map(([p, c]) => [`/${p}`, { hash: crypto.createHash('sha256').update(Buffer.from(c).toString('base64') + 'json').digest('hex').slice(0, 32), size: Buffer.byteLength(c) }]));
+  const session = await s.api.request('POST', `/accounts/${s.acct.id}/workers/scripts/forged/assets-upload-session`, { body: { manifest } });
+  const form = new FormData();
+  for (const [p, c] of Object.entries(fake)) form.append(manifest[`/${p}`].hash, new Blob([Buffer.from(c).toString('base64')], { type: 'application/json' }), 'x');
+  const done = await s.api.request('POST', `/accounts/${s.acct.id}/workers/assets/upload?base64=true`, { bearer: session.jwt, form });
+  const meta = new FormData();
+  meta.append('metadata', new Blob([JSON.stringify({ assets: { jwt: done.jwt } })], { type: 'application/json' }));
+  await s.api.request('PUT', `/accounts/${s.acct.id}/workers/scripts/forged`, { form: meta });
+  await s.api.request('POST', `/accounts/${s.acct.id}/workers/scripts/forged/subdomain`, { body: { enabled: true } });
+  await assert.rejects(s.method.attach({ address: address(s.acct, 'forged') }), (e) => e.publishCode === 'place-gone');
+  await assert.rejects(s.method.attach({ address: 'https://elsewhere.example/' }), (e) => e.publishCode === 'place-gone');
+});
+
+test('record privacy: no token anywhere Studio wrote; no account name, account ID or path in the published site', async () => {
+  const s = await setup();
+  standIn.switches.echo(400, { path: /\/workers\/assets\/upload$/ }, 1);
+  const failed = await s.publish();
+  standIn.switches.clear();
+  assert.equal(failed.state, 'failed');
+  const ok = await s.publish();
+  assert.equal(ok.state, 'in-sync');
+  const written = [];
+  for (const file of [...await allFiles(s.t.root), ...await allFiles(s.t.userData)]) written.push(await fs.readFile(file, 'latin1'));
+  const haystack = JSON.stringify([written, failed, ok, s.logs, s.events]);
+  assert.ok(!haystack.includes(s.tok.value), 'the token');
+  assert.ok(!/eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+/.test(haystack), 'no session or completion token');
+  const store = standIn.accounts.get(s.acct.id).assetStores.get('harbour-tour');
+  const site = [...store.values()].map((a) => a.body.toString('latin1')).join('\n');
+  for (const secret of [s.tok.value, s.acct.name, s.acct.id, s.t.root, s.t.userData, os.homedir()]) assert.ok(!site.includes(secret), `published site holds ${secret === s.tok.value ? 'the token' : secret}`);
+  const saved = await fs.readFile(path.join(s.t.root, '.spark-tour-publish.json'), 'utf8');
+  // The only path in the record is the project's own folder (publishedFrom, as for every destination).
+  const paths = [...saved.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]).filter((p) => !p.startsWith('/') || path.isAbsolute(p));
+  assert.ok(paths.every((p) => p === s.t.root), `paths in the record: ${paths}`);
+  assert.ok(!saved.includes(s.t.userData) && !saved.includes(s.t.dist));
+});
+
+test('forget: Stop publishing forgets the link and changes nothing on Cloudflare', async () => {
+  const s = await setup();
+  await s.publish();
+  const before = standIn.requests.length;
+  await s.method.forget(s.t.root);
+  assert.equal((await record.readRecord(s.t.root)).places.cloudflare, undefined);
+  assert.equal(standIn.requests.length, before);
+  assert.ok(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour'));
+});

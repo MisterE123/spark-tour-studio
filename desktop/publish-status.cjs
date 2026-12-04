@@ -19,7 +19,7 @@ async function detectTracked({folder,git,run}){
 const failed={'upload-failed':'upload-interrupted','setup-needed':'web-page-refused'};
 
 async function status(options){
- const {projectRoot,project,hosting={},sources={},online=false,userData,git,run,destinationStatus,readVersion=siteVersion.readSiteVersion,transport,timeoutMs=10000,hashes=null,now=()=>new Date()}=options;
+ const {projectRoot,project,hosting={},sources={},online=false,userData,git,run,destinationStatus,localStatus,readVersion=siteVersion.readSiteVersion,transport,timeoutMs=10000,hashes=null,now=()=>new Date()}=options;
  const out={current:null,state:'never',links:[],checked:false};
  try{
   const saved=await record.readRecord(projectRoot);
@@ -36,6 +36,7 @@ async function status(options){
    if(place.webPage&&place.webAddress)out.links.push({kind:'web',address:place.webAddress,button:'copy-link'});
   }
   if(name==='local'&&place.folder)out.links.push({kind:'folder',address:found.folder||place.folder,button:'open-folder'});
+  if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(place.accountName)out.account=place.accountName;}
   const last=place.last;
   if(last.publishedAt||last.revision)out.last={id:last.revision,publishedAt:last.publishedAt};
   // Where the project is against the record.
@@ -56,14 +57,26 @@ async function status(options){
    const identity=await record.readIdentity(found.folder);
    if(identity?.siteId&&place.siteId&&identity.siteId!==place.siteId)state='folder-missing';
   }
+  // Cloudflare has no folder: whether this computer is connected, and whether it published this tour (no request).
+  if(name==='cloudflare'&&state!=='never'&&localStatus){
+   const local=await localStatus({destination:name,place}).catch(()=>null);
+   if(local&&!local.connected)state=local.publishedHere?'sign-in-needed':'not-set-up-here';
+  }
+  if(name==='cloudflare'&&state==='in-sync'&&place.live&&place.last.versionId&&place.live!==place.last.versionId)state='earlier-published';
   // Only when asked, and only through the destination's own interface.
-  if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'){
+  if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'&&!(name==='cloudflare'&&state==='sign-in-needed')){
    try{
     const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);out.checked=true;
     if(remote?.signedIn===false)state='sign-in-needed';
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem')state='updated-elsewhere';
+     // Cloudflare: the live version against the one this computer last put online (published or put back).
+     if(name==='cloudflare'&&state!=='problem'){
+      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name}};state='problem';}
+      else if(remote?.versionId&&place.live&&remote.versionId!==place.live)state='updated-elsewhere';
+      else if(remote?.versionId&&place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';
+     }
     }
     if(name==='github'&&place.webPage&&place.webAddress&&remote?.signedIn!==false&&state!=='problem'){
      const read=await readVersion(place.webAddress,{siteId:place.siteId,revision:last.revision},{account:remote?.account||(place.repository||'').split('/')[0],timeoutMs,transport});

@@ -582,7 +582,8 @@ async function releaseBlockers(){
  {
   const viewer=await openViewer(root,{xr:true}),{page}=viewer;
   try{
-   const inScene=await page.evaluate(parts);
+   // Collision arrives after the first view, so wait for it (up to 30 s) before judging the precondition.
+   let inScene;for(const until=Date.now()+30000;;){inScene=await page.evaluate(parts);if((inScene.voxels&&inScene.bubbles>0)||Date.now()>until)break;await page.waitForTimeout(100);}
    assert.equal(inScene.voxels,true,'precondition: the scene has collision');assert.ok(inScene.bubbles>0,'precondition: the scene has a bubble');
    await page.getByRole('button',{name:'Home',exact:true}).click();
    await page.waitForFunction(()=>!!document.querySelector('.title-screen'));

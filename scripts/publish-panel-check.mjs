@@ -1,6 +1,7 @@
 // Walks the publish panel (src/publish-panel.tsx) on the stand-in bridge: every README 5.6 state for each destination, every problem
 // code, and the main flows. Pictures go to test-output/publish-panel-<time>/ (or $SPARK_PANEL_PICTURES).
-//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_BROWSER_CHANNEL=chrome|msedge to use an installed browser)
+//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_BROWSER_CHANNEL or SPARK_TEST_BROWSER_CHANNEL=chrome|msedge to use an installed browser)
+//   SPARK_PANEL_ONLY=cloudflare runs only the Cloudflare part; its pictures (1280 x 800) go to evidence-cf-ui/ (or $SPARK_CF_EVIDENCE).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,9 +13,12 @@ await fs.mkdir(out, {recursive: true});
 const server = await createServer({server: {port: 0, host: '127.0.0.1'}, logLevel: 'error'});
 await server.listen();
 const base = 'http://127.0.0.1:' + server.config.server.port;
-const channel = process.env.SPARK_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
+const channel = process.env.SPARK_BROWSER_CHANNEL || process.env.SPARK_TEST_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
+const onlyCloudflare = process.env.SPARK_PANEL_ONLY === 'cloudflare';
 const browser = await chromium.launch({channel, args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist']});
 const errors = [];
+const evidence = path.resolve(process.env.SPARK_CF_EVIDENCE || 'evidence-cf-ui');
+let cloudflareCount = 0;
 const date = '2026-12-03T14:10:00Z';
 const links = {
   local: [{kind: 'folder', address: 'C:/Tour preview/Harbour tour to share', button: 'open-folder'}],
@@ -47,9 +51,10 @@ async function inspect(page, name) {
   await shot(page, name);
   return info;
 }
+const summary = {};
+if (!onlyCloudflare) {
 const states = ['never', 'in-sync', 'changes', 'earlier-published', 'folder-missing', 'not-set-up-here', 'updated-elsewhere', 'sign-in-needed'];
 const names = {local: 'local', github: 'github', cloudflare: 'cloudflare'};
-const summary = {};
 for (const id of Object.keys(names)) {
   for (const state of states) {
     const status = state === 'never' ? {} : {...published(id), state};
@@ -160,7 +165,7 @@ for (const id of Object.keys(names)) {
   await page.waitForSelector('.publish-confirm');
   await shot(page, 'github-confirm-put-back');
   await page.locator('.publish-confirm button:not(.primary)').click();
-  await page.locator('summary', {hasText: 'Details'}).click();
+  await page.locator('summary', {hasText: /^Details$/}).click();
   await shot(page, 'github-details');
   await page.close();
 }
@@ -169,15 +174,333 @@ for (const id of Object.keys(names)) {
   const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'in-sync'}}, versions: {github: versions('github')}}, {width: 1050, height: 700});
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => window.harness.closed), 1);
-  await page.locator('summary', {hasText: 'Details'}).click();
+  await page.locator('summary', {hasText: /^Details$/}).click();
   const fits = await page.evaluate(() => { const scroll = document.querySelector('.publish-scroll'), box = document.querySelector('.publish-panel').getBoundingClientRect(); scroll.scrollTop = scroll.scrollHeight;
     const last = [...scroll.querySelectorAll('*')].pop().getBoundingClientRect(); return {inside: box.bottom <= innerHeight + 1, reachable: last.bottom <= scroll.getBoundingClientRect().bottom + 1}; });
   assert.ok(fits.inside && fits.reachable, 'panel scrolls inside itself at 1050 x 700');
   await shot(page, 'github-small-window');
   await page.close();
 }
+}
+await cloudflareChecks();
 await browser.close();
 await server.close();
 await fs.writeFile(path.join(out, 'headlines.json'), JSON.stringify(summary, null, 1));
 assert.deepEqual(errors, [], 'no page errors');
-console.log('publish panel check ok:', Object.keys(summary).length, 'states; pictures in', out);
+console.log('publish panel check ok:', Object.keys(summary).length, 'states;', cloudflareCount, 'Cloudflare states and actions; pictures in', out, 'and', evidence);
+// ---------------------------------------------------------------------------------------------
+// Cloudflare (plan CF9 and CF10; specs/publishing/cloudflare/README.md 5.2 to 5.7). Every state renders from the stand-in
+// with its wording, at most one main button, labelled fields and no unfilled placeholder; each is pictured at 1280 x 800.
+async function cloudflareChecks() {
+  const cfOut = evidence;
+  await fs.mkdir(cfOut, {recursive: true});
+  const viewport = {width: 1280, height: 800};
+  const ACCOUNT = {id: '0123456789abcdef0123456789abcdef', name: 'Tern Studio'};
+  const connected = (extra = {}) => ({state: 'connected', account: ACCOUNT, kind: 'account', expiresOn: '2026-12-10T14:10:00Z', expiry: 'set', noticeAcknowledged: true, storageOn: true, ...extra});
+  const FAKE_TOKEN = 'cfat_' + 'FAKEFAKE'.repeat(5);
+  const addr = name => 'https://' + name + '.tern-studio.workers.dev/';
+  const base = (extra = {}) => ({current: 'cloudflare', cloudflareAvailable: true, ...extra});
+  const cfPublished = (state, extra = {}) => ({links: [{kind: 'web', address: addr('harbour-tour'), button: 'copy-link'}], last: {id: 'v1', publishedAt: date}, state, ...extra});
+  const tours = {state: 'tours', account: ACCOUNT, workers: {count: 5, mine: 3, limit: 100}, tours: [
+    {name: 'harbour-tour', title: 'Harbour tour', address: addr('harbour-tour'), online: true, publishedAt: date, earlierVersions: 3, files: 6480},
+    {name: 'mill-yard', title: 'Mill yard', address: addr('mill-yard'), online: true, publishedAt: '2026-11-12T10:00:00Z', earlierVersions: 9, files: 1920},
+    {name: 'old-quay', title: 'Old quay', address: addr('old-quay'), online: false, publishedAt: '2026-11-28T10:00:00Z', earlierVersions: 5, files: 58200},
+  ]};
+  const view = page => page.getAttribute('[data-cf-view]', 'data-cf-view');
+  const calls = page => page.evaluate(() => window.harness.calls.map(c => c.call));
+  const text = page => dialog(page).innerText();
+  async function picture(page, name) {
+    await page.screenshot({path: path.join(cfOut, name + '.png')});
+    const long = await page.evaluate(() => { const s = document.querySelector('.publish-scroll'); return s && s.scrollHeight > s.clientHeight + 4; });
+    if (long) { await page.evaluate(() => { const s = document.querySelector('.publish-scroll'); s.scrollTop = s.scrollHeight; }); await page.screenshot({path: path.join(cfOut, name + '-end.png')}); await page.evaluate(() => { document.querySelector('.publish-scroll').scrollTop = 0; }); }
+  }
+  async function check(page, name, expect = {}) {
+    if (expect.view) await page.waitForSelector(`[data-cf-view="${expect.view}"]`, {timeout: 4000});
+    const info = await page.evaluate(() => {
+      const root = document.querySelector('.publish-panel');
+      const unlabelled = [...root.querySelectorAll('input, select, textarea')].filter(el => el.checkVisibility() && !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')).length;
+      const unnamed = [...root.querySelectorAll('button')].filter(b => b.checkVisibility() && !(b.innerText.trim() || b.getAttribute('aria-label'))).length;
+      return {primaries: [...root.querySelectorAll('button.primary')].filter(b => b.checkVisibility()).length, text: root.innerText, unlabelled, unnamed, headline: root.querySelector('h2')?.textContent ?? ''};
+    });
+    assert.ok(info.primaries <= 1, name + ': at most one main button, got ' + info.primaries);
+    assert.equal(info.unlabelled, 0, name + ': every field has a label');
+    assert.equal(info.unnamed, 0, name + ': every button has a name');
+    assert.ok(info.headline.trim(), name + ': has a headline');
+    assert.doesNotMatch(info.text, /\{[\w ]+\}/, name + ': no unfilled placeholder');
+    assert.doesNotMatch(info.text, /FAKEFAKE/, name + ': the token never shows');
+    for (const line of expect.has ?? []) assert.ok(info.text.includes(line), name + ': shows "' + line + '"');
+    for (const line of expect.not ?? []) assert.ok(!info.text.includes(line), name + ': does not show "' + line + '"');
+    if (expect.primary) assert.equal((await page.locator('.publish-panel button.primary').innerText()).trim(), expect.primary, name + ': main button');
+    await picture(page, name);
+    cloudflareCount++;
+    return info;
+  }
+  const openCf = (options) => open(options, viewport);
+  const button = (page, name) => page.locator('.publish-panel button', {hasText: name}).first();
+
+  // Tiles: the Cloudflare tile has no "Coming later" and the new sentence (C5 of README 6.1).
+  { const page = await openCf({current: null, cloudflareAvailable: true});
+    await check(page, 'cf-01-tiles', {has: ["The tour gets a fast web address on Cloudflare's network"], not: ['Coming later']});
+    await page.close(); }
+
+  // Connect: K1, the reach line, K7, the 7-day instruction, K8, K9, K10.
+  { const page = await openCf(base());
+    await check(page, 'cf-02-connect', {view: 'connect', primary: 'Connect', has: ['First, connect Studio to your Cloudflare account.', 'The token can change every website', 'Open Cloudflare to create a token ↗', 'Under Token expiration, choose 7 days', 'Paste the token here', 'No Cloudflare account yet?']});
+    assert.equal(await page.locator('[data-cf-view=connect] input[type=password]').count(), 1, 'the paste field hides what is typed');
+    await button(page, 'Open Cloudflare to create a token').click();
+    assert.ok((await calls(page)).includes('openCloudflareTokenPage'), 'K7 opens the prefilled token page through the bridge');
+    await button(page, 'Create one free').click();
+    assert.ok((await page.evaluate(() => window.harness.opened)).some(a => a.includes('sign-up')), 'K10 opens sign-up');
+    // The paste goes inward once and the field is empty at once; the token is not in the page.
+    const field = page.locator('[data-cf-view=connect] input[type=password]');
+    await field.fill(FAKE_TOKEN);
+    await page.keyboard.press('Enter');
+    assert.equal(await field.inputValue().catch(() => ''), '', 'the field is cleared at once');
+    await page.waitForSelector('[data-cf-view=notice]');
+    assert.ok(!(await page.content()).includes('FAKEFAKE'), 'the token is nowhere in the page');
+    const log = await page.evaluate(() => window.harness.calls);
+    const connectCall = log.find(c => c.call === 'connectCloudflare');
+    assert.equal(connectCall.args[0], '[a token was given]');
+    // The notice (K50): after the token is accepted, before anything can be created.
+    await check(page, 'cf-03-notice', {view: 'notice', primary: 'I understand', has: ['Before Studio sets anything up', 'This is your own Cloudflare account.', 'under the MIT License', 'Read the licence', 'Cancel']});
+    await button(page, 'Read the licence').click();
+    assert.ok((await calls(page)).includes('openLicence'), 'Read the licence opens the shipped LICENSE');
+    assert.ok(!(await calls(page)).includes('publishNow'), 'nothing is created before the notice');
+    await button(page, 'I understand').click();
+    await page.waitForSelector('[data-cf-view=guide]');
+    const order = await calls(page);
+    assert.ok(order.indexOf('acknowledgeCloudflareNotice') >= 0 && !order.includes('publishNow'), 'acknowledged, still nothing created');
+    await page.close(); }
+
+  // Each connect answer (connect.cjs states).
+  const refusedReasons = ['not-a-token', 'global-key', 'invalid', 'expired', 'revoked'];
+  const answers = [
+    ...refusedReasons.map(reason => ['refused-' + reason, {state: 'refused', reason}, ['Cloudflare did not accept that token.']]),
+    ['lacks', {state: 'lacks', account: ACCOUNT, kind: 'account', lacks: [{id: 'workers_r2', label: 'Workers R2 Storage', role: 'Edit', allows: 'use storage'}]}, ['This token is not allowed to use storage.', 'Workers R2 Storage: Edit']],
+    ['lacks-two', {state: 'lacks', account: ACCOUNT, kind: 'account', lacks: [{id: 'workers', label: 'Workers', role: 'Admin', allows: 'publish websites'}, {id: 'account_settings', label: 'Account Settings', role: 'Read', allows: 'see your account'}]}, ['publish websites, see your account', 'Workers: Admin, Account Settings: Read']],
+    ['choose-account', {state: 'choose-account', accounts: [ACCOUNT, {id: 'fedcba9876543210fedcba9876543210', name: 'Second Example'}]}, ['Which Cloudflare account?', 'Tern Studio', 'Second Example']],
+    ['wrong-account', {state: 'wrong-account', account: {id: 'fedcba9876543210fedcba9876543210', name: 'Second Example'}, accounts: [], expectedAccountId: ACCOUNT.id}, ['This token is for a different Cloudflare account']],
+    ['encryption-unavailable', {state: 'encryption-unavailable'}, ['cannot lock it away safely']],
+    ['no-answer', {state: 'no-answer', technical: 'timeout'}, ['Cloudflare did not answer']],
+    ['rate-limited', {state: 'rate-limited', retryAfter: 300, technical: '429'}, ['Cloudflare asked Studio to wait']],
+    ['unexpected', {state: 'unexpected', technical: 'something'}, ['Something went wrong']],
+  ];
+  for (const [name, result, lines] of answers) {
+    const page = await openCf(base({cloudflare: {connectResults: [result]}}));
+    await page.waitForSelector('[data-cf-view=connect]');
+    await page.locator('[data-cf-view=connect] input[type=password]').fill(FAKE_TOKEN);
+    await button(page, 'Connect').click();
+    await page.waitForSelector('[data-cf-answer="' + result.state + '"]');
+    await check(page, 'cf-04-connect-' + name, {view: 'connect', has: lines});
+    if (name === 'choose-account') {
+      await page.locator('label', {hasText: 'Second Example'}).click();
+      await check(page, 'cf-04-connect-choose-account-chosen', {view: 'connect', has: ['Paste the token here', 'Paste the token again']});
+      await page.locator('[data-cf-view=connect] input[type=password]').fill(FAKE_TOKEN);
+      await button(page, 'Connect').click();
+      await page.waitForSelector('[data-cf-view=notice]');
+      const log = await page.evaluate(() => window.harness.calls.filter(c => c.call === 'connectCloudflare'));
+      assert.equal(log[1].args[1].accountId, 'fedcba9876543210fedcba9876543210', 'the chosen account is sent with the second paste');
+    }
+    await page.close();
+  }
+
+  // A token with no expiry: warned, pointed to the 7-day choice.
+  { const page = await openCf(base({cloudflare: {connection: connected({expiry: 'none', expiresOn: null})}}));
+    await check(page, 'cf-05-no-expiry', {view: 'guide', has: ['This token never expires.', '7 days']});
+    await page.close(); }
+
+  // Guided setup: facts, question 1, the card, compare, why not storage; domain elsewhere; question 2; storage; another account.
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {size: {bytes: 1.2e9, hostedFiles: 0, hostedBytes: 0, files: 6480, largeFiles: 0, largeBytes: 0}}}}));
+    await check(page, 'cf-06-guide', {view: 'guide', primary: 'Use this setup', has: ['This tour: 1.2 GB, 6,480 files.', 'None is larger than 25 MB.', 'Where should visitors open the tour?', 'At an address Cloudflare provides', "Recommended: Free plan, Cloudflare's address", 'About $0 a month.', 'What you do in Cloudflare: nothing.']});
+    await button(page, 'Compare other ways').click();
+    await page.waitForSelector('table.cf-compare');
+    await button(page, "Why not put everything in Cloudflare's storage?").click();
+    await check(page, 'cf-07-guide-compare', {view: 'guide', has: ['Where visitors open it', 'Served from the Cloudflare location nearest the visitor.', 'Not faster; more room.', 'It would not be faster.']});
+    await page.locator('[role=radio]', {hasText: 'kept somewhere else'}).click();
+    await check(page, 'cf-08-guide-domain-elsewhere', {view: 'guide', has: ['Your tour starts at an address Cloudflare provides.', 'Studio cannot set this up yet.']});
+    await page.locator('[role=radio]', {hasText: 'I already have on Cloudflare'}).click();
+    await check(page, 'cf-09-guide-domain-on-cloudflare', {view: 'guide', has: ['at an address on your own domain', 'Studio adds the address after the first publish.']});
+    await button(page, 'Use this setup').click();
+    await page.waitForSelector('[data-cf-view=setup]');
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {size: {bytes: 17e9, hostedFiles: 0, hostedBytes: 0, files: 58200, largeFiles: 0, largeBytes: 0}}}}));
+    await check(page, 'cf-10-guide-paid', {view: 'guide', has: ["This tour has more files than Cloudflare's free plan takes", 'It has 58,200 files', "Use Cloudflare's paid plan", "Recommended: Cloudflare's paid plan", 'About $5, plus storage beyond 10 GB a month.', 'choose the paid plan', 'Workers & Pages → Plans']});
+    await page.locator('[role=radio]', {hasText: 'Keep it free'}).click();
+    await check(page, 'cf-11-guide-keep-free', {view: 'guide', has: ['On Cloudflare this tour cannot be free.']});
+    assert.ok(await button(page, 'Use this setup').isDisabled(), 'no setup to use when it cannot be free');
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {size: {bytes: 4.2e9, hostedFiles: 0, hostedBytes: 0, files: 6482, largeFiles: 2, largeBytes: 3e9}}}}));
+    await check(page, 'cf-12-guide-storage', {view: 'guide', has: ['2 files are larger than 25 MB (3 GB in all).', "the large files in Cloudflare's storage", 'switch on storage once']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, workers: {count: 4, mine: 0, limit: 100}, tours: []}}, statuses: {cloudflare: {size: {bytes: 1.2e9, hostedFiles: 0, hostedBytes: 0, files: 6480}}}}));
+    await check(page, 'cf-13-guide-other-sites', {view: 'guide', has: ['already has 4 other sites or apps', 'Use this account anyway']});
+    await page.close(); }
+
+  // Name: K14, K2, K15 (each), K16, K3a, K3b, K17, Publish · About, G19.
+  const setupStates = [
+    ['free', {}, ['Connected to Cloudflare account Tern Studio', 'Name in the web address', 'is free. Studio will create it.', 'Everything in this tour goes to the web address.', 'Anyone with the link can open the tour', 'The first publish sends everything.']],
+    ['holds-this-tour', {state: 'holds-this-tour', title: 'Harbour tour', date}, ['already holds this tour: "Harbour tour"', 'Connect to that tour']],
+    ['holds-something-else', {state: 'holds-something-else'}, ['That name is already used for something else in this Cloudflare account.']],
+    ['not-allowed', {state: 'not-allowed'}, ['Use small letters, numbers and hyphens, 63 at most.']],
+    ['account-address', {needsAccountAddress: true}, ['Name for your Cloudflare addresses', 'It is public, and you choose it once.']],
+  ];
+  for (const [name, check0, lines] of setupStates) {
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: tours.tours.slice(1)}}, cloudflareName: check0}));
+    await page.waitForSelector('[data-cf-view=setup]');
+    await page.waitForTimeout(450);
+    await check(page, 'cf-14-setup-' + name, {view: 'setup', has: lines});
+    if (name === 'holds-something-else' || name === 'not-allowed') assert.ok(await page.locator('.publish-panel button.primary').isDisabled(), name + ': cannot publish');
+    await page.close();
+  }
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: tours.tours.slice(1)}}, statuses: {cloudflare: {size: {bytes: 4.2e9, hostedFiles: 0, hostedBytes: 0, files: 6482, largeFiles: 2, largeBytes: 3e9}}}}));
+    await page.waitForSelector('[data-cf-view=setup]');
+    await check(page, 'cf-15-setup-storage', {view: 'setup', has: ['2 files in this tour are larger than 25 MB (3 GB in all)']});
+    await page.close(); }
+
+  // Publishing: K4 with counts, K18 beside Stop, K19 when Cloudflare asks to wait; then K5 and the link row.
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: tours.tours.slice(1)}, pauseAt: 'sending', waitSeconds: 30}}));
+    await page.waitForSelector('[data-cf-view=setup]');
+    await page.waitForTimeout(450);
+    await page.locator('.publish-panel button.primary').click();
+    await page.waitForSelector('.publish-running');
+    await check(page, 'cf-16-progress', {has: ['Sending to Cloudflare · 1,240 of 6,480', 'Stopping is safe. The tour online does not change until everything has been sent.', 'Cloudflare asked Studio to slow down. Continuing in 30 seconds.']});
+    await page.evaluate(() => window.harness.release());
+    await page.waitForSelector('[data-cf-view=synced]');
+    await check(page, 'cf-17-synced', {view: 'synced', has: ['Online and up to date', 'Cloudflare is showing the same tour you have here.', addr('harbour-tour'), 'Copy link', 'Open tour']});
+    await button(page, 'Copy link').click();
+    assert.deepEqual(await page.evaluate(() => window.harness.copied), [addr('harbour-tour')]);
+    await button(page, 'Open tour').click();
+    assert.ok((await page.evaluate(() => window.harness.opened)).includes(addr('harbour-tour')));
+    await page.close(); }
+
+  // Afterwards (README 5.3): versions, put back, earlier, delete earlier versions; changes; another computer; signed out; elsewhere.
+  const cfVersions = [1, 2, 3].map(index => ({id: 'v' + index, publishedAt: '2026-12-0' + (4 - index) + 'T14:10:00Z', source: index === 2 ? {kind: 'project-version', name: 'Path lights'} : {kind: 'unsaved-edits'}, newest: index === 1}));
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync')}, versions: {cloudflare: cfVersions}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: 'Earlier versions'}).click();
+    await check(page, 'cf-18-versions', {view: 'synced', has: ['Putting a version back does not change your project. Studio keeps the newest 10 versions.', 'Path lights', 'Delete earlier versions…']});
+    await page.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
+    await check(page, 'cf-19-put-back-confirm', {view: 'confirm', primary: 'Put it back', has: ['back?', 'Nothing is uploaded.']});
+    await button(page, 'Put it back').click();
+    await check(page, 'cf-20-earlier', {view: 'earlier', primary: 'Publish my project', has: ['An earlier version is online']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync')}, versions: {cloudflare: cfVersions}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: 'Earlier versions'}).click();
+    await button(page, 'Delete earlier versions…').click();
+    await check(page, 'cf-21-delete-versions-confirm', {view: 'confirm', has: ['Delete the 2 earlier versions of "Harbour tour"?', "This can't be undone."]});
+    await page.locator('[data-cf-view=confirm] button.primary').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    assert.ok((await calls(page)).includes('deleteEarlierVersions'));
+    await page.close(); }
+  for (const [name, state, expect] of [
+    ['changes', 'changes', {view: 'changes', primary: 'Publish changes', has: ['You have changes that are not online']}],
+    ['not-set-up-here', 'not-set-up-here', {view: 'not-set-up-here', primary: 'Connect to Cloudflare', has: ['Online, but not connected on this computer', 'Nothing is downloaded.']}],
+    ['sign-in-needed', 'sign-in-needed', {view: 'sign-in-needed', primary: 'Connect to Cloudflare', has: ['Connect to Cloudflare to publish', "Studio can't check Cloudflare until you connect."]}],
+    ['updated-elsewhere', 'updated-elsewhere', {view: 'updated-elsewhere', has: ['The tour online was updated from somewhere else']}],
+  ]) {
+    const signedOut = name === 'not-set-up-here' || name === 'sign-in-needed';
+    const page = await openCf(base({cloudflare: {connection: signedOut ? {state: 'connect', reason: 'no-token', canStore: true} : connected()}, statuses: {cloudflare: cfPublished(state)}}));
+    await check(page, 'cf-22-' + name, expect);
+    if (signedOut) { await button(page, 'Connect to Cloudflare').click(); await check(page, 'cf-22-' + name + '-connect', {view: 'connect'}); }
+    await page.close();
+  }
+
+  // Every problem code with its Cloudflare text, and the buttons that act.
+  const {cloudflareProblems: cfCodes} = await import('../src/publish-wording.ts').catch(() => ({cloudflareProblems: null}));
+  const codeList = cfCodes ? Object.keys(cfCodes) : ['sign-in-needed', 'account-address-needed', 'holds-something-else', 'not-allowed', 'different-tour', 'no-permission', 'too-many-files', 'too-many-files-any-plan', 'too-many-workers', 'rate-limited', 'place-gone', 'not-showing', 'file-too-large', 'no-answer', 'service-says'];
+  const values = {count: 20412, limit: 100, mine: 3, plan: 'free', sent: '1.2 GB', total: '3.3 GB', time: '14:20', name: 'harbour-tour', address: addr('harbour-tour'), date, allows: 'use storage', message: 'An invented message', n: 2, file: 'notes/keys.txt'};
+  for (const code of [...codeList.filter(code => code !== 'too-many-files-any-plan'), 'storage-off', 'upload-interrupted', 'upload-stopped', 'files-missing', 'looks-private', 'unexpected']) {
+    const problemValues = code === 'too-many-files-any-plan' ? {...values, plan: 'any'} : values;
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code, values: problemValues, technical: 'detail'}})}}));
+    // A problem with the name is shown where the name is typed (README 5.4: "(setup line)").
+    const atName = ['account-address-needed', 'holds-something-else', 'not-allowed'].includes(code);
+    const info = await check(page, 'cf-30-problem-' + code, {view: atName ? 'setup' : 'problem'});
+    assert.ok(!/GitHub/.test(info.text), code + ': no GitHub words');
+    await page.close();
+  }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'too-many-files', values: {...values, plan: 'any'}}})}}));
+    await check(page, 'cf-30-problem-too-many-files-any-plan', {view: 'problem', has: ["Cloudflare takes 100,000"]});
+    await page.close(); }
+  // Buttons that go to Cloudflare's dashboard, through openCloudflareDashboard.
+  for (const [code, label, target] of [['too-many-files', "See Cloudflare's plans ↗", 'workers-plans'], ['storage-off', 'Switch on storage in Cloudflare ↗', 'r2'], ['too-many-workers', "See Cloudflare's plans ↗", 'workers-plans']]) {
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code, values}})}}));
+    await page.waitForSelector('[data-cf-view=problem]');
+    await button(page, label).click();
+    const log = await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'));
+    assert.equal(log.at(-1)?.args[0], target, code + ' opens ' + target);
+    await page.close();
+  }
+  // not-showing → Check again asks the live tour once more and clears.
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'not-showing', values}})}}));
+    await page.waitForSelector('[data-cf-view=problem]');
+    await button(page, 'Check again').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    assert.ok((await calls(page)).includes('checkPublishedAgain'));
+    await page.close(); }
+
+  // Details (K6), Disconnect (K38), Stop publishing (K30), Technical details (K40), About this setup (K50 again).
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours}, statuses: {cloudflare: cfPublished('in-sync', {size: {bytes: 1.2e9, hostedFiles: 0, hostedBytes: 0, files: 6480}})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await page.locator('summary', {hasText: 'Technical details'}).click();
+    await check(page, 'cf-40-details', {view: 'synced', has: ['Published with', 'Cloudflare account', 'Tern Studio', 'Disconnect', 'Size', '1.2 GB at the web address, 6,480 of 20,000 files', 'About this setup', 'Your tours on Cloudflare…', 'Stop publishing to Cloudflare…', 'Worker', 'Account ID', '0123456789abcdef0123456789abcdef', 'Version ID', 'Open in Cloudflare ↗']});
+    await button(page, 'Open in Cloudflare ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'worker');
+    await button(page, 'Disconnect').click();
+    await check(page, 'cf-41-disconnect-confirm', {view: 'confirm', has: ['Disconnect from Cloudflare on this computer?', 'Published tours stay online.']});
+    await page.locator('[data-cf-view=confirm] button', {hasText: 'Cancel'}).click();
+    await page.locator('summary', {hasText: /^Details$/}).click().catch(() => {});
+    await button(page, 'Stop publishing to Cloudflare…').click();
+    await check(page, 'cf-42-stop-publishing', {view: 'confirm', has: ['Stop publishing to Cloudflare from this project?', 'The tour stays online.']});
+    await page.locator('[data-cf-view=confirm] button', {hasText: 'Cancel'}).click();
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'About this setup').click();
+    await check(page, 'cf-43-about-this-setup', {view: 'notice', has: ['Before Studio sets anything up']});
+    await page.close(); }
+
+  // Your tours on Cloudflare (K49, K51 to K56).
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours}, statuses: {cloudflare: cfPublished('in-sync')}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Your tours on Cloudflare…').click();
+    await check(page, 'cf-50-tours', {view: 'tours', has: ['Your tours on Cloudflare', 'Tern Studio', '5 of 100 Workers used, 3 by tours from Studio', '1 tours need the paid plan', 'Estimated: about $5 a month', 'Cloudflare does not tell Studio about visits', 'Harbour tour', 'This project', '6,480 files', '3 earlier versions kept', 'Taken down', 'Put it back online', 'See what Cloudflare charges ↗', 'Stop paying…']});
+    await button(page, 'See what Cloudflare charges ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'billable-usage');
+    const harbour = page.locator('.cf-tour', {hasText: 'Harbour tour'});
+    await harbour.locator('button', {hasText: 'Take down…'}).click();
+    await check(page, 'cf-51-take-down-confirm', {view: 'tours', has: ['Take "Harbour tour" off the internet?', 'stops working']});
+    await page.locator('.cf-confirm button.primary').click();
+    await page.waitForSelector('.cf-tour:has-text("Harbour tour") >> text=Put it back online');
+    await check(page, 'cf-52-taken-down', {view: 'tours'});
+    await page.locator('.cf-tour', {hasText: 'Harbour tour'}).locator('button', {hasText: 'Put it back online'}).click();
+    await page.waitForSelector('.cf-tour:has-text("Harbour tour") >> text=Take down…');
+    await page.locator('.cf-tour', {hasText: 'Mill yard'}).locator('button', {hasText: 'Delete earlier versions…'}).click();
+    await check(page, 'cf-53-delete-versions-confirm', {view: 'tours', has: ['Delete the 9 earlier versions of "Mill yard"?']});
+    await page.locator('.cf-confirm button', {hasText: 'Cancel'}).click();
+    await page.locator('.cf-tour', {hasText: 'Mill yard'}).locator('button', {hasText: 'Delete completely…'}).click();
+    await check(page, 'cf-54-delete-confirm', {view: 'tours', has: ['Delete "Mill yard" from Cloudflare?', 'Type mill-yard to confirm']});
+    const yes = page.locator('.cf-confirm button.primary');
+    assert.ok(await yes.isDisabled(), 'delete waits for the typed name');
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'focus goes to the confirmation field');
+    await page.keyboard.type('mill-yar');
+    assert.ok(await yes.isDisabled());
+    await page.keyboard.type('d');
+    await yes.click();
+    await page.waitForFunction(() => !document.querySelector('.publish-panel').innerText.includes('Mill yard'));
+    const acted = await page.evaluate(() => window.harness.calls.filter(c => c.call === 'changeCloudflareTour').map(c => c.args));
+    assert.deepEqual(acted.map(a => a[1]), ['take-down', 'online', 'delete']);
+    assert.equal(acted[2][2].confirmName, 'mill-yard');
+    await check(page, 'cf-55-after-delete', {view: 'tours'});
+    await button(page, 'Stop paying…').click();
+    await check(page, 'cf-56-stop-paying', {view: 'tours-pay', has: ['What only you can do in Cloudflare', 'Billing → Subscriptions → Workers Paid → Cancel', 'Taking a tour down stops visits at once', 'Open Cloudflare billing ↗', 'I have done this']});
+    await button(page, 'Open Cloudflare billing ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'subscriptions');
+    await button(page, 'I have done this').click();
+    await page.waitForSelector('[data-cf-view=tours]');
+    // Keyboard: Back returns to the tour, reachable by keyboard.
+    await page.locator('[data-cf-view=tours] button', {hasText: 'Back'}).first().focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.close(); }
+}

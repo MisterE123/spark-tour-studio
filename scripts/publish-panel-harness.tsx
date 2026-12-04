@@ -3,12 +3,12 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPublishStandIn} from '../src/publish-bridge-standin';
 import {PublishPanel} from '../src/publish-panel';
-import {publishProblems} from '../src/publish-wording';
+import {cloudflareProblems, publishProblems} from '../src/publish-wording';
 import {blankProject} from '../shared/project.mjs';
 
 const options = JSON.parse(new URLSearchParams(location.search).get('options') ?? '{}');
 const bridge = createPublishStandIn(options);
-(window as unknown as {harness: unknown}).harness = {problemCodes: Object.keys(publishProblems), placeholders: [...new Set([...JSON.stringify(publishProblems).matchAll(/\{(\w+)\}/g)].map(match => match[1]))], closed: 0, copied: [] as string[], opened: [] as string[], signedIn: 0};
+(window as unknown as {harness: unknown}).harness = {calls: bridge.calls, release: () => bridge.releasePublish(), problemCodes: Object.keys(publishProblems), placeholders: [...new Set([...JSON.stringify([publishProblems, cloudflareProblems]).matchAll(/\{(\w+)\}/g)].map(match => match[1]))], closed: 0, copied: [] as string[], opened: [] as string[], signedIn: 0};
 const state = (window as unknown as {harness: {closed: number; copied: string[]; opened: string[]; signedIn: number}}).harness;
 const project = {...(blankProject() as object), title: 'Harbour tour'} as never;
 createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}}

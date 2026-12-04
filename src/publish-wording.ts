@@ -520,3 +520,140 @@ export function formatPublishSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
   return bytes >= 1e9 ? sizeFormat.format(bytes / 1e9) + ' GB' : sizeFormat.format(bytes / 1e6) + ' MB';
 }
+
+
+// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.3: C5, K1 to K56),
+// kept apart from publishWording, which follows the main design's table. tests/cloudflare-wording.test.mjs
+// checks every entry against the README rows. The panel cuts its strings out of these entries
+// (src/cloudflare-panel-text.ts); it never writes a sentence of its own.
+export const cloudflareWording = {
+  "C5": "Cloudflare — The tour gets a fast web address on Cloudflare's network, free for most tours. Studio sets it up, sends only what changed, and keeps every version.",
+  "K1": "First, connect Studio to your Cloudflare account. Studio opens a Cloudflare page in your browser with the right permissions already chosen. Create the token there, copy it, and paste it here.",
+  "K2": "Name in the web address — Your link will be {address}",
+  "K3a": "Everything in this tour goes to the web address. Cloudflare's free plan covers that.",
+  "K3b": "{n} files in this tour are larger than 25 MB ({size} in all), too large for the web address itself. Studio puts them in Cloudflare's storage and serves them from the same link. Cloudflare may charge for storage beyond its free allowance.",
+  "K4": "Checking the tour · Building the website · Sending large files to Cloudflare's storage · {sent} of {total} · Sending to Cloudflare · {sent} of {total} · Putting it online · Checking the live tour",
+  "K5": "Online and up to date — Published {when}. Cloudflare is showing the same tour you have here. — {address} · Copy link · Open tour",
+  "K6": "Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare…",
+  "K7": "Open Cloudflare to create a token ↗",
+  "K8": "Paste the token here",
+  "K9": "Connect",
+  "K10": "No Cloudflare account yet? Create one free ↗, then come back. The token is kept on this computer only, locked to your Windows account. It is never saved in the project.",
+  "K11": "Cloudflare did not accept that token. Check that you copied all of it, or create a new one.",
+  "K12": "This token is not allowed to {publish websites / use storage / see your account}. Create a new one with the button above; the Cloudflare page has the right permissions chosen.",
+  "K13": "Which Cloudflare account?",
+  "K14": "Connected to Cloudflare account {account} · Use a different account",
+  "K15": "{address} is free. Studio will create it. / {address} already holds this tour: \"{title}\", last published {date}. · Connect to that tour · or type a different name / That name is already used for something else in this Cloudflare account. Choose another name. / Use small letters, numbers and hyphens, 63 at most.",
+  "K16": "Name for your Cloudflare addresses — Every tour from this account will be at https://tour-name.{this name}.workers.dev. It is public, and you choose it once. / {name}.workers.dev is free. / That name is taken. Choose another.",
+  "K17": "Anyone with the link can open the tour and download its files.",
+  "K18": "Stopping is safe. The tour online does not change until everything has been sent.",
+  "K19": "Cloudflare asked Studio to slow down. Continuing in {n} seconds.",
+  "K20": "Putting a version back does not change your project. Studio keeps the newest 10 versions.",
+  "K21": "Online. Cloudflare is still switching to the new version — This normally takes less than a minute. Studio keeps checking.",
+  "K22": "Put the version from {date} back? — The tour online will be the tour as it was on {date}. Nothing is uploaded. Your project is not changed, and today's version stays in this list. — Put it back · Cancel",
+  "K23": "Online, but not connected on this computer — This tour was published from another computer. To publish from here, connect Studio to the same Cloudflare account. Nothing is downloaded. — Connect to Cloudflare · Publish somewhere else…",
+  "K24": "Connect to Cloudflare to publish — Last published from here on {date}. Studio can't check Cloudflare until you connect. — Connect to Cloudflare",
+  "K25": "Online. Your own address is not ready yet — Cloudflare is setting up {hostname}, which can take a few minutes. The tour already works at {address}. — Check again",
+  "K26": "{domain} is not in this Cloudflare account. An address of your own has to belong to a domain that Cloudflare manages. Add the domain in Cloudflare ↗, or leave this empty and keep the link you have.",
+  "K27": "{hostname} is already used for something else in Cloudflare. Choose a different address, or remove the other use in Cloudflare first.",
+  "K28": "Use your own address — For example tour.example.com. The domain has to be managed by Cloudflare in this account. — Address — Use this address · Cancel",
+  "K29": "This Cloudflare account has no room for another tour — It already has {count} Workers, and Cloudflare's {plan} plan allows {limit}. Studio tours use {mine} of them. Nothing was sent. — Your tours on Cloudflare… · See Cloudflare's plans ↗ · Publish somewhere else…",
+  "K30": "Stop publishing to Cloudflare from this project? — The tour stays online. Studio just forgets the link. You can connect again later. — Stop publishing · Cancel — To take it off the internet, use Your tours on Cloudflare…",
+  "K31": "Cloudflare's storage is not switched on for this account — {n} files in this tour are larger than 25 MB and have to go into Cloudflare's storage (R2). It has a free allowance, but Cloudflare asks you to switch it on once. Nothing was sent. — Switch on storage in Cloudflare ↗ · Check again — In Cloudflare: Storage & databases → R2 → Overview, then follow the steps there.",
+  "K32": "This Cloudflare token can't change the tour — It is not allowed to {publish websites / use storage}. Create a new token; the Cloudflare page has the right permissions chosen. — Connect again · Publish somewhere else…",
+  "K33": "This tour has too many files for Cloudflare's free plan — It has {count} files. Cloudflare's free plan takes 20,000; its paid plan ($5 a month) takes 100,000. Nothing was sent. — See Cloudflare's plans ↗ · Check again · Publish somewhere else…",
+  "K34": "This tour has too many files for Cloudflare — It has {count} files; Cloudflare takes 100,000. Nothing was sent. — Publish somewhere else…",
+  "K35": "Cloudflare asked Studio to wait — Cloudflare limits how fast files can be sent. {sent} of {total} were sent. The tour online has not changed. Studio continues by itself at {time}. — Continue now · Not now",
+  "K36": "Studio can't find the tour on Cloudflare any more — {name} was deleted in Cloudflare, or this token can no longer see it. — Publish it again as new · Publish somewhere else…",
+  "K37": "Sent, but the live tour is not showing it — Cloudflare accepted the new version, but {address} still shows the one from {date}. — Check again · Open tour",
+  "K38": "Disconnect from Cloudflare on this computer? — Studio forgets the token. Published tours stay online. To stop the token working anywhere, also delete it in Cloudflare ↗. — Disconnect · Cancel",
+  "K39": "Connect to a tour that is already on Cloudflare — Use this when the tour was published before, from another computer or another copy of the project. — The tour's link · Find it",
+  "K40": "Worker: {name} — Account ID — Version ID — Storage bucket — Open in Cloudflare ↗",
+  "K41": "This tour: {size}, {files} files. / None is larger than 25 MB. / {n} files are larger than 25 MB ({size} in all).",
+  "K42": "Where should visitors open the tour? — At an address Cloudflare provides · Free, and it works at once. It looks like {example}. / At an address on a domain I already have on Cloudflare · Studio adds the address for you. / At an address on a domain kept somewhere else ·",
+  "K43": "This tour has more files than Cloudflare's free plan takes — It has {files} files; the free plan takes 20,000 for each tour. — Use Cloudflare's paid plan · $5 a month for the whole account. Up to 100,000 files a tour. / Keep it free",
+  "K44": "Your tour starts at an address Cloudflare provides. Cloudflare can only put a tour on your own domain when that domain is managed by Cloudflare. Compare other ways shows what that takes.",
+  "K45": "On Cloudflare this tour cannot be free. You can publish it free to GitHub or to a folder, or remove scenes to bring it under 20,000 files.",
+  "K46": "Recommended: {setup} — {why} — About ${cost} a month. / What you do in Cloudflare: {nothing / switch on storage once / choose the paid plan}. — Use this setup · Compare other ways",
+  "K47": "In Cloudflare: Workers & Pages → Plans, then choose the paid plan and add a payment method. Then come back here and press Check again.",
+  "K48": "Compare other ways — Where visitors open it · Speed · A month · What you do in Cloudflare — Served from the Cloudflare location nearest the visitor. / Read from one storage region on each visit. / Not faster; more room. — Why not put everything in Cloudflare's storage? — Choose",
+  "K49": "{title} · This project — {address} · Copy · Open — {size} at the web address, {files} files · {size} in Cloudflare's storage — {n} earlier versions kept · last published {date} — About ${cost} a month — Take down… · Delete earlier versions… · Delete completely… / Taken down · Put it back online",
+  "K50": "Before Studio sets anything up — This is your own Cloudflare account. It is up to you to check that it is set up the way you want, what it makes public and what it costs. Studio is provided as is, without warranty, under the MIT License. — Read the licence — I understand · Cancel",
+  "K51": "Your tours on Cloudflare — Account {account} — {n} of {limit} Workers used, {m} by tours from Studio · {size} of 10 GB free storage used · {k} tours need the paid plan — Estimated: about ${total} a month for what Studio published. — Based on what is stored and how many files each tour has. Cloudflare does not tell Studio about visits: visits to website files are free, and each fetch of a file over 25 MB counts as a request. Anything else on your account is not included. — See what Cloudflare charges ↗ · Stop paying… · Back",
+  "K52": "Take \"{title}\" off the internet? — {address} stops working. The tour, its earlier versions and its files in storage stay on Cloudflare, so you can put it back online. Storage beyond the free 10 GB is still charged. — Take it down · Cancel",
+  "K53": "Delete the {n} earlier versions of \"{title}\"? — The tour online stays as it is. You will no longer be able to put those versions back. {size} of files in storage that only they used are deleted. This can't be undone. — Delete earlier versions · Cancel",
+  "K54": "Delete \"{title}\" from Cloudflare? — This deletes: the tour at {address}, its {n} earlier versions, and {size} of files in Cloudflare's storage. It can't be undone. Your project on this computer is not changed; publishing again makes a new copy. — Type {name} to confirm — Delete completely · Cancel",
+  "K55": "What costs money now — {lines} / What Studio can reduce — {ticked suggestions, each with what it saves} — Do these · Not now / What Studio published now fits Cloudflare's free plan. / Still over the free plan: {what}",
+  "K56": "What only you can do in Cloudflare — Cancel the paid Workers plan: Billing → Subscriptions → Workers Paid → Cancel. It ends at the end of the billing period; the rest of the period is not refunded. — Domains you registered at Cloudflare renew every year: Domain Registration → Manage domains. — Storage has no monthly fee within the free allowance; there is nothing to cancel for it. — Open Cloudflare billing ↗ · I have done this"
+} as const;
+
+// Lines the Cloudflare design asks for without giving their exact words (README section, in brackets).
+// Each is the plainest sentence that says what the README says; tests check they use plain words.
+export const cloudflareLines = {
+  // 15 item 2: the connect screen says what the token can reach.
+  reach: 'The token can change every website and every storage bucket in this Cloudflare account, not only what Studio creates.',
+  // 15 item 9: a token with no expiry is still accepted; the panel asks for the 7-day choice next time.
+  noExpiry: 'This token never expires. To be safer, create a new one with 7 days under Token expiration, then connect again.',
+  // 8: valid, but this computer cannot lock it away, so Studio did not keep it.
+  encryptionUnavailable: 'Cloudflare accepted the token, but this computer cannot lock it away safely, so Studio did not keep it. Nothing was saved.',
+  // 3.7: the token is for an account other than the one this tour was published to.
+  wrongAccount: 'This token is for a different Cloudflare account from the one this tour was published to ({account}). Create the token in that account, or publish this tour as new.',
+  // 5.4 rate limits, while connecting.
+  connectWait: 'Cloudflare asked Studio to wait. Try again in a few minutes.',
+  // K13, after choosing: the token is not kept between tries, so it is pasted once more.
+  pasteAgain: 'Paste the token again to connect to this account.',
+  // K12: which permission, and its role.
+  missing: 'Missing: {permission}',
+  // 5.3, Changes: the headline and its line.
+  changes: 'You have changes that are not online — The tour online is the version from {date}.',
+  // 5.3, Earlier versions: the headline after a put back.
+  earlierOnline: 'An earlier version is online',
+  // 5.4: {place unchanged} for Cloudflare.
+  placeUnchanged: 'The tour online has not changed.',
+  // 5.6, the account card's row names.
+  accountRows: 'Account · Workers · Storage · Paid plan · Estimated',
+  // 2.13: when another destination is in use.
+  staysWhereItIs: 'Your tour stays where it is now. When you are happy with the Cloudflare address, change your links.',
+  // 15 item 3: an account that already hosts other sites.
+  separateAccount: 'This Cloudflare account already has {count} other sites or apps. A separate, free Cloudflare account for tours keeps them completely apart, with no extra work in Studio. — Use this account anyway',
+  // 5.6: an action in the management view was refused or failed.
+  notDone: 'Nothing was changed on Cloudflare.',
+  // K54: the confirmation field must match.
+  typeMatch: 'Type the name exactly as shown.',
+  // Loading the management view.
+  loading: 'Asking Cloudflare…',
+  // 5.5, the recommendation card's {setup} and {why} for each situation of its table.
+  cardFree: "Free plan, Cloudflare's address — Every file is served from the Cloudflare location nearest the visitor, with no charge for visits — 0",
+  cardStorage: "Free plan, Cloudflare's address, the large files in Cloudflare's storage — Large files cannot be website files; storage is free up to 10 GB for the account — 0 up to 10 GB, then $0.015 a GB",
+  cardPaid: "Cloudflare's paid plan — The free plan takes 20,000 files a tour — 5, plus storage beyond 10 GB",
+  cardOwn: ', at an address on your own domain — Studio adds the address after the first publish. The domain’s own yearly price is separate.',
+  // 5.5, Compare other ways: one row each, "Where visitors open it · A month · What you do in Cloudflare".
+  rowFree: "At an address Cloudflare provides · $0 · Nothing",
+  rowStorage: "At an address Cloudflare provides · $0 up to 10 GB of storage, then $0.015 a GB · Switch on storage once",
+  rowPaid: "At an address Cloudflare provides · $5 · Choose the paid plan. It buys up to 100,000 files a tour, 500 tours and other sites on the account, and no daily limit on large-file fetches",
+  rowOwn: "At an address on your own domain, managed by Cloudflare · The same, plus the domain's yearly price · Register a domain in Cloudflare (its yearly price is shown there) or add one you have; then Studio gives every tour an address on it",
+  rowElsewhere: "At an address on a domain kept somewhere else · — · Studio cannot set this up yet. It needs a different Cloudflare product, or your domain's DNS moved to Cloudflare.",
+  // 1 and 2.9: the three-line answer under "Why not put everything in Cloudflare's storage?".
+  whyNotStorage: "It would not be faster. Files up to 25 MB are served from the Cloudflare location nearest each visitor, on every plan. Storage sits in one region and is read from there on each visit, so it is only for files too large for the web address.",
+  // 5.6 and 10: when each thing stops costing money.
+  stopsCosting: 'Taking a tour down stops visits at once; it costs nothing while down, except storage beyond the free 10 GB. Deleting a tour stops everything it used at once. The paid plan is charged until you cancel it in Cloudflare, to the end of the billing period.',
+  stopPayingTitle: 'Stop paying…',
+} as const;
+
+// K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).
+export const cloudflareSignUp = 'https://dash.cloudflare.com/sign-up';
+
+// Every link into Cloudflare's dashboard (README 15 item 6), with the page it must land on. The address
+// itself is built by desktop/cloudflare/links.cjs (generic form first, account form as the fallback);
+// the release gate (plan CF14) opens each one signed in and signed out.
+export const cloudflareDashboardPages = {
+  'api-tokens': {label: 'Open Cloudflare to create a token ↗', landsOn: 'Account API Tokens, Create Token form'},
+  r2: {label: 'Switch on storage in Cloudflare ↗', landsOn: 'Storage & databases → R2 → Overview'},
+  'workers-overview': {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages overview'},
+  'workers-plans': {label: "See Cloudflare's plans ↗", landsOn: 'Workers & Pages → Plans'},
+  billing: {label: 'Open Cloudflare billing ↗', landsOn: 'Billing'},
+  'billable-usage': {label: 'See what Cloudflare charges ↗', landsOn: 'Billing → Billable usage'},
+  subscriptions: {label: 'Open Cloudflare billing ↗', landsOn: 'Billing → Subscriptions'},
+  worker: {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour'},
+  'worker-settings': {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour → Settings'},
+} as const;

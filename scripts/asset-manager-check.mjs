@@ -43,6 +43,9 @@ try{
  await browserPanel.getByRole('tab',{name:assetText.tab,exact:true}).click();
  await expect(reading).toHaveText(assetText.reading.line);
  await expect(reading).toHaveAttribute('aria-live','polite');
+ // State audit: the Scene inspector's files line says it is reading, with a ring, not " · …".
+ await expect(inspector.locator('.scene-files-line')).toContainText(assetText.reading.line);
+ await expect(inspector.locator('.scene-files-line .loading-ring')).toBeVisible();
  await expect(count).toHaveAttribute('aria-busy','true');
  await expect(row('lighthouse-lens')).toContainText('… · 3 places');
  await expect(row('s1.sog')).toContainText(assetText.sceneFiles.detail(assetText.sceneFiles.single,'…',assetText.sceneFiles.usedBy('Lighthouse Gallery',1)));

@@ -2,6 +2,7 @@
 // the visitor's card number and the START pill, drag to reorder (Alt+Up/Down from the keyboard, announced), the row
 // menu of src/row-menu.tsx, rename in place, F2, Delete and Ctrl+D. The editor does every tour change, each one
 // undoable step, through `SceneActions`; this file holds only the list's own state (focus, rename, drag).
+import {LoadingRing} from './loading-line';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {AssetFact,Hosting,Project,TourScene} from './model';
 import {sceneThumbnail} from '../shared/viewpoints.mjs';
@@ -338,8 +339,9 @@ export function SceneFilesLine({file,kind,reading=false,place:key,scene=''}:{fil
  if(!file)return null;
  const fact=file.fact,where=assetText.inspector.where;
  const place=file.web?where.web:fact?.where==='linked'&&fact.folder?where.linked(fact.folder):fact?where.project:'';
- const rest=text.filesLine('',kind,fact?.bytes,'')+(reading&&!fact&&!file.web?' · …':'');
- return <p className="scene-files-line" data-asset-place={key}><b>{shownSceneFileName(file.ref,scene,fact)}</b>{rest?' · '+rest:''}
+ const rest=text.filesLine('',kind,fact?.bytes,'');
+ // While the disk is read: a ring and A54, not a bare "…" (specs/state-audit.md).
+ return <p className="scene-files-line" data-asset-place={key}><b>{shownSceneFileName(file.ref,scene,fact)}</b>{rest?' · '+rest:''}{reading&&!fact&&!file.web&&<span className="muted"> · <LoadingRing small/>{assetText.reading.line}</span>}
   {(place||fact?.missing)&&<><br/><span className="muted">{fact?.missing&&<span className="scene-pill missing">{assetText.pills.missing}</span>}{place}</span></>}</p>;
 }
 

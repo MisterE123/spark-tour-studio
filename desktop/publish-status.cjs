@@ -60,10 +60,15 @@ async function status(options){
    if(state!=='problem')state=changed?'changes':'in-sync';
    if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
   }
-  // Where the place is.
-  if(!found.folder&&(name==='local'||name==='github')){
+  // Where the place is. Never published there (issue #46: an entry holding only a first publish's intent): the
+  // setup, with the folder that publish started in, so publishing again finishes it.
+  if(state==='never'){
+   if(name==='local'&&place.pending?.folder&&!out.folder){try{if((await fs.stat(place.pending.folder)).isDirectory())out.folder=place.pending.folder;}catch{}}
+  }else if(!found.folder&&(name==='local'||name==='github')){
    const used=userData&&place.siteId&&(await record.readFolders(userData))[place.siteId];
    state=name==='local'||used||place.destination?'folder-missing':'not-set-up-here';
+   // The folder Studio can't find is named (L18 "It was at {folder}.").
+   if(state==='folder-missing'){const gone=name==='local'?place.folder:used?.folder||place.destination;if(gone)out.folder=gone;}
   }else if(found.folder){
    const identity=await record.readIdentity(found.folder);
    if(identity?.siteId&&place.siteId&&identity.siteId!==place.siteId)state='folder-missing';

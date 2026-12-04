@@ -16,8 +16,8 @@ const text = await import('../src/publish-panel-text.ts');
 hook.deregister();
 
 const require = createRequire(import.meta.url);
-const {localMethod, L2_OTHER, L2_CONTAINED, L2_WRITE} = require('../desktop/publish-methods/local.cjs');
-const [otherFiles, insideProject, notWritable] = publishWording.L2.split(' / ');
+const {localMethod, L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED, L2_DIFFERENT} = require('../desktop/publish-methods/local.cjs');
+const [otherFiles, insideProject, notWritable, unfinishedOther, differentTour] = publishWording.L2.split(' / ');
 
 // What the panel says for a folder: the desktop check, through the editor's mapping, to the L2 sentence.
 const say = checked => text.folderError(localFolderState(checked));
@@ -32,7 +32,9 @@ async function places(t) {
 
 test('each local refusal code has its own L2 sentence, and the codes are all the L2 sentences', () => {
   const sentences = localRefusals.map(code => text.folderError(code));
-  assert.deepEqual(sentences, [otherFiles, insideProject, notWritable]);
+  assert.deepEqual(sentences, [otherFiles, insideProject, notWritable, unfinishedOther, differentTour]);
+  // The desktop's own sentences are the wording table's (issue #46: the unfinished-publish refusal too).
+  assert.deepEqual([L2_OTHER, L2_CONTAINED, L2_WRITE, L2_UNFINISHED, L2_DIFFERENT], [otherFiles, insideProject, notWritable, unfinishedOther, differentTour]);
   assert.equal(new Set(sentences).size, localRefusals.length);
   assert.equal(text.folderError('empty'), '');
   assert.equal(text.folderError('this-tour'), '');
@@ -95,4 +97,14 @@ test('the GitHub name check maps by code too', () => {
   assert.equal(githubNameState({availability: 'free'}), 'free');
   assert.equal(githubNameState({problems: [{code: 'file-in-the-way'}]}), 'holds-something-else');
   assert.equal(githubNameState({problems: [{code: 'no-permission'}]}), 'not-allowed');
+});
+
+test('a folder being written says how much of the tour is written (issue #46)', () => {
+  const label = text.stepLabel('local', 'writing', 1.2e9, 3.4e9);
+  assert.match(label, /^Writing the folder · \S+ GB of \S+ GB$/);
+  assert.equal(text.stepLabel('local', 'writing'), 'Writing the folder');
+  assert.equal(text.stepLabel('local', 'writing', 1.2e9, 3.4e9, {done: 2500, total: 7813}), 'Writing the folder · 2,500 of 7,813 files · 1.2 GB of 3.4 GB');
+  assert.equal(text.stepLabel('local', 'building', undefined, undefined, {done: 120, total: 7813}), 'Building the website · 120 of 7,813 files');
+  assert.equal(text.stepLabel('local', 'verifying'), 'Checking the folder');
+  assert.equal(text.stepLabel('github', 'sending', 5e6, 2e7), 'Sending to GitHub · 5 MB of 20 MB');
 });

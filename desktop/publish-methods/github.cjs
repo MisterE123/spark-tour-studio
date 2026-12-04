@@ -161,8 +161,11 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   // whatever name the project recorded (a renamed or moved repository too). A project with no ID cannot be this
   // tour, except a version 1 record (no ID yet) of this very repository whose last publish is its newest version.
   // `fingerprint` comes from a publish's own preflight only, never from the setup check.
+  // Issue #46: a first publish this project started records the ID and the repository before it makes or sends
+  // anything. The repository it reached holds this tour, whatever was edited since.
   const identity=siteVersion.parseIdentity(marker);
-  const ours=place.siteId?identity?.siteId===place.siteId:same&&!!place.last?.commit&&place.last.commit===head;
+  const started=!place.siteId&&!!place.pending?.siteId&&place.pending.repository?.toLowerCase()===info.name.toLowerCase()&&identity?.siteId===place.pending.siteId;
+  const ours=place.siteId?identity?.siteId===place.siteId:started||same&&!!place.last?.commit&&place.last.commit===head;
   if(!ours&&(!fingerprint||fingerprint!==marker.source?.fingerprint))throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different tour.');
   return {repository:info.name,branch,availability:'this-tour',siteId:marker.siteId,private:info.private,url:info.url,head,canManagePages:info.canManagePages===true,
    ...(identity?.title?{title:identity.title}:{}),...(identity?.publishedAt?{publishedAt:identity.publishedAt}:{})};
@@ -280,7 +283,15 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   let found;
   const same=place.repository?.toLowerCase()===config.repository.toLowerCase();
   if(same&&!setup.folder)found=await record.findFolder({projectRoot:tour.root,place:'github',userData,git,run}).catch(()=>null);
-  const destination=found?.folder||await chooseWebsiteFolder({root:tour.root,title:tour.project.title,folder:setup.folder,siteId:config.siteId||same&&place.siteId,documents});
+  // Issue #46: a first publish records the ID and the repository in the project before it makes the repository,
+  // writes the website folder or sends anything. Stopped anywhere after that, publishing again finishes it.
+  let siteId=config.siteId||same&&place.siteId||'';
+  if(!place.siteId){
+   const intent=place.pending?.repository?.toLowerCase()===config.repository.toLowerCase()?place.pending:null;
+   siteId=config.siteId||intent?.siteId||require('node:crypto').randomUUID();
+   if(intent?.siteId!==siteId)await record.recordIntent(tour.root,'github',{siteId,repository:config.repository});
+  }
+  const destination=found?.folder||await chooseWebsiteFolder({root:tour.root,title:tour.project.title,folder:setup.folder,siteId,documents});
   if(config.availability==='free'){
    signal?.throwIfAborted();
    const [owner,name]=config.repository.split('/');
@@ -289,11 +300,11 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    config={...config,repository:fresh.name,url:fresh.url,private:fresh.private};
   }
   signal?.throwIfAborted();
-  const review=await publisher.prepare({...tour,mode:'local',destination,repository:config.repository,branch:config.branch,pushToGithub:true,incremental:true,replaceRemoteHead:confirm.includes('replace-newer')?remoteHead:'',keepHandEdits:confirm.includes('keep-hand-edits'),portable:setup.includeHosted??(same&&place.includeHosted),progress,signal});
+  const review=await publisher.prepare({...tour,mode:'local',destination,repository:config.repository,branch:config.branch,pushToGithub:true,incremental:true,replaceRemoteHead:confirm.includes('replace-newer')?remoteHead:'',keepHandEdits:confirm.includes('keep-hand-edits'),siteId,portable:setup.includeHosted??(same&&place.includeHosted),progress,signal});
   return {review,config,destination,includeWebPage:wantWebPage(setup,place)};
  }
  async function upload(site,{tour,signal,progress,onFinal}){
-  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal});}
+  try{return await publisher.publish(site.review.id,{root:tour.root,progress,signal,onFinal,onBytes:(sent,total)=>progress?.({text:'Sending to GitHub.',sentBytes:sent,totalBytes:total})});}
   finally{await publisher.discard(site.review.id);}
  }
  async function waitForPage({address,expected,account,signal,progress,onWait}){

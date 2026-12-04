@@ -54,6 +54,17 @@ function cleanPending(value){
  return out;
 }
 
+// A folder or a GitHub repository (issue #46): the publishing ID and the place a first publish is about to
+// write, recorded before its first write there and dropped when a publish of it finishes. Publishing again from
+// this project to that same place finishes what an interrupted first publish left; nothing else accepts it.
+//   local: { siteId, folder, at }   github: { siteId, repository, at }
+function cleanIntent(name,value){
+ if(!isObject(value))return null;
+ const siteId=safeId(value.siteId);if(!siteId)return null;
+ if(name==='local'){const folder=safePath(value.folder);return folder?{siteId,folder,at:safeTime(value.at)}:null;}
+ const repository=safeRepository(value.repository);return repository?{siteId,repository,at:safeTime(value.at)}:null;
+}
+
 function cleanPlace(name,value){
  if(!isObject(value))return null;
  const place={siteId:safeId(value.siteId),includeHosted:value.includeHosted===true,last:cleanLast(value.last)};
@@ -85,6 +96,7 @@ function cleanPlace(name,value){
   // made): kept until Studio removes what they left, finds it gone, or the author dismisses it.
   const unfinished=Array.isArray(value.unfinished)?value.unfinished.map(cleanPending).filter(Boolean).slice(0,10):[];if(unfinished.length)place.unfinished=unfinished;
  }
+ if(name==='local'||name==='github'){const pending=cleanIntent(name,value.pending);if(pending)place.pending=pending;}
  return place;
 }
 
@@ -180,6 +192,16 @@ async function writePlace(projectRoot,name,place,{current=true,publishedFrom,api
  return writeRecord(projectRoot,record,api);
 }
 
+// Issue #46: what a first publish is about to write (see cleanIntent), kept in the project before the place is touched.
+// The rest of the entry stays as it was; the destination shown does not change.
+async function recordIntent(projectRoot,name,intent,{now=()=>new Date(),api}={}){
+ if(name!=='local'&&name!=='github')throw Error('Unknown publishing destination.');
+ const pending=cleanIntent(name,{...intent,at:now().toISOString()});if(!pending)throw Error('Invalid publishing intent.');
+ const old=(await readRecord(projectRoot)).places[name]||{};
+ await writePlace(projectRoot,name,{...old,pending},{current:false,api});
+ return pending;
+}
+
 // This computer's folders, one entry per publishing ID.
 async function readFolders(userData){
  const out={};let value;try{value=JSON.parse(await readText(path.join(userData,foldersName))||'null');}catch{return out;}
@@ -257,9 +279,11 @@ function placeFromReview(review,existing,last){
  const kept=existing?.last?.revision&&existing.last.revision===publication.revision?existing.last.publishedAt:'';
  const publishedAt=safeTime(done.publishedAt)||kept||publication.publishedAt;
  const base={siteId:existing?.siteId||safeId(review.siteId),includeHosted:review.portable===true,last:cleanLast({...done,...publication,...(publication.publishedAt?{builtAt:publication.publishedAt}:{}),publishedAt})};
- if(review.mode==='local'&&review.pushToGithub!==true)return {name:'local',place:{...(existing||{}),...base,folder:safePath(review.destination)}};
+ // A publish that reached its place has nothing left to finish: an intent recorded for it goes (issue #46).
+ const {pending:_finished,...earlier}=existing||{};
+ if(review.mode==='local'&&review.pushToGithub!==true)return {name:'local',place:{...earlier,...base,folder:safePath(review.destination)}};
  const webPage=review.mode==='github';
- return {name:'github',place:{...(existing||{}),...base,repository:safeRepository(review.repository),branch:safeBranch(review.branch,'main'),private:existing?.private??null,webPage,webAddress:webPage?cleanLast(last).url:existing?.webAddress||'',destination:safePath(review.destination)}};
+ return {name:'github',place:{...earlier,...base,repository:safeRepository(review.repository),branch:safeBranch(review.branch,'main'),private:existing?.private??null,webPage,webAddress:webPage?cleanLast(last).url:existing?.webAddress||'',destination:safePath(review.destination)}};
 }
 
-module.exports={recordName,foldersName,placeNames,readRecord,writeRecord,writePlace,migrate,legacyFields,readFolders,rememberFolder,findFolder,isCopy,placeFromReview,readIdentity};
+module.exports={recordIntent,recordName,foldersName,placeNames,readRecord,writeRecord,writePlace,migrate,legacyFields,readFolders,rememberFolder,findFolder,isCopy,placeFromReview,readIdentity};

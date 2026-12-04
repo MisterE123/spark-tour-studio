@@ -7,9 +7,14 @@ const {runGit}=require('./git.cjs');
 const records=require('./publish-record.cjs');
 const MARKER='config/site-publication.json';
 const INCOMPLETE='MOVE_INCOMPLETE.txt';
-const fail=(code,message)=>Object.assign(Error(message),{publishCode:code});
-const unusable=message=>fail('folder-not-usable',message);
-const other="That folder has other files in it. Choose the folder Studio made for this tour, or an empty folder.";
+const fail=(code,message,details={})=>Object.assign(Error(message),{publishCode:code,...details});
+const unusable=(message,details)=>fail('folder-not-usable',message,details);
+// Issue #46: the same sentences as a folder chosen for publishing (L2, desktop/publish-methods/local.cjs), each with
+// its reason, so the panel can say what is wrong with the folder it names.
+const {L2_OTHER:other,L2_UNFINISHED}=require('./publish-methods/local.cjs');
+const L2_EMPTY='That folder is empty. Choose the folder this tour was published to before.';
+const PUBLISH_INCOMPLETE='PUBLISH_INCOMPLETE.txt';
+const sameFolder=(a,b)=>!!a&&!!b&&(process.platform==='win32'||process.platform==='darwin'?path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase():path.resolve(a)===path.resolve(b));
 const mismatch="The website folder can't be inside the project folder, or the other way round. Choose a different place.";
 const overlaps=(a,b)=>contained(a,b)||contained(b,a);
 const same=(a,b)=>path.relative(a,b)==='';
@@ -42,17 +47,29 @@ async function checkFolder(folder,{record,projectRoot,git,run=runGit,requireGit=
   names=await fs.readdir(real);
  }catch{throw unusable("Studio can't open that folder.");}
  if(overlaps(project,real))throw unusable(mismatch);
- if(names.includes(INCOMPLETE))throw unusable(other);
+ if(names.includes(INCOMPLETE))throw unusable(other,{reason:'other-files',folder:real});
+ const visible=names.filter(name=>name!=='.git'&&name!==PUBLISH_INCOMPLETE);
+ // A folder with nothing in it holds no website to find. A folder on this computer can be published to (the panel
+ // takes it as the folder to write); GitHub's working folder is one Studio made.
+ if(!visible.length&&!names.includes(PUBLISH_INCOMPLETE))throw unusable(L2_EMPTY,{reason:'empty',folder:real});
+ if(names.includes(PUBLISH_INCOMPLETE)){
+  // An unfinished publish to a folder on this computer: this tour's when its version file carries the ID the project
+  // recorded for it, or for the first publish it started there. Publishing again finishes it; it is not a folder to adopt.
+  const started=await readMarker(real),pending=record?.pending;
+  const mine=started?(record?.siteId&&started.siteId===record.siteId)||(pending?.siteId===started.siteId&&sameFolder(await fs.realpath(pending.folder).catch(()=>pending.folder),real)):!!(pending?.siteId&&sameFolder(await fs.realpath(pending.folder).catch(()=>pending.folder),real))||!!(record?.folder&&sameFolder(await fs.realpath(record.folder).catch(()=>record.folder),real));
+  if(mine)throw unusable(require('./publish-methods/local.cjs').INCOMPLETE_TEXT,{reason:'unfinished-this-tour',folder:real});
+  throw unusable(L2_UNFINISHED,{reason:'unfinished-other',folder:real});
+ }
  let hasGit=false;
  if(names.includes('.git')){
   const dot=await fs.lstat(path.join(real,'.git'));
   if(!dot.isDirectory()||dot.isSymbolicLink())throw unusable("That folder is a linked Git worktree, which Studio can't publish into. Choose a different place.");
   hasGit=true;
  }
- if(requireGit&&!hasGit)throw unusable(other);
+ if(requireGit&&!hasGit)throw unusable(other,{reason:'other-files',folder:real});
  const marker=await readMarker(real);
- if(!marker)throw unusable(other);
- if(!record?.siteId||record.siteId!==marker.siteId)throw unusable('That folder is the website for a different tour'+(typeof marker.title==='string'&&marker.title?' (\''+marker.title.slice(0,100)+'\')':'')+'.');
+ if(!marker)throw unusable(other,{reason:'other-files',folder:real});
+ if(!record?.siteId||record.siteId!==marker.siteId)throw unusable('That folder is the website for a different tour'+(typeof marker.title==='string'&&marker.title?' (\''+marker.title.slice(0,100)+'\')':'')+'.',{reason:'different-tour',folder:real});
  let revision='',versions=0;
  if(hasGit&&git){
   const root=(await gitRun(git,run,real,['rev-parse','--show-toplevel'])).output.trim();

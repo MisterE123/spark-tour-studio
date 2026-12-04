@@ -43,7 +43,13 @@ function excluded(name) {
  *   -> { stage, site, files, flagged, add(name, bytes), discard() }
  * cache: the folder in which a `publish-…` staging folder is made (the existing site-staging folder).
  */
-async function buildListing({ tour, cache, dist, exporter = exportTour, signal, progress = () => {} }) {
+// A folder on this computer (issue #46) builds the same listing and writes each file from its source straight into
+// the folder, so a scene file is copied once, not into staging first. It adds:
+//   portable     download hosted scene files into staging (Also download hosted scene files)
+//   keepFlagged  keep files the upload audit would refuse in `files` too: a folder on this computer gets them, as before
+//   launcher     the export is the full folder (README.txt for Launch Tour.exe), the launcher itself not copied
+//   onFile       called once for each project or viewer file the export takes, to count the work as it goes
+async function buildListing({ tour, cache, dist, exporter = exportTour, signal, progress = () => {}, portable = false, keepFlagged = false, onFile = () => {}, launcher }) {
   signal?.throwIfAborted();
   await fs.mkdir(cache, { recursive: true });
   const stage = await fs.mkdtemp(path.join(await fs.realpath(cache), 'publish-'));
@@ -61,6 +67,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
       const stat = await fs.stat(from);
       if (!stat.isFile()) throw new Error('A tour file is not a regular file.');
       sources.set(path.resolve(to), path.resolve(from));
+      onFile(from, to, stat.size);
       return stat.size;
     },
     names: () => [...retained.keys()].map((file) => toName(site, file)),
@@ -83,6 +90,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
         sources.set(path.resolve(to), real);
         placed.add(path.resolve(to));
       }
+      onFile(real, to);
     },
   };
   const listing = { stage, site, files: [], flagged: [], add, discard };
@@ -90,7 +98,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
     progress('Building the website…');
     await exporter({
       project: tour.project, hosting: tour.hosting, projectRoot: tour.root, sources: tour.sources || {},
-      destination: site, dist, websiteOnly: true, portable: false,
+      destination: site, dist, websiteOnly: !launcher, ...(launcher ? { launcher, includeLauncher: false } : {}), portable,
       publishTextures, publishFiles, signal, progress,
     });
     signal?.throwIfAborted();
@@ -102,7 +110,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
       const reason = excluded(name);
       if (reason) {
         if (reason !== 'launcher') listing.flagged.push({ path: name, reason });
-        return;
+        if (!(keepFlagged && reason !== 'launcher')) return;
       }
       listing.files.push({ path: name, source, size: Number(stat.size), mtimeMs: stat.mtimeMs, contentType: contentType(name), generated });
     };

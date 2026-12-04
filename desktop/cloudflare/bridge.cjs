@@ -9,6 +9,7 @@
 //                 to copy it to (a file inside the packaged app cannot be opened by another
 //                 program), and Electron's shell.openPath
 //   checkLive()   the destination's Check again (README 5.3 K21, 5.4 K37)
+//   inventory     Your tours on Cloudflare (inventory.cjs); made from the connection when not given
 //
 // What crosses to the renderer:
 //   - A pasted token crosses once, inward, as the argument of `cloudflare:connect`. Nothing
@@ -24,6 +25,7 @@ const path = require('node:path');
 const { redact, redactValue } = require('./redact.cjs');
 const links = require('./links.cjs');
 const { NOTICE, NOTICE_VERSION } = require('./notice.cjs');
+const { createInventory } = require('./inventory.cjs');
 
 const ACCOUNT_ID = /^[0-9a-f]{32}$/;
 const MAX_PASTE = 4096;
@@ -36,7 +38,7 @@ function connectOptions(options) {
 }
 const expected = (options) => ({ expectedAccountId: accountIdOf(options?.expectedAccountId) });
 
-function cloudflareHandlers({ connection, openExternal, licence, checkLive } = {}) {
+function cloudflareHandlers({ connection, openExternal, licence, checkLive, inventory = connection && createInventory({ connection }) } = {}) {
   if (!connection) throw new Error('The Cloudflare bridge needs the connection.');
 
   // Wraps a handler: its value is redacted against `secrets`, and so is any error, which leaves
@@ -109,6 +111,14 @@ function cloudflareHandlers({ connection, openExternal, licence, checkLive } = {
       if (failed) throw new Error(`Studio could not open the licence: ${failed}`);
       return true;
     }),
+    // ---- Your tours on Cloudflare (CF10; README 5.6) begin: only Workers carrying Studio's marks ----
+    'cloudflare:tours': guarded(async () => inventory.list()),
+    // take-down, online, delete-versions, delete. `delete` needs the typed name (K54), checked here.
+    'cloudflare:tour-action': guarded(async (_secrets, name, how, options) => inventory.act(
+      typeof name === 'string' ? name : '', typeof how === 'string' ? how : '',
+      { confirmName: typeof options?.confirmName === 'string' ? options.confirmName : undefined },
+    )),
+    // ---- Your tours on Cloudflare end ----
     // Check again, after `not-showing`: looks at the live tour once more; sends nothing.
     'publish:check-live': guarded(async () => {
       if (!checkLive) throw new Error('Not available.');

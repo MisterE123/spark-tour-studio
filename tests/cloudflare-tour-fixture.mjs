@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import { blankProject, newScene } from '../shared/project.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -51,3 +52,36 @@ export async function makeTour({ chunks = 2000 } = {}) {
   return { base, root, dist, cache, userData, project, hosting, sources: {}, chunkNames: names };
 }
 
+
+// A stand-in for CF2's connection (desktop/cloudflare/connect.cjs) with the two calls the
+// destination uses: status() (no network) and use(fn, { client, signal }). The token stays in
+// here, as it stays in connect.cjs; a refused token gives the `connect` state as there.
+// `connected()` lets a test switch the connection off.
+export function fakeConnection({ token, accountId, accountName = '', tokenId, network, connected = () => true }) {
+  const require = createRequire(import.meta.url);
+  const { createClient, CloudflareError } = require('../desktop/cloudflare/api.cjs');
+  const { redactValue } = require('../desktop/cloudflare/redact.cjs');
+  const account = { id: accountId, name: accountName };
+  const calls = { use: 0, status: 0 };
+  return {
+    calls,
+    status() {
+      calls.status += 1;
+      return connected() ? { state: 'connected', account } : { state: 'connect', reason: 'no-token' };
+    },
+    async use(fn, { client: options = {} } = {}) {
+      calls.use += 1;
+      if (!connected()) return { state: 'connect', reason: 'no-token' };
+      const secrets = [token, tokenId].filter(Boolean);
+      const client = createClient({ ...options, token, network, secrets });
+      try {
+        return { state: 'connected', value: await fn(client, { accountId, accountName }) };
+      } catch (error) {
+        if (error instanceof CloudflareError && error.code === 'sign-in-needed') return { state: 'connect', reason: 'refused', account };
+        throw redactValue(error, secrets);
+      } finally {
+        client.close();
+      }
+    },
+  };
+}

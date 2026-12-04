@@ -136,8 +136,13 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  handle('site:discard',id=>publication?.discard(id));
  let publishRun;
  const makePublishRun=async git=>{const gh=await getGh();return require('./publish-run.cjs').createPublishRun({git,gh,client:gh?githubTools.client(gh):undefined,publisher:git&&gh?await getPublisher():undefined,documents:app.getPath('documents'),userData:app.getPath('userData'),cloudflare:cloudflareOptions()});};
- // Cloudflare: the stored connection comes from CF2's credentials module when it is present (it holds the token; nothing here keeps it).
- const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:async()=>{let credentials;try{credentials=require('./cloudflare/credentials.cjs');}catch{return null;}const saved=await credentials.load(app.getPath('userData'));return saved&&typeof saved.token==='string'?saved:null;}});
+ // ---- Cloudflare connection (CF2 wired to CF7) begin ----
+ // One credential store (Electron safeStorage) and one connection for the app. The token exists only inside desktop/cloudflare/connect.cjs and credentials.cjs, for the length of one call;
+ // the destination runs every remote operation through connection.use(). The handlers (desktop/cloudflare/bridge.cjs) return no token and redact every error.
+ const cloudflareConnection=require('./cloudflare/connect.cjs').createConnection({store:require('./cloudflare/credentials.cjs').createCredentialStore({userData:app.getPath('userData'),safeStorage:require('electron').safeStorage})});
+ const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:cloudflareConnection});
+ for(const [name,fn] of Object.entries(require('./cloudflare/bridge.cjs').cloudflareHandlers({connection:cloudflareConnection,openExternal:url=>shell.openExternal(url),licence:{source:path.join(app.getAppPath(),'LICENSE'),folder:app.getPath('userData'),openPath:file=>shell.openPath(file)},checkLive:()=>{if(!projectRoot)throw Error('Open a tour project first.');return cloudflareMethod().checkLive(projectRoot);}})))handle(name,(...args)=>fn(...args));
+ // ---- Cloudflare connection end ----
  const cloudflareMethod=()=>require('./publish-methods/cloudflare.cjs').cloudflareMethod({userData:app.getPath('userData'),cloudflare:cloudflareOptions()});
  handle('publish:now',(p,h,input)=>historyTask(async({root,git,sources})=>{
   const folder=input?.setup?.folder;if(folder&&(!path.isAbsolute(folder)||!publicationFolders.has(path.resolve(folder))))throw Error('Choose a website folder first.');

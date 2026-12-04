@@ -4,16 +4,19 @@
 // It has no website folder and no Git. A publish is: a listing of the built site (CF4), hashes
 // from this computer's cache, the web address host (CF5), then a check of the live address.
 //
-// The token is never held here: `connection()` (CF2's stored connection) is asked for it on each
-// call and it goes only into the API client. Every error leaving this file has its text passed
-// through the Cloudflare redaction with the token as a named secret. Nothing here writes to a
-// Worker that does not carry this tour's tags; the host checks before every write.
+// The token is never held here, nor anywhere outside desktop/cloudflare/connect.cjs and
+// credentials.cjs. Every remote operation runs inside `connection.use(fn)` (CF2): the connection
+// decrypts the stored token for the length of that one call, hands `fn` an API client that holds
+// it, and redacts every error leaving the call with the token as a named secret. A token that has
+// expired, or that Cloudflare refuses, comes back as the connection's `connect` state; here that is
+// the `sign-in-needed` problem, and the connection has already removed the token from this
+// computer. Nothing here writes to a Worker that does not carry this tour's tags; the host checks
+// before every write.
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
-const { createClient } = require('../cloudflare/api.cjs');
 const { createWorkersHost, headersText, MAX_FILE_BYTES, FILE_LIMITS } = require('../cloudflare/workers-host.cjs');
 const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-cache.cjs');
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
@@ -59,13 +62,22 @@ function suggestedName(title) {
   return name || 'tour';
 }
 
+// The first look at the live tour after a publish waits at most this long (README 3.5, K21 and
+// K37). After it the publish ends with `not-showing`, and `checkLive(root)` looks again when the
+// author presses Check again.
+const FIRST_WAIT_MS = 20_000;
+
+const isStop = (error, signal) => !!(signal?.aborted || error?.code === 'stopped' || error?.name === 'AbortError');
+
 /**
  * cloudflareMethod(options)
- *   options.cloudflare.connection()  -> { token, accountId, accountName, tokenId? } | null   (CF2)
- *   options.cloudflare.network       tests only: the stand-in's { ca, resolve }
+ *   options.cloudflare.connection    CF2's connection (connect.cjs createConnection): the method
+ *                                    uses only its `status(opts)` (no network) and `use(fn, opts)`
  *   options.cloudflare.cache         staging parent folder (default <userData>/site-staging)
  *   options.cloudflare.dist          the viewer build
- *   options.cloudflare.sleep(ms), now(), verifyTimeoutMs, verifyEveryMs, hasher, log
+ *   options.cloudflare.plan          'free' (default) or 'paid': the Workers plan, for the file limit
+ *   options.cloudflare.sleep(ms), now(), clock() (ms, for the verify wait), verifyTimeoutMs (capped at
+ *                                    20 s), verifyEveryMs, apiSleep (API client retries), hasher, log
  *   options.userData
  */
 function cloudflareMethod(options = {}) {
@@ -75,36 +87,62 @@ function cloudflareMethod(options = {}) {
   const dist = cf.dist || options.dist;
   const sleep = cf.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const nowDate = cf.now || (() => new Date());
-  const verifyTimeoutMs = cf.verifyTimeoutMs ?? 120_000;
+  const verifyTimeoutMs = Math.min(cf.verifyTimeoutMs ?? FIRST_WAIT_MS, FIRST_WAIT_MS);
   const verifyEveryMs = cf.verifyEveryMs ?? 5_000;
+  const clock = cf.clock || Date.now;
+  const plan = cf.plan === 'paid' ? 'paid' : 'free';
+  const connection = cf.connection || null;
 
-  // One client per call; closed by the caller through `done()`.
-  async function connect(verifyOrigins = []) {
-    const c = cf.connection ? await cf.connection() : null;
-    if (!c || typeof c.token !== 'string' || !c.accountId) return null;
-    const secrets = [c.token, c.tokenId].filter(Boolean);
-    const client = createClient({ token: c.token, network: cf.network, verifyOrigins, secrets: [c.tokenId].filter(Boolean), log: cf.log, sleep: cf.apiSleep });
-    const host = createWorkersHost({ client, accountId: c.accountId, plan: c.plan === 'paid' ? 'paid' : 'free', log: (line) => cf.log?.(redact(line, secrets)) });
-    return { c, client, host, secrets, done: () => client.close() };
+  /**
+   * One call with the stored connection. `fn({ c, client, host })` runs inside connection.use():
+   * `c` is { accountId, accountName } (no secret). Resolves fn's value, or { signedOut: state }
+   * when there is no usable token (none stored, expired, refused: the connection's `connect`
+   * state, or `wrong-account`). Errors leave redacted by the connection; a stop passes unchanged.
+   */
+  async function attempt(fn, { verifyOrigins = [], signal } = {}) {
+    if (!connection) return { signedOut: { state: 'connect', reason: 'no-token' } };
+    let stop;
+    const clientOptions = { verifyOrigins };
+    if (cf.apiSleep) clientOptions.sleep = cf.apiSleep;
+    const outcome = await connection.use(async (client, who) => {
+      const c = { accountId: who.accountId, accountName: who.accountName || '' };
+      const host = createWorkersHost({ client, accountId: c.accountId, plan, log: (line) => cf.log?.(redact(line)) });
+      try {
+        return { value: await fn({ c, client, host }) };
+      } catch (error) {
+        // A stop is not redacted (nothing in it came from Cloudflare) and keeps its identity.
+        if (isStop(error, signal)) {
+          stop = error;
+          return { stopped: true };
+        }
+        throw error;
+      }
+    }, { signal, client: clientOptions });
+    if (stop) throw stop;
+    if (outcome.state !== 'connected') return { signedOut: outcome };
+    return { value: outcome.value.value };
   }
-  async function withConnection(fn, verifyOrigins) {
-    const conn = await connect(verifyOrigins);
-    if (!conn) throw blocked('sign-in-needed', 'Connect to Cloudflare to publish.');
+  const signInNeeded = (state) => blocked('sign-in-needed', 'Connect to Cloudflare to publish.', state?.reason ? { reason: state.reason } : {});
+  async function withConnection(fn, verifyOrigins, { signal } = {}) {
+    let out;
     try {
-      return await fn(conn);
+      out = await attempt(fn, { verifyOrigins, signal });
     } catch (error) {
-      throw wrap(error, conn.secrets);
-    } finally {
-      conn.done();
+      throw wrap(error, []);
     }
+    if (out.signedOut) throw signInNeeded(out.signedOut);
+    return out.value;
   }
 
   // Local only: no request. Whether this computer holds a connection, and whether it published this tour.
   async function localStatus({ place }) {
-    const c = cf.connection ? await cf.connection().catch(() => null) : null;
+    let local = null;
+    try {
+      local = connection ? await connection.status({ expectedAccountId: place?.accountId || undefined }) : null;
+    } catch {}
     let publishedHere = false;
     if (place?.siteId && userData) publishedHere = await createHashCache({ userData, siteId: place.siteId, hasher: { close: async () => {} } }).exists();
-    return { connected: !!(c && c.token && c.accountId && (!place?.accountId || place.accountId === c.accountId)), publishedHere };
+    return { connected: local?.state === 'connected', publishedHere };
   }
 
   // K15 and K16: what the name holds; whether the account needs its address name first.
@@ -122,34 +160,44 @@ function cloudflareMethod(options = {}) {
 
   // For publish-status, online only: the live version, or that the token is gone.
   async function status({ place }) {
-    const conn = await connect();
-    if (!conn) return { signedIn: false };
+    let out;
     try {
-      if (!place?.name || !place.siteId) return { signedIn: true, account: conn.c.accountName || '' };
-      if (place.accountId && place.accountId !== conn.c.accountId) return { signedIn: false, otherAccount: true };
-      const found = await conn.host.status(place.name, place.siteId);
-      if (!found.ours) return { signedIn: true, account: conn.c.accountName || '', gone: true };
-      return { signedIn: true, account: conn.c.accountName || '', versionId: found.liveVersionId };
+      out = await attempt(async ({ c, host }) => {
+        if (!place?.name || !place.siteId) return { signedIn: true, account: c.accountName };
+        if (place.accountId && place.accountId !== c.accountId) return { signedIn: false, otherAccount: true };
+        const found = await host.status(place.name, place.siteId);
+        if (!found.ours) return { signedIn: true, account: c.accountName, gone: true };
+        return { signedIn: true, account: c.accountName, versionId: found.liveVersionId };
+      });
     } catch (error) {
-      if (error.code === 'sign-in-needed') return { signedIn: false };
-      throw wrap(error, conn.secrets);
-    } finally {
-      conn.done();
+      if (error?.code === 'sign-in-needed') return { signedIn: false };
+      throw wrap(error, []);
     }
+    return out.signedOut ? { signedIn: false } : out.value;
   }
 
   // Everything that would stop the publish, all at once, before anything is sent (README 3.8).
   // Builds the listing here so that file counts and sizes are known; it is handed to build().
   async function preflight(tour, { setup = {}, place, confirm = [], signal } = {}) {
+    let out;
+    try {
+      out = await attempt((conn) => preflightWith(conn, tour, { setup, place, confirm, signal }), { signal });
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason || error;
+      const wrapped = wrap(error, []);
+      return { problems: [problem(wrapped.publishCode, wrapped, wrapped.problemValues || {})], config: null };
+    }
+    if (out.signedOut) return { problems: [problem('sign-in-needed', null, out.signedOut.reason ? { reason: out.signedOut.reason } : {})], config: null };
+    return out.value;
+  }
+  async function preflightWith(conn, tour, { setup, place, confirm, signal }) {
     const problems = [];
-    const conn = await connect();
-    if (!conn) return { problems: [problem('sign-in-needed', null)], config: null };
     let listing;
     try {
       const { collectTourFiles } = require('../tour-files.cjs');
       const assets = await collectTourFiles({ projectRoot: tour.root, ...tour, resolveHosting: true, signal }).catch((error) => {
         signal?.throwIfAborted();
-        problems.push(problem('files-missing', error, {}, conn.secrets));
+        problems.push(problem('files-missing', error, {}));
         return null;
       });
       if (assets?.missing.length) problems.push(problem('files-missing', null, { count: assets.missing.length, files: assets.missing.slice(0, 50) }));
@@ -175,11 +223,7 @@ function cloudflareMethod(options = {}) {
       return { problems, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing } };
     } catch (error) {
       await listing?.discard().catch(() => {});
-      if (signal?.aborted) throw signal.reason || error;
-      const wrapped = wrap(error, conn.secrets);
-      return { problems: [problem(wrapped.publishCode, wrapped, wrapped.problemValues || {}, conn.secrets)], config: null };
-    } finally {
-      conn.done();
+      throw error;
     }
   }
 
@@ -204,7 +248,7 @@ function cloudflareMethod(options = {}) {
     const exportedHosting = await read('config/hosting.json');
     const { allReferences } = await import('../../shared/project.mjs');
     const meta = await hashes.getMeta();
-    const limit = (cf.fileLimit ?? FILE_LIMITS[(await connectionPlan())] ?? FILE_LIMITS.free) - 1; // the version file
+    const limit = (cf.fileLimit ?? FILE_LIMITS[plan] ?? FILE_LIMITS.free) - 1; // the version file
     const stable = stablePaths({ entries, project: exported, hosting: exportedHosting, references: allReferences(exported, exportedHosting), previous: meta.scenePaths, fileLimit: limit });
     entries = stable.entries;
     if (stable.changed) {
@@ -225,27 +269,22 @@ function cloudflareMethod(options = {}) {
     entries.push({ path: marker, source: file, size: bytes.length, hash: assetHash(bytes, 'json'), contentType: 'application/json', generated: true });
     return { listing, config, publication, files: entries, headers: headersText(stable.headers), hashes, fingerprint: print.fingerprint };
   }
-  async function connectionPlan() {
-    const c = cf.connection ? await cf.connection().catch(() => null) : null;
-    return c?.plan === 'paid' ? 'paid' : 'free';
-  }
 
   // The version file the live tour shows now, so that a publish with no change keeps its revision.
   async function previousVersionFile(config, place) {
     if (!config.subdomain || config.availability !== 'this-tour') return null;
     const address = `https://${config.name}.${config.subdomain}.workers.dev/`;
-    const conn = await connect([address]);
-    if (!conn) return null;
+    void place;
     try {
-      const answer = await conn.client.fetchAddress(address + marker, { maxBytes: 16 * 1024 * 1024 });
-      if (answer.status !== 200) return null;
-      const value = JSON.parse(answer.body.toString('utf8'));
-      return value?.siteId === config.siteId ? value : null;
+      const out = await attempt(async ({ client }) => {
+        const answer = await client.fetchAddress(address + marker, { maxBytes: 16 * 1024 * 1024 });
+        if (answer.status !== 200) return null;
+        const value = JSON.parse(answer.body.toString('utf8'));
+        return value?.siteId === config.siteId ? value : null;
+      }, { verifyOrigins: [address] });
+      return out.signedOut ? null : out.value;
     } catch {
       return null;
-    } finally {
-      conn.done();
-      void place;
     }
   }
 
@@ -264,51 +303,68 @@ function cloudflareMethod(options = {}) {
           signal,
         );
       } catch (error) {
-        if (signal?.aborted) throw error;
+        // A stop, and a refused token (the connection checks it and signs out), pass unchanged.
+        if (signal?.aborted || error?.code === 'sign-in-needed') throw error;
         throw wrap(error, [], { during: 'upload' });
       }
       onFinal();
       await host.deploy(result, { name: config.name, siteId: config.siteId });
       await site.hashes.save();
       return { status: 'uploaded', ...result, subdomain, address: host.addressOf(config.name, subdomain) };
-    });
+    }, [], { signal });
   }
 
   // README 3.5, from the tour's own address with no credentials: the version file shows this
   // revision (Cloudflare can take a moment to switch everywhere: pending, not failed), a path that
   // does not exist is 404, one published file and one .mjs answer with their types.
-  async function verify(site, result) {
-    const address = result.address;
-    const conn = await connect([address]);
-    if (!conn) throw blocked('sign-in-needed', 'Connect to Cloudflare to publish.');
-    try {
+  // `wait` is how long to keep looking for the version file: at most 20 s (FIRST_WAIT_MS).
+  async function lookAtLive({ address, siteId, revision, files, wait }) {
+    return withConnection(async ({ client }) => {
       const transport = async (url, { signal, headers }) => {
-        const answer = await conn.client.fetchAddress(url, { signal, headers });
+        const answer = await client.fetchAddress(url, { signal, headers });
         return { status: answer.status, headers: answer.headers, body: Readable.from([answer.body]) };
       };
-      const expected = { siteId: site.config.siteId, revision: site.publication.revision };
-      const started = Date.now();
+      const started = clock();
       let read;
       for (;;) {
-        read = await siteVersion.readSiteVersion(address, expected, { cloudflareAddress: address, transport });
-        if (read.shows || Date.now() - started >= verifyTimeoutMs) break;
-        await sleep(verifyEveryMs);
+        read = await siteVersion.readSiteVersion(address, { siteId, revision }, { cloudflareAddress: address, transport });
+        if (read.shows || clock() - started >= wait) break;
+        await sleep(Math.min(verifyEveryMs, Math.max(0, wait - (clock() - started))));
       }
       const checks = { version: read.reason };
-      const missing = await conn.client.fetchAddress(`${address}${encodeURI(`studio-check-${crypto.randomUUID()}.json`)}`, { method: 'HEAD' });
+      const missing = await client.fetchAddress(`${address}${encodeURI(`studio-check-${crypto.randomUUID()}.json`)}`, { method: 'HEAD' });
       checks.missing = missing.status;
-      const sample = site.files.find((f) => !f.carried && !f.path.startsWith('config/') && f.path !== 'index.html');
-      if (sample) checks.file = (await conn.client.fetchAddress(address + encodeURI(sample.path), { method: 'HEAD' })).status;
-      const module = site.files.find((f) => f.path.endsWith('.mjs'));
-      if (module) checks.module = String((await conn.client.fetchAddress(address + encodeURI(module.path), { method: 'HEAD' })).headers['content-type'] || '');
+      const sample = files.find((f) => !f.carried && !f.path.startsWith('config/') && f.path !== 'index.html');
+      if (sample) checks.file = (await client.fetchAddress(address + encodeURI(sample.path), { method: 'HEAD' })).status;
+      const module = files.find((f) => f.path.endsWith('.mjs'));
+      if (module) checks.module = String((await client.fetchAddress(address + encodeURI(module.path), { method: 'HEAD' })).headers['content-type'] || '');
       const failed = (read.shows && checks.missing !== 404) || (sample && checks.file !== 200) || (module && !/javascript/.test(checks.module));
       if (failed) throw blocked('not-showing', 'The live tour does not answer as it should.', { address });
-      return { address, versionId: result.versionId, manifest: result.manifest, unchanged: !!result.unchanged, pending: !read.shows, checks };
+      return { shows: !!read.shows, checks };
+    }, [address]);
+  }
+
+  async function verify(site, result) {
+    const look = await lookAtLive({ address: result.address, siteId: site.config.siteId, revision: site.publication.revision, files: site.files, wait: verifyTimeoutMs });
+    return { address: result.address, versionId: result.versionId, manifest: result.manifest, unchanged: !!result.unchanged, pending: !look.shows, checks: look.checks };
+  }
+
+  // Check again (K37, K21): after a publish ended with `not-showing`, looks at the live tour once
+  // more (the same first wait, at most 20 s). Nothing is sent. Resolves the panel's state.
+  async function checkLive(root) {
+    const place = (await record.readRecord(root)).places.cloudflare;
+    if (!place?.siteId || !place.address || !place.last?.revision) throw blocked('place-gone', 'This project is not published to Cloudflare.');
+    let look;
+    try {
+      look = await lookAtLive({ address: place.address, siteId: place.siteId, revision: place.last.revision, files: [], wait: verifyTimeoutMs });
     } catch (error) {
-      throw wrap(error, conn.secrets);
-    } finally {
-      conn.done();
+      if (error.publishCode === 'sign-in-needed') return { state: 'sign-in-needed', problems: [problem('sign-in-needed', null, error.problemValues || {})] };
+      if (error.publishCode === 'not-showing') return { state: 'problem', problems: [problem('not-showing', null, { address: place.address, date: place.last.publishedAt || '' })] };
+      throw error;
     }
+    const links = [{ kind: 'web', address: place.ownAddress || place.address, button: 'copy-link' }];
+    if (!look.shows) return { state: 'problem', links, problems: [problem('not-showing', null, { address: place.address, date: place.last.publishedAt || '' })] };
+    return { state: 'in-sync', links };
   }
 
   // Writes places.cloudflare (README 7). No secret, no path outside the project.
@@ -329,7 +385,8 @@ function cloudflareMethod(options = {}) {
     // README 3.5 and 5.4: Cloudflare accepted and deployed the version, but the address still did not show
     // it after the whole wait (two minutes by default): K37. The record is written; the next status check
     // reads the live address again.
-    if (confirmation.pending) return { state: 'problem', unchanged: confirmation.unchanged, links, problems: [problem('not-showing', null, { address: confirmation.address })] };
+    // The panel's Check again calls checkLive(root), which looks once more without sending anything.
+    if (confirmation.pending) return { state: 'problem', unchanged: confirmation.unchanged, links, problems: [problem('not-showing', null, { address: confirmation.address, date: old.last?.publishedAt || '' })] };
     return { state: 'in-sync', unchanged: confirmation.unchanged, links };
   }
 
@@ -344,16 +401,7 @@ function cloudflareMethod(options = {}) {
     } catch {
       throw blocked('place-gone', 'That is not a tour link.');
     }
-    const conn = await connect();
-    if (!conn) throw blocked('sign-in-needed', 'Connect to Cloudflare first.');
-    let subdomain;
-    try {
-      subdomain = await conn.host.accountAddress();
-    } catch (error) {
-      conn.done();
-      throw wrap(error, conn.secrets);
-    }
-    conn.done();
+    const subdomain = await withConnection(({ host }) => host.accountAddress());
     const suffix = `.${subdomain}.workers.dev`;
     const host = url.hostname.toLowerCase();
     const name = subdomain && host.endsWith(suffix) ? host.slice(0, -suffix.length) : '';
@@ -420,7 +468,7 @@ function cloudflareMethod(options = {}) {
     return withConnection(({ host }) => host.deleteVersions(place.name, place.siteId));
   }
 
-  return { describe, checkSetup, status, localStatus, preflight, build, upload, verify, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
+  return { describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
 module.exports = { cloudflareMethod, describe, suggestedName };

@@ -350,6 +350,129 @@ export const publishProblems = {
   }
 } as const;
 
+// Cloudflare's wording for problem codes (specs/publishing/cloudflare/README.md section 6.2: K15,
+// K16, K24, K29, K32 to K37). Where a code is shared with GitHub (`no-permission`, `place-gone`,
+// `file-too-large`, `no-answer`, `service-says`) this replaces publishProblems' text for a
+// Cloudflare publish. `too-many-files-any-plan` is K34, shown for `too-many-files` when its values
+// carry plan: 'any'. `different-tour`, `file-too-large`, `no-answer` and `service-says` have no K
+// row: their text follows the main design's M30, the GitHub row and the existing wording.
+export const cloudflareProblems = {
+  "sign-in-needed": {
+    "headline": "Connect to Cloudflare to publish",
+    "sentence": "Last published from here on {date}. Studio can't check Cloudflare until you connect.",
+    "buttons": [
+      "Connect to Cloudflare"
+    ]
+  },
+  "account-address-needed": {
+    "headline": "Name for your Cloudflare addresses",
+    "sentence": "Every tour from this account will be at https://tour-name.{this name}.workers.dev. It is public, and you choose it once.",
+    "buttons": []
+  },
+  "holds-something-else": {
+    "headline": "",
+    "sentence": "That name is already used for something else in this Cloudflare account. Choose another name.",
+    "buttons": []
+  },
+  "not-allowed": {
+    "headline": "",
+    "sentence": "Use small letters, numbers and hyphens, 63 at most.",
+    "buttons": []
+  },
+  "different-tour": {
+    "headline": "That name already holds a different tour",
+    "sentence": "{name} holds another tour published from Studio. If you publish there, this tour replaces it online. Its earlier versions are kept.",
+    "buttons": [
+      "Choose another name",
+      "Replace it"
+    ]
+  },
+  "no-permission": {
+    "headline": "This Cloudflare token can't change the tour",
+    "sentence": "It is not allowed to {publish websites / use storage}. Create a new token; the Cloudflare page has the right permissions chosen.",
+    "buttons": [
+      "Connect again",
+      "Publish somewhere else…"
+    ]
+  },
+  "too-many-files": {
+    "headline": "This tour has too many files for Cloudflare's free plan",
+    "sentence": "It has {count} files. Cloudflare's free plan takes 20,000; its paid plan ($5 a month) takes 100,000. Nothing was sent.",
+    "buttons": [
+      "See Cloudflare's plans ↗",
+      "Check again",
+      "Publish somewhere else…"
+    ]
+  },
+  "too-many-files-any-plan": {
+    "headline": "This tour has too many files for Cloudflare",
+    "sentence": "It has {count} files; Cloudflare takes 100,000. Nothing was sent.",
+    "buttons": [
+      "Publish somewhere else…"
+    ]
+  },
+  "too-many-workers": {
+    "headline": "This Cloudflare account has no room for another tour",
+    "sentence": "It already has {count} Workers, and Cloudflare's {plan} plan allows {limit}. Studio tours use {mine} of them. Nothing was sent.",
+    "buttons": [
+      "Your tours on Cloudflare…",
+      "See Cloudflare's plans ↗",
+      "Publish somewhere else…"
+    ]
+  },
+  "rate-limited": {
+    "headline": "Cloudflare asked Studio to wait",
+    "sentence": "Cloudflare limits how fast files can be sent. {sent} of {total} were sent. The tour online has not changed. Studio continues by itself at {time}.",
+    "buttons": [
+      "Continue now",
+      "Not now"
+    ]
+  },
+  "place-gone": {
+    "headline": "Studio can't find the tour on Cloudflare any more",
+    "sentence": "{name} was deleted in Cloudflare, or this token can no longer see it.",
+    "buttons": [
+      "Publish it again as new",
+      "Publish somewhere else…"
+    ]
+  },
+  "not-showing": {
+    "headline": "Sent, but the live tour is not showing it",
+    "sentence": "Cloudflare accepted the new version, but {address} still shows the one from {date}.",
+    "buttons": [
+      "Check again",
+      "Open tour"
+    ]
+  },
+  "file-too-large": {
+    "headline": "One file is too large for Cloudflare",
+    "sentence": "Cloudflare takes files up to 25 MB at the web address. Nothing was sent. (The files, scene name first, with sizes)",
+    "buttons": [
+      "Host the scene files somewhere else…",
+      "Publish somewhere else…"
+    ]
+  },
+  "no-answer": {
+    "headline": "Cloudflare did not answer",
+    "sentence": "Check your internet connection, then try again. Cloudflare has not changed.",
+    "buttons": [
+      "Try again"
+    ]
+  },
+  "service-says": {
+    "headline": "",
+    "sentence": "Cloudflare says: {message}",
+    "buttons": []
+  }
+} as const;
+
+export type CloudflareProblemCode = keyof typeof cloudflareProblems;
+export function cloudflareProblem(code: string, values: Readonly<Record<string, unknown>> = {}) {
+  const key = code === 'too-many-files' && values.plan === 'any' ? 'too-many-files-any-plan' : code;
+  return Object.hasOwn(cloudflareProblems, key) ? cloudflareProblems[key as CloudflareProblemCode]
+    : Object.hasOwn(publishProblems, code) ? publishProblems[code as keyof typeof publishProblems] : publishProblems.unexpected;
+}
+
 export function fill(text: string, values: Readonly<Record<string, string | number | null | undefined>>): string {
   return text.replace(/\{([^{}]+)\}/g, (placeholder, name: string) => {
     if (!Object.hasOwn(values, name)) return placeholder;

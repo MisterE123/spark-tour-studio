@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { startStandIn } from './stand-in/cloudflare.mjs';
-import { makeTour } from './cloudflare-tour-fixture.mjs';
+import { makeTour, fakeConnection } from './cloudflare-tour-fixture.mjs';
 import { splatReference, collisionReference } from '../shared/project.mjs';
 import { voxelBinReference } from '../shared/voxel-collision-files.mjs';
 
@@ -27,7 +27,7 @@ async function setup({ fileLimit, tour = {} } = {}) {
   const method = cloudflareMethod({
     userData: t.userData,
     cloudflare: {
-      connection: async () => ({ token: tok.value, accountId: acct.id, accountName: 'A' }), network: standIn.network,
+      connection: fakeConnection({ token: tok.value, accountId: acct.id, accountName: 'A', network: standIn.network }),
       cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async () => {},
       verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }), fileLimit,
     },

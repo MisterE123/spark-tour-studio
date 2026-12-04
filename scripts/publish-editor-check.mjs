@@ -41,7 +41,10 @@ try{
   const realRun=git.runGit;
   const run=async(exe,where,args,opts)=>{
     if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
-    return realRun(exe,where,args.map(arg=>arg===url+'.git'?bare:arg),opts);
+    const network=args.some(arg=>['fetch','push','ls-remote'].includes(arg));
+    // Reconnect restores a canonical URL in the disposable checkout. Keep
+    // every subsequent network operation on the fixture's bare repository.
+    return realRun(exe,where,args.map(arg=>arg===url+'.git'||network&&arg==='origin'?bare:arg),opts);
   };
   const client={
    authState:async()=>account,

@@ -482,7 +482,8 @@ function createClient(options = {}) {
     const started = now();
     const response = await withRetries(
       () => send(url, { method, headers, body: payload, signal, timeoutMs, network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets: callSecrets }),
-      { sleep, now, signal, onWait: onWait || options.onWait, log, label, secrets: callSecrets, pacer },
+      // Both are told: the caller's (e.g. the upload's pacing) and the client's (the panel's progress).
+      { sleep, now, signal, onWait: onWait && options.onWait ? (w) => { onWait(w); options.onWait(w); } : onWait || options.onWait, log, label, secrets: callSecrets, pacer },
     );
     log(`${label} -> ${response.status} (${now() - started} ms)`);
     if (response.status >= 300 && response.status < 400) throw redirectError(callSecrets, label, response);

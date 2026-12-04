@@ -671,6 +671,8 @@ export const cloudflareLines = {
   // 5.4: a request got no answer, a dropped connection or a server error; Studio tries again by itself.
   // Not K19, which is only for Cloudflare asking Studio to slow down.
   retryWait: 'Cloudflare did not answer. Trying again in {n} seconds.',
+  // 5.4: right after storage is switched on, Cloudflare can take a little while before it accepts files.
+  storageReady: 'Cloudflare is still getting storage ready. Trying again in {n} seconds.',
   // storage-holds-something-else: the storage page in the dashboard, to see what is there.
   openStorage: "Open Cloudflare's storage ↗",
 } as const;

@@ -183,11 +183,11 @@ function cloudflareMethod(options = {}) {
     if (cf.apiSleep) clientOptions.sleep = cf.apiSleep;
     const outcome = await connection.use(async (client, who) => {
       const c = { accountId: who.accountId, accountName: who.accountName || '' };
-      const host = createWorkersHost({ client, accountId: c.accountId, plan, log: (line) => cf.log?.(redact(line)) });
+      const host = createWorkersHost({ client, accountId: c.accountId, plan, log: (line) => cf.log?.(redact(line)), ...(cf.apiSleep ? { sleep: cf.apiSleep } : {}), now: clock });
       // Storage (CF6) reaches R2 only through the S3 client the connection makes for this call.
       const storage = storageModule.createStorage({
         client, s3: who.s3 || (() => { throw blocked('storage-keys-refused', 'Studio has no storage keys for this token. Connect to Cloudflare again.'); }),
-        accountId: c.accountId, now: clock, log: (line) => cf.log?.(redact(line)), partBytes: cf.partBytes,
+        accountId: c.accountId, now: clock, log: (line) => cf.log?.(redact(line)), partBytes: cf.partBytes, ...(cf.apiSleep ? { sleep: cf.apiSleep } : {}), ...(cf.storageReadyMs !== undefined ? { readyWaitMs: cf.storageReadyMs } : {}),
         stateFile: cache ? path.join(cache, 'r2-uploads.json') : undefined,
       });
       try {
@@ -436,7 +436,7 @@ function cloudflareMethod(options = {}) {
     const tell = (update) => { stage = update; progress(update); };
     // waitReason: 'rate' when Cloudflare asked Studio to slow down (429, K19); 'retry' when a request got no
     // answer, a dropped connection or a server error and is tried again (not Cloudflare asking to slow down).
-    const onWait = ({ seconds, reason }) => { if (stage && Number.isFinite(seconds)) progress({ ...stage, waitSeconds: seconds, waitReason: reason === 'rate-limited' ? 'rate' : 'retry' }); };
+    const onWait = ({ seconds, reason }) => { if (stage && Number.isFinite(seconds)) progress({ ...stage, waitSeconds: seconds, waitReason: reason === 'rate-limited' ? 'rate' : 'retry', ...(reason && reason !== 'rate-limited' ? { waitWhy: reason } : {}) }); };
     return withConnection(async ({ host, storage }) => {
       let { subdomain } = config;
       if (!subdomain) subdomain = await host.setAccountAddress(setup.accountAddress);
@@ -456,6 +456,7 @@ function cloudflareMethod(options = {}) {
             // The intent to make the bucket is on this computer before the bucket is made (README 2.10).
             beforeCreate: async () => ({ at: (await recordIntent(root, config, { bucket, bucketAt: new Date(clock()).toISOString() })).bucketAt }),
             createRefused: () => recordIntent(root, config, { bucket: undefined, bucketAt: undefined }),
+            onWait: (seconds) => progress({ ...stage, waitSeconds: seconds, waitReason: 'storage' }),
           });
           await storage.upload(bucket, { ...who, files: big, signal, progress: (p) => tell({ text: "Sending large files to Cloudflare's storage.", stage: 'storage', sent: p.sentFiles, total: p.totalFiles }) });
         }

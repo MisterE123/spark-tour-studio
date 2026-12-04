@@ -46,6 +46,12 @@ const WORKER_LIMITS = { free: 100, paid: 500 }; // per account [S2]
 const SESSION_RENEW_MS = 55 * 60 * 1000;
 const COMPATIBILITY_DATE = '2026-12-01';
 const BUCKETS_AT_ONCE = 3;
+// Pacing of the file buckets (README 2.2, S17: 1,200 API calls in five minutes for the user, counted across
+// tokens, over which every call is refused for five minutes). Studio starts at 2 bucket calls a second, half
+// the average the limit allows, leaving room for its other calls and the author's dashboard; each 429 halves
+// it, down to one call every two seconds, so that 429s stay rare and never end a publish on their own.
+const BUCKETS_PER_SECOND = 2;
+const BUCKETS_PER_SECOND_MIN = 0.5;
 const MESSAGE = /^3dgs-studio site=([A-Za-z0-9_-]+) revision=([A-Za-z0-9_-]*)(?: source=([A-Za-z0-9:_-]*))?/;
 
 // README 9.2. Scene paths that never change (`/_s/*`) are added by the destination (CF11).
@@ -88,7 +94,7 @@ function parseMessage(text) {
  *   plan       'free' (default) or 'paid': which limits preflight applies. Studio cannot see the
  *              plan; 'paid' is used once Cloudflare has accepted a version over the free limit.
  */
-function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', log = () => {} }) {
+function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', log = () => {}, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   if (!/^[A-Za-z0-9]{8,64}$/.test(accountId || '')) throw new Error('A Cloudflare account ID is required.');
   const a = `/accounts/${accountId}`;
   const route = (name, rest = '') => `${a}/workers/scripts/${encodeURIComponent(name)}${rest}`;
@@ -263,6 +269,19 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       const onOuterAbort = () => halt.abort(signal.reason);
       signal?.addEventListener('abort', onOuterAbort, { once: true });
       let failure = null;
+      let rate = BUCKETS_PER_SECOND;
+      let nextSlot = 0;
+      const paced = async () => {
+        const t = now();
+        const slot = Math.max(t, nextSlot);
+        nextSlot = slot + 1000 / rate;
+        if (slot > t) await sleep(slot - t);
+      };
+      const slower = (w) => {
+        if (w?.reason !== 'rate-limited' || rate <= BUCKETS_PER_SECOND_MIN) return;
+        rate = Math.max(BUCKETS_PER_SECOND_MIN, rate / 2);
+        log(`Cloudflare asked Studio to wait; sending ${rate} bucket calls a second from now on`);
+      };
       const worker = async () => {
         while (queue.length && !expired && !failure) {
           signal?.throwIfAborted();
@@ -285,7 +304,8 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
           signal?.throwIfAborted();
           let answer;
           try {
-            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal });
+            await paced();
+            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal, onWait: slower });
           } catch (error) {
             // The upload session's token is short-lived: refused (401) means it ran out, perhaps
             // while Studio waited for Cloudflare. A new session asks only for what is still missing.

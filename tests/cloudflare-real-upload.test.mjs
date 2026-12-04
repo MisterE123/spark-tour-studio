@@ -14,7 +14,7 @@ const { cloudflareMethod } = require('../desktop/publish-methods/cloudflare.cjs'
 const { createHasher } = require('../desktop/cloudflare/hash-cache.cjs');
 const { createClient, routeShape, RETRY_WAITS } = require('../desktop/cloudflare/api.cjs');
 
-const standIn = await startStandIn();
+const standIn = await startStandIn({ minPartSize: 16 * 1024 });
 guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
@@ -26,7 +26,7 @@ async function setup({ chunks = 40, client = {} } = {}) {
   const method = cloudflareMethod({
     userData: t.userData,
     cloudflare: {
-      connection: fakeConnection({ token: tok.value, accountId: acct.id, accountName: 'A', network: standIn.network }),
+      connection: fakeConnection({ token: tok.value, tokenId: tok.id, accountId: acct.id, accountName: 'A', network: standIn.network }),
       cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async (ms) => { sleeps.push(ms); },
       verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }), ...client,
     },
@@ -119,6 +119,7 @@ test('an upload session that runs out mid-publish is replaced, and only the miss
   const accepted = s.uploads().filter((u, i) => i === 0).flatMap((u) => u.hashes);
   for (const hash of accepted) assert.equal(all.filter((h) => h === hash).length, 1, 'no file accepted before the new session is sent twice');
   assert.ok(!s.events.some((e) => e.step === 'failed'));
+  standIn.advanceClock(-2 * 3_600_000); // back to now: R2 checks the request time
 });
 
 test('a slow uplink is not a timeout: no progress is, a long steady upload is not', async () => {
@@ -152,4 +153,21 @@ test('route shapes carry no identifiers', () => {
   assert.equal(routeShape('POST', '/accounts/0123456789abcdef0123456789abcdef/workers/assets/upload?base64=true'), 'POST /accounts/:account/workers/assets/upload?base64');
   assert.equal(routeShape('DELETE', '/accounts/x/workers/scripts/harbour/versions/1f2e'), 'DELETE /accounts/:account/workers/scripts/:name/versions/:version');
   assert.equal(routeShape('GET', '/accounts/x/r2/buckets/harbour-tour-files'), 'GET /accounts/:account/r2/buckets/:bucket');
+});
+
+test('storage only just switched on: the first write into the new bucket is tried again, the panel says why, the publish goes on', async () => {
+  const fs = await import('node:fs/promises');
+  const crypto = await import('node:crypto');
+  const s = await setup({ chunks: 3, client: { bigFileBytes: 100_000, partBytes: 16 * 1024 } });
+  await fs.mkdir(path.join(s.t.root, 'big'), { recursive: true });
+  await fs.writeFile(path.join(s.t.root, 'cover #1.webp'), crypto.randomBytes(150_000));
+  // R2 refuses the keys for the first three writes after the bucket is made, as right after switching it on.
+  standIn.switches.answer(403, { method: 'PUT', host: /r2\.cloudflarestorage\.com$/, path: /studio\/marker\.json$/ }, 3, '<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>');
+  const result = await s.publish();
+  standIn.switches.clear();
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+  const waits = s.events.filter((e) => e.waitReason === 'storage');
+  assert.equal(waits.length, 3, JSON.stringify(s.events.filter((e) => e.waitSeconds)));
+  assert.ok(waits.every((e) => e.waitSeconds === 5));
+  assert.ok(s.acct.buckets.get('harbour-tour-files').objects.has('studio/marker.json'), 'the bucket is marked');
 });

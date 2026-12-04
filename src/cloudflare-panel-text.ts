@@ -95,9 +95,13 @@ export function stepLabel(progress: PublishProgress): string {
   return steps.verifying;
 }
 export const stopNote = k.K18;
-export const slowDown = (seconds: number) => fill(k.K19, {n: seconds});
+// "1 second", not "1 seconds" (K19's {n} seconds).
+const inSeconds = (text: string, n: number) => fill(n === 1 ? text.replace('{n} seconds', '{n} second') : text, {n});
+export const slowDown = (seconds: number) => inSeconds(k.K19, seconds);
 // Not Cloudflare asking to slow down: a request got no answer and is tried again by itself.
-export const retryWait = (seconds: number) => fill(l.retryWait, {n: seconds});
+export const retryWait = (seconds: number) => inSeconds(l.retryWait, seconds);
+// Storage was only just switched on: Cloudflare is not ready to take files yet.
+export const storageReady = (seconds: number) => inSeconds(l.storageReady, seconds);
 
 // After publishing (K5, K20 to K24, K37)
 const k5 = dash(k.K5), k22 = dash(k.K22), k23 = dash(k.K23), k24 = dash(k.K24), k21 = dash(k.K21);

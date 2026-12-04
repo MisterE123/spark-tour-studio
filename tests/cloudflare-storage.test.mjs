@@ -373,6 +373,7 @@ async function destination({ t, r2Enabled = true, connection, clockOffset = { ms
       cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async () => {},
       verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }), log: (line) => logs.push(line),
       bigFileBytes: 100_000, partBytes: PART, clock: () => Date.now() + clockOffset.ms,
+      storageReadyMs: 0, // these tests make a write fail for good; tests/cloudflare-real-upload.test.mjs covers the patience
     },
   });
   const run = createPublishRun({ methods: new Map([['cloudflare', method]]) });

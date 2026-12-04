@@ -215,6 +215,19 @@ try{
  }
  checks.push('Pointer controls, help focus, captured note and guide practice at 1024, 1199 and 1280');
  console.log('PASS '+checks.at(-1));
+ // On desktop the guide leaves the bottom row and the view's caption as they are.
+ {
+  const p=await browser.newPage({viewport:{width:1280,height:800}});
+  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
+  const caption=p.locator('.view-caption');await expect(caption).toHaveText(first.viewpoints[0].description);
+  await p.getByRole('group',{name:'Pointer and help'}).getByRole('button',{name:'Help'}).click();await p.getByRole('button',{name:'Show me around'}).click();
+  await expect(p.getByRole('region',{name:'Tour guide'})).toBeVisible();
+  await expect(p.getByRole('navigation',{name:'Movement and views'})).toBeVisible();await expect(caption).toHaveText(first.viewpoints[0].description);
+  await p.close();
+ }
+ checks.push('Desktop guide keeps the bottom row and the caption');
+ console.log('PASS '+checks.at(-1));
  // A failed collider and a missing scene exercise visitor-facing errors independently.
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}}),sample=structuredClone(project);

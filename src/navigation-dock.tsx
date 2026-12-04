@@ -52,7 +52,7 @@ export function NavigationDock({scene, view, mode, pending, base, compact, down,
  const viewLabel = (current ? 'View ' + (index + 1) + ' of ' + views.length + ': ' + current.name + '. ' : '') +
   (reel ? 'Hide all views' : 'Show all views');
  return <div className={'navigation-bottom'+(down?' row-down':'')}>
-  {!down && !guide && view && (view.description || compact) && <div className="view-caption">
+  {!down && !(compact && guide) && view && (view.description || compact) && <div className="view-caption">
    {compact && <strong>{view.name}</strong>}{compact && view.description && ' '}{view.description}
   </div>}
   {!down && reel && views.length > 0 && <div className="view-reel" ref={strip} role="group" aria-label="All views">

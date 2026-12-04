@@ -282,8 +282,8 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const head = (title: string) => <h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>;
     const publishButton = (label: string, about: string, disabled = false) => <div className="publish-actions"><Button primary disabled={busy || disabled} onClick={() => { void publish(); }}>{label}</Button>{(s.size||fullWorkflow) && <span className="publish-muted">{about}</span>}</div>;
     if (id === 'local') {
-      const result = check as {state: string; tracked?: string} | null, errors = text.local.folderErrors;
-      const error = result?.state === 'other-files' ? errors[0] : result?.state === 'inside-project' ? errors[1] : result?.state === 'not-writable' ? errors[2] : '';
+      const result = check as {state: string; tracked?: string} | null;
+      const error = text.folderError(result?.state);
       const trackedLine = result?.tracked === 'tracked' ? text.local.tracked : result?.tracked === 'inside-larger-repository' ? text.local.inside : result?.tracked === 'tracked-no-git' ? text.local.noGit : '';
       return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}

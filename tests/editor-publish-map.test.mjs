@@ -21,7 +21,9 @@ test('progress: desktop {step, text} becomes the panel step with index and count
   assert.equal(progressFrom('cloudflare', {step: 'uploading', text: "Sending large files to Cloudflare's storage · 1 of 2"}).step, 'sending');
   assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', stage: 'online', canStop: false}), {step: 'waiting-for-web-page', index: 5, of: 6, canStop: false});
   assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', text: 'Checking the published version.'}), {step: 'verifying', index: 6, of: 6});
-  assert.equal(progressFrom('cloudflare', {step: 'finished', text: 'The tour online is up to date.'}).index, 6);
+  // The end of a run is not a stage: shown as one, it stepped back from the web page wait.
+  assert.equal(progressFrom('cloudflare', {step: 'finished', text: 'The tour online is up to date.'}), null);
+  assert.equal(progressFrom('github', {step: 'finished'}), null);
   assert.equal(progressFrom('local', {step: 'something-else'}), null);
   for (const [id, list] of Object.entries(publishSteps)) assert.equal(new Set(list).size, list.length, id);
 });
@@ -66,4 +68,46 @@ test('size: estimate with files over 25 MB; a preflight storage summary replaces
   assert.deepEqual(sizeFrom({bytes: 1e9, files: 10, largeFiles: []}), {bytes: 1e9, hostedFiles: 0, hostedBytes: 0, files: 10, largeFiles: 0, largeBytes: 0});
   assert.deepEqual(sizeFrom({bytes: 4e9, files: 6482, largeFiles: []}, {count: 3, bytes: 5e9, files: []}).largeFiles, 3);
   assert.deepEqual(sizeFrom(null, null, {bytes: 5, hostedFiles: 0, hostedBytes: 0, files: 2}), {bytes: 5, hostedFiles: 0, hostedBytes: 0, files: 2});
+});
+
+// The step the author sees never moves back (GitHub on Windows showed "Checking GitHub has it → Waiting for GitHub to
+// show the web page → Checking GitHub has it"): the real run controller's events, through progressFrom and the
+// panel's forwardProgress, for every destination, including a late line from an earlier step.
+test('progress: the visible step only moves forward, after the panel mapping, for every destination', async () => {
+  const {createRequire} = await import('node:module');
+  const {mkdtemp} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {forwardProgress} = await import('../src/editor-publish-map.ts');
+  const {createPublishRun} = createRequire(import.meta.url)('../desktop/publish-run.cjs');
+  const root = await mkdtemp(join(tmpdir(), 'studio-steps-'));
+  const fake = (destination) => ({
+    preflight: async () => ({problems: [], config: {}}),
+    build: async (tour, {progress}) => { progress('Building.'); return {includeWebPage: destination === 'github', config: {}}; },
+    upload: async (site, {progress, onFinal}) => { progress(destination === 'cloudflare' ? {text: 'Sending.', stage: 'site', sent: 1, total: 2} : 'Sending.'); onFinal?.(); return {status: 'uploaded'}; },
+    verify: async (site, result, {progress, onPagesWait}) => {
+      if (destination === 'github') { progress('Checking.'); onPagesWait(); progress('Waiting for the web page.'); }
+      else progress('Checking.');
+      return {};
+    },
+    finish: async () => ({state: 'in-sync'}),
+    discard: async () => {},
+  });
+  for (const destination of ['local', 'github', 'cloudflare']) {
+    const run = createPublishRun({methods: new Map([[destination, fake(destination)]])});
+    const shown = [];
+    let visible = null;
+    await run.now({root}, {destination, setup: {}, progress: event => {
+      // A late line from an earlier step, as a slow destination can send it.
+      for (const e of [event, ...(event.step === 'confirming' ? [{step: 'building', text: 'late'}] : [])]) {
+        const mapped = progressFrom(destination, e);
+        if (!mapped) continue;
+        visible = forwardProgress(visible, mapped);
+        shown.push(visible.index);
+      }
+    }});
+    assert.ok(shown.length >= 3, destination + ': ' + shown);
+    for (let i = 1; i < shown.length; i++) assert.ok(shown[i] >= shown[i - 1], destination + ' went back: ' + shown.join(' → '));
+    if (destination === 'github') assert.equal(visible.step, 'waiting-for-web-page', 'GitHub ends on the web page wait, not back on Checking');
+  }
 });

@@ -324,7 +324,7 @@ async function readinessChecks() {
     'Cellar Its picture file media/cellar.png is missing. Visitors see a plain card.',
     'Study Its picture cannot be read as an image.',
     'Garden No collision is set up, so Walk is not available there.',
-    'Cellar Its collision file colliders/cellar/scene.voxel.json is missing, so Walk is not available there.',
+    'Cellar Its collision colliders/cellar/scene.voxel.json is missing from the tour files, so Walk is not available there.',
     'Hall Its collision file colliders/hall/scene.voxel.json cannot be read, so Walk is not available there.',
   ];
   const cloudflare = {connection: {state: 'connected', account: {id: '0123456789abcdef0123456789abcdef', name: 'Tern Studio'}, kind: 'account', expiresOn: '2026-12-10T14:10:00Z', expiry: 'set', noticeAcknowledged: true, storageOn: true}};

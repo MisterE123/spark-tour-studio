@@ -15,6 +15,14 @@ async function classify(ref,error,projectRoot,sources){
  if(error?.code==='ENOENT'||!await exists(file))return await exists(path.dirname(file))?'missing':'moved';
  return 'unreadable';
 }
+// 'missing': the collision file, or the binary a voxel collision keeps beside it, is not there; otherwise 'unreadable'.
+async function colliderState(ref,error,projectRoot,sources){
+ if(error?.code==='ENOENT')return 'missing';
+ let file;try{file=sourcePath(ref,projectRoot,sources);}catch{return 'missing';}
+ if(!await exists(file))return 'missing';
+ if(/\.voxel\.json(?:[?#]|$)/i.test(ref))try{if(!await exists(await require('./voxel-collision.cjs').voxelBinPath(file)))return 'missing';}catch{}
+ return 'unreadable';
+}
 async function head(file,bytes=512){const handle=await fs.open(file,'r');try{const buffer=Buffer.alloc(bytes);const {bytesRead}=await handle.read(buffer,0,bytes,0);return buffer.subarray(0,bytesRead);}finally{await handle.close();}}
 
 /** {files: {[reference]: 'missing'|'moved'|'unreadable'}} for the scene pictures and collision files of the tour. */
@@ -25,7 +33,7 @@ async function readinessFiles({projectRoot,project,hosting={},sources={},signal}
  const colliders=new Set(project.scenes.map(s=>collisionReference(s.collider||'',hosting)).filter(ref=>ref&&!remote(ref)));
  const inventory=await collectTourFiles({projectRoot:root,project,hosting,sources,resolveHosting:true,signal});
  const files={};
- for(const item of inventory.failed)if(pictures.has(item.ref)||colliders.has(item.ref))files[item.ref]=pictures.has(item.ref)?await classify(item.ref,item.error,root,sources):item.error?.code==='ENOENT'?'missing':'unreadable';
+ for(const item of inventory.failed)if(pictures.has(item.ref)||colliders.has(item.ref))files[item.ref]=pictures.has(item.ref)?await classify(item.ref,item.error,root,sources):await colliderState(item.ref,item.error,root,sources);
  for(const ref of pictures){
   if(files[ref])continue;
   try{if(!imageKind(await head(sourcePath(ref,root,sources))))files[ref]='unreadable';}

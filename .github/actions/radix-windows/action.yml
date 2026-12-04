@@ -204,6 +204,11 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/scene-pictures-check.mjs
+    - name: Publish anyway to a folder in packaged Studio with a stale scene picture, a half voxel collision and an older GLB collision
+      env:
+        SPARK_PACKAGED: '1'
+      shell: pwsh
+      run: node scripts/publish-anyway-check.mjs
     - name: Check that a slow, failing link is retried and the scene still reaches full detail
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

@@ -829,7 +829,7 @@ export const sceneReadinessWording = {
   },
   collision: {
     none: 'No collision is set up, so Walk is not available there.',
-    missing: 'Its collision file {reference} is missing, so Walk is not available there.',
+    missing: 'Its collision {reference} is missing from the tour files, so Walk is not available there.',
     unreadable: 'Its collision file {reference} cannot be read, so Walk is not available there.',
     'old-kind': 'Its collision was made by an older Studio, so Walk is not available there. Generate collision again.',
   },

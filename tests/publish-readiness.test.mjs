@@ -73,7 +73,7 @@ test('the desktop reads the files Validate project reads, and a tour with warnin
   await fs.writeFile(path.join(projectRoot,'media','valid.png'),png);await fs.writeFile(path.join(projectRoot,'media','notes.png'),'not a picture');
   const {metadata,buffer}=voxelScene({size:[2,2,2]}).box(0,0,0,2,.2,2).octree();
   await fs.writeFile(path.join(projectRoot,'colliders','valid','scene.voxel.json'),JSON.stringify(metadata));await fs.writeFile(path.join(projectRoot,'colliders','valid','scene.voxel.bin'),Buffer.from(buffer));
-  await fs.writeFile(path.join(projectRoot,'colliders','bad','scene.voxel.json'),'{"not":"collision"}');
+  await fs.writeFile(path.join(projectRoot,'colliders','bad','scene.voxel.json'),'{"not":"collision"}');await fs.writeFile(path.join(projectRoot,'colliders','bad','scene.voxel.bin'),Buffer.alloc(16));
   const walk=s=>{s.modes=['jumps','explore'];};
   const project=tour([
    scene('valid',s=>{walk(s);s.thumbnailMode='custom';s.thumbnail='media/valid.png';s.collider='colliders/valid/scene.voxel.json';}),

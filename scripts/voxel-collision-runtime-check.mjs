@@ -80,8 +80,8 @@ try{
   return out;
  });
  assert.equal(clip.clipped.mode,'fly');near(clip.clipped.eye[0],.5+.2,.051,'a camera that clips the pillar is moved clear of it');
- assert.equal(clip.inside.mode,'jumps','deep inside geometry Free fly is refused');assert.match(clip.inside.said.join(' '),/Choose a view inside the navigable area/);
- assert.equal(clip.outside.mode,'jumps','and outside the collision area');assert.match(clip.outside.said.join(' '),/Choose a view inside the navigable area/);
+ assert.equal(clip.inside.mode,'jumps','deep inside geometry Free fly is refused');assert.match(clip.inside.said.join(' '),/^There’s no room to fly from here\. Choose a view, then try Free fly again\.$/);
+ assert.equal(clip.outside.mode,'jumps','and outside the collision area');assert.match(clip.outside.said.join(' '),/^There’s no room to fly from here\. Choose a view, then try Free fly again\.$/);
  report.clip=clip;
 
  // --- Mode switches ---
@@ -224,7 +224,7 @@ try{
   out.requests=performance.getEntriesByType('resource').filter(entry=>/collision\.json|\.glb/.test(entry.name)).length;
   return out;
  });
- assert.equal(ignored.walk.state,'none');assert.equal(ignored.walk.mode,'jumps');assert.match(ignored.walk.message,/earlier version/);assert.match(ignored.walk.said.join(' '),/Walk is unavailable/);
+ assert.equal(ignored.walk.state,'none');assert.equal(ignored.walk.mode,'jumps');assert.match(ignored.walk.message,/earlier version/);assert.match(ignored.walk.said.join(' '),/Walk isn’t available in this scene\./);
  assert.equal(ignored.fly.mode,'fly');assert.equal(ignored.fly.blocked,false);assert.equal(ignored.requests,0,'the old collider is not even requested');
  const flewOld=await fly({from:[0,1.7,0],face:[0,-1],keys:['KeyW'],seconds:4});assert.ok(flewOld[2]<-6.5,'unconfined');
  scenes.oldWarnings=viewer.warnings.filter(text=>/collision/i.test(text));assert.equal(scenes.oldWarnings.length,1,'exactly one warning: '+JSON.stringify(scenes.oldWarnings));
@@ -287,8 +287,8 @@ try{
   r.jump(r.active.entry,false);out.view=r.currentViewpoint;
   return out;
  });
- assert.equal(failed.fly.state,'failed');assert.equal(failed.fly.mode,'jumps');assert.match(failed.fly.message,/Collision data request failed \(404\)/);assert.match(failed.fly.said.join(' '),/Navigation area: Collision data request failed/);
- assert.equal(failed.walk.mode,'jumps');assert.match(failed.walk.said.join(' '),/Navigation area/);assert.ok(failed.view);
+ assert.equal(failed.fly.state,'failed');assert.equal(failed.fly.mode,'jumps');assert.match(failed.fly.message,/Collision data request failed \(404\)/);assert.match(failed.fly.said.join(' '),/Free fly isn’t available in this scene\./);assert.doesNotMatch(failed.fly.said.join(' '),/Navigation area|Collision data request failed/,'the technical reason is not the visitor sentence');
+ assert.equal(failed.walk.mode,'jumps');assert.match(failed.walk.said.join(' '),/Walk isn’t available in this scene\./);assert.doesNotMatch(failed.walk.said.join(' '),/Navigation area/);assert.ok(failed.view);
 
  // a scene that opens in Walk without collision to walk on falls back to the mode it has left
  scenes.walkOnly=await select('walk-only');assert.equal(scenes.walkOnly.mode,'jumps','Viewpoints, since Walk has nothing to stand on');assert.equal(scenes.walkOnly.status,'');

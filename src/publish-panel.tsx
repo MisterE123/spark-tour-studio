@@ -253,7 +253,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   }
 
   function problemView(problem: PublishProblem, head: (headlineText: string, sentence?: string) => React.ReactNode, buttons: (actions: Action[]) => React.ReactNode) {
-    const p = text.problemText(problem.code, problem.values);
+    const p = text.problemText(problem.code, problem.values, current ?? 'github');
     const own: Record<string, () => void | Promise<void>> = {
       again: () => publish([], true), check: () => load(), dismiss: () => setDismissed(true), elsewhere: () => setChoosing(true), details: () => undefined,
       openFolder: () => bridge.openPublishFolder('current'), keepCopy: () => publish(['keep-hand-edits'], true), signInOther: async () => { await signIn?.(); await load(); },
@@ -337,7 +337,7 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {
   const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes) : '';
   return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{label}</h2>
-    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{destination === 'cloudflare' && progress?.waitSeconds ? <p className="publish-muted" role="status">{cfText.slowDown(progress.waitSeconds)}</p> : null}{note && <p className="publish-muted">{note}</p>}<div className="publish-actions"><Button disabled={progress?.canStop === false} onClick={onStop}>{text.stopLabel}</Button></div></div>;
+    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{destination === 'cloudflare' && progress?.waitSeconds ? <p className="publish-muted" role="status">{progress.waitReason === 'retry' ? cfText.retryWait(progress.waitSeconds) : cfText.slowDown(progress.waitSeconds)}</p> : null}{note && <p className="publish-muted">{note}</p>}<div className="publish-actions"><Button disabled={progress?.canStop === false} onClick={onStop}>{text.stopLabel}</Button></div></div>;
 }
 function VersionList({destination, versions, onPutBack}: {destination: Destination; versions: PublishedVersion[]; onPutBack: (version: PublishedVersion) => void}) {
   return <details className="publish-fold"><summary>{text.versions.heading(versions.length)}</summary><p className="publish-muted">{text.versions.note}</p>

@@ -12,7 +12,8 @@ const G16='The files stay private, but the web page is open to anyone with the l
 const PAGES_LIMIT=1000000000;
 const describe = () => ({ id:'github', name:'GitHub', needs:['github-account','git'], fileLimit:104857600, link:'repository',
   setup:['name','private','folder'], options:['includeHosted','webPage'] });
-const problem = (code, error, details={}) => ({ code, ...details, ...(error?{technical:redact(error.message || error)}:{}) });
+// Technical details: the error's own diagnosis when it has one (a destination's stage, attempts, last answer), else its message.
+const problem = (code, error, details={}) => ({ code, ...details, ...(error?{technical:redact(error.technical || error.message || error)}:{}) });
 const blocked = (code,message,details={}) => Object.assign(Error(message),{publishCode:code,...details});
 const webPageAddress = repository => { const [owner,name]=String(repository).split('/'); return 'https://'+owner+'.github.io/'+name+'/'; };
 const isHomePage = repository => { const [owner,name]=String(repository).split('/'); return name && owner && name.toLowerCase()===owner.toLowerCase()+'.github.io'; };

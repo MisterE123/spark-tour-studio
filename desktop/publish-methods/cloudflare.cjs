@@ -44,15 +44,26 @@ function problem(code, error, values = {}, secrets = []) {
 }
 
 // Re-throws any error with a publishing code, redacted text and its values (for publish-run).
-function wrap(error, secrets, { during } = {}) {
+// Which part of the publish a failure happened in, for Technical details and the log (README 5.4):
+// large files to storage, website files, or putting the new version online; with the counts sent.
+const STAGES = { storage: "Large files to Cloudflare's storage", site: 'Website files', online: 'Putting it online' };
+function stageText(stage) {
+  if (!stage?.stage || !STAGES[stage.stage]) return '';
+  const counted = Number.isFinite(stage.sent) && Number.isFinite(stage.total) ? `, ${stage.sent} of ${stage.total} files sent` : '';
+  return `${STAGES[stage.stage]}${counted}. `;
+}
+
+function wrap(error, secrets, { during, stage } = {}) {
   if (error?.name === 'AbortError' || error?.code === 'stopped') return error;
   let code = error?.publishCode || error?.code || 'unexpected';
   if (code === 'no-answer' && during === 'upload') code = 'upload-interrupted';
   if (!/^[a-z-]+$/.test(code)) code = 'unexpected';
   const out = new Error(redact(error?.message || String(error), secrets));
   out.publishCode = code;
-  out.technical = redact(error?.technical || error?.message || '', secrets);
+  out.technical = redact(`${stageText(stage)}${error?.technical || error?.message || ''}`, secrets);
   if (error?.problemValues) out.problemValues = error.problemValues;
+  // "{sent} of {total} were sent before the connection dropped": the files of the stage that was interrupted.
+  if (code === 'upload-interrupted' && Number.isFinite(stage?.sent) && Number.isFinite(stage?.total)) out.problemValues = { ...(out.problemValues || {}), sent: stage.sent, total: stage.total };
   if (error?.serviceSays) out.problemValues = { ...(out.problemValues || {}), message: redact(error.serviceSays, secrets) };
   return out;
 }
@@ -423,7 +434,9 @@ function cloudflareMethod(options = {}) {
     // and the same with waitSeconds while Cloudflare asks Studio to wait. The text is for logs only.
     let stage = null;
     const tell = (update) => { stage = update; progress(update); };
-    const onWait = ({ seconds }) => { if (stage && Number.isFinite(seconds)) progress({ ...stage, waitSeconds: seconds }); };
+    // waitReason: 'rate' when Cloudflare asked Studio to slow down (429, K19); 'retry' when a request got no
+    // answer, a dropped connection or a server error and is tried again (not Cloudflare asking to slow down).
+    const onWait = ({ seconds, reason }) => { if (stage && Number.isFinite(seconds)) progress({ ...stage, waitSeconds: seconds, waitReason: reason === 'rate-limited' ? 'rate' : 'retry' }); };
     return withConnection(async ({ host, storage }) => {
       let { subdomain } = config;
       if (!subdomain) subdomain = await host.setAccountAddress(setup.accountAddress);
@@ -456,10 +469,15 @@ function cloudflareMethod(options = {}) {
       } catch (error) {
         // A stop, and a refused token (the connection checks it and signs out), pass unchanged.
         if (signal?.aborted || error?.code === 'sign-in-needed') throw error;
-        throw wrap(error, [], { during: 'upload' });
+        throw wrap(error, [], { during: 'upload', stage });
       }
       onFinal();
-      await host.deploy(result, { name: config.name, siteId: config.siteId });
+      try {
+        await host.deploy(result, { name: config.name, siteId: config.siteId });
+      } catch (error) {
+        if (signal?.aborted || error?.code === 'sign-in-needed') throw error;
+        throw wrap(error, [], { during: 'online', stage: { stage: 'online' } });
+      }
       await site.hashes.save();
       if (bucket && !result.unchanged) await afterPublish({ host, storage, bucket, who, versionId: result.versionId, keys: big.map((b) => b.key) });
       return { status: 'uploaded', ...result, subdomain, address: host.addressOf(config.name, subdomain) };

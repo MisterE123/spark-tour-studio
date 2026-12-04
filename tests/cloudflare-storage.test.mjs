@@ -310,8 +310,8 @@ test('multipart upload: parts with Content-MD5, completion that never overwrites
 });
 
 for (const [label, inject] of [
-  ['at a part boundary (the part arrived, its answer was lost)', (key) => standIn.switches.dropAnswer({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 6)],
-  ['mid-part (the connection was cut while the part was sent)', (key) => standIn.switches.cut({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 6, 0)],
+  ['at a part boundary (the part arrived, its answer was lost)', (key) => standIn.switches.dropAnswer({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 20)],
+  ['mid-part (the connection was cut while the part was sent)', (key) => standIn.switches.cut({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 20, 0)],
 ]) {
   test(`an interrupted multipart upload resumes from the parts already in storage: cut ${label}`, async () => {
     const s = storageSetup({ partsAtOnce: 1 });
@@ -519,7 +519,7 @@ test('a bucket of that name that Studio did not make for this tour is refused, a
 const scriptCreate = { method: 'PUT', path: /\/workers\/scripts\/harbour-tour$/ };
 const markerPut = { method: 'PUT', host: R2, path: /\/harbour-tour-files\/studio\/marker\.json$/ };
 async function failing(d, match, title) {
-  standIn.switches.serverError(match, 10, 500);
+  standIn.switches.serverError(match, 20, 500);
   try {
     const result = await d.publish(title);
     assert.equal(result.state, 'failed', JSON.stringify(result));
@@ -659,7 +659,7 @@ test('delete earlier versions: the live version and its files stay byte for byte
   standIn.switches.forbidden({ method: 'DELETE', path: /\/versions\// }, 1);
   await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   assert.ok(d.bucket().objects.has(v1Sog), 'no file is deleted while versions remain');
-  standIn.switches.answer(500, { method: 'POST', host: R2, query: /delete/ }, 6, '<Error><Code>InternalError</Code><Message>boom</Message></Error>');
+  standIn.switches.answer(500, { method: 'POST', host: R2, query: /delete/ }, 20, '<Error><Code>InternalError</Code><Message>boom</Message></Error>');
   await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   standIn.switches.clear();
   assert.ok(d.index().deleting.length >= 2, 'the deletion was written down before it started');

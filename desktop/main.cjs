@@ -208,8 +208,8 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  // Tests only: SPARK_TEST=1 with SPARK_TEST_CLOUDFLARE points every Cloudflare call, the token included, at the local stand-in.
  // Refused in a packaged Studio (app.isPackaged): see desktop/cloudflare/test-network.cjs.
  const cloudflareTestNetwork=require('./cloudflare/test-network.cjs').testNetwork({env:process.env,packaged:app.isPackaged});
- const cloudflareConnection=require('./cloudflare/connect.cjs').createConnection({network:cloudflareTestNetwork,store:require('./cloudflare/credentials.cjs').createCredentialStore({userData:app.getPath('userData'),safeStorage:require('electron').safeStorage})});
- const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:cloudflareConnection});
+ const cloudflareConnection=require('./cloudflare/connect.cjs').createConnection({network:cloudflareTestNetwork,log:line=>diagnostic('cloudflare',{line}),store:require('./cloudflare/credentials.cjs').createCredentialStore({userData:app.getPath('userData'),safeStorage:require('electron').safeStorage})});
+ const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:cloudflareConnection,log:line=>diagnostic('cloudflare',{line})});
  for(const [name,fn] of Object.entries(require('./cloudflare/bridge.cjs').cloudflareHandlers({connection:cloudflareConnection,openExternal:url=>shell.openExternal(url),licence:{source:path.join(app.getAppPath(),'LICENSE'),folder:app.getPath('userData'),openPath:file=>shell.openPath(file)},checkLive:()=>{if(!projectRoot)throw Error('Open a tour project first.');return cloudflareMethod().checkLive(projectRoot);}})))handle(name,(...args)=>fn(...args));
  // ---- Cloudflare connection end ----
  const cloudflareMethod=()=>require('./publish-methods/cloudflare.cjs').cloudflareMethod({userData:app.getPath('userData'),cloudflare:cloudflareOptions()});

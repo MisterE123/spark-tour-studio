@@ -7,7 +7,7 @@ import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 
 const require = createRequire(import.meta.url);
 const { createS3, keysFromToken, signV4, EMPTY_SHA256 } = require('../desktop/cloudflare/s3.cjs');
-const { createClient, CloudflareError } = require('../desktop/cloudflare/api.cjs');
+const { createClient, CloudflareError, RETRY_WAITS } = require('../desktop/cloudflare/api.cjs');
 
 // ---------------------------------------------------------------------------
 // The signer against AWS's published examples
@@ -267,10 +267,10 @@ test('R2 answers are waited for and retried as the API\'s are, re-signed each ti
   assert.equal(standIn.signaturesChecked - checked, 1, 'switches answer before the signature check; the final request was verified');
 
   const second = await setup();
-  standIn.switches.serverError({ path: `/${second.bucket}/big/never` }, 6);
+  standIn.switches.serverError({ path: `/${second.bucket}/big/never` }, 20);
   const error = await rejection(second.s3.put(second.bucket, 'big/never', Buffer.from('x')));
   assert.equal(error.code, 'no-answer');
-  assert.deepEqual(second.sleeps, [1000, 2000, 4000, 8000, 16000]);
+  assert.deepEqual(second.sleeps, RETRY_WAITS.map((w) => w * 1000));
 
   const third = await setup();
   standIn.switches.answer(400, { path: `/${third.bucket}/big/bad` }, 1, '<Error><Code>InvalidArgument</Code><Message>bad</Message></Error>');
@@ -317,10 +317,10 @@ test('planted-token grep over every error path of the R2 client', async () => {
     await attempt(() => { standIn.switches.echo(status, { path }); return s3.get(bucket, 'big/leak'); });
   }
   await attempt(() => { standIn.switches.echo(404, { path }); return s3.put(bucket, 'big/leak', Buffer.from('x')); });
-  await attempt(() => { standIn.switches.echo(500, { path }, 6); return s3.put(bucket, 'big/leak', Buffer.from(tok.value)); });
+  await attempt(() => { standIn.switches.echo(500, { path }, 20); return s3.put(bucket, 'big/leak', Buffer.from(tok.value)); });
   await attempt(() => { standIn.switches.rateLimit(999, { path }); return s3.get(bucket, 'big/leak'); });
-  await attempt(() => { standIn.switches.slow(1000, { path }, 6); return s3.get(bucket, 'big/leak'); });
-  await attempt(() => { standIn.switches.cut({ path }, 6); return s3.get(bucket, 'big/leak'); });
+  await attempt(() => { standIn.switches.slow(1000, { path }, 20); return s3.get(bucket, 'big/leak'); });
+  await attempt(() => { standIn.switches.cut({ path }, 20); return s3.get(bucket, 'big/leak'); });
   await attempt(() => { standIn.switches.redirect(`https://elsewhere.example/?k=${tok.id}`, { path }); return s3.get(bucket, 'big/leak'); });
   await attempt(() => s3.put('no-such-bucket', 'x', Buffer.from('x')));
   await attempt(() => s3.uploadPart(bucket, 'big/x', 'nope', 1, Buffer.from('x')));

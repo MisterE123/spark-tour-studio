@@ -3,7 +3,7 @@
 // problem table. Like publish-panel-text.ts it never writes a sentence of its own; tests/cloudflare-panel-text.test.mjs
 // checks that every static string here is found in those tables.
 import {
-  cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareWording as k, fill, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
+  cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareProblemKey, cloudflareWording as k, fill, fillProblem, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
 } from './publish-wording';
 import type {CloudflareDashboardPage, CloudflarePermission, PublishProgress, PublishValue} from './publish-model';
 
@@ -96,6 +96,8 @@ export function stepLabel(progress: PublishProgress): string {
 }
 export const stopNote = k.K18;
 export const slowDown = (seconds: number) => fill(k.K19, {n: seconds});
+// Not Cloudflare asking to slow down: a request got no answer and is tried again by itself.
+export const retryWait = (seconds: number) => fill(l.retryWait, {n: seconds});
 
 // After publishing (K5, K20 to K24, K37)
 const k5 = dash(k.K5), k22 = dash(k.K22), k23 = dash(k.K23), k24 = dash(k.K24), k21 = dash(k.K21);
@@ -133,9 +135,11 @@ export function problem(code: string, values: Record<string, PublishValue>) {
   const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? count(value) : key === 'date' && typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? when(value) : value]));
   const filled = {'place unchanged': l.placeUnchanged, ...shown} as Record<string, PublishValue>;
   const entry = code === 'storage-off' ? {headline: k31[0], sentence: k31[1] + ' ' + k31[3], buttons: dot(k31[2])} : cloudflareProblem(code, values);
-  const text = (value: string) => fill(value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0])), filled);
+  const allows = (value: string) => value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0]));
+  // A value the desktop did not give never shows as a placeholder (publish-wording fillProblem).
+  const words = fillProblem(cloudflareProblemKey(code, values), {headline: allows(entry.headline), sentence: allows(entry.sentence)}, filled);
   // "(The files, scene name first, with sizes)" marks where the panel lists them (README main 6.5); it is not read out.
-  return {headline: text(entry.headline), sentence: text(entry.sentence).replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
+  return {headline: words.headline, sentence: words.sentence.replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
 }
 
 // Your tours on Cloudflare (K49, K51 to K56)

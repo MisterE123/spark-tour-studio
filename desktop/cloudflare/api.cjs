@@ -7,9 +7,15 @@
 //     and, without any credential, to tour addresses passed in for verification.
 //     Any other host is refused before a connection is made. Redirects are never followed.
 //   - 429 waits for `retry-after` (a wait over five minutes, or waits adding up to more,
-//     becomes `rate-limited`); a 5xx answer, a timeout or a dropped connection is tried
-//     again after 1, 2, 4, 8 and 16 seconds, then becomes `no-answer`; any other 4xx is
-//     final at once.
+//     becomes `rate-limited`), and every other request of the same client waits with it: a
+//     429 slows the whole stage down, not one request. A 5xx answer, a timeout (no bytes
+//     either way for `timeoutMs`) or a dropped connection is tried again after 1, 2, 4, 8,
+//     16 and then 30 seconds, until about three minutes have been spent waiting (README 2.2
+//     had five tries over 31 s: a home connection that drops for a minute stopped a publish
+//     of thousands of files); then it becomes `no-answer`. Any other 4xx is final at once.
+//   - The final error's `technical` says what was asked (method and route shape, no IDs, no
+//     names, no query values), how many attempts, how long Studio waited, and the last answer
+//     or network error.
 //   - Errors are CloudflareError objects whose every property is redacted: no token,
 //     session token, signature or key reaches a message, a property or a log line.
 //
@@ -23,12 +29,29 @@ const { redact } = require('./redact.cjs');
 const API_HOST = 'api.cloudflare.com';
 const API_ORIGIN = `https://${API_HOST}`;
 const API_PREFIX = '/client/v4';
-const RETRY_WAITS = [1, 2, 4, 8, 16]; // seconds, README 2.2
+const RETRY_WAITS = [1, 2, 4, 8, 16, 30, 30, 30, 30, 30]; // seconds: about three minutes in all
 const MAX_RATE_WAIT = 300; // seconds; longer is reported as `rate-limited` (README 5.4)
-const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 60_000; // no bytes either way for this long (see send())
+const BODY_PIECE = 64 * 1024;
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const USER_AGENT = '3DGS-Perspectives-Studio';
+
+// What a request was, for diagnosis: the method and the route with every identifier replaced by
+// its kind (account, Worker name, version, bucket, hash), and the query's names without values.
+function routeShape(method, route) {
+  const [pathPart, query = ''] = String(route).split('?');
+  const shaped = pathPart
+    .replace(/\/accounts\/[^/]+/, '/accounts/:account')
+    .replace(/\/scripts\/[^/]+/, '/scripts/:name')
+    .replace(/\/versions\/[^/]+/, '/versions/:version')
+    .replace(/\/deployments\/[^/]+/, '/deployments/:deployment')
+    .replace(/\/buckets\/[^/]+/, '/buckets/:bucket')
+    .replace(/\/domains\/[^/]+/, '/domains/:domain')
+    .replace(/\/[0-9a-f]{32,}(?=\/|$)/g, '/:hash');
+  const names = query ? query.split('&').map((pair) => pair.split('=')[0]).filter(Boolean) : [];
+  return `${method} ${shaped}${names.length ? '?' + names.join('&') : ''}`;
+}
 
 // Problem codes this module produces. The first group is the plan's list for CF3;
 // `sign-in-needed` is README 5.4's "Token revoked or expired | 401" row; `stopped`
@@ -162,11 +185,25 @@ function send(url, { method, headers, body, signal, timeoutMs, network, agent, m
       };
     }
     let settled = false;
+    // No progress, not total time: the limit restarts whenever a piece of the body has been handed
+    // to the network or a byte of the answer arrives. Node's own socket timeout does not see a large
+    // body leaving slowly (one write, no activity until it is all gone), so on a slow uplink it cut
+    // healthy uploads of a few megabytes and Studio retried them until it gave up ("did not answer").
+    let timer;
     const settle = (fn, value) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       fn(value);
+    };
+    const progressed = (limit = timeoutMs) => {
+      if (settled) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        req.destroy();
+        settle(reject, networkFault('timeout', `nothing sent or received for ${Math.round(limit / 1000)} s`));
+      }, limit);
     };
     const networkFault = (reason, detail) => fail(secrets, {
       code: 'no-answer',
@@ -178,7 +215,9 @@ function send(url, { method, headers, body, signal, timeoutMs, network, agent, m
       const chunks = [];
       let size = 0;
       let ended = false;
+      progressed();
       res.on('data', (chunk) => {
+        progressed();
         size += chunk.length;
         if (size > maxBytes) {
           req.destroy();
@@ -196,72 +235,107 @@ function send(url, { method, headers, body, signal, timeoutMs, network, agent, m
         if (!ended) settle(reject, networkFault('network', 'connection dropped while reading'));
       });
     });
-    req.setTimeout(timeoutMs, () => {
-      req.destroy();
-      settle(reject, networkFault('timeout', `no answer within ${Math.round(timeoutMs / 1000)} s`));
-    });
     req.on('error', (error) => settle(reject, networkFault('network', error.code || error.message)));
     function onAbort() {
       req.destroy();
       settle(reject, stoppedError(secrets));
     }
     signal?.addEventListener('abort', onAbort, { once: true });
-    if (body && body.length) req.end(body);
-    else req.end();
+    progressed();
+    if (!body || !body.length) {
+      req.end();
+      return;
+    }
+    // The body in pieces, each one restarting the no-progress limit when the network has taken it.
+    // Once the last piece is handed over, what the system still holds to send cannot be watched: the
+    // answer may then take as long again as handing the body over took (at least the usual limit).
+    const writing = Date.now();
+    (async () => {
+      for (let at = 0; at < body.length && !settled; at += BODY_PIECE) {
+        const last = at + BODY_PIECE >= body.length;
+        const more = req.write(body.subarray(at, at + BODY_PIECE), () => progressed(last ? Math.max(timeoutMs, 2 * (Date.now() - writing)) : timeoutMs));
+        if (!more && !settled) await new Promise((done) => { const go = () => { req.off('drain', go); req.off('close', go); done(); }; req.on('drain', go); req.on('close', go); });
+      }
+      if (!settled) req.end();
+    })();
   });
 }
 
-// Runs attempt() until it gives a final answer, following README 2.2's waits.
+// Runs attempt() until it gives a final answer, following the waits above.
 // attempt() resolves { status, headers, body } or rejects with a CloudflareError.
 // Returns the final response for any status below 500 other than 429; the caller maps it.
-async function withRetries(attempt, { sleep, now, signal, onWait, log, label, secrets, retryNetwork = true }) {
+//   pacer   { until } shared by every request of one client: after a 429 all of them wait.
+async function withRetries(attempt, { sleep, now, signal, onWait, log, label, secrets, retryNetwork = true, pacer }) {
   let serverTries = 0;
-  let rateTries = 0;
   let rateWaited = 0;
+  let rateTries = 0;
+  let waited = 0;
+  let attempts = 0;
+  let last = '';
+  let waitedFor = 0;
+  const started = now();
+  const summary = () => `${label}: ${attempts} attempt${attempts === 1 ? '' : 's'} in ${Math.round((now() - started) / 1000)} s, ${waited} s of it waiting; last: ${last}`;
   for (;;) {
     if (signal?.aborted) throw stoppedError(secrets);
+    // Another request of this client was told to wait: this one waits too (once per pause).
+    const paused = pacer && pacer.until > waitedFor ? Math.ceil((pacer.until - now()) / 1000) : 0;
+    if (paused > 0) {
+      onWait?.({ seconds: paused, reason: 'rate-limited' });
+      waited += paused;
+      waitedFor = pacer.until;
+      await sleep(paused * 1000, signal);
+    }
     let response;
     let fault;
+    attempts += 1;
     try {
       response = await attempt();
     } catch (error) {
       if (!(error instanceof CloudflareError) || error.code !== 'no-answer' || !retryNetwork) throw error;
       fault = error;
+      last = `${error.reason || 'network'} (${String(error.technical || '').replace(/^.*?: /, '')})`;
     }
+    if (response) last = `HTTP ${response.status}${serviceText(response)}`;
     if (response && response.status === 429) {
       const asked = parseRetryAfter(response.headers['retry-after'], now());
-      const wait = asked ?? RETRY_WAITS[Math.min(rateTries, RETRY_WAITS.length - 1)];
+      const wait = asked ?? RETRY_WAITS[Math.min(rateTries, 4)];
       rateTries += 1;
       if (wait > MAX_RATE_WAIT || rateWaited + wait > MAX_RATE_WAIT) {
         throw fail(secrets, {
           code: 'rate-limited',
           message: 'Cloudflare asked Studio to wait before sending more.',
-          technical: `${label} -> 429, retry-after ${asked ?? 'absent'} s after ${rateWaited} s of waiting`,
+          technical: `${summary()}, retry-after ${asked ?? 'absent'} s after ${rateWaited} s of waiting`,
           status: 429,
           retryAfter: wait,
           reason: 'rate',
         });
       }
       rateWaited += wait;
-      log(`${label} -> 429; waiting ${wait} s`);
+      waited += wait;
+      if (pacer) waitedFor = pacer.until = Math.max(pacer.until, now() + wait * 1000);
+      log(`${label} -> 429; waiting ${wait} s (every request of this stage waits)`);
       onWait?.({ seconds: wait, reason: 'rate-limited' });
       await sleep(wait * 1000, signal);
       continue;
     }
     if (fault || response.status >= 500) {
       if (serverTries >= RETRY_WAITS.length) {
-        if (fault) throw fault;
+        if (fault) {
+          fault.technical = redact(summary(), secrets);
+          throw fault;
+        }
         throw fail(secrets, {
           code: 'no-answer',
           message: 'Cloudflare did not answer.',
-          technical: `${label} -> ${response.status} after ${serverTries + 1} tries${serviceText(response)}`,
+          technical: summary(),
           status: response.status,
           reason: 'server',
         });
       }
       const wait = RETRY_WAITS[serverTries];
       serverTries += 1;
-      log(`${label} -> ${fault ? fault.reason : response.status}; trying again in ${wait} s`);
+      waited += wait;
+      log(`${label} -> ${last}; trying again in ${wait} s`);
       onWait?.({ seconds: wait, reason: fault ? fault.reason : 'server' });
       await sleep(wait * 1000, signal);
       continue;
@@ -377,6 +451,8 @@ function createClient(options = {}) {
   const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
   const network = options.network;
   const agent = new https.Agent({ keepAlive: true, maxSockets: 8 });
+  // One pause for every request of this client (see withRetries).
+  const pacer = options.pacer || { until: 0 };
   const apiHosts = new Set([API_HOST]);
   const verifyHosts = new Set((options.verifyOrigins || []).map(originOf));
   for (const host of verifyHosts) {
@@ -402,11 +478,11 @@ function createClient(options = {}) {
       headers['content-type'] = encoded.contentType;
     }
     if (payload) headers['content-length'] = String(payload.length);
-    const label = `${method} ${route.split('?')[0]}`;
+    const label = routeShape(method, route);
     const started = now();
     const response = await withRetries(
       () => send(url, { method, headers, body: payload, signal, timeoutMs, network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets: callSecrets }),
-      { sleep, now, signal, onWait: onWait || options.onWait, log, label, secrets: callSecrets },
+      { sleep, now, signal, onWait: onWait || options.onWait, log, label, secrets: callSecrets, pacer },
     );
     log(`${label} -> ${response.status} (${now() - started} ms)`);
     if (response.status >= 300 && response.status < 400) throw redirectError(callSecrets, label, response);
@@ -471,5 +547,6 @@ module.exports = {
   MAX_RATE_WAIT,
   parseRetryAfter,
   // For s3.cjs: the same transport, allow-list, waits and error mapping.
+  routeShape,
   internal: { send, withRetries, checkUrl, fail, answerError, redirectError, defaultSleep, stoppedError, DEFAULT_TIMEOUT_MS, DEFAULT_MAX_BYTES },
 };

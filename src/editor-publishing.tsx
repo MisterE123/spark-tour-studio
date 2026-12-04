@@ -2,7 +2,8 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {PublishPanel} from './publish-panel';
 import {EditorSceneHosting} from './editor-scene-hosting';
 import {Button} from './ui';
-import {cloudflareProblems,publishProblems} from './publish-wording';
+import {cloudflareProblems,fill,publishLogLines,publishProblems} from './publish-wording';
+import * as panelText from './publish-panel-text';
 import * as cfText from './cloudflare-panel-text';
 import {progressFrom,setupCheckFrom,sizeFrom,versionsFrom,type DesktopCheck,type DesktopProgress,type DesktopProblem,type DesktopStorage,type DesktopVersions} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
@@ -47,8 +48,10 @@ const issue=(problem?:DesktopProblem):PublishProblem=>problem&&known(problem.cod
 export async function readSavedPublishStatus(project:Project,hosting:Hosting){
  return (window.studio as PublishDesktop|undefined)?.getPublishStatus(project,hosting,{online:false});
 }
-export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void}){
+export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onLog}:{project:Project;hosting:Hosting;onClose:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void;onLog?:(line:string)=>void}){
  const desktop=window.studio as PublishDesktop;
+ // Read at the time of a failure, so a new function from the editor does not remake the bridge.
+ const logTo=useRef(onLog);logTo.current=onLog;
  const [showHosting,setShowHosting]=useState(false);
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
@@ -101,6 +104,13 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting}:{p
     const status=result.state==='problem'?await load(p,h,false):before;
     const shown={...status,state:'problem' as const,problem:issue(result.problems?.[0])};
     if(result.links?.length)shown.links=result.links;
+    // The failure and its Technical details go into the editor's status history too.
+    const dest=current.current;
+    const onLog=logTo.current;
+    if(dest&&onLog){
+     const words=dest==='cloudflare'?cfText.problem(shown.problem.code,shown.problem.values):panelText.problemText(shown.problem.code,shown.problem.values,dest);
+     onLog(fill(publishLogLines.failed,{destination:destinations[dest].name,headline:words.headline||words.sentence,technical:result.problems?.[0]?.technical??''}).trim());
+    }
     if(current.current==='cloudflare'&&storage){const size=await sizeOf(p,h,status.size,true);if(size)shown.size=size;}
     return shown;
    };

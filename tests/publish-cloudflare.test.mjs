@@ -142,7 +142,7 @@ test('failure rows: each cause gives its code, and nothing online changes', asyn
     ['Cloudflare refuses the manifest', async (s) => { standIn.accounts.get(s.acct.id).fileLimit = 5; }, 'too-many-files'],
     ['no room for another Worker', async (s) => { standIn.accounts.get(s.acct.id).workerLimit = 0; }, 'too-many-workers'],
     ['rate limited for too long', async () => standIn.switches.rateLimit(400, { path: /\/assets-upload-session$/ }), 'rate-limited'],
-    ['upload interrupted', async () => standIn.switches.serverError({ path: /\/workers\/assets\/upload$/ }, 6, 502), 'upload-interrupted'],
+    ['upload interrupted', async () => standIn.switches.serverError({ path: /\/workers\/assets\/upload$/ }, 20, 502), 'upload-interrupted'],
   ];
   for (const [label, provoke, code] of cases) {
     await t.test(label, async () => {
@@ -362,7 +362,7 @@ test('a first publish stopped after the Worker was created continues as the same
   const s = await setup();
   let pendingAtCreate;
   standIn.switches.before(async () => { pendingAtCreate = (await record.readRecord(s.t.root)).places.cloudflare?.pending; }, { method: 'PUT', path: /\/workers\/scripts\/harbour-tour$/ });
-  standIn.switches.serverError({ method: 'POST', path: /\/workers\/scripts\/harbour-tour\/subdomain$/ }, 6, 502);
+  standIn.switches.serverError({ method: 'POST', path: /\/workers\/scripts\/harbour-tour\/subdomain$/ }, 20, 502);
   try {
     const first = await s.publish();
     assert.equal(first.state, 'failed');
@@ -387,7 +387,7 @@ test('a first publish stopped after the Worker was created continues as the same
 
 test('checkSetup names an unfinished first publish of this project as this tour, not as something else', async () => {
   const s = await setup();
-  standIn.switches.serverError({ method: 'POST', path: /\/workers\/scripts\/harbour-tour\/subdomain$/ }, 6, 502);
+  standIn.switches.serverError({ method: 'POST', path: /\/workers\/scripts\/harbour-tour\/subdomain$/ }, 20, 502);
   try {
     assert.equal((await s.publish()).state, 'failed');
   } finally {

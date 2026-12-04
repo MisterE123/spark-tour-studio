@@ -257,8 +257,14 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
       const queue = [...buckets];
       let expired = false;
+      // When one bucket fails for good, the others stop too: nothing keeps sending after Studio has
+      // reported the failure (a Continue would otherwise race with uploads still running).
+      const halt = new AbortController();
+      const onOuterAbort = () => halt.abort(signal.reason);
+      signal?.addEventListener('abort', onOuterAbort, { once: true });
+      let failure = null;
       const worker = async () => {
-        while (queue.length && !expired) {
+        while (queue.length && !expired && !failure) {
           signal?.throwIfAborted();
           if (now() - started > SESSION_RENEW_MS) {
             expired = true;
@@ -277,14 +283,37 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
           }
           await proveNow();
           signal?.throwIfAborted();
-          const answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal });
+          let answer;
+          try {
+            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal });
+          } catch (error) {
+            // The upload session's token is short-lived: refused (401) means it ran out, perhaps
+            // while Studio waited for Cloudflare. A new session asks only for what is still missing.
+            if (error?.status === 401) {
+              queue.unshift(bucket);
+              expired = true;
+              log('the upload session was refused (expired); starting a new one');
+              return;
+            }
+            throw error;
+          }
           sent.files += bucket.length;
           sent.bytes += bytes;
           if (answer?.jwt) completion = answer.jwt;
           progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
         }
       };
-      await Promise.all(Array.from({ length: Math.min(BUCKETS_AT_ONCE, queue.length) }, worker));
+      const guarded = async () => {
+        try {
+          await worker();
+        } catch (error) {
+          if (!failure) failure = error;
+          halt.abort(error);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(BUCKETS_AT_ONCE, queue.length) }, guarded));
+      signal?.removeEventListener('abort', onOuterAbort);
+      if (failure) throw signal?.aborted ? signal.reason ?? failure : failure;
       if (!completion && !expired && !queue.length) {
         // Every bucket went and no completion token came: ask again with the same manifest.
         log('no completion token after the last bucket; asking Cloudflare again');

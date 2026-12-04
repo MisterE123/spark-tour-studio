@@ -27,6 +27,8 @@ export interface PublishProgress {
   sentFiles?: number;
   totalFiles?: number;
   waitSeconds?: number;
+  /** Why: 'rate' Cloudflare asked Studio to slow down (429); 'retry' a request got no answer and is tried again. */
+  waitReason?: 'rate' | 'retry';
 }
 
 export interface PublishDestination {

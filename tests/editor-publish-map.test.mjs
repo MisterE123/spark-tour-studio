@@ -14,7 +14,9 @@ test('progress: desktop {step, text} becomes the panel step with index and count
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'storage', sent: 1, total: 2}), {step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2});
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 1240, total: 6480, canStop: true}), {step: 'sending', index: 4, of: 6, canStop: true, sentFiles: 1240, totalFiles: 6480});
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site'}), {step: 'sending', index: 4, of: 6});
-  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 10, total: 20, waitSeconds: 30}), {step: 'sending', index: 4, of: 6, sentFiles: 10, totalFiles: 20, waitSeconds: 30});
+  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 10, total: 20, waitSeconds: 30, waitReason: 'rate'}), {step: 'sending', index: 4, of: 6, sentFiles: 10, totalFiles: 20, waitSeconds: 30, waitReason: 'rate'});
+  // A retry after no answer is not Cloudflare asking to slow down: the panel words it differently.
+  assert.equal(progressFrom('cloudflare', {step: 'uploading', stage: 'site', waitSeconds: 8, waitReason: 'retry'}).waitReason, 'retry');
   // The text is never read: a line that mentions storage does not move the step.
   assert.equal(progressFrom('cloudflare', {step: 'uploading', text: "Sending large files to Cloudflare's storage · 1 of 2"}).step, 'sending');
   assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', stage: 'online', canStop: false}), {step: 'waiting-for-web-page', index: 5, of: 6, canStop: false});

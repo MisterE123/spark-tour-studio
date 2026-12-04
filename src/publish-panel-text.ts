@@ -2,7 +2,7 @@
 // The tables keep a whole screen in one entry, with its parts joined by " · ", " — " or " / ". The panel
 // never writes a sentence of its own: it takes a part with `dot`, `dash` or `slash`, and tests/publish-panel-text.test.mjs
 // checks that every part is found inside its entry.
-import {fill, formatPublishDate, formatPublishSize, publishProblems, publishWording as w} from './publish-wording';
+import {fill, fillProblem, formatPublishDate, formatPublishSize, placeUnchanged, publishProblems, publishWording as w} from './publish-wording';
 import type {PublishDestinationId, PublishProblemCode, PublishState, PublishStep, PublishValue} from './publish-model';
 
 export type Values = Record<string, PublishValue | null | undefined>;
@@ -123,9 +123,11 @@ export const details = {
   cloudflare: {scene: keyed(dash(w.K6)[1])[0], tour: keyed(dash(w.K6)[2])[0], folder: dash(w.K6)[3]},
 };
 // A problem from the status
-export function problemText(code: PublishProblemCode, values: Record<string, PublishValue>) {
+// {place unchanged} is the destination's (README main 6.5); a value the desktop did not give never shows as a placeholder.
+export function problemText(code: PublishProblemCode, values: Record<string, PublishValue>, destination: PublishDestinationId = 'github') {
   const entry = publishProblems[code];
-  return {headline: fill(entry.headline, values), sentence: fill(entry.sentence, values), buttons: [...entry.buttons] as string[]};
+  const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? value.toLocaleString('en-GB') : value]));
+  return {...fillProblem(code, entry, {'place unchanged': placeUnchanged[destination], ...shown}), buttons: [...entry.buttons] as string[]};
 }
 export function stepLabel(destination: PublishDestinationId, step: PublishStep, sent?: number, total?: number): string {
   const parts = destination === 'local' ? local.steps : destination === 'cloudflare' ? cloudflare.steps : github.steps;

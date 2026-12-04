@@ -84,6 +84,14 @@ try{
   r.renderer.render=(scene,camera)=>{if(scene===r.scene)counts.mainDraws++;return render(scene,camera);};
   r.backend.update=(...args)=>{counts.mainUpdates++;return update(...args);};
  },fallback);
+ // Wait for a condition; on a timeout, say which one and what the runtime was doing, so a failure on a CI runner can be told apart.
+ async function until(label,condition){
+  try{await page.waitForFunction(condition);}
+  catch(error){
+   const state=await page.evaluate(()=>{const r=window.tourRuntime;return {scene:r.active?.id,ready:r.ready,sceneResourcesReady:r.sceneResourcesReady,resourcesAvailable:r.resourcesAvailable,loading:r.loading?.phase??null,firstDisplay:!!r.firstDisplay,status:r.status,frameMs:r.frameMs,canvas:r.renderer.domElement.getBoundingClientRect().width,innerWidth};}).catch(reason=>String(reason));
+   throw Error(`Timed out waiting until ${label}: ${JSON.stringify(state)}`,{cause:error});
+  }
+ }
  async function clickBubble(){
   const point=await page.evaluate(()=>{
    const r=window.tourRuntime,b=r.bubbles.children[0],p=b.position.clone();
@@ -111,7 +119,7 @@ try{
      return new Response(body,{headers:{'Content-Length':String(bytes.length),'Content-Type':'application/octet-stream'}});
     };
    });
-   await page.evaluate(()=>window.tourRuntime.selectScene('single'));await page.waitForFunction(()=>window.tourRuntime.ready);await page.setViewportSize({width:390,height:730});await page.waitForFunction(()=>Math.abs(window.tourRuntime.renderer.domElement.getBoundingClientRect().width-innerWidth)<1);}
+   await page.evaluate(()=>window.tourRuntime.selectScene('single'));await until('the single-file scene is shown',()=>window.tourRuntime.ready);await page.setViewportSize({width:390,height:730});await until('the canvas follows the narrower window',()=>Math.abs(window.tourRuntime.renderer.domElement.getBoundingClientRect().width-innerWidth)<1);}
   const before=await pose();await clickBubble();
   const dialog=page.getByRole('dialog',{name:'Small sculpture'});
   await page.waitForFunction(()=>window.tourRuntime.getObjectInspectionStatus()==='ready');

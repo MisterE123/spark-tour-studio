@@ -28,7 +28,7 @@ async function fixture(t,{estimate=async()=>({missing:[]})}={}) {
   repository:async()=>{if(!exists)throw Object.assign(Error('Not found'),{status:404});return info();},
   createRepository:async spec=>{creations.push(spec);exists=true;privateRepo=spec.visibility==='private';await raw(null,['init','--bare',bare]);return info();},
   pages:async()=>{throw Error('No Pages calls expected.');},
-  api:async endpoint=>{assert.match(endpoint,/\/contents\/config\/site-publication.json\?ref=/);const head=endpoint.split('=').at(-1);const data=await raw(bare,['show',head+':config/site-publication.json']);return {content:Buffer.from(data.output).toString('base64')};},
+  api:async endpoint=>{assert.match(endpoint,/\/contents\/config\/site-publication.json\?ref=/);const head=endpoint.split('=').at(-1);const data=await raw(bare,['show',head+':config/site-publication.json']).catch(()=>{throw Object.assign(Error('HTTP 404: Not Found'),{status:404});});return {content:Buffer.from(data.output).toString('base64')};},
  };
  const run=async(exe,dir,args,options)=>{
   if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};

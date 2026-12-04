@@ -898,7 +898,7 @@ async function cloudflareChecks() {
     await page.waitForSelector('[data-cf-view=synced]');
     await page.locator('summary', {hasText: /^Details$/}).click();
     await button(page, 'Your tours on Cloudflare…').click();
-    await check(page, 'cf-63b-tours-storage-lags', {view: 'tours', has: ['98.2 MB of 10 GB free storage used', "At least this much: Cloudflare's own figure for the account (0 MB) can take a while to catch up.", "98.2 MB in Cloudflare's storage"], not: ['0 MB of 10 GB']});
+    await check(page, 'cf-63b-tours-storage-lags', {view: 'tours', has: ['98.2 MB of 10 GB free storage used', "At least this much: Cloudflare's own figure for the account (0 bytes) can take a while to catch up.", "98.2 MB in Cloudflare's storage"], not: ['0 MB of 10 GB']});
     await page.close(); }
   // Your tours with what each keeps in storage (K49, K51, K53, K54 with their storage parts).
   { const stored = {...tours, storage: {bytes: 3.4e9}, tours: tours.tours.map((tour, i) => i === 1 ? {...tour, storageBytes: 3.4e9, earlierStorageBytes: 1.1e9} : tour)};

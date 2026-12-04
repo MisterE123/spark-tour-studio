@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const { githubRepository, redact, signedIn } = require('../github.cjs');
+const { githubRepository, redact, signedIn, unreachable } = require('../github.cjs');
 const { networkRunner } = require('../git-network.cjs');
 const { siteManifest } = require('../site-publish.cjs');
 const { chooseWebsiteFolder } = require('../publish-folders.cjs');
@@ -132,7 +132,17 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false,...(brought?{projectRoot:publishedFrom,files:brought.files}:{})};
  }
 
-async function checkSetup({setup={},place={},fingerprint,signal}={}) {
+ // The tour's version file at a commit on GitHub, or null when there is none. The contents API leaves out the text of a
+ // file over 1 MB (a tour with many files); then it is read as a blob. Any other failure is thrown as it is.
+ async function markerAt(name,ref,signal){
+  let data;
+  try{data=await client.api('repos/'+name+'/contents/config/site-publication.json?ref='+encodeURIComponent(ref),{signal});}
+  catch(error){if(error.status===404)return null;throw error;}
+  let text=data?.content&&data.encoding!=='none'?Buffer.from(data.content,'base64').toString('utf8'):'';
+  if(!text&&data?.sha&&data.size>0){const blob=await client.api('repos/'+name+'/git/blobs/'+data.sha,{signal});text=Buffer.from(blob?.content||'',blob?.encoding==='base64'?'base64':'utf8').toString('utf8');}
+  return JSON.parse(text);
+ }
+ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   const {repository,same,branch}=await resolveName({setup,place,signal});
   let info;
   try{info=await client.repository(repository,{signal});}
@@ -148,15 +158,13 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   if(!heads.length)return {repository:info.name,branch,availability:'empty',private:info.private,url:info.url,canManagePages:info.canManagePages===true};
   const head=heads.find(([,ref])=>ref==='refs/heads/'+branch)?.[0];
   if(!head)throw blocked('file-in-the-way','The existing GitHub repository contains a different website or project.');
-  let marker;
-  try{
-   const data=await client.api('repos/'+info.name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head),{signal});
-   marker=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
-   siteManifest(marker);
-  }catch(error){
-   if(signal?.aborted)throw signal.reason;
-   throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');
-  }
+  // Issue #48: only what GitHub really has there refuses (no version file, or one that is not a tour's). GitHub not
+  // answering, or answering with an error, is that, never "a file is in the way" (a retry used to work).
+  let marker=null;
+  try{marker=await markerAt(info.name,head,signal);}
+  catch(error){if(signal?.aborted)throw signal.reason;if(!(error instanceof SyntaxError))throw error;}
+  try{if(!marker)throw Error('no version file');siteManifest(marker);}
+  catch{throw blocked('file-in-the-way','GitHub repository '+info.name+' already contains a different website or project.');}
   // Issue #38: the repository holds this tour when its version file names this project's publishing ID, under
   // whatever name the project recorded (a renamed or moved repository too). A project with no ID cannot be this
   // tour, except a version 1 record (no ID yet) of this very repository whose last publish is its newest version.
@@ -229,8 +237,8 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
  // then the files changed since Studio's commit, as GitHub lists them.
  async function outsideChange({name,place,head,signal}){
   let marker=null;
-  try{const file=await client.api('repos/'+name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head),{signal});marker=JSON.parse(Buffer.from(file.content,'base64').toString('utf8'));}
-  catch(error){if(error.status!==404&&!(error instanceof SyntaxError))throw error;}
+  try{marker=await markerAt(name,head,signal);}
+  catch(error){if(!(error instanceof SyntaxError))throw error;}
   const identity=marker?siteVersion.parseIdentity(marker):null;
   if(identity?.siteId===place.siteId&&identity.revision&&identity.revision!==place.last.revision)return null;
   let files=[];
@@ -264,7 +272,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   }
   const config=await checkSetup({setup,place,signal,fingerprint:target?.fingerprint}).catch(error=>{
    if(signal?.aborted)throw signal.reason;
-   problems.push(problem(error.publishCode||'service-says',error));return null;
+   problems.push(problem(error.publishCode||(unreachable(error.message)?'no-answer':'service-says'),error));return null;
   });
   // Issue #47: the website folder goes next to the project. If that place is inside a folder Git already tracks,
   // say so now, before anything is created on GitHub.

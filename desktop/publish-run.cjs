@@ -10,6 +10,8 @@ const stopped=()=>Object.assign(Error('Publishing stopped.'),{name:'AbortError'}
 function code(error){
  if(error.publishCode)return error.publishCode;
  const m=String(error.message||error);
+ // GitHub not reached or answering with a server error: "did not answer" with Try again (issue #48).
+ if(require('./github.cjs').unreachable(m))return 'no-answer';
  if(/Git 2\.30|newer is required/i.test(m))return 'git-old';
  if(/local edits/i.test(m))return 'folder-changed';
  if(/unrelated|another site|conflict/i.test(m))return 'file-in-the-way';

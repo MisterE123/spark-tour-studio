@@ -108,3 +108,13 @@ test('a folder being written says how much of the tour is written (issue #46)', 
   assert.equal(text.stepLabel('local', 'verifying'), 'Checking the folder');
   assert.equal(text.stepLabel('github', 'sending', 5e6, 2e7), 'Sending to GitHub · 5 MB of 20 MB');
 });
+
+test('Sending to GitHub shows a count that says something at every size, and none when the total is unknown or zero (issue #48)', () => {
+  assert.equal(text.stepLabel('github', 'sending', 0, 0), 'Sending to GitHub');
+  assert.equal(text.stepLabel('github', 'sending'), 'Sending to GitHub');
+  assert.equal(text.stepLabel('github', 'sending', 0, 640), 'Sending to GitHub · 0 bytes of 640 bytes');
+  assert.equal(text.stepLabel('github', 'sending', 1500, 4200), 'Sending to GitHub · 2 KB of 4 KB');
+  assert.equal(text.stepLabel('github', 'sending', 512e3, 3.2e6), 'Sending to GitHub · 512 KB of 3.2 MB');
+  assert.equal(text.stepLabel('github', 'sending', 1.2e9, 3.4e9), 'Sending to GitHub · 1.2 GB of 3.4 GB');
+  for (const [sent, total] of [[0, 1], [10, 999], [2e3, 9e5], [9.9e5, 1e6], [5e6, 7e6]]) assert.doesNotMatch(text.stepLabel('github', 'sending', sent, total), /\b0 MB of 0 MB\b|· 0 \S+ of 0 /);
+});

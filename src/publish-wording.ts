@@ -624,7 +624,12 @@ export function formatPublishDate(value: string | Date, now = new Date()): strin
 const sizeFormat = new Intl.NumberFormat('en-GB', {maximumFractionDigits: 1, useGrouping: false});
 export function formatPublishSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
-  return bytes >= 1e9 ? sizeFormat.format(bytes / 1e9) + ' GB' : sizeFormat.format(bytes / 1e6) + ' MB';
+  if (bytes >= 1e9) return sizeFormat.format(bytes / 1e9) + ' GB';
+  if (bytes >= 1e6) { const mb = sizeFormat.format(bytes / 1e6); return mb === '1000' ? '1 GB' : mb + ' MB'; }
+  // Below 1 MB the number stays useful (issue #48: a small update said "0 MB of 0 MB"): KB, and bytes below 1 KB.
+  if (bytes < 1e3) return Math.round(bytes) + ' bytes';
+  const kb = Math.round(bytes / 1e3);
+  return kb >= 1000 ? '1 MB' : kb + ' KB';
 }
 
 

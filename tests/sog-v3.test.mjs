@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {zipSync,strToU8} from 'fflate';
 import {inspectSogMeta,inspectSogLod,MAX_SOG_PALETTE} from '../shared/sog-metadata.mjs';
-import {sogLodFixture,sogV3LodFixture,singleSogV3Fixture} from './sog-fixtures.mjs';
+import {sogLodFixture,sogV3LodFixture,singleSogV3Fixture,sogV3WidePaletteFixture} from './sog-fixtures.mjs';
 
 const require=createRequire(import.meta.url);
 const {sogFiles,describeModel}=require('../desktop/sogs.cjs');
@@ -50,8 +50,10 @@ test('SOG metadata of versions 1, 2 and 3 is checked by each version\'s rules',a
  assert.equal(inspectSogMeta({...v3,shN:{...v3.shN,bands:4}}).version,3);
  for(const bands of [0,5,undefined,2.5])assert.throws(()=>inspectSogMeta({...v3,shN:{...v3.shN,bands}}),/harmonic degree/);
  assert.throws(()=>inspectSogMeta({...v2,shN:{...v3.shN,bands:4}}),/harmonic degree/);
- assert.equal(inspectSogMeta({...v3,shN:{...v3.shN,count:MAX_SOG_PALETTE}}).count,256);
- assert.throws(()=>inspectSogMeta({...v3,shN:{...v3.shN,count:MAX_SOG_PALETTE+1}}),/color palette has 65,537 entries, and Studio can draw at most 65,536\. Export it again with splat-transform's --sh-palette-size 65536 option\./);
+ // Palettes past 65,536 entries draw (Casual_03_Urban has 206,144); past 262,144 the palette image is too tall for some devices
+ for(const count of [65537,206144,MAX_SOG_PALETTE])assert.equal(inspectSogMeta({...v3,shN:{...v3.shN,count}}).count,256);
+ assert.throws(()=>inspectSogMeta({...v3,shN:{...v3.shN,count:MAX_SOG_PALETTE+1}}),/color palette has 262,145 entries, more than the 262,144 that fit in an image every graphics device can load\. Export it again with splat-transform's --sh-palette-size 262144 option\./);
+ assert.throws(()=>inspectSogMeta({...v2,shN:{...v2.shN??v3.shN,count:65537}}),/palette size is invalid/);
  assert.throws(()=>inspectSogMeta({...v3,shN:{...v3.shN,count:2**24+1}}),/palette size is invalid/);
  const blind=[{files:['blind_0.webp'],fields:[{name:'segment',type:'u16'},{name:'depth',type:'unorm8',range:[0.5,40]}]}];
  assert.deepEqual(inspectSogMeta({...v3,blind,extras:{capturedBy:'rig'},comments:['Postshot']}).files.slice(-1),['blind_0.webp']);
@@ -119,6 +121,28 @@ test('a .sog archive bundled by splat-transform opens in the Radix loader',async
  const input=await radix.openSogInput(new Uint8Array(await singleSogV3Fixture()),{name:'scene.sog',requireArchive:true});
  assert.equal(input.kind,'sog');assert.equal(input.source.meta.version,3);assert.equal(input.source.meta.model,'antialiased');assert.equal(input.source.meta.count,256);
  const decoded=await radix.decodeSog(input.source,{layout:'extSplats'});assert.equal(decoded.degree,1);assert.equal(decoded.data.count,256);
+});
+
+test('a palette past 65,536 entries validates, decodes with 32-bit labels and gives splat-transform\'s colors',async()=>{
+ const {MemoryReadFileSystem,readSog}=await import('@playcanvas/splat-transform');
+ const {files,count}=await sogV3WidePaletteFixture(),meta=json(files['0_0/meta.json']);
+ assert.equal(meta.version,3);assert.equal(meta.shN.count,70000);assert.ok(meta.shN.count>65536);
+ assert.equal(inspectSogMeta(meta).count,count);
+ const archive=zipSync(Object.fromEntries(Object.entries(files).filter(([name])=>name.startsWith('0_0/')).map(([name,data])=>[name.slice(4),data])),{level:0});
+ const input=await radix.openSogInput(new Uint8Array(archive),{name:'wall.sog'}),decoded=await radix.decodeSog(input.source,{layout:'extSplats'});
+ const labels=decoded.data.bundles.shLabel.channels.label;
+ assert.equal(labels.format,'uint32');assert.equal(decoded.palette.size,70000);
+ assert.ok(labels.data.subarray(0,count).some(label=>label>=65536),'labels use the third byte');
+ // Small palettes keep 16-bit labels
+ const small=await radix.openSogInput(new Uint8Array(await singleSogV3Fixture()),{name:'small.sog'});
+ assert.equal((await radix.decodeSog(small.source,{layout:'extSplats'})).data.bundles.shLabel.channels.label.format,'uint16');
+ // Every SH coefficient, against splat-transform's reader. Radix stores each coefficient triple with a shared exponent and 8-bit mantissas: within 0.004 here (coefficients up to 0.3).
+ const readFs=new MemoryReadFileSystem();for(const [name,data] of Object.entries(files))readFs.set(name,data);
+ const table=await readSog(readFs,'0_0/meta.json'),rest=Array.from({length:9},(_,k)=>table.getColumnByName('f_rest_'+k).data);
+ const coefficients=new Float32Array(72);let worst=0,wide=0;
+ for(let i=0;i<count;i++){const label=labels.data[i];if(label>=65536)wide++;decoded.palette.get(label,coefficients);for(let k=0;k<3;k++)for(let c=0;c<3;c++)worst=Math.max(worst,Math.abs(coefficients[k*3+c]-rest[c*3+k][i]));}
+ assert.ok(wide===count-65536,`${wide} splats use entries past 65,535`);
+ assert.ok(worst<0.004,'largest SH difference '+worst);
 });
 
 test('a version 3 streamed folder and .sog archive pass the importer checks',async t=>{

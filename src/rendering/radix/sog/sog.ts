@@ -49,7 +49,7 @@
 //           x = (n % 64) * coefficients, y = n / 64, one RGB texel per
 //           coefficient (v1 between the two ranges, v2/v3 codebook[b])
 import { fetchWithRetry } from "../../../../shared/resilient-fetch.mjs";
-import { ArrayData, Sh, ShPalette, SplatMath, Splats, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
+import { ArrayData, Sh, ShPalette, SplatMath, Splats, defineBundle, type ShDegree, type SplatLayout } from "../vendor/radix-core.module.js";
 import { decodePixels, type Pixels } from "./webp.js";
 import { ZipArchive } from "./zip.js";
 import { readBytes } from "./bytes.js";
@@ -61,6 +61,10 @@ export const SH_C0 = 0.28209479177387814;
 export const SH_COEFFICIENTS = Sh.COEFFICIENTS;
 
 export const LABEL_BUNDLE = Sh.LABEL;
+// Palettes past 65,536 entries (SOG v3) take 32-bit labels; smaller ones keep
+// Radix's 16-bit labels, so their memory is unchanged
+export const WIDE_LABEL_BUNDLE = defineBundle({ label: "uint32" });
+export const labelBundle = (paletteSize: number | undefined) => (paletteSize ?? 0) > 65536 ? WIDE_LABEL_BUNDLE : LABEL_BUNDLE;
 
 // --- meta.json ---
 
@@ -460,10 +464,9 @@ export async function decodeSog(source: SogSource, { layout = "extSplats", onPro
   if (!centroids || !labels) {
     return { data, degree: 0, meta };
   }
-  const label = data.addBundle("shLabel", LABEL_BUNDLE).bundles.shLabel.channels.label.data;
+  const label = data.addBundle("shLabel", labelBundle(meta.paletteSize)).bundles.shLabel.channels.label.data;
   const l = labels.rgba;
   for (let i = 0; i < count; i += 1) {
-    // v3 labels have a third byte; validation keeps them within 16 bits
     label[i] = l[i * 4] | (l[i * 4 + 1] << 8) | (meta.version === 3 ? l[i * 4 + 2] << 16 : 0);
   }
   const { palette, degree } = decodePalette(meta, centroids);

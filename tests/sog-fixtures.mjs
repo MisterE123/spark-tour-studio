@@ -43,3 +43,28 @@ async function buildV3Fixture(antialiased){
 export async function singleSogV3Fixture(options){
  return (await sogV3LodFixture(options)).sog;
 }
+
+// A streamed SOG version 3 scene whose one chunk has a color palette past
+// 65,536 entries, as superspl.at's Casual_03_Urban has (206,144): 70,000
+// splats with one SH band, written by the installed splat-transform with a
+// palette larger than the splat count, so every splat keeps its own entry and
+// no clustering runs. The chunk is splat-transform's output; the one-level
+// manifest that points at it is written here.
+let widePalette;
+export function sogV3WidePaletteFixture(){return widePalette??=buildWidePalette();}
+async function buildWidePalette(){
+ const {readFile,createChunkDataPool,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger}=await import('@playcanvas/splat-transform');
+ const path=await import('node:path');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const count=70000,side=Math.ceil(Math.sqrt(count)),fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2',...Array.from({length:9},(_,i)=>'f_rest_'+i),'opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ const header=Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${count}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
+ const data=Buffer.alloc(count*fields.length*4),min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ // A wall facing +z: each splat's view-dependent color is its own, so palette entries matter
+ for(let i=0;i<count;i++){const u=i%side,v=Math.floor(i/side),row=[(u/side-.5)*1.6,1.7+(v/side-.5)*1.6,0,(u%7-3)*.15,(v%5-2)*.15,.4,...Array.from({length:9},(_,k)=>Math.sin(i*.013+k*1.7)*.3),4,-5.2,-5.2,-7,1,0,0,0];for(let a=0;a<3;a++){min[a]=Math.min(min[a],row[a]);max[a]=Math.max(max[a],row[a]);}row.forEach((value,j)=>data.writeFloatLE(value,(i*fields.length+j)*4));}
+ const readFs=new MemoryReadFileSystem();readFs.set('wall.ply',new Uint8Array(Buffer.concat([header,data])));
+ const source=(await readFile({filename:'wall.ply',inputFormat:'ply',fileSystem:readFs}))[0],out=new MemoryFileSystem();
+ await writeSource({filename:'0_0/meta.json',source,pool:createChunkDataPool(),outputFormat:'sog',options:{iterations:1,sogPaletteSize:count+1}},out);
+ const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
+ files['lod-meta.json']=Buffer.from(JSON.stringify({version:1,count,counts:[count],lodLevels:1,filenames:['0_0/meta.json'],tree:{bound:{min,max},lods:{0:{file:0,offset:0,count}}}}));
+ return {files,count,ply:readFs};
+}

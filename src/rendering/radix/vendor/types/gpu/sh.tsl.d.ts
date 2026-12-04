@@ -2,6 +2,7 @@ import type { WebGPURenderer } from "three/webgpu";
 import { ShPalette, type FoundSh, type ShCodecName, type ShDegree } from "../core/sh";
 import { GpuArrays } from "./GpuArrays";
 import { type TslNode } from "./tsl";
+import type { BundleDef } from "../core/bundles";
 export interface GpuShCodec {
     readonly name: ShCodecName;
     decodeBand(band: ShDegree, texel: (j: number) => TslNode): TslNode[];
@@ -23,10 +24,11 @@ export declare class GpuShReader {
     private labels;
     private stride;
     private bound;
-    constructor({ codec, degree, palette }: {
+    constructor({ codec, degree, palette, labels }: {
         codec: ShCodecName;
         degree: ShDegree;
         palette?: boolean;
+        labels?: BundleDef;
     });
     static for(arrays: GpuArrays, { palette, degree }?: {
         palette?: GpuArrays;

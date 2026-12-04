@@ -109,7 +109,15 @@ says a renderer without that profile must clamp opacity to 1.
   them. `inspectSogLod` checks and returns the manifest's `model`.
 - Radix decodes version 3 (`src/rendering/radix/sog/sog.ts` on the CPU,
   `gpuDecode.ts` on the GPU): exponential-map rotations, the square-root
-  opacity byte, third label byte and four bands.
+  opacity byte, third label byte and four bands. A palette past 65,536
+  entries gets 32-bit labels (Radix's own are 16-bit; a two-line patch in the
+  vendored `GpuShReader` takes the label bundle as an option), so it draws
+  as written; files with smaller palettes keep 16-bit labels and their
+  memory. The palette itself lives in Radix's 2D array textures, which hold
+  it at any size the format allows; the limit left is the centroid image,
+  64 entries per row, which past 262,144 entries (4,096 rows) is taller than
+  every WebGL2 device loads. Such palettes, which splat-transform never
+  writes and the format asks writers to avoid, are refused with a sentence.
 - Every SOG object carries the screen-space filter of its scene
   (`sog/screen-filter.ts`, applied in `sog/sh.ts` `sogObject`): ordinary and `2dgs` scenes 0.3 px² with no
   opacity change (Radix `preBlurAmount`), `antialiased` scenes 0.1 px² with
@@ -118,10 +126,14 @@ says a renderer without that profile must clamp opacity to 1.
   0.3 px² *and* the compensation, which is neither model.
 - Not drawn as PlayCanvas does:
   - Opacity above 1 is clamped to 1 (Radix has no opaque-core profile; its
-    own meaning for opacity above 1 is a different LoD inflation). Merged
-    splats of a decimated v3 level draw a little lighter than in PlayCanvas.
-  - Palettes over 65,536 entries are refused at import with a sentence, because
-    Radix reads palette labels as 16-bit numbers.
+    own meaning for opacity above 1 is a different LoD inflation, and the
+    profile would change every projection method and the fragment stage of
+    the vendored renderer). Measured on the version 3 test fixture (uniform
+    decimation by splat-transform 3.13.1): the finest level loses nothing;
+    the half level has 88% of its splats above 1 (mean 1.30) and draws 21%
+    less total opacity than PlayCanvas; the quarter level 97% (mean 1.53),
+    34% less. Coarse levels, which are only drawn far away, look thinner and
+    more see-through where their splats do not overlap.
   - 2DGS surfels are drawn as flat gaussians (as the PlayCanvas engine does by
     default), not with a ray-surfel intersection.
   - The 0.1 px² filter size is fixed: files do not record it, and a scene

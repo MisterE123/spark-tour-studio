@@ -7293,14 +7293,16 @@ var GpuShReader = class _GpuShReader {
   stride;
   // The degree of the SH bound (0: none)
   bound;
-  constructor({ codec, degree, palette = false }) {
+  // Studio patch: `labels`, the palette label bundle (default Sh.LABEL, 16
+  // bits); a 32-bit one lets SOG v3 palettes past 65,536 entries draw
+  constructor({ codec, degree, palette = false, labels = Sh.LABEL }) {
     this.codec = codec;
     this.degree = degree;
     this.palette = palette;
     this.gpuCodec = GpuSh.codec(codec);
     const names = palette ? ["shEntries"] : Object.keys(Sh.bundle(this.codec, degree).channels);
     this.channels = names.map((name) => ({ name, reader: new GpuArrayReader(defineBundle({ [name]: "uint32x4" })) }));
-    this.labels = palette ? new GpuArrayReader(Sh.LABEL) : void 0;
+    this.labels = palette ? new GpuArrayReader(labels) : void 0;
     this.stride = uniform4(1, "uint");
     this.bound = uniform4(0, "uint");
   }

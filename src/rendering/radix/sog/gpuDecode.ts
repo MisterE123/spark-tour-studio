@@ -47,7 +47,7 @@ import {
   type Schema, type ShDegree, type TslNode,
 } from "../vendor/radix.module.js";
 import type { SogArrays } from "./sh.js";
-import { LABEL_BUNDLE, SH_COEFFICIENTS, colorTables, drawnAlphaTable, paletteShape, quatTable, scaleTables, shTable, type Progress, type SogMeta, type SogSource } from "./sog.js";
+import { SH_COEFFICIENTS, labelBundle, colorTables, drawnAlphaTable, paletteShape, quatTable, scaleTables, shTable, type Progress, type SogMeta, type SogSource } from "./sog.js";
 import { decodeBitmap, type Pixels } from "./webp.js";
 
 const { abs, cos, exp, int, ivec2, length, max, mix, normalize, select, sign, sin, sqrt, texture, uint, uniform, uvec4, vec3, vec4 } = TSL;
@@ -104,13 +104,14 @@ interface Decoder {
   maxs: TslNode;
 }
 
-function makeDecoder(labels: boolean, expMap: boolean): Decoder {
+// labels: the label bundle (16 or 32 bits), none without SH
+function makeDecoder(labels: ReturnType<typeof labelBundle> | undefined, expMap: boolean): Decoder {
   const images = Object.fromEntries(IMAGES.map((name) => [name, texture(placeholder)])) as Record<ImageName, TslNode>;
   const tables = new GpuArrayReader(TABLES);
   const width = uniform(1, "uint");
   const mins = uniform(new THREE.Vector3());
   const maxs = uniform(new THREE.Vector3());
-  const outputs: Schema = labels ? { extSplats: Splats.EXT, shLabel: LABEL_BUNDLE } : { extSplats: Splats.EXT };
+  const outputs: Schema = labels ? { extSplats: Splats.EXT, shLabel: labels } : { extSplats: Splats.EXT };
 
   const writer = new GpuArrayWriter({
     outputs,
@@ -156,7 +157,7 @@ function makeDecoder(labels: boolean, expMap: boolean): Decoder {
       GpuSplats.storeExt(o.extSplats as { extA: TslNode; extB: TslNode }, GpuSplats.Splat(center, scales, quaternion, rgb, opacity));
       if (labels) {
         const l = bytes("labels");
-        // v3 labels have a third byte; validation keeps them within 16 bits
+        // v3 labels have a third byte, stored in 32 bits past 65,536 entries
         o.shLabel.label.assign(expMap ? l.x.bitOr(l.y.shiftLeft(uint(8))).bitOr(l.z.shiftLeft(uint(16))) : l.x.bitOr(l.y.shiftLeft(uint(8))));
       }
     },
@@ -165,8 +166,8 @@ function makeDecoder(labels: boolean, expMap: boolean): Decoder {
 }
 
 const decoders = new Map<string, Decoder>();
-const decoderFor = (labels: boolean, expMap: boolean) => {
-  const key = `${labels}|${expMap}`;
+const decoderFor = (labels: ReturnType<typeof labelBundle> | undefined, expMap: boolean) => {
+  const key = `${labels ? labels.channels.label : "none"}|${expMap}`;
   if (!decoders.has(key)) {
     decoders.set(key, makeDecoder(labels, expMap));
   }
@@ -311,7 +312,7 @@ export function uploadSogGpu(renderer: WebGPURenderer, prepared: PreparedSog): S
   if (prepared.source.signal?.aborted) { closePrepared(prepared); prepared.source.signal.throwIfAborted(); }
   const { source, images, centroids } = prepared;
   const { meta } = source;
-  const decoder = decoderFor(meta.shN !== undefined, meta.version === 3);
+  const decoder = decoderFor(meta.shN ? labelBundle(meta.paletteSize) : undefined, meta.version === 3);
   const textures: THREE.Texture[] = [];
   let tables: GpuArrays | undefined;
   let arrays: GpuArrays | undefined;

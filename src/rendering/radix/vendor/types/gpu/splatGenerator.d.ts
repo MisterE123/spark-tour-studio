@@ -5,6 +5,7 @@ import { type SplatLayout } from "../core/splats";
 import { GpuArrays } from "./GpuArrays";
 import type { CovSplatNode, SplatNode } from "./splats.tsl";
 import { type TslNode } from "./tsl";
+import type { BundleDef } from "../core/bundles";
 export interface SplatGeneratorContext {
     viewOrigin: TslNode;
     viewForward: TslNode;
@@ -40,6 +41,7 @@ export interface SplatShOptions {
     codec: ShCodecName;
     degree: ShDegree;
     palette?: boolean;
+    labels?: BundleDef;
 }
 export declare const generatorContext: {
     nodes: SplatGeneratorContext;

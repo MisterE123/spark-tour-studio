@@ -12,8 +12,10 @@ const codebook = values => Array.isArray(values) && values.length === 256 && val
 // What `model` may say: how the scene was trained, and so how it must be
 // drawn (specs/sog-format.md). Absent means ordinary gaussians.
 export const SOG_MODELS = Object.freeze(['default', 'antialiased', '2dgs']);
-// Radix reads palette labels as 16-bit numbers.
-export const MAX_SOG_PALETTE = 65536;
+// The palette image has 64 entries per row; past 4,096 rows (the height
+// every WebGL2 device loads) Studio cannot decode it. splat-transform never
+// writes more, and the format asks writers to keep within it.
+export const MAX_SOG_PALETTE = 262144;
 const BLIND_TYPES = ['u8', 'u16', 'u24', 'u32', 'f16', 'f32', 'unorm8', 'unorm16'];
 
 /** @returns {'default' | 'antialiased' | '2dgs' | undefined} */
@@ -57,7 +59,7 @@ export function inspectSogMeta(meta) {
     if (version === 3 && (!integer(shN.bands, 1) || shN.bands > 4)) throw Error('Invalid SOG harmonic degree.');
     if ((version === 3 || version === 2 && shN.count !== undefined) && (!integer(shN.count, 1) || shN.count > (version === 3 ? 2 ** 24 : 65536))) throw Error('SOG spherical-harmonics palette size is invalid.');
     if (version === 3 && shN.count > MAX_SOG_PALETTE) {
-      throw Error(`This SOG's color palette has ${shN.count.toLocaleString('en-US')} entries, and Studio can draw at most ${MAX_SOG_PALETTE.toLocaleString('en-US')}. Export it again with splat-transform's --sh-palette-size ${MAX_SOG_PALETTE} option.`);
+      throw Error(`This SOG's color palette has ${shN.count.toLocaleString('en-US')} entries, more than the ${MAX_SOG_PALETTE.toLocaleString('en-US')} that fit in an image every graphics device can load. Export it again with splat-transform's --sh-palette-size ${MAX_SOG_PALETTE} option.`);
     }
   }
   // Blind data is per-splat application data. Studio does not draw it but

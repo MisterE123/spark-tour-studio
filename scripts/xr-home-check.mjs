@@ -67,11 +67,19 @@ async function eyes(name,target=page,folder=root){
 const homeState=()=>page.evaluate(async()=>{
  await xr.frames(4);
  const r=window.tourRuntime,V=r.rig.position.constructor,panel=r.xrHome.group,head=r.trackedHeadPosition(),p=panel.getWorldPosition(new V());
+ const countDrawn=root=>{let meshes=0,materials=0;root.traverseVisible(obj=>{
+  if(!obj.isMesh)return;
+  const mats=Array.isArray(obj.material)?obj.material:[obj.material];
+  const drawn=mats.filter(m=>m&&m.visible!==false);
+  if(!drawn.length)return;
+  meshes++;materials+=drawn.length;
+ });return {meshes,materials};};
+ const panelCost=countDrawn(panel),shellCost=countDrawn(r.xrShell.group);
  return {active:r.active,presenting:r.renderer.xr.isPresenting,atHome:r.atXRHome,grid:r.scene.getObjectByName('empty-grid').visible,shell:r.xrShell.group.visible,
   shellOrder:r.xrShell.group.renderOrder,shellChildren:r.xrShell.group.children.map(c=>({order:c.renderOrder,depthTest:c.material.depthTest})),
   panelVisible:panel.visible,labels:panel.children.filter(c=>c.userData.action).map(c=>c.userData.label),
   horizontal:Math.hypot(p.x-head.x,p.z-head.z),drop:head.y-p.y,distance:p.distanceTo(head),facing:Math.hypot(...panel.getWorldDirection(new V()).toArray().slice(0,3))>0,
-  calls:r.renderer.info.render.calls,meshes:panel.children.length,sample:!!panel.getObjectByName('xr-home-legibility-sample'),
+  panelMeshes:panelCost.meshes,panelMaterials:panelCost.materials,shellMeshes:shellCost.meshes,shellMaterials:shellCost.materials,calls:r.renderer.info.render.calls,meshes:panel.children.length,sample:!!panel.getObjectByName('xr-home-legibility-sample'),
   dock:r.wristDock.visible,hud:r.hud.visible,loading:r.loading,titleScreen:!!document.querySelector('.title-screen'),rig:r.rig.position.toArray(),yaw:r.rig.rotation.y,project:!!r.project};
 });
 try{
@@ -116,7 +124,11 @@ try{
  assert.equal(home.panelVisible,true);assert.deepEqual(home.labels.sort(),['Enter tour','Exit VR','Start']);
  near(home.horizontal,1.6,.01,'the panel is 1.6 m ahead of the head');near(home.drop,.225,.01,'the panel\u2019s centre is 0.225 m below the eyes');
  assert.equal(home.sample,true,'the legibility sample is there with ?diagnostics');
- assert.ok(home.calls<=22,`draw calls at home: ${home.calls}`);
+ // The panel's and the shell's own cost, not the renderer's last-frame total, which varies by backend.
+ assert.ok(home.panelMeshes<=16,'drawn meshes at home (the panel\'s own cost, not the renderer\'s last-frame total): '+home.panelMeshes);
+ assert.ok(home.panelMaterials<=16,'drawn materials at home (the panel\'s own cost): '+home.panelMaterials);
+ assert.equal(home.shellMeshes,2,'the shell is the gradient and the floor (the shell\'s own meshes)');
+ assert.equal(home.shellMaterials,2,'the shell is the gradient and the floor (the shell\'s own materials)');
  assert.equal(home.dock,false,'no wrist dock at home');assert.equal(home.hud,false);assert.equal(home.loading,null);assert.equal(home.titleScreen,true);
  report.eyesHome=await eyes('vr-home-eyes');
 
@@ -169,7 +181,7 @@ try{
  assert.equal(inScene.active?.id,'start');assert.equal(inScene.atHome,false);assert.equal(inScene.shell,false);assert.equal(inScene.panelVisible,false);assert.equal(inScene.presenting,true);
  assert.deepEqual(viewer.errors,[],'no page errors');
  await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));
- console.log('XR home check passed: Enter VR offered, refused and busy states, session at the welcome screen (no scene, shell, panel 1.6 m ahead and 0.225 m below, '+home.calls+' draw calls), controller aim and tint, no teleport, sticks turn but do not move, Exit VR, Enter tour, session inside a scene without shell or panel.',root);
+ console.log('XR home check passed: Enter VR offered, refused and busy states, session at the welcome screen (no scene, shell, panel 1.6 m ahead and 0.225 m below, '+home.panelMeshes+' panel meshes, '+home.shellMeshes+' shell meshes), controller aim and tint, no teleport, sticks turn but do not move, Exit VR, Enter tour, session inside a scene without shell or panel.',root);
 }catch(error){await fs.writeFile(path.join(root,'report.json'),JSON.stringify({report,errors:viewer.errors,error:String(error?.stack||error)},null,2)).catch(()=>{});await shot('failure').catch(()=>{});throw error;}
 finally{await viewer.close();}
 
@@ -310,15 +322,24 @@ async function waitingPlaceAndLoadingCard(){
 
   // 3. the phase changes in place: same meshes, same geometry count, no new picture request
   const covered=covers.length,shape=await page.evaluate(async()=>{
-   const r=window.tourRuntime,object=window.panelObject();for(let wait=0;wait<200&&object.children.some(child=>child.userData.imageState==='loading'||child.userData.imageState==='idle');wait++)await window.xr.frames(2);r.setLoading({...r.loading,completed:1});/* the bar's fill is first drawn once there is some progress */await window.xr.frames(6);const children=object.children.slice(),geometries=r.renderer.info.memory.geometries,state=r.loading;
-   window.sameness={children,geometries};
+   const r=window.tourRuntime,object=window.panelObject();
+   const owned=root=>{const geometries=[],materials=[];const seenG=new Set(),seenM=new Set();
+    root.traverse(obj=>{
+     if(obj.geometry&&!seenG.has(obj.geometry.uuid)){seenG.add(obj.geometry.uuid);geometries.push(obj.geometry.uuid);}
+     const mats=Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[];
+     for(const m of mats)if(m&&!seenM.has(m.uuid)){seenM.add(m.uuid);materials.push(m.uuid);}
+    });return {geometries,materials};};
+   for(let wait=0;wait<200&&object.children.some(child=>child.userData.imageState==='loading'||child.userData.imageState==='idle');wait++)await window.xr.frames(2);r.setLoading({...r.loading,completed:1});/* the bar's fill is first drawn once there is some progress */await window.xr.frames(6);const children=object.children.slice(),before=owned(object),state=r.loading;
+   window.sameness={children,geometries:before.geometries,materials:before.materials};
    for(let index=0;index<10;index++){r.setLoading({...state,phase:`Phase ${index}`,completed:index,total:10});await window.xr.frames(1);}
    await window.xr.frames(3);
-   return {same:object.children.length===children.length&&object.children.every((child,index)=>child===children[index]),geometries:{before:geometries,after:r.renderer.info.memory.geometries}};
+   const after=owned(object);
+   return {same:object.children.length===children.length&&object.children.every((child,index)=>child===children[index]),geometries:{before:before.geometries,after:after.geometries},materials:{before:before.materials,after:after.materials}};
   });
   if(await page.evaluate(()=>!!window.tourRuntime.loadingCard)){
    assert.ok(shape.same,'the card keeps its meshes through ten phase changes');
-   assert.equal(shape.geometries.after,shape.geometries.before,'no geometry is created or lost');
+   assert.deepEqual([...shape.geometries.after].sort(),[...shape.geometries.before].sort(),'no geometry is created or lost on the card');
+   assert.deepEqual([...shape.materials.after].sort(),[...shape.materials.before].sort(),'no material is created or lost on the card');
    assert.equal(covers.length,covered,'the cover picture is not asked for again');
   }
   report.updates={...shape,coverRequests:covers.length};

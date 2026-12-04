@@ -9,6 +9,7 @@ const commit='a'.repeat(40),abs=(...parts)=>path.join(os.tmpdir(),...parts);
 function loadToday(){
  let source;try{source=execFileSync('git',['show','284a45b:desktop/site-publish.cjs'],{cwd:path.resolve(import.meta.dirname,'..'),encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:1<<26});}catch{source=null;}
  source??=execFileSync(process.execPath,['-e',"process.stdout.write(require('fs').readFileSync('desktop/site-publish.cjs','utf8'))"],{cwd:path.resolve(import.meta.dirname,'..'),encoding:'utf8'});
+ source=source.replace(/\r\n/g,'\n'); // a Windows checkout has CRLF line ends
  const start=source.indexOf('function preferences(value){'),end=source.indexOf('\n}\n',start);assert.ok(start>=0&&end>start);
  return new Function('github','path',source.slice(start,end+2)+'\nreturn preferences;')(github,path);
 }

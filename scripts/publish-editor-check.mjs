@@ -127,6 +127,11 @@ try{
  assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
  assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
  assert.deepEqual(await marker(),second,'GitHub was not touched by local publish');
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await expect(pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/})).toContainText('Up to date');
+ await expect(pane.locator('.publish-tile').filter({hasText:/^GitHub/})).toContainText('Changes not sent');
+ await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
  await pane.getByRole('button',{name:'Scene files',exact:true}).click();
  const host=page.getByRole('dialog',{name:'Host the scene files somewhere else',exact:true});
  const address=host.getByRole('textbox',{name:'Web address of the folder that holds the scene files',exact:true});

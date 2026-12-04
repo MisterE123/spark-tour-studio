@@ -20,6 +20,7 @@ export interface PublishPanelProps {
   onLegacy?: () => void;
   onSceneFiles?: () => void;
   onCopyDecision?: (decision:'new'|'keep') => Promise<void>;
+  readStandings?: () => Promise<PublishStatus['destinations']>;
   chooseLocalFolder?: () => Promise<string|null>;
   /** Signs in to GitHub (the code flow); the bridge of task A has no call for it. */
   signIn?: () => Promise<void>;
@@ -40,7 +41,7 @@ const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, onCopyDecision, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   const fullWorkflow = !githubPreview;
   const [status, setStatus] = useState<PublishStatus | null>(null);
@@ -116,6 +117,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   const current = status.current;
 
   // ---- the chooser ----
+  const showChoices=()=>{setChoosing(true);if(readStandings)void readStandings().then(destinations=>setStatus(value=>value?{...value,destinations}:value),()=>{});};
   const tiles = <Tiles status={status} onChoose={choose} />;
   const showTiles = choosing || !current;
   const place = current ? status.destinations[current] : null;
@@ -135,7 +137,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       {fullWorkflow && <ConnectLink onClick={() => setCard({kind: 'connect', address: ''})} />}{card && renderCard()}
     </>;
     return <>
-      <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={() => setChoosing(true)}>{text.folded('').change}</button></div>
+      <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={showChoices}>{text.folded('').change}</button></div>
       {copyBanner}
       {onCopyDecision && copyBanner ? null : confirm ? renderConfirm() : card ? renderCard() : renderState()}
     </>;
@@ -250,14 +252,14 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   function setup(id: Destination): React.ReactNode {
     const s = status!, size = s.size?.bytes ?? 0;
     const head = (title: string) => <h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>;
-    const publishButton = (label: string, about: string, disabled = false) => <div className="publish-actions"><Button primary disabled={busy || disabled} onClick={() => { void publish(); }}>{label}</Button><span className="publish-muted">{about}</span></div>;
+    const publishButton = (label: string, about: string, disabled = false) => <div className="publish-actions"><Button primary disabled={busy || disabled} onClick={() => { void publish(); }}>{label}</Button>{(s.size||fullWorkflow) && <span className="publish-muted">{about}</span>}</div>;
     if (id === 'local') {
       const result = check as {state: string; tracked?: string} | null, errors = text.local.folderErrors;
       const error = result?.state === 'other-files' ? errors[0] : result?.state === 'inside-project' ? errors[1] : result?.state === 'not-writable' ? errors[2] : '';
       const trackedLine = result?.tracked === 'tracked' ? text.local.tracked : result?.tracked === 'inside-larger-repository' ? text.local.inside : result?.tracked === 'tracked-no-git' ? text.local.noGit : '';
       return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}
-        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{text.local.hosted(s.size!.hostedFiles, s.size!.hostedBytes)}</label>}
+        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{s.size!.hostedBytes?text.local.hosted(s.size!.hostedFiles,s.size!.hostedBytes):'Also download hosted scene files so the folder works offline'}</label>}
         <p className="publish-muted">{text.local.note}</p>{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
     if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void (async () => { await signIn?.(); await load(); })(); }}>{text.github.signIn}</Button></div></>;

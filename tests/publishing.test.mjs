@@ -152,6 +152,7 @@ test('the version file identifies the website, republishing unchanged makes no v
   // One change: a new revision and a new version, the same ID.
   const changed=await service.prepare({...settings,project:{...f.project,title:'Changed title'}});assert.notEqual(changed.commit,first.commit);await service.publish(changed.id);
   const three=JSON.parse(await marker());assert.notEqual(three.revision,one.revision);assert.equal(three.siteId,one.siteId);assert.equal(three.title,'Changed title');assert.notEqual(three.source.fingerprint,one.source.fingerprint);assert.equal(await head(),'2');
+  const changedFiles=(await gitTools.runGit(git.executable,f.destination,['diff-tree','--no-commit-id','--name-only','-r',first.commit,changed.commit])).output.trim().split(/\r?\n/).filter(Boolean).sort();assert.deepEqual(changedFiles,['config/site-publication.json','config/tour.json','index.html']);
   // Old readers: today's manifest reader and destination check accept the new file.
   const {siteManifest,destinationState}=require('../desktop/site-publish.cjs');assert.ok(siteManifest(three).includes('config/site-publication.json'));
   const state=await destinationState({root:f.root,destination:f.destination,git,branch:'main'});assert.ok(state.files.length>0);

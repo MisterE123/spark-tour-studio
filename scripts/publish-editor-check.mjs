@@ -252,7 +252,7 @@ try{
  await host.getByRole('button',{name:'Done',exact:true}).click();
  await expect(pane).toBeVisible();
  // README 5.16: the scene found there is left out of the next publish, and the copy written before is removed.
- await expect(pane.getByText('1 of 1 scenes load from where you host them and are not sent with the tour.',{exact:true})).toBeVisible();
+ await expect(pane.getByText('The scene loads from where you host it and is not sent with the tour.',{exact:true})).toBeVisible();
  await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
  await assert.rejects(fs.stat(path.join(output,'scene.radc')),'a scene found where it is hosted is not in the folder');

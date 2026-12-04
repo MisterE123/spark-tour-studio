@@ -3,7 +3,7 @@
 // problem table. Like publish-panel-text.ts it never writes a sentence of its own; tests/cloudflare-panel-text.test.mjs
 // checks that every static string here is found in those tables.
 import {
-  cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareProblemKey, cloudflareWording as k, fill, fillProblem, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
+  byCount, cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareProblemKey, cloudflareWording as k, fill, fillProblem, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
 } from './publish-wording';
 import type {CloudflareDashboardPage, CloudflarePermission, PublishProgress, PublishValue} from './publish-model';
 
@@ -42,7 +42,7 @@ const k41 = slash(k.K41), k42 = dash(k.K42), k43 = dash(k.K43), k46 = dash(k.K46
 const answer = (part: string) => {const [label, note] = dot(part.replace(/ ·$/, '')); return {label: label.trim(), note: (note ?? '').trim()};};
 export const guide = {
   facts: (bytes: number, files: number | undefined) => fill(files === undefined ? k41[0].replace(', {files} files', '') : k41[0], {size: formatPublishSize(bytes), files: files === undefined ? '' : count(files)}),
-  noneLarge: k41[1], large: (n: number, bytes: number) => fill(k41[2], {n, size: formatPublishSize(bytes)}),
+  noneLarge: k41[1], large: (n: number, bytes: number) => fill(n === 1 ? k41[3] : k41[2], {n, size: formatPublishSize(bytes)}),
   where: k42[0],
   whereAnswers: slash(k42[1]).map(answer),
   example: (address: string) => ({example: address}),
@@ -57,7 +57,7 @@ export const guide = {
     const choice = line.slice(line.indexOf('{') + 1, line.indexOf('}')).split(' / ')[which === 'nothing' ? 0 : which === 'storage' ? 1 : 2];
     return head + choice + rest;
   },
-  use: dot(k46[3])[0], compare: dot(k46[3])[1], paidPath: k.K47, separate: (count: number) => fill(dash(l.separateAccount)[0], {count}), anyway: dash(l.separateAccount)[1],
+  use: dot(k46[3])[0], compare: dot(k46[3])[1], paidPath: k.K47, separate: (count: number) => fill(byCount(dash(l.separateAccount)[0], count), {count}), anyway: dash(l.separateAccount)[1],
   staysWhereItIs: l.staysWhereItIs,
 };
 const card = (line: string) => {const [setup, why, cost] = dash(line); return {setup, why, cost};};
@@ -78,7 +78,7 @@ export const setup = {
   holdsThis: (address: string, title: string, date: string) => fill(held[0], {address, title, date: when(date)}), connectThat: held[1], orOther: held[2],
   somethingElse: k15[2], rule: k15[3],
   accountLabel: k16[0], accountNote: k16lines[0], accountFree: (name: string) => fill(k16lines[1], {name}), accountTaken: k16lines[2],
-  allWeb: k.K3a, someLarge: (n: number, bytes: number) => fill(k.K3b, {n, size: formatPublishSize(bytes)}), public: k.K17,
+  allWeb: k.K3a, someLarge: (n: number, bytes: number) => fill(byCount(k.K3b, n), {n, size: formatPublishSize(bytes)}), public: k.K17,
 };
 
 // Publishing (K4, K18, K19)
@@ -92,7 +92,7 @@ export function stepLabel(progress: PublishProgress): string {
   if (step === 'sending-scene-files') {
     const present = progress.presentFiles ?? 0;
     if (!present) return of(steps.storage);
-    if (!progress.totalFiles) return steps.storage + ' · ' + fill(l.allStored, {n: count(present)});
+    if (!progress.totalFiles) return steps.storage + ' · ' + fill(byCount(l.allStored, present), {n: count(present)});
     return of(steps.storage) + ' · ' + fill(l.alreadyStored, {n: count(present)});
   }
   if (step === 'sending' || step === 'writing') return of(steps.sending);
@@ -100,8 +100,8 @@ export function stepLabel(progress: PublishProgress): string {
   return steps.verifying;
 }
 export const stopNote = k.K18;
-// "1 second", not "1 seconds" (K19's {n} seconds).
-const inSeconds = (text: string, n: number) => fill(n === 1 ? text.replace('{n} seconds', '{n} second') : text, {n});
+// "1 second", not "1 seconds": K19 and the two lines below give their form for one after " / ".
+const inSeconds = (text: string, n: number) => fill(byCount(text, n === 0 ? 2 : n), {n});
 export const slowDown = (seconds: number) => inSeconds(k.K19, seconds);
 // Not Cloudflare asking to slow down: a request got no answer and is tried again by itself.
 export const retryWait = (seconds: number) => inSeconds(l.retryWait, seconds);
@@ -158,7 +158,7 @@ const k31 = dash(k.K31);
 export function problem(code: string, values: Record<string, PublishValue>) {
   const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? count(value) : key === 'date' && typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? when(value) : value]));
   const filled = {'place unchanged': l.placeUnchanged, ...shown} as Record<string, PublishValue>;
-  const entry = code === 'storage-off' ? {headline: k31[0], sentence: k31[1] + ' ' + k31[3], buttons: dot(k31[2])} : cloudflareProblem(code, values);
+  const entry = code === 'storage-off' ? {headline: k31[0], sentence: byCount(k31[1], Number(values.n)) + ' ' + k31[3], buttons: dot(k31[2])} : cloudflareProblem(code, values);
   const allows = (value: string) => value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0]));
   // A value the desktop did not give never shows as a placeholder (publish-wording fillProblem).
   const words = fillProblem(cloudflareProblemKey(code, values), {headline: allows(entry.headline), sentence: allows(entry.sentence)}, filled);
@@ -175,7 +175,7 @@ const k49actions = slash(k49[5]), k51rows = dot(k51[2]);
 export const tours = {
   title: k51[0], account: (account: string) => fill(k51[1], {account}),
   workers: (n: number, limit: number, m: number) => fill(k51rows[0], {n, limit, m}),
-  paid: (n: number) => fill(k51rows[2], {k: n}),
+  paid: (n: number) => fill(byCount(k51rows[2], n), {k: n}),
   estimated: (total: number) => fill(k51[3], {total}), assumptions: k51[4],
   charges: dot(k51[5])[0], stopPaying: dot(k51[5])[1], back: dot(k51[5])[2],
   rows: dot(l.accountRows),
@@ -185,7 +185,7 @@ export const tours = {
   inStorage: (bytes: number) => fill(dot(k49[2])[1], {size: formatPublishSize(bytes)}),
   storageUsed: (bytes: number) => fill(k51rows[1], {size: formatPublishSize(bytes)}),
   storageLags: (bytes: number) => fill(l.storageLags, {size: formatPublishSize(bytes)}),
-  versions: (n: number, date: string) => fill(k49[3], {n, date: when(date)}),
+  versions: (n: number, date: string) => {const [kept, last] = dot(k49[3]); return fill(byCount(kept, n) + ' · ' + last, {n, date: when(date)});},
   cost: (cost: number) => fill(k49[4], {cost}),
   takeDown: dot(k49actions[0])[0], deleteVersions: dot(k49actions[0])[1], deleteAll: dot(k49actions[0])[2],
   takenDown: dot(k49actions[1])[0], online: dot(k49actions[1])[1],
@@ -196,18 +196,24 @@ export const takeDown = (title: string, address: string) => ({title: fill(k52[0]
 // tell (undefined). `newer`: versions newer than the one online (an earlier version was put back): they are
 // deleted too, and the title says "other" rather than "earlier"; the version online is never deleted.
 export const deleteVersions = (n: number, title: string, storageBytes?: number, newer = 0) => {
-  const body = k53[1].split(' ').filter(Boolean).join(' ');
+  // K53 and its lines give their form for one version after " / " ("Delete the earlier version", "only it used").
+  const one = (text: string) => byCount(text, n === 1 ? 1 : 2);
+  const body = one(k53[1]).split(' ').filter(Boolean).join(' ');
   const storage = body.indexOf(' {size} of files in storage');
   const end = body.indexOf('This can\'t be undone.');
   const without = (line: string) => storage < 0 ? body : body.slice(0, storage) + ' ' + line + ' ' + body.slice(end);
-  let shown = storageBytes ? fill(body, {size: formatPublishSize(storageBytes)}) : without(storageBytes === 0 ? l.deleteFreesNothing : l.deleteFreesUnknown);
+  let shown = storageBytes ? fill(body, {size: formatPublishSize(storageBytes)}) : without(one(storageBytes === 0 ? l.deleteFreesNothing : l.deleteFreesUnknown));
   if (newer > 0) shown = shown.replace('The tour online stays as it is.', newer === 1 ? l.deleteOtherOnline : fill(l.deleteOthersOnline, {newer}));
-  return {title: fill(newer > 0 ? l.deleteOthersTitle : k53[0], {n, title}), body: shown, yes: dot(k53[2])[0], no: dot(k53[2])[1]};
+  return {title: fill(one(newer > 0 ? l.deleteOthersTitle : k53[0]), {n, title}), body: shown, yes: dot(k53[2])[0], no: dot(k53[2])[1]};
 };
 export const deleteTour = (title: string, address: string, n: number, name: string, storageBytes?: number) => ({
   title: fill(k54[0], {title}),
-  body: storageBytes ? fill(k54[1], {address, n, size: formatPublishSize(storageBytes)})
-    : fill(k54[1].replace(", its {n} earlier versions, and {size} of files in Cloudflare's storage", n ? ' and its {n} earlier versions' : ''), {address, n}),
+  // K54 gives its form for one earlier version after " / "; none, or no storage figure, leaves that part out.
+  body: (() => {
+    const body = byCount(k54[1], n === 1 ? 1 : 2), versions = n === 1 ? 'its earlier version' : 'its {n} earlier versions';
+    const whole = versions + ", and {size} of files in Cloudflare's storage", what = n && storageBytes ? ', ' + whole : n ? ' and ' + versions : storageBytes ? " and {size} of files in Cloudflare's storage" : '';
+    return fill(body.replace(', ' + whole, what), {address, n, size: storageBytes ? formatPublishSize(storageBytes) : ''});
+  })(),
   type: fill(k54[2], {name}), mismatch: l.typeMatch, yes: dot(k54[3])[0], no: dot(k54[3])[1],
 });
 export const onlyYou = {title: k56[0], plan: k56[1], domains: k56[2], storage: k56[3], billing: dot(k56[4])[0], done: dot(k56[4])[1], title2: l.stopPayingTitle};

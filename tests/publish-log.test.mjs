@@ -48,7 +48,7 @@ test('a Cloudflare publish through the stand-in: every step is logged, with wait
   assert.match(text, /Cloudflare asked Studio to slow down, continuing in 1 second \(1 so far\)/);
   assert.match(text, /Cloudflare did not answer \([^)]+\); trying again in 1 second \(1 so far\)/);
   assert.match(text, /Cloudflare: Sending to Cloudflare — \d+ files sent \(/);
-  assert.match(lines.at(-1), /^Published to Cloudflare in 1 min 5 s: version v-123; at https:\/\/harbour-tour\.logtest\.workers\.dev\/; \d+ files sent \(.+\); \d slow-down waits and 1 retries on the way\.$/);
+  assert.match(lines.at(-1), /^Published to Cloudflare in 1 min 5 s: version v-123; at https:\/\/harbour-tour\.logtest\.workers\.dev\/; \d+ files sent \(.+\); \d slow-down waits? and 1 retry on the way\.$/);
   for (const secret of [tok.value, tok.id]) assert.ok(!text.includes(secret));
   assert.ok(!/\{[a-z ]+\}/.test(text), 'no placeholder: ' + text);
   // Again, unchanged: says so.

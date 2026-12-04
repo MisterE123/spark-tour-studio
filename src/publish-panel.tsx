@@ -11,6 +11,8 @@ import * as text from './publish-panel-text';
 import * as cfText from './cloudflare-panel-text';
 import {CloudflareBody} from './cloudflare-panel';
 import {SceneFilesLines} from './publish-scene-lines';
+import {LoadingLine} from './loading-line';
+import {forwardProgress} from './editor-publish-map';
 import './publish-panel.css';
 
 // The publish panel of specs/publishing/README.md section 5. It talks only to a PublishBridge, so the stand-in or the real bridge
@@ -114,7 +116,8 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   }, [githubPages,status,busy,load]);
   // Shown from Studio's record only (issue #48): ask the place what it has now, at once.
   useEffect(() => { if (status?.check === 'checking' && !busy) void load(); }, [status?.check, busy, load]);
-  useEffect(() => bridge.onPublishProgress(setProgress), [bridge]);
+  // The visible step only moves forward within a run (run() clears it at the end).
+  useEffect(() => bridge.onPublishProgress(next => setProgress(shown => forwardProgress(shown, next))), [bridge]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busyRef.current) onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
   useEffect(() => { setRecovery(value => value && value.destination !== (status?.current ?? undefined) ? null : value); }, [status?.current]);
@@ -348,7 +351,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       const trackedLine = result?.tracked === 'tracked' ? text.local.tracked : result?.tracked === 'inside-larger-repository' ? text.local.inside : result?.tracked === 'tracked-no-git' ? text.local.noGit : '';
       return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}
-        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{s.size!.hostedBytes?text.local.hosted(s.size!.hostedFiles,s.size!.hostedBytes):'Also download hosted scene files so the folder works offline'}</label>}
+        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{text.local.hosted(s.size!.hostedFiles, s.size!.hostedBytes)}</label>}
         <p className="publish-muted">{text.local.note}</p><SceneFilesLines status={s} everything={draft.includeHosted} />{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
     if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void signInThenCheck(); }}>{text.github.signIn}</Button></div></>;
@@ -357,9 +360,6 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     const message = !validName(draft.name) ? text.github.nameRule : name?.state === 'free' ? text.github.free(place) : name?.state === 'holds-something-else' ? text.github.somethingElse(place) : name?.state === 'not-allowed' ? text.github.accountPage : '';
     const taken = name?.state === 'holds-this-tour' ? text.github.taken(place, name.title ?? '', name.date ?? '', name.private !== false) : null;
     const web = name?.webPage, webBlocked = web && !web.available, reasonIndex = web?.reason === 'size' ? 0 : web?.reason === 'permission' ? 1 : 2;
-    if (id === 'cloudflare') return <>{head(text.chooser.title)}<p className="publish-muted">{text.cloudflare.signInNote}</p>
-      <Field label={text.cloudflare.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} /></Field><p className="publish-muted">{text.cloudflare.link(draft.name)}</p>
-      <p className="publish-muted">{text.cloudflare.note(s.size?.hostedFiles ?? 0, s.size?.hostedBytes ?? 0, size)}</p><SceneFilesLines status={s} />{publishButton(text.local.publish, text.local.about(size))}</>;
     return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signedIn(s.account ?? '').split(' · ')[0]}</p>
       <Field label={text.github.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} aria-invalid={!!message && !name?.state?.startsWith('free')} /></Field>
       {taken ? <div className="publish-note"><p role="status">{taken.sentence}</p>{<Button primary onClick={() => setCard({kind: 'connect', address: 'https://github.com/' + place + '.git'})}>{taken.connect}</Button>} <span className="publish-muted">{taken.other}</span></div> : message && <p className={name?.state === 'free' ? 'publish-muted' : 'publish-problem-line'} role="status">{message}</p>}
@@ -376,9 +376,9 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}</PanelFrame>;
 }
 
-/** Work that takes a moment and has no count to show: a turning ring and a sentence, never bare dots. */
+/** Work that takes a moment and has no count to show: the shared ring and sentence (src/loading-line.tsx), at the panel's size. */
 export function PublishLoading({label}: {label: string}) {
-  return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{label}</p>;
+  return <LoadingLine className="publish-loading" label={label}/>;
 }
 
 function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose: () => void; busy: boolean}>) {

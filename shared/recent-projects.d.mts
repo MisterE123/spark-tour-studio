@@ -1,0 +1,16 @@
+export type RecentProject={path:string;name:string;openedAt:number};
+export type CheckedRecentProject=RecentProject&{missing:boolean};
+type Options={platform?:string;limit?:number};
+export declare const RECENT_PROJECT_LIMIT:number;
+export declare const STUDIO_NAME:string;
+export declare const UNTITLED_TOUR:string;
+export declare function folderKey(folder:string,platform?:string):string;
+export declare function parseRecentProjects(value:unknown,options?:Options):RecentProject[];
+export declare function serializeRecentProjects(list:RecentProject[]):{version:1;projects:RecentProject[]};
+export declare function rememberProject(list:RecentProject[],project:RecentProject,options?:Options):RecentProject[];
+export declare function forgetProject(list:RecentProject[],folder:string,options?:Options):RecentProject[];
+export declare function renameRecentProject(list:RecentProject[],folder:string,name:string,options?:Options):RecentProject[];
+export declare function findRecentProject(list:RecentProject[],folder:string,options?:Options):RecentProject|null;
+export declare function recentTourFile(folder:string,join:(...parts:string[])=>string):string;
+export declare function checkRecentProjects(list:RecentProject[],exists:(file:string)=>boolean|Promise<boolean>,join:(...parts:string[])=>string):Promise<CheckedRecentProject[]>;
+export declare function windowTitle(options?:{name?:string;path?:string}):string;

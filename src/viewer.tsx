@@ -111,7 +111,7 @@ function Viewer(){
  const selectedView=current?.viewpoints.find(v=>v.id===viewpointId);
  const emptyState=!project&&!!loadError;
  const showWelcome=!started&&(!!project||emptyState);
- useLayoutEffect(()=>{const shell=document.getElementById('tour-welcome');if(shell)shell.hidden=showWelcome;},[showWelcome]);
+ useLayoutEffect(()=>{const shell=document.getElementById('tour-welcome');if(!shell||!(project||emptyState))return;shell.style.pointerEvents='none';shell.hidden=true;shell.remove();},[project,emptyState]);
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};

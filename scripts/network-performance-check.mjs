@@ -58,7 +58,7 @@ try{
   // Fulfill the external reference locally; exercising a real new-tab click
   // must not contact another service or change the tour's top-level document.
   await context.route('https://example.test/**',route=>route.fulfill({contentType:'text/html',body:'<title>External reference fixture</title><p>External reference</p>'}));
-  const tourControls=async()=>{const toggle=page.getByRole('button',{name:'Tour controls',exact:true});if(await toggle.count())await toggle.click();};
+  const tourControls=async()=>{const toggle=page.getByRole('button',{name:'More',exact:true});if(await toggle.count())await toggle.click();};const chooseScene=async id=>{const name=await page.evaluate(id=>window.tourRuntime.project.scenes.find(s=>s.id===id).name,id);await page.getByRole('button',{name:/^Scenes\. You are in/}).click();await page.getByRole('dialog',{name:'Scenes',exact:true}).getByRole('button',{name:new RegExp('^'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+', scene \\d+ of \\d+')}).click();};
   let release,releaseCollision;const gate=new Promise(resolve=>release=resolve),collisionGate=new Promise(resolve=>releaseCollision=resolve);let delayed=true,collisionRequests=0;const collisionResponses=[];
   page.on('response',response=>{if(response.url().endsWith('/scene.voxel.bin'))collisionResponses.push(response.status());});
   await page.route('**/*',async route=>{const request=route.request().url();if(!request.startsWith(site)&&!request.startsWith('blob:')&&!request.startsWith('data:')){external.push(request);return route.abort();}if(delayed&&request===site+'config/tour.json'){await gate;delayed=false;}if(request.endsWith('/scene.voxel.bin')){collisionRequests++;await collisionGate;}return route.continue();});
@@ -79,7 +79,7 @@ try{
    if(name==='mobile-landscape-https'){for(const size of [{width:390,height:844},{width:320,height:568}]){await page.setViewportSize(size);await landingDescriptionFits(page);await page.screenshot({path:path.join(root,'description-'+size.width+'.png')});}await page.setViewportSize(options.viewport);await landingDescriptionFits(page);}
    const popupReady=context.waitForEvent('page');await link.click();const popup=await popupReady;await popup.waitForLoadState('domcontentloaded');assert.equal(popup.url(),descriptionLink);assert.equal(await popup.evaluate(()=>window.opener),null);await expect(popup).toHaveTitle('External reference fixture');await popup.close();assert.equal(page.url(),site+'?diagnostics=1');await expect(page.getByRole('button',{name:'Enter tour',exact:true})).toBeVisible();
    await page.screenshot({path:path.join(root,name+'-description.png')});await page.getByRole('button',{name:'Enter tour',exact:true}).click();await streamed(page);
-   await tourControls();await page.getByLabel('Scene',{exact:true}).selectOption('b');await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready);await streamed(page);
+   await chooseScene('b');await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready);await streamed(page);
    await tourControls();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByText('Advanced performance',{exact:true}).click();await expect(precision).toBeChecked();
    await page.getByLabel('Resolution cap',{exact:true}).fill('1.3');await streamed(page);await page.screenshot({path:path.join(root,name+'.png')});
    // Cold reload restores authored defaults; visitor controls do not rewrite them.
@@ -89,7 +89,7 @@ try{
    // Enter Walk directly from authored-view mode in another scene, on a
    // cold cache. Delayed Wi-Fi must wait for verified data rather than rejecting
    // a valid walking start or falling back to Free fly.
-   await tourControls();await page.getByLabel('Scene',{exact:true}).selectOption('walk');await expect.poll(()=>collisionRequests,{timeout:60000}).toBeGreaterThan(0);
+   await chooseScene('walk');await expect.poll(()=>collisionRequests,{timeout:60000}).toBeGreaterThan(0);
    await page.waitForFunction(()=>{const r=window.tourRuntime;return r.preparingMode&&!!r.loading;},null,{timeout:60000});
    await page.waitForTimeout(250);assert.ok(await page.evaluate(()=>{const r=window.tourRuntime;return r.preparingMode&&!r.navigationFailure&&!!r.loading;}),'cold walking entry waits for its delayed collision file');releaseCollision();
    await page.waitForFunction(()=>{const r=window.tourRuntime;return r.active?.id==='walk'&&r.sceneResourcesReady&&!r.loading&&!r.preparingMode;},null,{timeout:60000});

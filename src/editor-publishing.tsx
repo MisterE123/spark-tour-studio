@@ -50,7 +50,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
- const oldFolder=useRef('');
+ const oldFolder=useRef(''),signInMissing=useRef(false);
  const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
@@ -62,11 +62,14 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
      if(!current.current&&isActive(raw.current))current.current=raw.current;
      const selected=current.current??null;
      const hasRecord=!!selected&&raw.current===selected;
-     const account=selected==='github'&&online&&!raw.account?await desktop.getGithubState().catch(()=>null):null;
+     const account=selected==='github'&&online&&!raw.account&&!signInMissing.current?await desktop.getGithubState().catch(()=>null):null;
+     if(account&&account.available===false)signInMissing.current=true;
      const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated)result.account=account.login;
+     // A build without the GitHub sign-in tool can't sign in: say so (as Tour history does) instead of offering a sign-in that fails.
+     if(selected==='github'&&signInMissing.current&&!result.account&&(result.state==='never'||result.state==='sign-in-needed')){result.state='problem';result.problem=generic('no-github-support');}
      if(selected&&result.state==='never'){
        if(estimate.current?.project!==p||estimate.current.hosting!==h)estimate.current={project:p,hosting:h,promise:desktop.estimateWebsite(p,h,false)};
        const value=await estimate.current.promise.catch(()=>null);
@@ -149,6 +152,8 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
    };
  },[desktop,project,hosting,onStatus]);
  const signIn=async()=>{
+  const state=await desktop.getGithubState().catch(()=>null);
+  if(state&&state.available===false){signInMissing.current=true;return;}
   setSigning(true);setSignInError(false);
   try{setSignInError(!(await desktop.loginGithub()).authenticated);}
   catch{setSignInError(true);}

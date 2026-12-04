@@ -31,13 +31,13 @@ function OnlineBackup({project,state,working,run,onState,onNotice}:{project:Proj
   {!state.versions.length&&<p className="muted">Save a version first, then back it up.</p>}
  </section>;
 }
-export function GitPanel({project,hosting,onBusy,onSaved,onRestored,onClose}:{project:Project;hosting:Hosting;onBusy:(busy:boolean)=>void;onSaved:(snapshot:Snapshot)=>void;onRestored:(snapshot:Snapshot)=>void;onClose:()=>void}){
+export function GitPanel({project,hosting,onBusy,onSaved,onRestored,onClose}:{project:Project;hosting:Hosting;onBusy:(busy:boolean)=>void;onSaved:(snapshot:Snapshot,created:boolean)=>void;onRestored:(snapshot:Snapshot)=>void;onClose:()=>void}){
  const [state,setState]=useState<GitState|null>(null),[author,setAuthor]=useState<GitAuthor>({name:'',email:''}),[working,setWorking]=useState(false),[notice,setNotice]=useState(''),[progress,setProgress]=useState(''),[message,setMessage]=useState(''),[selected,setSelected]=useState(''),[review,setReview]=useState<{summary:string;patch:string}|null>(null),[restore,setRestore]=useState(false),[editingAuthor,setEditingAuthor]=useState(false);
  const update=(next:GitState)=>{setState(next);setAuthor(next.author);};
  useEffect(()=>{let live=true;window.studio!.getGitState().then(s=>{if(live)update(s);}).catch(e=>{if(live)setNotice(String(e));});const off=window.studio!.onProgress(setProgress);return()=>{live=false;off();};},[]);
  const run=async(fn:()=>Promise<void>)=>{setWorking(true);onBusy(true);setNotice('');setProgress('');try{await fn();}catch(error){setNotice(String(error));}finally{setWorking(false);onBusy(false);setProgress('');}};
  const reviewVersion=(id?:string)=>run(async()=>{setSelected(id||'');setReview(await window.studio!.reviewVersion(id));});
- const save=()=>run(async()=>{const result=await window.studio!.saveVersion(project,hosting,message.trim());update(result.state);onSaved(result.snapshot);setMessage('');setReview(null);setSelected('');setNotice(result.created?'Version saved.':'No tour changes to save.');});
+ const save=()=>run(async()=>{const result=await window.studio!.saveVersion(project,hosting,message.trim());update(result.state);onSaved(result.snapshot,result.created);setMessage('');setReview(null);setSelected('');setNotice(result.created?'Version saved.':'No tour changes to save.');});
  return <div className="modal-shade"><section className="dialog git-dialog" role="dialog" aria-modal="true" aria-label="Tour history"><header><div><div className="eyebrow">TOUR HISTORY</div><h2>Saved versions of this project</h2></div><div className="actions"><IconButton icon="refresh" label="Refresh tour history" disabled={working} onClick={()=>run(async()=>update(await window.studio!.getGitState()))}/><IconButton icon="close" label="Close tour history" disabled={working} onClick={onClose}/></div></header>
   <div className="git-dialog-body">
   {!state?<p role="status">{notice||'Finding Git…'}</p>:<>

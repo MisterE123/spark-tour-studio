@@ -233,6 +233,25 @@ try{
  }
  checks.push('Desktop guide keeps the bottom row and the caption');
  console.log('PASS '+checks.at(-1));
+ // With the desktop scenes panel open, a click on a control both closes the panel and acts; a click on the scene only closes it.
+ {
+  const p=await browser.newPage({viewport:{width:1280,height:800}});
+  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);await observeSceneClicks(p);
+  const pick=p.getByRole('button',{name:/^Scenes\. You are in/}),panel=p.getByRole('dialog',{name:'Scenes',exact:true});
+  const walk=p.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Walk',exact:true});
+  await pick.click();await expect(panel).toBeVisible();
+  await walk.click();await expect(panel).toBeHidden();
+  await p.waitForFunction(()=>window.tourRuntime.mode==='explore'&&!window.tourRuntime.preparingMode);await expect(walk).toHaveAttribute('aria-pressed','true');
+  const pose=()=>p.evaluate(()=>{const r=window.tourRuntime;return [...r.rig.position.toArray(),...r.camera.quaternion.toArray()].map(n=>Math.round(n*1e4));});
+  await pick.click();await expect(panel).toBeVisible();const before=await pose();
+  await p.mouse.click(900,560);await expect(panel).toBeHidden();await expect(pick).toBeFocused();
+  await p.waitForTimeout(1200);assert.deepEqual(await pose(),before,'the closing click does not move or turn the visitor');
+  assert.equal(await p.evaluate(()=>window.sceneClicks),0,'the closing click never reaches the scene');
+  await p.close();
+ }
+ checks.push('Desktop scenes panel: one click on Walk closes it and walks; one click on the scene only closes it');
+ console.log('PASS '+checks.at(-1));
  // A failed collider and a missing scene exercise visitor-facing errors independently.
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}}),sample=structuredClone(project);

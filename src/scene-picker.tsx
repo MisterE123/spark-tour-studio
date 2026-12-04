@@ -49,8 +49,17 @@ export function ScenePicker({project, scene, base, compact, open, onOpenChange, 
     event.preventDefault(); onOpenChange(false);
    }
   };
+  // The panel is not modal: a press on a control elsewhere closes it and still acts. A press on the scene
+  // only closes it, so the same press does not also look around or walk (README 4.2).
+  const outside = (event: PointerEvent) => {
+   const target = event.target as Element | null;
+   if (!target || dialog.current?.contains(target) || trigger.current?.contains(target)) return;
+   if (target instanceof HTMLCanvasElement && target.closest('.stage')) { event.preventDefault(); event.stopPropagation(); }
+   onOpenChange(false);
+  };
   window.addEventListener('keydown', close);
-  return () => window.removeEventListener('keydown', close);
+  window.addEventListener('pointerdown', outside, true);
+  return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', outside, true); };
  }, [open, compact, onOpenChange]);
 
  function keyboard(event: React.KeyboardEvent<HTMLDialogElement>) {
@@ -87,7 +96,6 @@ export function ScenePicker({project, scene, base, compact, open, onOpenChange, 
    aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
    onClick={() => onOpenChange(!open)}>{label}<Icon name="expand_more" size={16}/></button>
   {open && <>
-   {!compact && <div className="scene-dismiss" onClick={() => onOpenChange(false)}/>}
    <dialog ref={dialog} id={id} className={'scene-panel ' + (compact ? 'scene-sheet' : 'scene-popover')}
     aria-label="Scenes" aria-modal={compact || undefined} onKeyDown={keyboard}
     onCancel={event => {event.preventDefault(); onOpenChange(false);}}

@@ -17,7 +17,6 @@
 .scene-trigger[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 .viewer-compact .scene-trigger { min-height: 44px; max-width: calc(100% - 54px); border-radius: 22px; padding: 4px 12px 4px 10px; }
 .viewer-compact .scene-brand { max-width: 28px; max-height: 24px; }
-.scene-dismiss { position: fixed; inset: 0; pointer-events: auto; z-index: 1; }
 .viewer .scene-panel { z-index: 3; position: fixed; margin: 0; padding: 0; flex-direction: column; overflow: hidden; border-radius: 17px; box-shadow: 0 18px 60px #0005,var(--shine); }
 .scene-panel[open] { display: flex; }
 .scene-popover { inset: 78px auto auto 18px; width: calc(var(--scene-columns)*210px + 18px); max-height: calc(100dvh - 96px); animation: scene-pop .14s ease-out; }

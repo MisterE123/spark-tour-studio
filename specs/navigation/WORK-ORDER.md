@@ -17,6 +17,23 @@ exist in this folder. Your job is to implement them, not to redesign.
    which identifiers each task owns.
 4. `AGENTS.md` at the repository root.
 
+## Your own copy of the repository
+
+Other agents work on this project at the same time, some on the same
+computer. Work only in a fresh clone of the repository in a new folder of
+your own, with your own `node_modules`.
+
+- Never open, edit, build in, switch branches in or run checks from a copy
+  of the repository that already exists on the machine, whoever it belongs
+  to. That includes the owner's own working folder.
+- Do not use another copy's build output, test output, caches or portable
+  builds, and do not write into them.
+- If you start a local server, choose a free port; do not stop or reuse a
+  server that is already running.
+- You do not need the Electron editor, a tour project or the headset for
+  this work: the viewer and its checks run from your clone alone. Do not
+  open or change any tour project on the machine.
+
 ## What is being built, in short
 
 - Scenes become picture cards, opened from the scene name at the top left: a

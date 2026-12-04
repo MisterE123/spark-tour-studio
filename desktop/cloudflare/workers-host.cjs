@@ -140,6 +140,9 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     }
   }
 
+  // Creates the account's workers.dev name only when it has none, checked immediately before. No
+  // create-only form of this PUT is documented either: a name set by another tool in the instant
+  // between the check and the PUT would be changed. That gap is a residual risk.
   async function setAccountAddress(subdomain) {
     if (!NAME.test(subdomain || '')) throw hostError('not-allowed', 'That name cannot be used for Cloudflare addresses.');
     if (await accountAddress()) throw hostError('unexpected', 'This account already has a Cloudflare address name; Studio never changes it.');

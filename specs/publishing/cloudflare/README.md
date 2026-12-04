@@ -1111,3 +1111,34 @@ this section wins.
 The trial (CF1) still waits for the owner to be present. Everything else is
 built against the stand-in for Cloudflare's APIs, and nothing in the build
 touches a real account until the trial and the release gate.
+
+### Added after the trial (3 December 2026)
+
+6. **Links into Cloudflare's dashboard.** Wherever the panel sends the user
+   to Cloudflare (create a token, switch on R2, plans, billing and
+   subscriptions, API tokens, a tour's Worker, its settings), it gives a
+   direct link to that exact page, because the dashboard is hard to
+   navigate. Use the generic form that works signed in or not and needs no
+   account ID, `https://dash.cloudflare.com/?to=/:account/<page>` (the
+   token link of the trial is of this form and worked: it asks for sign-in
+   if needed and lands on the page). Where a page has no working generic
+   form, build the link from the account ID once Studio knows it. Every
+   link is listed in one table in the wording file with the page it must
+   land on, and the release gate (CF14) opens each one signed in and signed
+   out.
+7. **The Workers permission.** Cloudflare's token page marks "Workers
+   Scripts" as Legacy. The current permission is "Workers", with the roles
+   Metadata Read-only, Content Read-only, Editor and Admin. Studio must not
+   build on the legacy one: the token link asks for Workers with the least
+   role that can upload a site (expected: Editor; to be proved by an upload
+   before CF2 fixes the list), Workers R2 Storage: Edit and Account
+   Settings: Read.
+8. **Trial results** are in `trial-results.md`. In short: the real tour
+   (7,811 files, 3.29 GB) is accepted whole as website files on the free
+   plan; a site needs no code; Cloudflare does not check file hashes; a
+   one-byte republish sends one file in 17 seconds; put back takes effect
+   within seconds; the token is an account token starting `cfat_`; the link
+   cannot preset an expiry, so tokens have none by default; website files
+   ignore range requests, so the large-file route must answer them itself;
+   browsers are told to revalidate every file, so Studio adds a headers
+   file to let them keep scene files.

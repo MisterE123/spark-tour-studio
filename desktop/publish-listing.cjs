@@ -90,7 +90,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
     progress('Building the website…');
     await exporter({
       project: tour.project, hosting: tour.hosting, projectRoot: tour.root, sources: tour.sources || {},
-      destination: site, dist, websiteOnly: true, portable: false, omitSplats: false,
+      destination: site, dist, websiteOnly: true, portable: false,
       publishTextures, publishFiles, signal, progress,
     });
     signal?.throwIfAborted();

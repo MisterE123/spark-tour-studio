@@ -7,7 +7,7 @@ const remote=ref=>/^https?:\/\//i.test(ref);
 const ignored=name=>privateStateFile(name)||name.split(/[\\/]/).some(part=>part.startsWith('.')||['node_modules','collision-logs','conversion-logs'].includes(part))||/\.(exe|zip|ply|ckpt|safetensors|log|pem|key|pfx|p12)$/i.test(name);
 function assetPath(root,name){if(!name||name.includes('\0')||name.includes('\\')||name.split('/').some(p=>p==='..'||p==='.git'))throw Error('Invalid tour asset path.');const target=path.resolve(root,name);if(!contained(root,target)||ignored(name))throw Error('Asset cannot be included in tour history: '+name);return target;}
 async function safeParents(root,file){let current=file;while(contained(root,current)&&current!==root){try{if((await fs.lstat(current)).isSymbolicLink())throw Error('Symbolic links cannot be used for versioned tour files.');}catch(error){if(error.code!=='ENOENT')throw error;}current=path.dirname(current);}}
-async function collectTourFiles({projectRoot,project,hosting={},sources={},resolveHosting=false,omitSplats=false,includeDormantObjects=false,virtualTextures,signal}){
+async function collectTourFiles({projectRoot,project,hosting={},sources={},resolveHosting=false,includeDormantObjects=false,virtualTextures,signal}){
  signal?.throwIfAborted();
  const {allReferences,splatReference,collisionReference,objectSogReference}=await import('../shared/project.mjs');const root=path.resolve(projectRoot),files=new Map(),missing=[],remoteRefs=new Set(),prefixes=new Set();
  const delivery=resolveHosting?hosting:{},radRefs=new Set(project.scenes.flatMap(s=>[splatReference(resolveHosting&&hosting.sceneUrls?.[s.id]||s.source,delivery,resolveHosting&&!!hosting.sceneUrls?.[s.id]),s.background?.type==='splat'?splatReference(s.background.source,delivery):'']).filter(Boolean));
@@ -29,7 +29,7 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
  const walk=async(dir,target)=>{for(const entry of await fs.readdir(dir,{withFileTypes:true})){const name=path.posix.join(target,entry.name);if(ignored(name))continue;const from=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Custom content contains a symbolic link: '+name);if(entry.isDirectory())await walk(from,name);else if(entry.isFile())await put(name,from);}};
  for(const ref of references){
   signal?.throwIfAborted();
-  if(remote(ref)){remoteRefs.add(ref);continue;}if(omitSplats&&radRefs.has(ref)&&!objectRefs.has(ref))continue;
+  if(remote(ref)){remoteRefs.add(ref);continue;}
   let name=ref;
   try{
    name=localReference(ref).path;

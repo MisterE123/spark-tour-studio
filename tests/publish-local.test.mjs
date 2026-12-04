@@ -72,7 +72,7 @@ async function fixture(t,{git=true,fault}={}){
  const freshExport=async()=>{
   const out=path.join(base,'fresh-'+Date.now()+'-'+Math.random().toString(16).slice(2));
   await fs.mkdir(out);
-  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:root,sources:{},destination:out,dist,launcher,portable:false,omitSplats:false,includeLauncher:true});
+  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:root,sources:{},destination:out,dist,launcher,portable:false,includeLauncher:true});
   return out;
  };
  const gitInit=async folder=>{

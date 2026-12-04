@@ -122,6 +122,15 @@ export const details = {
   },
   cloudflare: {scene: keyed(dash(w.K6)[1])[0], tour: keyed(dash(w.K6)[2])[0], folder: dash(w.K6)[3]},
 };
+// Scene files hosted somewhere else (README 5.16, 6.7 D5 to D17): the Scene files screen and the lines before publishing.
+export const sceneFiles = {
+  headline: w.D5, sentence: w.D6, address: w.D7, notHttps: w.D10, other: w.D11, done: dot(w.D13)[0], putBack: dot(w.D13)[1], where: w.D15,
+  allFound: (count: number, bytes: number) => fill(w.D8, {count, size: formatPublishSize(bytes)}).replace(' (saves 0 MB)', ''),
+  notFound: (count: number, total: number, names: string) => fill(w.D9, {count, total, names}),
+  someFound: (found: number, total: number, bytes: number) => fill(w.D14, {found, total, size: formatPublishSize(bytes)}).replace(' (saves 0 MB)', ''),
+  fromAddress: (n: number, total: number) => fill(w.D16, {n, total}),
+  stillSent: (n: number, total: number) => fill(w.D17, {n, total}),
+};
 // A problem from the status
 export function problemText(code: PublishProblemCode, values: Record<string, PublishValue>) {
   const entry = publishProblems[code];

@@ -34,7 +34,8 @@ try{
  await page.getByRole('button',{name:'Help',exact:true}).click();await expect(page.getByRole('menuitem',{name:'Version '+version,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await choose([folder]);await menu('File','Open project');await expect(page.getByRole('tab',{name:'Scenes',exact:true})).toHaveAttribute('aria-selected','true',{timeout:30000});await page.waitForFunction(()=>window.tourRuntime.active?.id==='a'&&window.tourRuntime.ready);assert.deepEqual(await rows(),['Alpha grounds','Zulu gardens','Unavailable gallery']);
  if(await page.getByRole('button',{name:'Use saved version',exact:true}).count())await page.getByRole('button',{name:'Use saved version',exact:true}).click();
- await choose([out]);await exportTourToFolder(page,{portable:false,omitSplats:true});
+ // The unavailable scene is hosted at an address that does not answer, so the export leaves it out (README 5.16 replaced "omit local splats").
+ await choose([out]);await exportTourToFolder(page,{portable:false,hosting:{assetBaseUrl:'./',sceneUrls:{bad:'https://unavailable.invalid/missing.sog'}}});
  const saved=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.deepEqual(saved.scenes.map(s=>s.id),['b','a','bad']);assert.equal(saved.startScene,'a');assert.equal(saved.pages[0].blocks[0].richText.doc.content[0].attrs.textAlign,'justify');assert.match(await fs.readFile(path.join(out,'pages/content-story.html'),'utf8'),/text-align:justify/);assert.equal(errors.length,0,errors.join('\n'));
  // Omitted fixture scans are supplied exactly as they would be on a separate host.
  await fs.copyFile(path.join(folder,'main.sog'),path.join(out,'main.sog'));console.log('PASS native scene ordering/undo/reopen/export, rich justification and version/distribution help. '+root);

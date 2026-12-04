@@ -105,6 +105,29 @@ function pointAtStorage(project, hosting, big) {
   return changed;
 }
 
+// Issue #32: the first publish of a tour records what it is about to create (places.cloudflare.pending,
+// publish-record.cjs) before its first remote create. The tour a publish under `name` continues:
+// the recorded tour of that name, else a recorded first publish of that name that did not finish
+// (on this account). Anything on Cloudflare marked for another siteId is another tour, and is
+// replaced only with the author's named confirmation (`different-tour`), never taken over silently.
+function pendingFor(place, name, accountId) {
+  const pending = place?.pending;
+  if (!pending?.siteId || pending.name !== name) return null;
+  if (pending.accountId && accountId && pending.accountId !== accountId) return null;
+  return pending;
+}
+function intendedSiteId(place, name, accountId) {
+  if (place?.siteId && (!place.name || place.name === name)) return place.siteId;
+  return pendingFor(place, name, accountId)?.siteId || '';
+}
+// The recorded intent to create this bucket for this tour, for storage.cjs (`intent: { at }`).
+function bucketIntent(place, bucket, siteId, accountId) {
+  const pending = place?.pending;
+  if (!pending || pending.siteId !== siteId || pending.bucket !== bucket || !pending.bucketAt) return null;
+  if (pending.accountId && accountId && pending.accountId !== accountId) return null;
+  return { at: pending.bucketAt };
+}
+
 const isStop = (error, signal) => !!(signal?.aborted || error?.code === 'stopped' || error?.name === 'AbortError');
 
 /**
@@ -199,7 +222,7 @@ function cloudflareMethod(options = {}) {
       const subdomain = await host.accountAddress();
       const out = { name, account: c.accountName || '', needsAccountAddress: !subdomain, address: subdomain && NAME.test(name) ? host.addressOf(name, subdomain) : '' };
       if (!NAME.test(name)) return { ...out, state: 'not-allowed' };
-      const found = await host.inspect(name, place?.siteId);
+      const found = await host.inspect(name, intendedSiteId(place, name, c.accountId) || place?.siteId);
       const state = { free: 'free', 'this-tour': 'holds-this-tour', 'other-tour': 'holds-something-else', 'holds-something-else': 'holds-something-else', 'not-allowed': 'not-allowed' }[found.state];
       return { ...out, state, studioTour: found.state === 'other-tour' };
     });
@@ -249,9 +272,10 @@ function cloudflareMethod(options = {}) {
       });
       if (assets?.missing.length) problems.push(problem('files-missing', null, { count: assets.missing.length, files: assets.missing.slice(0, 50) }));
       const name = String(setup.name || place?.name || suggestedName(tour.project?.title)).trim().toLowerCase();
-      // The recorded tour keeps its publishing ID; a different name is a new tour at a new link.
-      const recorded = place?.siteId && (!place.name || place.name === name) ? place.siteId : '';
-      let siteId = recorded || crypto.randomUUID();
+      // The recorded tour keeps its publishing ID; a different name is a new tour at a new link. A
+      // first publish of this name that did not finish continues with the ID it recorded.
+      const recorded = intendedSiteId(place, name, conn.c.accountId);
+      const siteId = recorded || crypto.randomUUID();
       if (place?.accountId && place.accountId !== conn.c.accountId) problems.push(problem('place-gone', null, { name }));
       const subdomain = await conn.host.accountAddress();
       if (!subdomain && !NAME.test(setup.accountAddress || '')) problems.push(problem('account-address-needed', null));
@@ -267,15 +291,10 @@ function cloudflareMethod(options = {}) {
       let storageState = null;
       if (big.length && bucket) {
         try {
-          // A first publish that stopped after making the bucket (the record is written only at the
-          // end): the bucket carries Studio's marker for this name and no Worker of that name exists,
-          // so nothing of it is online. This publish continues as that tour, so the files already in
-          // storage are used and the bucket is not refused as another tour's.
-          if (!recorded) {
-            const found = await conn.storage.inspect(bucket, { siteId, name });
-            if (found.state === 'other-tour' && /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(found.marker.siteId) && (await conn.host.inspect(name, siteId)).state === 'free') siteId = found.marker.siteId;
-          }
-          const checked = await conn.storage.preflight(bucket, { siteId, name, confirm });
+          // A first publish that stopped after making the bucket continues through the siteId it
+          // recorded before the create (above). A bucket marked for any other siteId is another
+          // tour's: storage asks for the named confirmation.
+          const checked = await conn.storage.preflight(bucket, { siteId, name, confirm, intent: bucketIntent(place, bucket, siteId, conn.c.accountId) });
           storageState = checked.state;
           for (const p of checked.problems) {
             if (p.code === 'storage-off') problems.push(problem('storage-off', null, { n: storage.count, count: storage.count, bytes: storage.bytes, files: storage.files, link: dashboardLink('r2') }));
@@ -292,7 +311,7 @@ function cloudflareMethod(options = {}) {
       }
       const files = listing ? listing.files.filter((f) => !isBig(f)).concat([{ path: marker, size: 0 }]) : [];
       const found = await conn.host.preflight({ files: files.filter((f, i, all) => all.findIndex((g) => g.path === f.path) === i), name, siteId, firstPublish: !place?.last?.versionId, confirm });
-      problems.push(...found.problems.map((p) => ({ code: p.code, values: p.values })));
+      for (const p of found.problems) if (!problems.some((q) => q.code === p.code)) problems.push({ code: p.code, values: p.values });
       // The tour was deleted in Cloudflare (K36): publishing again makes it anew only when the author says so.
       if (found.availability === 'free' && place?.last?.versionId && place.name === name && !confirm.includes('publish-as-new')) problems.push(problem('place-gone', null, { name }));
       if (problems.length) {
@@ -379,22 +398,45 @@ function cloudflareMethod(options = {}) {
     }
   }
 
-  async function upload(site, { setup = {}, place, confirm = [], signal, progress = () => {}, onFinal = () => {} } = {}) {
+  // Records in the project's publishing record what this publish is about to create (issue #32),
+  // keeping everything else there. Written before the first remote create of a tour, and before a
+  // bucket is created; a finished publish removes it (finish()).
+  async function recordIntent(root, config, extra = {}) {
+    if (!root) throw blocked('unexpected', 'Studio could not note what it is about to create. Nothing was sent.');
+    const saved = await record.readRecord(root);
+    const old = saved.places.cloudflare || {};
+    const kept = old.pending?.siteId === config.siteId && old.pending?.name === config.name ? old.pending : {};
+    const pending = { ...kept, siteId: config.siteId, name: config.name, accountId: config.accountId, at: kept.at || new Date(clock()).toISOString(), ...extra };
+    await record.writePlace(root, 'cloudflare', { ...old, pending }, { current: false });
+    return pending;
+  }
+
+  async function upload(site, { setup = {}, place, confirm = [], signal, progress = () => {}, onFinal = () => {}, tour } = {}) {
     const { config } = site;
     const big = site.big || [];
     const bucket = config.storage?.bucket;
     const who = { siteId: config.siteId, name: config.name };
+    const root = tour?.root;
     return withConnection(async ({ host, storage }) => {
       let { subdomain } = config;
       if (!subdomain) subdomain = await host.setAccountAddress(setup.accountAddress);
       const last = place?.siteId === config.siteId ? place.last : undefined;
+      // Before the first remote create of this tour: its siteId goes into the record, so a publish
+      // stopped after the Worker or the bucket was made resumes as this same tour.
+      if (!last?.versionId && pendingFor(place, config.name, config.accountId)?.siteId !== config.siteId) await recordIntent(root, config);
       let result;
       try {
         // Large files first (K4: "Sending large files to Cloudflare's storage"); the tour online
         // does not change until the version that names them is deployed.
         if (big.length) {
           progress(`Sending large files to Cloudflare's storage · 0 of ${big.length}`);
-          await storage.ensure(bucket, { ...who, confirm, signal });
+          await storage.ensure(bucket, {
+            ...who, confirm, signal,
+            intent: bucketIntent(place, bucket, config.siteId, config.accountId),
+            // The intent to make the bucket is on this computer before the bucket is made (README 2.10).
+            beforeCreate: async () => ({ at: (await recordIntent(root, config, { bucket, bucketAt: new Date(clock()).toISOString() })).bucketAt }),
+            createRefused: () => recordIntent(root, config, { bucket: undefined, bucketAt: undefined }),
+          });
           await storage.upload(bucket, { ...who, files: big, signal, progress: (p) => progress(`Sending large files to Cloudflare's storage · ${p.sentFiles} of ${p.totalFiles}`) });
         }
         result = await host.upload(
@@ -490,8 +532,10 @@ function cloudflareMethod(options = {}) {
     const saved = await record.readRecord(tour.root);
     const old = saved.places.cloudflare || {};
     const bytes = site.files.reduce((t, f) => t + (f.size || 0), 0);
+    const { pending: _done, ...rest } = old;
+    void _done;
     const place = {
-      ...old,
+      ...rest,
       siteId: site.config.siteId, includeHosted: false,
       name: site.config.name, accountId: site.config.accountId, accountName: site.config.accountName,
       address: confirmation.address, ownAddress: old.ownAddress || '', usesStorage: (site.big || []).length > 0,
@@ -599,7 +643,7 @@ function cloudflareMethod(options = {}) {
       const out = await host.deleteVersions(place.name, place.siteId);
       if (place.storage) {
         const who = { siteId: place.siteId, name: place.name };
-        out.storage = await storage.afterDeleteVersions(place.storage, { ...who, remaining: [out.kept], bindsBucket: bindsBucket(host, who, place.storage) });
+        out.storage = await storage.afterDeleteVersions(place.storage, { ...who, remaining: [out.kept, ...(out.skipped || [])], bindsBucket: bindsBucket(host, who, place.storage) });
       }
       return out;
     });

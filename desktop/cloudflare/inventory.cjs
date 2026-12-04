@@ -60,8 +60,10 @@ function createInventory({ connection, createHost = createWorkersHost } = {}) {
       const subdomain = await host.accountAddress();
       const tours = [];
       for (const script of Array.isArray(tagged) ? tagged : []) {
+        // The list may not carry each Worker's tags (the API reference does not say it does): the
+        // marks are read from the Worker's own settings in marked().
         const name = typeof script?.id === 'string' ? script.id : '';
-        if (!NAME.test(name) || !siteIdOf(script.tags)) continue;
+        if (!NAME.test(name)) continue;
         const found = await marked(host, client, a, name);
         if (!found) continue;
         const sub = await client.request('GET', `${a}/workers/scripts/${encodeURIComponent(name)}/subdomain`);

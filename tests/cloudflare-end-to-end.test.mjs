@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { fakeSafeStorage } from './stand-in/safe-storage.mjs';
 import { makeTour } from './cloudflare-tour-fixture.mjs';
 
@@ -22,6 +22,7 @@ const { createHasher } = require('../desktop/cloudflare/hash-cache.cjs');
 const record = require('../desktop/publish-record.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 // An obvious fake of the trial's shape (cfat_ + 48), random so no six of its characters occur by chance.

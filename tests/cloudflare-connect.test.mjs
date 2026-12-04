@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { startStandIn } from './stand-in/cloudflare.mjs';
+import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { fakeSafeStorage } from './stand-in/safe-storage.mjs';
 
 const require = createRequire(import.meta.url);
@@ -12,6 +12,7 @@ const { createConnection } = require('../desktop/cloudflare/connect.cjs');
 const { createCredentialStore, FILE_NAME } = require('../desktop/cloudflare/credentials.cjs');
 
 const standIn = await startStandIn();
+guardForeignWrites(standIn, test);
 test.after(() => standIn.close());
 
 // Obvious fakes of the right shape; each test gets its own so a leak is traced to it.

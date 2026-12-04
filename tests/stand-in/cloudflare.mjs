@@ -192,6 +192,9 @@ const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings'];
  * standIn.addToken({ value, id, kind: 'account'|'user', accounts: [id], permissions, status })
  * standIn.accounts, standIn.tokens        the state, readable and changeable by tests
  * standIn.requests       every request: { method, host, path, query, authorization, status }
+ * standIn.foreignWrites  every write that reached an existing Worker without Studio's tag
+ *                        (`3dgs-studio`): { method, path, name }. guardForeignWrites(standIn, test)
+ *                        fails any test that leaves an entry here.
  * standIn.inject(match, action, { times })  and the named switches in standIn.switches
  * standIn.advanceClock(ms), standIn.now()
  * standIn.tourHost(accountId, workerName)  the workers.dev host name of a Worker
@@ -210,6 +213,7 @@ export async function startStandIn(options = {}) {
   const sessions = new Map(); // upload session jwt -> session
   const completions = new Map(); // completion jwt -> { accountId, script, manifest, expires }
   const requests = [];
+  const foreignWrites = [];
   const uploads = []; // every asset upload request: { accountId, script, hashes, bytes }
   const rules = [];
   const timers = new Set();
@@ -229,6 +233,11 @@ export async function startStandIn(options = {}) {
       zones: (spec.zones || []).map((z) => ({ id: hex(16), name: z })),
       scripts: new Map(),
       assetStores: new Map(), // worker name -> Map(hash -> { body, contentType })
+      // Files uploaded through a session for a name that holds no Worker yet. The trial made a session
+      // before the Worker existed, so Cloudflare accepts that; what it does with the files is not
+      // documented. Here they become the Worker's only when an upload with that session's completion
+      // token creates it, and they never become another Worker's (invented, the safe reading).
+      pendingStores: new Map(), // worker name -> Map(hash -> { body, contentType })
       domains: new Map(),
       buckets: new Map(),
     };
@@ -252,6 +261,19 @@ export async function startStandIn(options = {}) {
   function newScript(name) {
     const t = now();
     return { name, tags: [], createdOn: t, modifiedOn: t, subdomain: { enabled: false, previews_enabled: true }, versions: [], deployments: [] };
+  }
+
+  // A Worker made by other software, straight into the state (no request, so nothing is recorded):
+  // one version with a module, deployed. For tests of what Studio does when such a Worker exists.
+  function addWorker(accountId, name, { tags = [], source = 'export default { fetch() { return new Response("not a tour"); } };' } = {}) {
+    const account = accounts.get(accountId);
+    const s = newScript(name);
+    s.tags = [...tags];
+    const version = { id: crypto.randomUUID(), number: 1, createdOn: now(), annotations: {}, bindings: [], assets: null, hasModule: true, mainModule: 'w.js', modules: [{ name: 'w.js', filename: 'w.js', body: Buffer.from(source) }] };
+    s.versions.push(version);
+    s.deployments.push({ id: crypto.randomUUID(), createdOn: now(), source: 'api', strategy: 'percentage', versions: [{ version_id: version.id, percentage: 100 }], annotations: {} });
+    account.scripts.set(name, s);
+    return s;
   }
 
   // ----- switches ---------------------------------------------------------
@@ -284,6 +306,11 @@ export async function startStandIn(options = {}) {
     echo: (status, match, times = 1) => inject(match, { status, echo: true }, { times }),
     // Carries the request out, then drops the connection instead of answering (an answer lost).
     dropAnswer: (match, times = 1) => inject(match, { dropAnswer: true }, { times }),
+    // Runs fn (may be async, may call the stand-in) just before the matching request is handled:
+    // something else changing the account in the middle of a publish.
+    before: (fn, match, times = 1) => inject(match, { before: fn }, { times }),
+    // Runs fn (synchronously) right after the matching request has been answered.
+    after: (fn, match, times = 1) => inject(match, { after: fn }, { times }),
     clear: () => rules.splice(0),
   };
 
@@ -331,6 +358,14 @@ export async function startStandIn(options = {}) {
         res.write(filler.subarray(0, action.cutAfterBytes));
         later(20, () => res.socket?.destroy());
         return;
+      }
+      if (action.after) {
+        proceed();
+        return action.after();
+      }
+      if (action.before) {
+        // Something else happens on the account just before this request is handled (a race).
+        return Promise.resolve().then(action.before).then(() => (action.status === undefined ? proceed() : finish(res, action.status, {}, '')), (error) => err(res, 500, 10013, `stand-in fault: ${error.message}`));
       }
       if (action.status === undefined) return proceed();
       const headers = { ...(action.headers || {}) };
@@ -422,9 +457,20 @@ export async function startStandIn(options = {}) {
       }
       if (r.permission && !token.permissions.has(r.permission)) return err(res, 403, 10000, 'Authentication error');
       if (r.permission === 'workers_r2' && !ctx.account.r2Enabled) return err(res, 403, 10042, 'Please enable R2 through the Cloudflare Dashboard.');
+      noteForeignWrite(ctx, path);
       return r.handler(ctx);
     }
     return err(res, 404, 7003, 'Could not route to ' + path + ', perhaps your object identifier is invalid?');
+  }
+
+  // A write (anything but GET) to an existing Worker that lacks Studio's tag, recorded for
+  // guardForeignWrites. An upload session counts: it is made against that Worker's name.
+  function noteForeignWrite(ctx, path) {
+    if (ctx.req.method === 'GET' || !ctx.account) return;
+    const name = /^\/accounts\/[^/]+\/workers\/scripts\/([^/]+)/.exec(path)?.[1];
+    if (!name) return;
+    const s = ctx.account.scripts.get(decodeURIComponent(name));
+    if (s && !s.tags.includes('3dgs-studio')) foreignWrites.push({ method: ctx.req.method, path, name: s.name });
   }
 
   const json = (ctx) => {
@@ -435,6 +481,8 @@ export async function startStandIn(options = {}) {
     }
   };
   const script = (ctx, name) => ctx.account.scripts.get(name);
+  // What a Worker upload answers. The list of Workers uses listView: the API reference does not say
+  // that List Workers returns tags, so the stand-in leaves them out and Studio may not rely on them.
   const scriptView = (s) => ({
     id: s.name,
     tags: s.tags,
@@ -523,7 +571,11 @@ export async function startStandIn(options = {}) {
         list = list.filter((s) => s.tags.includes(tag) === (want !== 'no'));
       }
     }
-    ok(ctx.res, list.map(scriptView));
+    ok(ctx.res, list.map((s) => {
+      const { tags, ...view } = scriptView(s);
+      void tags;
+      return view;
+    }));
   });
 
   function readMetadata(ctx) {
@@ -584,6 +636,13 @@ export async function startStandIn(options = {}) {
     const built = buildVersion(ctx, name, read.metadata, read.modules, existing && liveVersion(existing));
     if (built.status) return err(ctx.res, built.status, built.code, built.message);
     const s = existing || newScript(name);
+    if (!existing) {
+      // A new Worker takes the files uploaded for its name only through that upload's own session.
+      const pending = ctx.account.pendingStores.get(name);
+      const done = read.metadata.assets?.jwt && completions.get(read.metadata.assets.jwt);
+      if (pending && done?.pending) ctx.account.assetStores.set(name, pending);
+      ctx.account.pendingStores.delete(name);
+    }
     ctx.account.scripts.set(name, s);
     if (Array.isArray(read.metadata.tags)) s.tags = [...read.metadata.tags];
     s.modifiedOn = now();
@@ -696,15 +755,18 @@ export async function startStandIn(options = {}) {
       }
       if (entry.size > 25 * 1024 * 1024) return err(ctx.res, 400, 10203, `Asset ${path} is over 25 MiB.`); // invented
     }
-    if (!ctx.account.assetStores.has(name)) ctx.account.assetStores.set(name, new Map());
-    const store = ctx.account.assetStores.get(name);
+    // A name that holds no Worker yet keeps its files apart until a Worker is made with them.
+    const pending = !ctx.account.scripts.has(name);
+    const stores = pending ? ctx.account.pendingStores : ctx.account.assetStores;
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name);
     const missing = [...new Set(entries.map(([, e]) => e.hash))].filter((h) => !store.has(h));
     const buckets = [];
     for (let i = 0; i < missing.length; i += bucketFiles) buckets.push(missing.slice(i, i + bucketFiles));
     const expires = now() + 3_600_000;
     if (!missing.length) {
       const jwt = mintJwt('completion');
-      completions.set(jwt, { accountId: ctx.account.id, script: name, manifest, expires });
+      completions.set(jwt, { accountId: ctx.account.id, script: name, manifest, expires, pending });
       return ok(ctx.res, { jwt, buckets: [] });
     }
     const jwt = mintJwt('upload');
@@ -720,7 +782,14 @@ export async function startStandIn(options = {}) {
     if (!parts) return err(ctx.res, 400, 10021, 'expected multipart/form-data');
     const base64 = ctx.url.searchParams.get('base64') === 'true';
     const account = accounts.get(session.accountId);
-    const store = account.assetStores.get(session.script);
+    // Files go to the store of whatever the name holds now: a Worker made meanwhile by someone else
+    // would receive them, which is what Studio's check before each bucket prevents.
+    const current = account.scripts.get(session.script);
+    if (current && !current.tags.includes('3dgs-studio')) foreignWrites.push({ method: 'POST', path: ctx.url.pathname, name: current.name });
+    const pending = !current;
+    const stores = pending ? account.pendingStores : account.assetStores;
+    if (!stores.has(session.script)) stores.set(session.script, new Map());
+    const store = stores.get(session.script);
     const log = { accountId: session.accountId, script: session.script, hashes: [], bytes: 0 };
     uploads.push(log);
     for (const part of parts) {
@@ -734,7 +803,7 @@ export async function startStandIn(options = {}) {
     if (session.missing.size) return ok(ctx.res, {}, 202);
     sessions.delete(ctx.bearer);
     const jwt = mintJwt('completion');
-    completions.set(jwt, { accountId: session.accountId, script: session.script, manifest: session.manifest, expires: now() + 3_600_000 });
+    completions.set(jwt, { accountId: session.accountId, script: session.script, manifest: session.manifest, expires: now() + 3_600_000, pending });
     ok(ctx.res, { jwt }, 201);
   });
 
@@ -1126,9 +1195,11 @@ export async function startStandIn(options = {}) {
     accounts,
     tokens,
     requests,
+    foreignWrites,
     uploads,
     addAccount,
     addToken,
+    addWorker,
     inject,
     switches,
     now,
@@ -1147,4 +1218,18 @@ export async function startStandIn(options = {}) {
       server.close(() => resolve());
     }),
   };
+}
+
+/**
+ * guardForeignWrites(standIn, test)
+ * Fails every test after which the stand-in has recorded a write that reached an existing Worker
+ * without Studio's tag (README 2.10: Studio never changes what it did not create). A test that
+ * provokes such a write on purpose, to show it is detected, takes the entries it expects out of
+ * `standIn.foreignWrites` itself before it ends.
+ */
+export function guardForeignWrites(standIn, test) {
+  test.afterEach(() => {
+    const found = standIn.foreignWrites.splice(0);
+    if (found.length) throw new Error(`A write reached a Worker without Studio's tags: ${found.map((w) => `${w.method} ${w.path}`).join('; ')}`);
+  });
 }

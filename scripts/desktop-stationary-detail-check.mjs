@@ -76,7 +76,9 @@ try{
   if(name==='/scan/far/1_0/meta.json'){
    farAttempts++;
    if(farAttempts===1)await new Promise(resolve=>releaseFine=resolve);
-   if(farAttempts===2)return route.fulfill({status:503,body:'Intentional optional detail failure'});
+   // A failure the loader does not retry (issue #26 retries 408, 429, 5xx and network errors
+   // within the download, and records only what is left): the still view records it at once.
+   if(farAttempts===2)return route.fulfill({status:404,body:'Intentional optional detail failure'});
   }
   await route.continue().catch(()=>{});
  });

@@ -75,38 +75,19 @@ Inspect the resulting size, time and warnings. Preview Walk and Free fly before 
 
 **Older tours:** The voxel viewer ignores old `.collision.json` and `.glb` colliders. Generate collision again in each affected scene to restore Walk, then re-export the tour. If you change a scene's position, rotation or scale, generate collision again for the new transform.
 
-## Optional tour Git history (v1.12)
+## Tour history
 
-Open **Tools → Tour version history** to enable local Git for a project. The editor detects installed Git 2.30 or newer; use **Choose git.exe…** if necessary. Git is optional and is not required by exported viewers. This release uses your installed Git rather than redistributing a Git runtime.
+Open **Tools → Tour history** to save named versions of this project. Studio detects installed Git 2.30 or newer; use **Choose git.exe…** if necessary. Git is optional and is not required by published tours or the Windows launcher. This release uses your installed Git rather than redistributing a Git runtime.
 
 **Save version** saves current editor changes and creates a named commit. Ordinary Save and autosave remain independent. Local splat sources and their companion files, colliders, media and imported custom-page assets are copied into the project on the first version that uses them. Their project references stay stable; original source files are preserved. Remote assets remain URLs and their remote contents are not backed up. Git ignores machine-specific source mappings, recovery copies, logs, raw PLY/training inputs and executable/archive outputs.
 
-Select a version to compare its tour data with the current working tour. **Restore selected version** saves current edits as a checkpoint, restores the chosen files, and creates a new restore commit without rewriting later history. Unrelated staged files are not included in editor-created tour commits. Refresh the panel after using an external Git client. Disable history to hide the operations while retaining `.git` and existing commits on disk. Save As copies a regular project repository; copies of externally linked Git worktrees omit the `.git` pointer rather than linking the new folder back to the old checkout.
+Select a version to compare its tour data with the current working tour. **Restore…** saves current edits as a checkpoint, restores the chosen files, and creates a new restore commit without rewriting later history. Unrelated staged files are not included in editor-created tour commits. Refresh the panel after using an external Git client. Under Details you can change the **Name on versions** and **Turn off…** history, which hides the operations while retaining `.git` and existing commits on disk. Save As copies a regular project repository; copies of externally linked Git worktrees omit the `.git` pointer rather than linking the new folder back to the old checkout.
 
-Under **Repository & remote setup**, enter a GitHub/GitLab HTTPS or SSH repository URL. Existing remotes are preserved unless explicitly edited. **Publish & sync** adds GitHub browser sign-in, repository creation and **Push saved versions**. GitHub CLI 2.102.0 is bundled; Git itself remains an optional installed dependency. An existing CLI sign-in is recognized. Authentication uses the CLI's credential storage outside the project, never browser storage or tour configuration. GitHub HTTPS pushes use a per-command helper without changing global Git settings. SSH and GitLab pushes use the installed Git client's existing credentials. Each tour's repository is separate from the application source repository.
+**Online backup of the project** keeps the editable project and its saved versions on GitHub, separately from the published tour. Sign in to GitHub in your browser (Studio never sees your password), then **Back up now**. If the project has no GitHub remote yet, Studio creates one after you choose the **Name on GitHub** and **Who can see it on GitHub** (private by default). If several remotes already exist, choose a backup destination first. Existing remotes are preserved. GitHub CLI 2.102.0 is bundled; Git itself remains an optional installed dependency. An existing CLI sign-in is recognized. Authentication uses the CLI's credential storage outside the project, never browser storage or tour configuration. GitHub HTTPS pushes use a per-command helper without changing global Git settings. Each tour's repository is separate from the application source repository.
 
-**Tools → Publish tour** offers three delivery choices:
+Unsaved editor changes need a named project version before **Back up now** includes them. Version pushes audit reachable history for private files and credentials before any upload. Individual Git files above 100 MiB are blocked. Large pending uploads are split into approximately 256 MiB asset batches on a temporary upload branch. Retry resumes completed batches. After the assets arrive, Git builds an object bitmap and uploads the exact original saved commit, then removes the temporary branch. Existing authoring commits, working edits, staging and remote branches are preserved. The indexing step needs temporary disk space for a Git pack and may take time on large histories. No force push runs. [GitHub push and file limits](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits).
 
-| Option | Result |
-| --- | --- |
-| Export an untracked folder | An independent folder with the viewer, editable tour data, assets and Windows launcher; no Git repository is created. |
-| Publish to a local Git folder | A persistent website repository outside the authoring project. Optionally enable **Push published versions to GitHub** for versioning and server updates, independently of Pages. |
-| Publish locally and push to GitHub Pages | The same persistent local website repository, pushed to a dedicated GitHub branch (default `gh-pages`) and published through GitHub Pages. |
-
-For tracked publishing, choose an empty folder or an existing published tour website. Select asset delivery, then **Prepare website** and review the folder, branch, files and source version before publishing. The local folder includes `Launch Tour.exe`, ignored by Git. GitHub receives the visitor runtime and tour data without editor, launcher, recovery or authentication files. The Pages option provides **Check publication** for build status and the HTTPS link. Public repositories support free Pages; private eligibility depends on the GitHub plan. Pages websites and included assets are public.
-
-Local Git publishing defaults to `main` for a new folder and detects the current branch of an existing website, including renamed branches. Select an existing branch or enter a new name. Preparation leaves the checkout alone; publication selects the requested branch. New branches inherit the current website history, and existing branches retain their own history. The review identifies branch creation or switching. Local edits and unrelated files remain protected.
-
-For tours too large for Pages, choose local Git publishing and enable **Push published versions to GitHub**. Sign in, create a repository or enter its GitHub URL, and publish. This does not configure Pages or apply its 1 GB hosting limit; GitHub's ordinary Git file limits still apply. Matching website remotes are reused, and other remotes are preserved. Repository creation here does not add a remote to the authoring project. Settings persist when reopening the editor. A remote server can clone the published branch and use `git pull --ff-only` for updates, then serve the checkout through its own HTTPS web server. The Windows launcher stays local and is excluded from Git.
-
-Tracked publishing works without enabling authoring-project history, but requires installed Git. Preparation uses a disposable staging folder; publishing leaves a complete local website checkout and history in the chosen destination. Updates remove obsolete managed website files and preserve unrelated files. Local edits must be committed or undone first. Foreign repositories, conflicting remote changes and Pages configured for another source are preserved. Source history is unchanged; the public publication manifest records its source commit, whether current edits were included, a snapshot hash and the editor version. Publishing current edits does not automatically save an authoring version. No force push runs. Destination preferences stay private and ignored.
-
-Retain remote asset URLs for larger tours. Tracked publishing can omit local splats only when every splat has a configured HTTPS asset URL. GitHub Pages sites above 1 GB are blocked only for the Pages option. Individual Git files above 100 MiB are blocked for both GitHub upload options; publishing solely to local Git has neither limit. Version pushes audit reachable history for private files and credentials before any upload. Large pending uploads are split into approximately 256 MiB asset batches on a temporary upload branch. Retry resumes completed batches for both website and authoring uploads. After the assets arrive, Git builds an object bitmap and uploads the exact original saved commit, then removes the temporary branch. Existing authoring commits, working edits, staging and remote branches are preserved. The indexing step needs temporary disk space for a Git pack and may take time on large histories. Unsaved editor changes need a named project version before **Push saved versions** includes them. [GitHub push and file limits](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits).
-
-
-See [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login) and [Pages branch publishing](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). A Pages permission or plan failure after upload is reported separately from upload success, with a settings link. Automatic CDN uploading is outside this release.
-
-Export, Hosting & delivery, and the history panel's Hosting size section estimate the published website's size, including local SOGS manifests and textures, media, colliders, generated pages and bundled runtime files. Above 1 GB, the editor warns that GitHub Pages needs an alternative website host or separately hosted splats. Missing/remote assets are identified as unmeasured, so the estimate is a lower bound in those cases. Files above GitHub's 100 MiB ordinary Git limit are noted without preventing local history or export. Git metadata and history preferences are excluded from exported sites and HTTP serving.
+See [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login).
 
 ## Visitor introduction and glass appearance
 
@@ -126,17 +107,27 @@ On Quest, hold a trigger to aim a curved teleport arc and release to move. In Wa
 
 Scene changes keep the same renderer and WebXR session.
 
-## Export and hosting
+## Publishing
 
-**Portable:** includes local assets and downloads referenced remote assets. SOGS manifests are read to collect the referenced chunks and textures. Known external iframe embeds and custom-page resource references fail portable export. External hyperlinks are allowed but need Internet when opened. Review custom JavaScript that constructs network URLs dynamically; static inspection cannot establish its offline behavior.
+Open **Publish** (or **Publish tour…**) to choose where the tour goes. You can use more than one place; each keeps its own setup.
 
-**Referenced:** keeps remote URLs. The optional omit-local-splats setting leaves those files for separate upload. Application scripts, workers, WASM, styles and required notices remain bundled; editor-only chunks are excluded.
+| Destination | What it gives |
+| --- | --- |
+| **A folder on this computer** | The complete tour in a folder, with a launcher that runs it on any Windows PC without internet. Hand it over, or upload it to a host yourself. |
+| **GitHub** | The tour's website is kept on GitHub with every version. Publishing sends only what changed. GitHub can also serve it as a web page. |
+| **Cloudflare** | For large tours. The big scene files go to Cloudflare's storage and the tour to a Cloudflare web address. Studio sets both up and keeps them in step. Coming later. |
 
-On Windows, run `Launch Tour.exe`. It opens the default browser and a server-control tab. Use that tab's **Stop tour server** button or close the launcher console to shut down. The default viewer binds to loopback. To use a standalone Quest or another device, open the launcher control tab and choose **Share on this network**. Select the Wi-Fi/Ethernet address, then scan the QR code or enter the displayed HTTPS address. Sharing serves read-only tour assets on that interface, supports HTTP ranges, and can be stopped separately. No Internet service, Node installation or developer mode is needed for the network server. Windows Firewall may need to allow the launcher on your private network.
+A folder on this computer can be a plain folder, updated in place on each publish, or a folder tracked by Git, which keeps a version you can put back. It cannot be inside the project folder, or the other way round. If the folder already has other files, choose an empty folder or the folder this tour was published to before. Studio can also download scene files the tour loads from the internet so the folder works offline. If writing stops part way through, publish again to finish it. The folder includes `Launch Tour.exe`.
 
-Local HTTPS sharing serves both voxel collision files along with the exported tour.
+GitHub starts private, with the web page off, until you ask. Sign in in your browser; Studio never sees your password. Choose the **Name on GitHub** and **Who can see it on GitHub**, then publish. **GitHub also serves it as a web page** is the switch that makes a visitor link; GitHub serves web pages up to 1 GB. The first publish sends everything; after that, only what changed. Stopping is safe: GitHub does not change until everything has been sent. You can connect a project to a tour already on GitHub, find or move the website folder on this computer, and put an earlier version back. Public repositories are visible to anyone; a web page from private files is open to anyone with the link, and GitHub offers that on some plans only — Studio asks GitHub when you publish.
 
-For public viewing, upload the export to an HTTPS static host. Subdirectory hosting is supported. Serve `.json` manifests as JSON, `.webp` textures as WebP, and `.sog` as a binary download. Preserve relative paths and configure CORS for any remote asset origins.
+The size of a publish is shown in the Publish panel. Scene files can be included with the tour or hosted somewhere else. Files above GitHub's 100 MiB ordinary Git limit are noted. Destination preferences stay private and are not written into the published tour. Git metadata, the Windows launcher, recovery and authentication files are not sent to GitHub.
+
+On Windows, run `Launch Tour.exe` in a folder published on this computer. It opens the default browser and a server-control tab. Use that tab's **Stop tour server** button or close the launcher console to shut down. The default viewer binds to loopback. To use a standalone Quest or another device, open the launcher control tab and choose **Share on this network**. Select the Wi-Fi/Ethernet address, then scan the QR code or enter the displayed HTTPS address. Sharing serves read-only tour assets on that interface, supports HTTP ranges, and can be stopped separately. No Internet service, Node installation or developer mode is needed for the network server. Windows Firewall may need to allow the launcher on your private network.
+
+Local HTTPS sharing serves both voxel collision files along with the published tour.
+
+For public viewing on your own host, upload the folder to an HTTPS static host. Subdirectory hosting is supported. Serve `.json` manifests as JSON, `.webp` textures as WebP, and `.sog` as a binary download. Preserve relative paths and configure CORS for any remote asset origins.
 
 Edit `config/hosting.json` without rebuilding:
 
@@ -152,7 +143,7 @@ Edit `config/hosting.json` without rebuilding:
 
 Asset base applies to relative splat sources. Per-scene overrides win; an absolute scene source remains absolute. Set the optional collisionBaseUrl separately; it resolves both files in each voxel collision pair. Media and application files use their own paths. Set the base to `./` for locally included splats.
 
-A failed export retains `EXPORT_INCOMPLETE.txt`; do not distribute it. Export refuses a nonempty destination. An exported folder can be reopened in the editor, including after moving it to another machine when all required assets are included.
+A publish that did not finish can be run again into the same folder. A published folder can be reopened in the editor, including after moving it to another machine when all required assets are included.
 
 ## Local HTTPS sharing
 
@@ -280,7 +271,7 @@ The optional scene `background` field has one of these forms:
 { "type": "splat", "source": "splats/sky/lod-meta.json", "transform": { "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1 } }
 ```
 
-Transforms use meters and radians, with Y-up. Panorama images resolve relative to the site; background SOGS paths use `assetBaseUrl` just like scene splats, and absolute HTTPS URLs override that base. Portable exports include background assets and required manifests and textures. Referenced exports preserve CDN references and apply the existing omit-splats option to background splats too.
+Transforms use meters and radians, with Y-up. Panorama images resolve relative to the site; background SOGS paths use `assetBaseUrl` just like scene splats, and absolute HTTPS URLs override that base. A folder that includes the scene files also includes background assets and required manifests and textures. When scene files are hosted somewhere else, CDN references are preserved and that same choice applies to background splats.
 
 ## Changing navigation modes
 

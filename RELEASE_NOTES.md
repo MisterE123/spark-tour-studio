@@ -1,3 +1,13 @@
+# Unreleased
+
+- Publish from the **Publish** panel. Choose **A folder on this computer**, **GitHub**, or (later) **Cloudflare**. You can use more than one place; each keeps its own setup. A folder on this computer holds the complete tour and Launch Tour.exe. GitHub keeps every version and can also serve the tour as a web page (off until you ask; private by default). The Publish panel shows the size and, for GitHub, the 1 GB web-page limit.
+- **Tools → Tour history** is only for saved versions of this project and **Online backup of the project**. Publishing is no longer in that dialog.
+
+Upgrading a tour:
+
+- Open **Publish** to finish or reconnect a tour you already published. Existing GitHub destinations and local website folders should be found again; you should not have to set them up twice.
+
+
 # 1.26.0
 
 - Fix Walk and Free fly seeming not to respond in a published tour. A scene that opens in Viewpoints now downloads its collision as soon as its first view is on screen, instead of when the visitor first chooses Walk or Free fly. A visitor who chooses one before the download ends sees the button pulse and a notice such as "Getting Free fly ready · 42%", and can go back to Viewpoints. While a visitor waits, the scene's detail downloads give the connection to the collision and resume afterwards. Before, the click showed nothing until the download ended, which took 20 seconds or more for a large scene on a slow host.

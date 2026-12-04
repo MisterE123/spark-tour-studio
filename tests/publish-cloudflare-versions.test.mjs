@@ -1,0 +1,150 @@
+// Plan CF8: earlier versions, put back, updated elsewhere, delete earlier versions. Stand-in only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { startStandIn } from './stand-in/cloudflare.mjs';
+import { makeTour } from './cloudflare-tour-fixture.mjs';
+
+const require = createRequire(import.meta.url);
+const { createPublishRun } = require('../desktop/publish-run.cjs');
+const { cloudflareMethod } = require('../desktop/publish-methods/cloudflare.cjs');
+const { createHasher } = require('../desktop/cloudflare/hash-cache.cjs');
+const { createClient } = require('../desktop/cloudflare/api.cjs');
+const { createWorkersHost } = require('../desktop/cloudflare/workers-host.cjs');
+const record = require('../desktop/publish-record.cjs');
+const publishStatus = require('../desktop/publish-status.cjs');
+
+const standIn = await startStandIn();
+test.after(() => standIn.close());
+const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+async function setup() {
+  const t = await makeTour({ chunks: 4 });
+  const acct = standIn.addAccount({ subdomain: `sub${Math.random().toString(36).slice(2, 8)}` });
+  const tok = standIn.addToken({ accounts: [acct.id] });
+  const method = cloudflareMethod({
+    userData: t.userData,
+    cloudflare: {
+      connection: async () => ({ token: tok.value, accountId: acct.id, accountName: 'A' }), network: standIn.network,
+      cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async () => {},
+      verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }),
+    },
+  });
+  const run = createPublishRun({ methods: new Map([['cloudflare', method]]) });
+  const publish = async (title) => {
+    t.project.title = title;
+    const result = await run.now({ root: t.root, project: t.project, hosting: t.hosting, sources: {} }, { destination: 'cloudflare', setup: { name: 'harbour-tour' } });
+    assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+    return (await record.readRecord(t.root)).places.cloudflare.last.versionId;
+  };
+  const status = (online = true) => publishStatus.status({
+    projectRoot: t.root, project: t.project, hosting: t.hosting, sources: {}, online, userData: t.userData,
+    localStatus: ({ place }) => method.localStatus({ place }), destinationStatus: ({ place }) => method.status({ place }),
+  });
+  const api = createClient({ token: tok.value, network: standIn.network });
+  test.after(() => api.close());
+  const live = () => standIn.liveVersion(acct.id, 'harbour-tour').id;
+  const verifier = createClient({ token: tok.value, network: standIn.network, verifyOrigins: [`https://${standIn.tourHost(acct.id, 'harbour-tour')}/`] });
+  test.after(() => verifier.close());
+  const fetchLive = async (p) => verifier.fetchAddress(`https://${standIn.tourHost(acct.id, 'harbour-tour')}/${p}`);
+  return { t, acct, tok, method, run, publish, status, api, live, fetchLive };
+}
+
+test('after three publishes, put back the first: it is live, nothing was uploaded, the state is earlier-published, the list still has three', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  const v2 = await s.publish('Tour two');
+  const v3 = await s.publish('Tour three');
+  const listed = await s.method.versions((await record.readRecord(s.t.root)).places.cloudflare);
+  assert.deepEqual(listed.versions.map((v) => v.id), [v3, v2, v1], 'newest first');
+  assert.equal(listed.versions[0].newest, true);
+  assert.equal(listed.versions[0].live, true);
+  assert.ok(listed.versions.every((v) => v.publishedAt && v.revision));
+  const before = standIn.requests.length;
+  const uploads = standIn.uploads.length;
+  const result = await s.method.rollback(s.t.root, v1);
+  assert.equal(result.state, 'earlier-published');
+  assert.equal(s.live(), v1);
+  assert.equal(standIn.uploads.length, uploads, 'nothing uploaded');
+  assert.ok(!standIn.requests.slice(before).some((r) => r.path.endsWith('/assets-upload-session') || r.path.endsWith('/versions') && r.method === 'POST'));
+  assert.equal(JSON.parse((await s.fetchLive('config/tour.json')).body.toString()).title, 'Tour one');
+  assert.equal((await s.status(true)).state, 'earlier-published');
+  assert.equal((await s.status(false)).state, 'earlier-published', 'known offline too');
+  const after = await s.method.versions((await record.readRecord(s.t.root)).places.cloudflare);
+  assert.equal(after.versions.length, 3, 'a put back selects a version; it adds none');
+  assert.equal(after.versions.find((v) => v.live).id, v1);
+  // Publish my project: forward again.
+  const v4 = await s.publish('Tour three');
+  assert.equal(s.live(), v4);
+  assert.equal((await s.status(true)).state, 'in-sync');
+});
+
+test('put back refuses a version that is not one of this tour\'s, and changes nothing', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  const before = standIn.requests.length;
+  await assert.rejects(s.method.rollback(s.t.root, '00000000-0000-4000-8000-000000000000'), (e) => e.publishCode === 'place-gone');
+  assert.ok(!standIn.requests.slice(before).some((r) => WRITES.has(r.method)));
+});
+
+test('a version deployed from somewhere else gives updated-elsewhere', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  await s.publish('Tour two');
+  await s.api.request('POST', `/accounts/${s.acct.id}/workers/scripts/harbour-tour/deployments`, { body: { strategy: 'percentage', versions: [{ version_id: v1, percentage: 100 }] } });
+  assert.equal((await s.status(true)).state, 'updated-elsewhere');
+});
+
+test('delete earlier versions leaves the live version and its files byte for byte; refused while a publish runs', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  await s.publish('Tour two');
+  const v3 = await s.publish('Tour three');
+  const files = ['index.html', 'config/tour.json', 'config/site-publication.json', 'collision/tiny.voxel.bin', 'scene%20one/chunks/c0003.radc', 'cover%20%231.webp'];
+  const before = await Promise.all(files.map(async (f) => (await s.fetchLive(f)).body.toString('base64')));
+  await assert.rejects(s.method.deleteVersions(s.t.root, { running: true }), /publishing has finished/);
+  const result = await s.method.deleteVersions(s.t.root);
+  assert.equal(result.deleted.length, 2);
+  assert.equal(result.kept, v3);
+  assert.deepEqual(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id), [v3]);
+  const after = await Promise.all(files.map(async (f) => (await s.fetchLive(f)).body.toString('base64')));
+  assert.deepEqual(after, before);
+  assert.equal((await s.status(true)).state, 'in-sync');
+});
+
+test('delete earlier versions on a Worker without this tour\'s tags makes no call that changes anything', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  await s.publish('Tour two');
+  await s.api.request('PATCH', `/accounts/${s.acct.id}/workers/scripts/harbour-tour/settings`, { body: { tags: ['something-else'] } });
+  const before = standIn.requests.length;
+  await assert.rejects(s.method.deleteVersions(s.t.root), (e) => e.publishCode === 'holds-something-else');
+  await assert.rejects(s.method.rollback(s.t.root, standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions[0].id), (e) => e.publishCode === 'holds-something-else');
+  assert.deepEqual(standIn.requests.slice(before).filter((r) => WRITES.has(r.method)), []);
+  assert.equal(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.length, 2);
+});
+
+test('an interrupted deletion leaves the tour consistent and the next run completes it', async () => {
+  const s = await setup();
+  for (const title of ['a', 'b', 'c', 'd', 'e']) await s.publish(title);
+  const liveId = s.live();
+  const host = createWorkersHost({ client: s.api, accountId: s.acct.id });
+  const siteId = (await record.readRecord(s.t.root)).places.cloudflare.siteId;
+  let deletedOnce = 0;
+  await assert.rejects(host.deleteVersions('harbour-tour', siteId, {
+    onDeleted: () => {
+      deletedOnce += 1;
+      if (deletedOnce === 2) standIn.switches.answer(403, { method: 'DELETE', path: /\/versions\// }, 1, { code: 10000, message: 'Authentication error' });
+    },
+  }), (e) => e.code === 'no-permission');
+  standIn.switches.clear();
+  assert.equal(deletedOnce, 2);
+  const left = standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id);
+  assert.equal(left.length, 3);
+  assert.ok(left.includes(liveId));
+  assert.equal(s.live(), liveId, 'the live version never changed');
+  const second = await s.method.deleteVersions(s.t.root);
+  assert.equal(second.deleted.length, 2);
+  assert.deepEqual(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id), [liveId]);
+});

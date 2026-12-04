@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {glassVariables} from '../shared/appearance.mjs';
 import {resolveBranding} from '../shared/branding.mjs';
-import {HOME_PAD,HOME_WIDTH,HEADER_BOTTOM,HEADING_HEIGHT,creditLine,homeModel,pageOf} from '../shared/xr-home.mjs';
+import {HOME_PAD,HOME_WIDTH,HEADING_HEIGHT,DESCRIPTION_TOP,DESCRIPTION_LINE,DESCRIPTION_MAX_LINES,clampScroll,creditLine,describe,homeModel,maxScroll,pageOf,scrollThumb} from '../shared/xr-home.mjs';
 import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import type {Project} from './model';
 import {releaseUI} from './spatial-ui';
 import {tourThumbnailUrl} from './tour-navigation';
-import {addSurface,button,loadThumbnail,rounded,text,wrap,type PanelSpace} from './wrist-panel';
+import {addSurface,button,loadThumbnail,rounded,text,type PanelSpace} from './wrist-panel';
 
 /**
  * The VR home panel (specs/vr-home README section 5; plan T1 and T5). Sizes in metres at the distance it
@@ -38,7 +38,14 @@ export class XRHome {
  private readonly edge:THREE.Mesh;
  private project:Project|null=null;
  /** What the panel says now, for the checks and for the record of the 2D title screen's parts (plan T5). */
- shown={brand:'',title:'',description:'',footer:'',studio:false,heading:null as null|{left:string;right:string},pager:''};
+ shown={brand:'',title:'',description:'',footer:'',studio:false,heading:null as null|{left:string;right:string},pager:'',descriptionLines:[] as string[],descriptionScrolls:false,descriptionScroll:0,descriptionVisible:0,descriptionSize:0,descriptionWidth:0};
+ private desc:{lines:string[];scrolls:boolean;width:number}={lines:[],scrolls:false,width:0};
+ private scroll=0;
+ private scrollNow=0;
+ private descText='';
+ private descPaint?:()=>void;
+ private thumb?:THREE.Mesh;
+ private lastPainted=-1;
  private context:XRHomeContext={diagnostics:false,base:'',visited:false};
  constructor(){
   this.group.name='xr-home';this.group.renderOrder=1;this.group.visible=false;
@@ -60,9 +67,33 @@ export class XRHome {
   this.page=next;this.rebuild();return true;
  }
 
+  /** The whole description at 20 mrad across the panel. When it is longer than the panel is allowed to grow it scrolls in a window of DESCRIPTION_MAX_LINES lines. Nothing is ever cut (issue #29). */
+ private layoutDescription(text:string){
+  if(text!==this.descText){this.descText=text;this.scroll=0;this.scrollNow=0;}
+  const ppm=HOME_PANEL.pixelsPerMetre,size=XRHome.px(20),width=Math.round(HOME_PANEL.width*ppm)-2*Math.round(HOME_PANEL.padding*ppm);
+  const ctx=document.createElement('canvas').getContext('2d')!;ctx.font=`500 ${size}px system-ui, sans-serif`;
+  this.desc=describe(text,(value:string)=>ctx.measureText(value).width,width,width-Math.round(.2*ppm));
+  this.scroll=clampScroll(this.scroll,this.desc.lines.length);this.scrollNow=clampScroll(this.scrollNow,this.desc.lines.length);
+ }
+ /** Scroll the description toward a place, in lines; the window follows smoothly. False when it does not scroll or is already there. */
+ scrollTo(lines:number){
+  const next=clampScroll(lines,this.desc.lines.length);
+  if(!this.desc.scrolls||next===this.scroll)return false;
+  const edge=(value:number)=>value<=0?0:value>=maxScroll(this.desc.lines.length)?2:1,crossed=edge(next)!==edge(this.scroll);
+  this.scroll=next;if(crossed)this.rebuild();return true;
+ }
+ /** The thumbstick while the ray is on the description: `velocity` is lines a second, down positive. */
+ scrollWith(velocity:number,dt:number){return this.scrollTo(this.scroll+velocity*dt);}
+ /** Back and More: nearly a window at a time. */
+ scrollBy(windows:number){return this.scrollTo(this.scroll+windows*(DESCRIPTION_MAX_LINES-1));}
+ get scrollPosition(){return this.scrollNow;}
+ get scrolls(){return this.desc.scrolls;}
+ static onDescription(object?:THREE.Object3D){return !!(object&&(object.userData.description||object.userData.descriptionControl));}
+
  private build_model(){
   const scenes=this.project?.scenes??[];
-  return homeModel({scenes:scenes.map(scene=>({id:scene.id,name:scene.name})),page:this.page,startSceneId:this.project?.startScene,leftSceneId:this.context.left,visited:this.context.visited});
+  const lines=this.desc.scrolls?DESCRIPTION_MAX_LINES:this.desc.lines.length;
+  return homeModel({descriptionLines:lines,scenes:scenes.map(scene=>({id:scene.id,name:scene.name})),page:this.page,startSceneId:this.project?.startScene,leftSceneId:this.context.left,visited:this.context.visited});
  }
 
  /** Build the panel for this tour, again only when what it shows changed. Returns whether it is built. */
@@ -81,8 +112,9 @@ export class XRHome {
  private rebuild(){
   const project=this.project;if(!project)return;
   this.clear();
+  this.layoutDescription(project.description||'');
   const brand=resolveBranding(project),credit=creditLine(brand),model=this.build_model();
-  this.shown={brand:brand.name,title:project.title||'',description:project.description||'',footer:credit.footer,studio:credit.studio,heading:model.headingText,pager:model.pagerText};
+  this.shown={brand:brand.name,title:project.title||'',description:project.description||'',footer:credit.footer,studio:credit.studio,heading:model.headingText,pager:model.pagerText,descriptionLines:this.desc.lines,descriptionScrolls:this.desc.scrolls,descriptionScroll:this.scrollNow,descriptionVisible:this.desc.scrolls?DESCRIPTION_MAX_LINES:this.desc.lines.length,descriptionSize:XRHome.px(20),descriptionWidth:this.desc.width};
   this.build({brand:brand.name,title:project.title||'',description:project.description||'',glassShade:project.appearance?.glassShade,diagnostics:this.context.diagnostics,credit,studioCredit:'made with 3DGS Perspectives Studio'});
  }
 
@@ -114,13 +146,8 @@ export class XRHome {
    let y=pad;
    if(content.brand){text(ctx,content.brand.toUpperCase(),pad,y+P(20)/2,copyWidth,P(20),'#ccced1',650);y+=P(20)*1.5;}
    text(ctx,content.title,pad,y+P(44)/2+px(.004),copyWidth,P(44),'#f5f5f5',700);y+=P(44)*1.3;
-   if(content.description){
-    const size=P(22),lines=wrap(ctx,content.description.replace(/\s+/g,' ').trim(),copyWidth,size);
-    const shown=lines.slice(0,2);
-    shown.forEach((line,index)=>text(ctx,index===shown.length-1&&shown.length<lines.length?line+'…':line,pad,y+size/2+index*size*1.4,copyWidth,size,'#ccced1',500));
-   }
    if(model.headingText){
-    const rowY=px(HEADER_BOTTOM)+px(HEADING_HEIGHT)/2;
+    const rowY=px(model.headerBottom)+px(HEADING_HEIGHT)/2;
     text(ctx,model.headingText.left,pad,rowY,W/2,P(22),'#f5f5f5',650);
     text(ctx,model.headingText.right,W-pad,rowY,W/3,P(22),'#ccced1',500,'right');
    }
@@ -130,6 +157,7 @@ export class XRHome {
    lines.forEach((line,index)=>text(ctx,line,pagerRight,footerY+pagerButton.h/2+(index-(lines.length-1)/2)*size*1.25,creditWidth,size,'#a1a3a7',500));
   },undefined,true,space);
   button(this.group,{x:W-pad-enter.w,y:pad,w:enter.w,h:enter.h},{label:'Enter tour',action:()=>this.actions.enter(),active:true},'horizontal',{...space,labelSize:P(26)});
+  this.addDescription(space,px,enter.h);
   for(const card of model.cards as HomeCard[])this.addCard(card,space,px);
   if(model.pager){
    const pagerSpace={...space,labelSize:P(26)};
@@ -139,6 +167,47 @@ export class XRHome {
   }
   button(this.group,{x:W-pad-exit.w,y:footerY,w:exit.w,h:exit.h},{label:'Exit VR',action:()=>this.actions.exit()},'horizontal',{...space,labelSize:P(24)});
   if(content.diagnostics)this.legibilitySample(model.height);
+ }
+
+ /** The description: one mesh for the window (its picture is repainted as it scrolls), and when it scrolls a track and thumb and the Back and More buttons. The stick scrolls it while the ray is on it. */
+ private addDescription(space:PanelSpace,px:(metres:number)=>number,enterH:number){
+  const lines=this.desc.lines;this.descPaint=undefined;this.thumb=undefined;if(!lines.length)return;
+  const P=XRHome.px,size=P(20),lineH=px(DESCRIPTION_LINE),top=px(DESCRIPTION_TOP),pad=px(HOME_PAD),width=this.desc.width,rows=this.desc.scrolls?DESCRIPTION_MAX_LINES:lines.length;
+  const surface=addSurface(this.group,{x:pad,y:top,w:width,h:lineH*rows},()=>{},undefined,false,space);
+  surface.mesh.name='xr-home-description';surface.mesh.userData.description=true;surface.mesh.position.z=.02;
+  this.descPaint=()=>{
+   const ctx=surface.ctx,from=this.scrollNow;
+   ctx.clearRect(0,0,width,lineH*rows);
+   const first=Math.max(0,Math.floor(from)),last=Math.min(lines.length-1,Math.ceil(from+rows));
+   for(let index=first;index<=last;index++)text(ctx,lines[index],0,lineH*(index-from+.5),width,size,'#ccced1',500);
+   surface.map.needsUpdate=true;this.lastPainted=from;
+  };
+  this.descPaint();void enterH;
+  if(!this.desc.scrolls)return;
+  // the scroll bar: a track the height of the window, and a thumb that follows the position
+  const ppm=space.pixelsPerUnit,barW=px(.012),barX=pad+width+px(.014),viewH=lineH*rows;
+  const bar=(name:string,colour:string,opacity:number)=>{const mesh=new THREE.Mesh(new THREE.PlaneGeometry(barW/ppm,1),new THREE.MeshBasicMaterial({color:colour,transparent:true,opacity,depthTest:false,depthWrite:false,toneMapped:false}));mesh.name=name;mesh.renderOrder=105;mesh.userData.description=true;mesh.position.x=(barX+barW/2-space.width/2)/ppm;this.group.add(mesh);return mesh;};
+  const track=bar('xr-home-scroll-track','#ffffff',.18);track.scale.y=viewH/ppm;track.position.set(track.position.x,(space.height/2-top-viewH/2)/ppm,.03);
+  this.thumb=bar('xr-home-scroll-thumb','#aee1fb',.9);this.thumb.userData.trackTop=(space.height/2-top)/ppm;this.thumb.userData.trackHeight=viewH/ppm;this.thumb.position.z=.035;
+  this.placeThumb();
+  const colW=px(.17),colX=space.width-pad-colW,h=px(.10),block=lineH*DESCRIPTION_MAX_LINES,controlSpace={...space,labelSize:P(24)};
+  const end=maxScroll(lines.length);
+  button(this.group,{x:colX,y:top,w:colW,h},{label:'Back',accessibleLabel:'Back',action:this.scroll>0?()=>{this.scrollBy(-1);}:undefined},'horizontal',controlSpace);
+  button(this.group,{x:colX,y:top+block-h,w:colW,h},{label:'More',accessibleLabel:'More',action:this.scroll<end?()=>{this.scrollBy(1);}:undefined},'horizontal',controlSpace);
+  for(const child of this.group.children)if(child.userData.label==='Back'||child.userData.label==='More')child.userData.descriptionControl=true;
+ }
+ private placeThumb(){
+  const thumb=this.thumb;if(!thumb)return;
+  const {start,size}=scrollThumb(this.scrollNow,this.desc.lines.length),top=thumb.userData.trackTop as number,height=thumb.userData.trackHeight as number;
+  thumb.scale.y=size*height;thumb.position.y=top-start*height-size*height/2;
+ }
+ /** Follow the target smoothly; repaint the window and move the thumb only while it moves. */
+ private tickDescription(dt:number){
+  if(!this.desc.scrolls||!this.descPaint)return;
+  const gap=this.scroll-this.scrollNow;
+  if(Math.abs(gap)>.002)this.scrollNow+=gap*(1-Math.exp(-dt/.07));else this.scrollNow=this.scroll;
+  this.shown.descriptionScroll=this.scrollNow;
+  if(Math.abs(this.scrollNow-this.lastPainted)>.004){this.descPaint();this.placeThumb();}
  }
 
  /** One card: the preview (or a numbered placeholder), a tag, the name; a single mesh so that a page is six draw calls. */
@@ -193,6 +262,7 @@ export class XRHome {
  tick(now:number){
   const dt=this.tickedAt?Math.min(.1,Math.max(0,(now-this.tickedAt)/1000)):0;this.tickedAt=now;
   const step=dt/CARD_HOVER.seconds;
+  this.tickDescription(dt);
   for(const child of this.group.children){
    if(!child.userData.card)continue;
    const on=child===this.hover,z=on?CARD_HOVER.lift:child.userData.baseZ,scale=on?CARD_HOVER.grow:1;

@@ -17,6 +17,7 @@ export interface WristMenuActions {
  close():void;
  selectScene(id:string):void;
  exit(home:boolean):void;
+ home():void;
  resume?:()=>void;
  retryScene?:()=>void;
 }
@@ -50,7 +51,7 @@ export class WristNavigation {
    return model;
   }
   model.toolbar=(Object.keys(sections) as Tab[]).map(tab=>({...sections[tab],active:tab===this.tab,action:()=>show(tab)}));
-  if(rt.onWristHome)model.toolbar.push({label:'Home',icon:'home',action:()=>prompt(true)});
+  if(rt.onWristHome)model.toolbar.push({label:'Home',icon:'home',action:()=>actions.home()});
   const footer:WristControl[]=[];
   const current=active?.viewpoints.find(view=>view.id===rt.currentViewpoint);
   if(actions.resume)footer.push({label:'Back to content',icon:'photo',action:actions.resume});

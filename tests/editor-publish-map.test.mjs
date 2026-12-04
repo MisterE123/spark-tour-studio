@@ -47,6 +47,10 @@ test('setup checks: local and GitHub as before; Cloudflare passes its own shape 
   assert.deepEqual(setupCheckFrom('local', {problems: [{code: 'folder-not-usable', refusal: 'inside-project', technical: 'any wording'}]}), {state: 'inside-project', tracked: 'plain'});
   assert.deepEqual(setupCheckFrom('github', {availability: 'this-tour', private: true}), {state: 'holds-this-tour', private: true});
   assert.deepEqual(setupCheckFrom('github', {problems: [{code: 'file-in-the-way'}]}), {state: 'holds-something-else', private: undefined});
+  // Issue #38: a name that holds this tour carries the title and time G6 names; nothing else does.
+  assert.deepEqual(setupCheckFrom('github', {availability: 'this-tour', private: false, title: 'Harbour tour', publishedAt: '2026-12-01T10:00:00.000Z'}),
+    {state: 'holds-this-tour', private: false, title: 'Harbour tour', date: '2026-12-01T10:00:00.000Z'});
+  assert.deepEqual(setupCheckFrom('github', {availability: 'free', private: true, title: 'x', publishedAt: '2026-12-01T10:00:00.000Z'}), {state: 'free', private: true});
   assert.deepEqual(setupCheckFrom('cloudflare', {state: 'free', name: 'harbour-tour', address: 'https://harbour-tour.sub.workers.dev/', account: 'A', needsAccountAddress: false, studioTour: false}),
     {state: 'free', address: 'https://harbour-tour.sub.workers.dev/', account: 'A'});
   assert.deepEqual(setupCheckFrom('cloudflare', {state: 'free', address: '', needsAccountAddress: true}), {state: 'free', needsAccountAddress: true});

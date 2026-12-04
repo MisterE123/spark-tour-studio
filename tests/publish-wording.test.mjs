@@ -176,3 +176,11 @@ test('Cloudflare problem wording uses plain words', () => {
     if (code !== 'too-many-workers') assert.doesNotMatch(text, /\bWorkers?\b/, code);
   }
 });
+
+test('the desktop refuses put back during a publish in V13, at the busy gate and in the publish run (issue #38)', async () => {
+  const {createRequire} = await import('node:module');
+  const require = createRequire(import.meta.url);
+  assert.equal(require('../desktop/publish-run.cjs').WAIT_FOR_PUBLISH, publishWording.V13);
+  const main = readFileSync(new URL('../desktop/main.cjs', import.meta.url), 'utf8');
+  assert.match(main, /throw Error\(publishing\(\)&&name\.startsWith\('publish:'\)\?WAIT_FOR_PUBLISH:/);
+});

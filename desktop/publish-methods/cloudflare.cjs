@@ -647,7 +647,7 @@ function cloudflareMethod(options = {}) {
 
   // Delete earlier versions (K53): every version but the live one. Refused while a publish runs.
   async function deleteVersions({ root, running = false } = {}) {
-    if (running) throw blocked('unexpected', 'Wait until publishing has finished.');
+    if (running) throw blocked('unexpected', require('../publish-run.cjs').WAIT_FOR_PUBLISH);
     const place = (await record.readRecord(root)).places.cloudflare;
     if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');
     // Versions first, then the large files only they used (K53). Run again after an interruption,

@@ -14,6 +14,8 @@ export interface DesktopSetupCheck {
   availability?: 'free' | 'empty' | 'this-tour'; private?: boolean; git?: PublishGitDetection; problems?: DesktopSetupProblem[];
   // Cloudflare (desktop/publish-methods/cloudflare.cjs checkSetup) answers in the panel's own shape.
   state?: PublishNameCheck['state']; address?: string; account?: string; needsAccountAddress?: boolean; studioTour?: boolean;
+  // GitHub, a name that holds this tour (issue #38): the title and time its version file gives, for G6.
+  title?: string; publishedAt?: string;
 }
 export type DesktopCheck = DesktopSetupCheck;
 export interface DesktopVersion {id: string; publishedAt: string; fingerprint?: string; source?: PublishedVersion['source']; newest?: boolean; live?: boolean; title?: string}
@@ -91,7 +93,12 @@ export function setupCheckFrom(destination: PublishDestinationId, checked: Deskt
     if (checked.studioTour) out.studioTour = true;
     return out;
   }
-  return {state: githubNameState(checked), private: checked.private};
+  const out: PublishNameCheck = {state: githubNameState(checked), private: checked.private};
+  if (out.state === 'holds-this-tour') {
+    if (checked.title) out.title = checked.title;
+    if (checked.publishedAt) out.date = checked.publishedAt;
+  }
+  return out;
 }
 
 /**

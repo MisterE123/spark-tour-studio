@@ -192,3 +192,44 @@ test('the old two-step publisher can update a folder made by the new publisher',
  const repeated=await f.controller.now(tour,{destination:'github',setup:{}});
  assert.equal(repeated.state,'in-sync',JSON.stringify(repeated));assert.equal(repeated.commit,second.commit);
 });
+
+// Issue #38: the setup check through the run controller says what a GitHub name holds, by the publishing ID in
+// the repository's version file: free, this tour (the panel offers "Connect to that tour"), or something else.
+test('the GitHub setup check through the run controller: free, this tour, another tour, something else',async t=>{
+ const f=await fixture(t),tour={root:f.root,project:f.project,hosting:f.hosting,sources:{}};
+ const check=()=>f.controller.checkSetup(f.root,{destination:'github',setup:{name:'demo'}});
+ const free=await check();
+ assert.equal(free.availability,'free',JSON.stringify(free));
+ const published=await f.controller.now(tour,{destination:'github',setup:{name:'demo'}});
+ assert.equal(published.state,'in-sync',JSON.stringify(published));
+ const saved=await records.readRecord(f.root),siteId=saved.places.github.siteId;
+ assert.ok(siteId);
+ const marker=JSON.parse((await f.raw(f.bare,['show','main:config/site-publication.json'])).output);
+ assert.equal(marker.siteId,siteId);
+ const same=await check();
+ assert.equal(same.availability,'this-tour',JSON.stringify(same));
+ assert.equal(same.title,marker.title);assert.equal(same.publishedAt,marker.publishedAt);
+ // The project's record names this tour under another repository name (renamed or moved on GitHub): still this tour.
+ await records.writePlace(f.root,'github',{...saved.places.github,repository:'tour-author/old-name'});
+ const renamed=await check();
+ assert.equal(renamed.availability,'this-tour',JSON.stringify(renamed));
+ assert.equal(renamed.siteId,siteId);assert.equal(renamed.title,marker.title);
+ // Another Studio tour: the project's ID is a different one.
+ await records.writePlace(f.root,'github',{...saved.places.github,siteId:'another-tour-id-0001'});
+ const other=await check();
+ assert.equal(other.problems?.[0]?.code,'file-in-the-way',JSON.stringify(other));
+ // A project with no publishing ID cannot be this tour, even with the same content and the same name.
+ await fs.rm(path.join(f.root,records.recordName));
+ const none=await check();
+ assert.equal(none.problems?.[0]?.code,'file-in-the-way',JSON.stringify(none));
+ // Something that is not a Studio tour at all.
+ const foreign=path.join(f.base,'unrelated');
+ await fs.mkdir(foreign);await f.raw(foreign,['init','-b','main']);
+ await f.raw(foreign,['config','user.name','Test']);await f.raw(foreign,['config','user.email','test@example.invalid']);
+ await fs.writeFile(path.join(foreign,'README.md'),'A different project');
+ await f.raw(foreign,['add','README.md']);await f.raw(foreign,['commit','-m','Unrelated']);
+ await f.raw(foreign,['push','--force',f.bare,'main']);
+ await records.writePlace(f.root,'github',saved.places.github);
+ const elsewhere=await check();
+ assert.equal(elsewhere.problems?.[0]?.code,'file-in-the-way',JSON.stringify(elsewhere));
+});

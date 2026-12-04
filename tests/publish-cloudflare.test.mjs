@@ -397,3 +397,17 @@ test('checkSetup names an unfinished first publish of this project as this tour,
   const checked = await s.method.checkSetup({ setup: { name: 'harbour-tour' }, place: saved.places.cloudflare });
   assert.equal(checked.state, 'holds-this-tour');
 });
+
+// Issue #38: through the run controller the name check gets the project's recorded publishing ID: free, this
+// tour, and, without that ID, another Studio tour (the refusal, marked as a Studio tour).
+test('the name check through the run controller: free, this tour, then another tour without the ID', async () => {
+  const s = await setup();
+  const check = () => s.run.checkSetup(s.t.root, { destination: 'cloudflare', setup: { name: 'harbour-tour' } });
+  assert.equal((await check()).state, 'free');
+  assert.equal((await s.publish()).state, 'in-sync');
+  assert.equal((await check()).state, 'holds-this-tour');
+  await fs.rm(path.join(s.t.root, '.spark-tour-publish.json'));
+  const other = await check();
+  assert.equal(other.state, 'holds-something-else');
+  assert.equal(other.studioTour, true);
+});

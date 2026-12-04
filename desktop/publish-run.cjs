@@ -2,6 +2,9 @@
 const { registry }=require('./publish-methods/index.cjs');
 const { problem }=require('./publish-methods/github.cjs');
 const record=require('./publish-record.cjs');
+// V13 (specs/publishing/README.md 6.4, src/publish-wording.ts): the one refusal for put back and delete earlier versions
+// while a publish runs, here and at desktop/main.cjs's busy gate.
+const WAIT_FOR_PUBLISH='Wait until publishing has finished.';
 const stopped=()=>Object.assign(Error('Publishing stopped.'),{name:'AbortError'});
 function code(error){
  if(error.publishCode)return error.publishCode;
@@ -59,7 +62,7 @@ function createPublishRun(options){
   async putBack(id,{destination,root,tour,progress,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.rollback)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
-   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   if(running||active)return {state:'failed',problems:[problem('service-says',WAIT_FOR_PUBLISH)]};
    try{
     const saved=await record.readRecord(root);
     return await adapter.rollback({place:saved.places[destination],id:String(id||''),tour:tour||{root},progress});
@@ -68,7 +71,7 @@ function createPublishRun(options){
   async deleteEarlierVersions({destination,root,running=false}={}){
    const adapter=method(destination);
    if(!adapter?.deleteVersions)return {state:'failed',problems:[problem('service-says','Earlier versions are not kept for this folder.')]};
-   if(running||active)return {state:'failed',problems:[problem('service-says','Wait until publishing has finished.')]};
+   if(running||active)return {state:'failed',problems:[problem('service-says',WAIT_FOR_PUBLISH)]};
    try{const saved=await record.readRecord(root);return {state:'done',...await adapter.deleteVersions({place:saved.places[destination],root,running:false})};}
    catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
@@ -135,4 +138,4 @@ function versionList(found){
 }
 // The built site as a listing (path, source file, size, time, type) for destinations without a website folder.
 const listing=(...args)=>require('./publish-listing.cjs').buildListing(...args);
-module.exports={createPublishRun,listing,versionList};
+module.exports={createPublishRun,listing,versionList,WAIT_FOR_PUBLISH};

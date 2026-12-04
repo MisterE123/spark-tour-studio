@@ -15,5 +15,5 @@ export interface GitBridge {
  choosePublicationFolder():Promise<string|null>;openPublicationFolder(folder:string):Promise<void>;
  getGitState():Promise<GitState>;chooseGit():Promise<GitState|null>;enableGit(author:GitAuthor):Promise<GitState>;disableGit():Promise<GitState>;setGitAuthor(author:GitAuthor):Promise<GitState>;
  saveVersion(project:Project,hosting:Hosting,message:string):Promise<GitResult>;restoreVersion(project:Project,hosting:Hosting,id:string):Promise<GitResult>;reviewVersion(id?:string):Promise<{summary:string;patch:string}>;
- setupGitRemote(remote:{name:string;url:string;replace:boolean}):Promise<GitState>;openGitHelper(kind:'github'|'gitlab'|'git'):Promise<void>;estimateWebsite(project:Project,hosting:Hosting,omitSplats?:boolean):Promise<WebsiteEstimate>;
+ setupGitRemote(remote:{name:string;url:string;replace:boolean}):Promise<GitState>;openGitHelper(kind:'github'|'gitlab'|'git'):Promise<void>;estimateWebsite(project:Project,hosting:Hosting):Promise<WebsiteEstimate>;
 }

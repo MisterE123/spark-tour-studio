@@ -48,7 +48,7 @@ try{
  await name.fill('Renamed precision');await page.getByRole('button',{name:'Save preset',exact:true}).click();await expect(name).toHaveValue('Renamed precision');await page.getByLabel('Resolution cap',{exact:true}).fill('1.3');await page.getByLabel('Resolution cap',{exact:true}).fill('1.2');await close();
  await choose(copy);await menu('File','Save as');await expect.poll(async()=>{const saved=await readWhenPresent(path.join(copy,'config/tour.json'));return saved&&tourPerformanceSettings(saved.performance);},{timeout:30000}).toEqual(settings);await streamed(page,true);
  for(const [i,out] of exports.entries()){
-  await choose(out);await exportTourToFolder(page,{portable:!i,omitSplats:false});
+  await choose(out);await exportTourToFolder(page,{portable:!i});
   assert.deepEqual(tourPerformanceSettings((await read(path.join(out,'config/tour.json'))).performance),settings);assert.deepEqual(PerformancePresetSchema.parse(await read(path.join(out,'performance/active/preset.performance.json'))).settings,settings);for(const file of ['scene.rad','scene.radc'])await fs.access(path.join(out,file));
  }
  await open(other);await streamed(page,false);await menu('Tools','Performance presets');await expect(preset).toHaveValue('light');await assertControls(defaultPerformance().presets[1].settings);await expect(name).toHaveValue('Lightweight');await page.screenshot({path:path.join(root,'editor.png')});assert.deepEqual(errors,[]);

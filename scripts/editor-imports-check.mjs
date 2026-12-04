@@ -51,7 +51,7 @@ try{
  const locked=async()=>{
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
   const before=await app.evaluate(()=>({saves:globalThis.__importCheck.saves,dialogs:globalThis.__importCheck.dialogs.length}));
-  await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:'File',exact:true}).click();for(const label of ['New project','Open project','Open recent','Save','Save as','Export tour'])await expect(page.getByRole('menuitem',{name:label,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
+  await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:'File',exact:true}).click();for(const label of ['New project','Open project','Open recent','Save','Save as','Publish tour…'])await expect(page.getByRole('menuitem',{name:label,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
   await page.locator('.workspace-state').click();for(const key of ['Control+s','Control+Shift+s','Control+o'])await page.keyboard.press(key);
   assert.deepEqual(await app.evaluate(()=>({saves:globalThis.__importCheck.saves,dialogs:globalThis.__importCheck.dialogs.length})),before,'Held imports cannot be interrupted by Save, Save As or Open shortcuts');
  };

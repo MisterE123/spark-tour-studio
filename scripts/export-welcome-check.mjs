@@ -20,7 +20,7 @@ await fs.writeFile(path.join(projectRoot,'media','cover.jpg'),'cover');
 await fs.writeFile(path.join(dist,'index.html'),'<!doctype html><html><head><meta charset="utf-8"><title>Virtual tour</title><script type="module" src="./assets/viewer.js"></script></head><body><div id="root"></div></body></html>');
 await fs.writeFile(path.join(dist,'assets/viewer.js'),'document.documentElement.dataset.viewerReady="1";');
 const project=blankProject();project.title='Harbor Lights';project.description='Walk the quay at dusk.';project.cover='media/cover.jpg';project.scenes=[newScene('one','One','main.rad')];project.startScene='one';
-await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:output,dist,launcher:path.join(root,'launcher.exe'),portable:true,omitSplats:false,websiteOnly:true});
+await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:output,dist,launcher:path.join(root,'launcher.exe'),portable:true,websiteOnly:true});
 await fs.writeFile(path.join(root,'launcher.exe'),'launcher').catch(()=>{});
 
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.jpg':'image/jpeg','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain'};
@@ -67,7 +67,7 @@ try{
  const viewerDist=path.resolve(process.env.RADIX_VIEWER_DIST||'dist');
  try{await fs.access(path.join(viewerDist,'index.html'));}catch{throw Error('Build the viewer (npm run build) before the welcome takeover check.');}
  const takeoverOut=path.join(root,'takeover');
- await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:takeoverOut,dist:viewerDist,portable:true,omitSplats:false,websiteOnly:true});
+ await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:takeoverOut,dist:viewerDist,portable:true,websiteOnly:true});
  const {startServer}=require('../desktop/server.cjs');
  const live=await startServer({root:takeoverOut});
  try{

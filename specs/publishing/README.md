@@ -466,7 +466,7 @@ Before anything is published the panel shows the three tiles. Once a destination
 | Create repository; owner; name | Created on first publish from **Name on GitHub**. `name` goes to the signed-in account; `organisation/name` goes to an organisation |
 | Repository visibility | Stays a choice (the owner's decision), as one control with a starting answer (5.9) |
 | Website asset delivery | GitHub: local files are sent, hosted addresses kept. A folder on this computer: everything, including hosted files, with one tick box shown only when the tour has hosted files |
-| Leave local splats out | A scene file with a web address is not sent. Already how the exporter behaves (2.6) |
+| Leave local splats out | Folded into **Scene files** (owner's decision, 4 December; 5.16): a scene set as hosted at an address, and found there by **Check scene files**, is not sent to any destination. Every other scene is sent as before |
 | Prepare website → review → Publish | One step. The review's facts move to the progress list and Details |
 | Check publication | Studio checks until GitHub has the version (and shows the web page, if on), and again whenever the panel opens |
 | Refresh connection; Refresh | On opening the panel, on returning to the Studio window, after sign-in |
@@ -757,7 +757,7 @@ Shared by all destinations and not theirs to reimplement: building the site (`ex
 | --- | --- |
 | The three option tiles **Export an untracked folder** / **Publish to a local Git folder** / **Publish locally and push to GitHub Pages** | Replaced by the three destinations. The first two are **A folder on this computer** (tracking detected instead of asked); the second with "Push published versions to GitHub" and the third are **GitHub** (web page off or on). 7.3 maps every existing project |
 | **Export tour** dialog and its **Asset delivery** select | **A folder on this computer** is that export, and it updates in place instead of demanding an empty folder each time. The select becomes one tick box shown only when the tour has hosted files, starting on the dialog's default |
-| **Omit local splats; I will upload them separately** | In an untracked export this produced a site whose scenes did not load until `config/hosting.json` was edited by hand. The supported way is to give the address in Studio first; then the files are left out automatically |
+| **Omit local splats; I will upload them separately**, and the slim **File → Export tour** dialog kept for it after J | In an untracked export this produced a site whose scenes did not load until `config/hosting.json` was edited by hand. The supported way is to give the address in **Scene files** and check it; then exactly the scenes found there are left out of every publish (5.16). The `tour:export` handler stays only for the Electron checks' export helper (`scripts/export-tour-portable.mjs`) and no longer takes `omitSplats` |
 | **Publishing options** button | The panel is the top-bar button now |
 | **Local website folder** + **Choose website folder…** in GitHub's main flow | Automatic place; **Open folder**, **Move…** and Find stay under Details and in the missing-folder state. Existing folders are kept where they are |
 | **Website branch** | No visitor ever sees it. New repositories use `main`; a tour published on another branch keeps it from its record, and re-linking reads it from GitHub |
@@ -782,6 +782,20 @@ Shared by all destinations and not theirs to reimplement: building the site (`ex
 Tour history becomes its own dialog with one title. It keeps Save version, the version list, Compare and Restore. It gains **Online backup of the project** (today's "Project backup") and a Details row for the name on versions and turning history off. Its own redesign is out of scope here; the mockup state "Tour history (what moves here)" shows where things land.
 
 The tallest states are Earlier versions open with a confirmation (756 px) and GitHub's setup screen (about 650 px). At the Studio's minimum window (1050 × 700) the panel is limited to 88% of the height and scrolls inside itself, as today's dialogs do; `render-mockup.mjs` checks that the last line can be reached.
+
+### 5.16 Scene files hosted somewhere else (owner's decision, 4 December)
+
+An author may host some scenes' files somewhere else and keep others with the tour. Where they are hosted is `config/hosting.json`, as before: one address for the whole tour (`assetBaseUrl`, which every scene without an address of its own and every Gaussian splat background follows), an address per scene (`sceneUrls`), and one for collision files (`collisionBaseUrl`). A scene can have its files in the project and be hosted at the same time; that is the case this section is about.
+
+**The rule.** A scene's local files are left out of a publish, for every destination, when the scene is set as hosted at an address **and** Studio's **Check scene files** found every one of its files there (the scene file and its companions). Nothing else changes what is sent: a scene that is not set as hosted, or whose check failed or never ran, is published exactly as a scene without hosting. There is no tick box; setting the address and checking it is the instruction.
+
+- Studio keeps what each check found in the private record (`sceneFiles`, 7.1): a file group that was found is kept with its address; a check that does not find it at that same address removes it. Changing the address makes the scene unchecked until it is checked there.
+- When a publish runs (and for its size, its "up to date" fingerprint and the status), Studio works out the hosting the published tour uses (`publishedHosting`, `desktop/publish-scene-host.cjs`): a scene with its own address that was not found there gets its own project path as its address; when anything that follows the tour's one address was not found there, the published `assetBaseUrl` goes back to `./` and each scene that was found keeps the address as its own. A background has no address of its own, so it is then published with the tour. Collision files are hosted all together or not at all. The published `config/hosting.json` therefore never points at a file that was not found.
+- **Also download** for a folder on this computer (L6) still wins for that publish: the folder gets every file, as before.
+- Size, the GitHub 1 GB check, the write-only-what-changed reuse, Cloudflare's 25 MiB split and its storage summary are all worked out from that published hosting, so they count only what is written.
+- A tour that sent a scene's files before and now leaves them out: the next publish removes them from the published place by each destination's normal update (a folder on this computer: only files Studio put there; GitHub: one ordinary version; Cloudflare: the new version no longer lists them).
+- Where the files come from: Studio keeps them in the project folder, mostly in its `imports` folder; the Scene files screen says so (D15). Studio does not copy them anywhere for the author.
+- Projects that set an address before this rule have no check recorded, so their scenes are sent until the author checks them once; the panel says so (D17) and the dot shows changes.
 
 ---
 
@@ -1011,6 +1025,10 @@ Each problem has a code, so the same wording is used whichever destination repor
 | D11 | Collapsed row | Collision files or one scene somewhere different |
 | D12 | Fields in it | Web address of the folder that holds the collision files · {scene} · web address of this scene's file |
 | D13 | Buttons | Done · Put them back with the tour |
+| D14 | Some found | {found} of {total} scenes are there. They will load from that address and are not sent with the tour (saves {size}). The other scenes are still sent with the tour. |
+| D15 | Where the files are | The scene files are in the project folder, in its imports folder. Upload that folder as it is into the folder at the address, so every file keeps its place. |
+| D16 | Panel, before publishing | {n} of {total} scenes load from where you host them and are not sent with the tour. |
+| D17 | Panel, before publishing | {n} of {total} scenes set to load from where you host them are still sent with the tour, because Studio has not found their files there. Check them in Scene files. |
 | H1 | Tour history, eyebrow and title | TOUR HISTORY · Saved versions of this project |
 | H2 | Save row and list | Name for this version · What changed? · Save version · Compare · Restore… |
 | H3 | Backup card | **Online backup of the project** — Keeps the editable project and its saved versions on GitHub, separately from the published tour. Backed up {date} to {place} ↗ · Back up now |
@@ -1032,7 +1050,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 
 | Where | File | Holds | Why there |
 | --- | --- | --- | --- |
-| Project, private | `.spark-tour-publish.json`, version 2 | `current` (the destination shown last) and `places`, with one entry per destination used: **`local`**: `siteId`, the folder as last used (`folder`), `includeHosted`, `last`. **`github`**: `siteId`, `repository`, `branch`, `private` (as last seen), `webPage` (on or off) and its address, `includeHosted` (migrated tours only), `last`. **`cloudflare`** (later): `siteId`, the name, the storage, `last`. Each `last` is {`revision`, `commit`, `publishedAt`, `fingerprint`, `status`, `bytes`}. Also `publishedFrom` (the project folder at the last publish, only to tell a copy from a move) | A copied or moved project knows where it is published. Same privacy as today: ignored by project history, never exported, never served, never uploaded |
+| Project, private | `.spark-tour-publish.json`, version 2 | `current` (the destination shown last) and `places`, with one entry per destination used: **`local`**: `siteId`, the folder as last used (`folder`), `includeHosted`, `last`. **`github`**: `siteId`, `repository`, `branch`, `private` (as last seen), `webPage` (on or off) and its address, `includeHosted` (migrated tours only), `last`. **`cloudflare`** (later): `siteId`, the name, the storage, `last`. Each `last` is {`revision`, `commit`, `publishedAt`, `fingerprint`, `status`, `bytes`}. Also `publishedFrom` (the project folder at the last publish, only to tell a copy from a move), and `sceneFiles`: the scene, background and collision files **Check scene files** found, each as {`key`, `address`} (5.16) | A copied or moved project knows where it is published. Same privacy as today: ignored by project history, never exported, never served, never uploaded |
 | This computer | `<userData>/publish-folders.json` | `{ "<siteId>": { "folder": "…", "usedAt": "…" } }` for GitHub's (and Cloudflare's) working folder, and for a local folder as this computer last found it | Two computers working on one project each keep their own folders without overwriting each other's. No path from one computer is created or written on another |
 | The folder itself (a local folder, or GitHub's working folder) | `config/site-publication.json`, format unchanged, with added `siteId`, `revision`, `publishedAt`, `title`, `source.fingerprint` | Lets Studio recognise the folder wherever it is, update a plain folder in place, and tell which version a place holds | The folder identifies itself |
 | GitHub's working folder | Its Git repository: every version, the link to GitHub, a half-finished upload | As today | — |

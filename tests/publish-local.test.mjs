@@ -72,7 +72,7 @@ async function fixture(t,{git=true,fault}={}){
  const freshExport=async()=>{
   const out=path.join(base,'fresh-'+Date.now()+'-'+Math.random().toString(16).slice(2));
   await fs.mkdir(out);
-  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:root,sources:{},destination:out,dist,launcher,portable:false,omitSplats:false,includeLauncher:true});
+  await exportTour({project:tour.project,hosting:tour.hosting,projectRoot:root,sources:{},destination:out,dist,launcher,portable:false,includeLauncher:true});
   return out;
  };
  const gitInit=async folder=>{
@@ -401,4 +401,91 @@ test('the folder check through the run controller: empty, this tour, then other 
  assert.equal((await check()).problems?.[0]?.refusal,'other-files');
  await fs.rm(path.join(f.root,records.recordName));
  assert.equal((await check()).problems?.[0]?.refusal,'other-files');
+});
+
+// README 5.16: a scene set as hosted, and found there by Check scene files, is not written; every other scene is.
+const sceneHost=require('../desktop/publish-scene-host.cjs');
+const publishStatus=require('../desktop/publish-status.cjs');
+const {estimateWebsite}=require('../desktop/tour-files.cjs');
+const HOSTED='https://files.example.test/tour/source.rad';
+async function hostedFixture(t){
+ const f=await fixture(t,{git:false});
+ const {rad,chunk}=radFixture('other.radc');
+ await fs.mkdir(path.join(f.root,'other'));
+ await fs.writeFile(path.join(f.root,'other','other.rad'),rad);
+ await fs.writeFile(path.join(f.root,'other','other.radc'),chunk);
+ f.project.scenes.push(newScene('other','Other','other/other.rad'));
+ f.tour.hosting={assetBaseUrl:'./',sceneUrls:{scene:HOSTED}};
+ f.checked=found=>sceneHost.rememberChecks(f.root,f.project,[{key:'scene:scene',address:HOSTED,found}]);
+ f.publish=(setup={})=>f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest,...setup}});
+ f.files=async()=>Object.keys(await tree(f.dest)).filter(name=>name!==LAUNCHER).sort();
+ f.publishedHosting=async()=>JSON.parse(await fs.readFile(path.join(f.dest,'config','hosting.json'),'utf8'));
+ return f;
+}
+
+test('scene files: unchecked or not found means written with the tour; found where hosted means left out, and the next publish removes them',async t=>{
+ const f=await hostedFixture(t);
+ // Set as hosted but never checked: published exactly as a local scene, pointed at its own files.
+ let result=await f.publish();
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ let files=await f.files();
+ for(const name of ['source.rad','source.radc','other/other.rad','other/other.radc'])assert.ok(files.includes(name),name);
+ assert.deepEqual((await f.publishedHosting()).sceneUrls,{scene:'source.rad'});
+ // The check did not find them there: still written.
+ await f.checked(false);
+ result=await f.publish();
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ assert.ok((await f.files()).includes('source.radc'));
+ const before=(await publishStatus.status({projectRoot:f.root,project:f.project,hosting:f.tour.hosting,sources:{}}));
+ assert.deepEqual(before.sceneFiles,{total:1,fromAddress:0,notFound:1,hostedFiles:0});
+ const hostingBefore=(await sceneHost.forPublishing({root:f.root,project:f.project,hosting:f.tour.hosting})).hosting;
+ const estimateBefore=await estimateWebsite({projectRoot:f.root,project:f.project,hosting:hostingBefore,sources:{}});
+ // Found there: the status says there are changes, and the publish leaves the scene's files out and removes the copies it wrote before.
+ await f.checked(true);
+ const changed=await publishStatus.status({projectRoot:f.root,project:f.project,hosting:f.tour.hosting,sources:{}});
+ assert.equal(changed.state,'changes');
+ assert.deepEqual(changed.sceneFiles,{total:1,fromAddress:1,notFound:0,hostedFiles:1});
+ const hostingAfter=(await sceneHost.forPublishing({root:f.root,project:f.project,hosting:f.tour.hosting})).hosting;
+ const estimateAfter=await estimateWebsite({projectRoot:f.root,project:f.project,hosting:hostingAfter,sources:{}});
+ const scene=(await fs.stat(path.join(f.root,'source.rad'))).size+(await fs.stat(path.join(f.root,'source.radc'))).size;
+ const config=Buffer.byteLength(JSON.stringify(hostingAfter))-Buffer.byteLength(JSON.stringify(hostingBefore));
+ assert.equal(estimateBefore.bytes-estimateAfter.bytes,scene-config,'the estimate counts only what is written');
+ assert.equal(estimateBefore.files-estimateAfter.files,2);
+ result=await f.publish();
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ files=await f.files();
+ assert.equal(files.includes('source.rad'),false);
+ assert.equal(files.includes('source.radc'),false);
+ for(const name of ['other/other.rad','other/other.radc'])assert.ok(files.includes(name),name);
+ assert.deepEqual((await f.publishedHosting()).sceneUrls,{scene:HOSTED});
+ const marker=JSON.parse(await fs.readFile(path.join(f.dest,'config','site-publication.json'),'utf8'));
+ assert.equal(marker.files.some(name=>name.startsWith('source.')),false);
+ assert.equal((await publishStatus.status({projectRoot:f.root,project:f.project,hosting:f.tour.hosting,sources:{}})).state,'in-sync');
+});
+
+test('scene files: with one address for the tour, a scene not found there is still written and the found one keeps the address',async t=>{
+ const f=await hostedFixture(t);
+ f.tour.hosting={assetBaseUrl:'https://files.example.test/tour/',sceneUrls:{}};
+ await sceneHost.rememberChecks(f.root,f.project,[{key:'scene:scene',address:HOSTED,found:true},{key:'scene:other',address:'https://files.example.test/tour/other/other.rad',found:false}]);
+ const result=await f.publish();
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const files=await f.files();
+ assert.equal(files.includes('source.rad'),false);
+ assert.ok(files.includes('other/other.radc'));
+ assert.deepEqual(await f.publishedHosting(),{assetBaseUrl:'./',sceneUrls:{scene:HOSTED}});
+});
+
+test('scene files: Also download still gives the folder every file of a scene that is found where it is hosted',async t=>{
+ const f=await hostedFixture(t);
+ await f.checked(true);
+ const bytes=new Map([[HOSTED,await fs.readFile(path.join(f.root,'source.rad'))],['https://files.example.test/tour/source.radc',await fs.readFile(path.join(f.root,'source.radc'))]]);
+ t.mock.method(globalThis,'fetch',async url=>{const body=bytes.get(String(url));return body?new Response(body,{status:200}):new Response('',{status:404});});
+ const result=await f.publish({includeHosted:true});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const published=JSON.parse(await fs.readFile(path.join(f.dest,'config','tour.json'),'utf8'));
+ const source=published.scenes.find(scene=>scene.id==='scene').source;
+ assert.match(source,/^imports\/remote-\d+\//);
+ assert.deepEqual(await fs.readFile(path.join(f.dest,path.dirname(source),'source.radc')),bytes.get('https://files.example.test/tour/source.radc'));
+ assert.ok((await f.files()).includes('other/other.radc'));
+ assert.deepEqual((await f.publishedHosting()).sceneUrls,{});
 });

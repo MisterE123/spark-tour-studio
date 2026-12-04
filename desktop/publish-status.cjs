@@ -19,10 +19,13 @@ async function detectTracked({folder,git,run}){
 const failed={'upload-failed':'upload-interrupted','setup-needed':'web-page-refused'};
 
 async function status(options){
- const {projectRoot,project,hosting={},sources={},online=false,userData,git,run,destinationStatus,localStatus,readVersion=siteVersion.readSiteVersion,transport,timeoutMs=10000,hashes=null,now=()=>new Date()}=options;
+ const {projectRoot,project,sources={},online=false,userData,git,run,destinationStatus,localStatus,readVersion=siteVersion.readSiteVersion,transport,timeoutMs=10000,hashes=null,now=()=>new Date()}=options;
  const out={current:null,state:'never',links:[],checked:false};
  try{
   const saved=await record.readRecord(projectRoot);
+  // What a publish would really write: scene files set as hosted and found there are left out (publish-scene-host.cjs).
+  let hosting=options.hosting||{};
+  if(project&&options.hosting){const published=await require('./publish-scene-host.cjs').forPublishing({root:projectRoot,project,hosting});hosting=published.hosting;if(published.sceneFiles.total||published.sceneFiles.hostedFiles)out.sceneFiles=published.sceneFiles;}
   const name=options.destination??saved.current,place=name?saved.places[name]:null;
   if(!place)return out;
   out.current=name;

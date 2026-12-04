@@ -68,7 +68,7 @@ test('active opaque local HTML links retain page records for inventories and bot
    const inventory=await collectTourFiles({projectRoot,project:p});assert.deepEqual(inventory.missing,[]);assert.ok(inventory.files.some(file=>file.path==='details.jpg'),kind);assert.ok(inventory.files.some(file=>file.path===html),kind);
    const original=structuredClone(p);
    for(const portable of [true,false]){
-    const output=path.join(root,kind+'-'+portable);await exportTour({project:p,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:output,dist,portable,omitSplats:false,websiteOnly:true});
+    const output=path.join(root,kind+'-'+portable);await exportTour({project:p,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:output,dist,portable,websiteOnly:true});
     const saved=ProjectSchema.parse(JSON.parse(await fs.readFile(path.join(output,'config/tour.json'),'utf8')));assert.deepEqual(saved.pages.map(pg=>pg.id),['details','story']);assert.equal(await fs.readFile(path.join(output,'details.jpg'),'utf8'),'retained image');assert.match(await fs.readFile(path.join(output,'pages/details.html'),'utf8'),/details\.jpg/);assert.match(await fs.readFile(path.join(output,html),'utf8'),/\.\.\/\.\.\/pages\/details\.html#photo/);await assert.rejects(fs.access(path.join(output,'EXPORT_INCOMPLETE.txt')));
    }
    assert.deepEqual(p,original);
@@ -84,7 +84,7 @@ test('portable and referenced export generate view-only page chains, retain URL 
   const p=fixture();p.pages=[page('history',['./pages/%64etails.html?from=view#photo']),{...page('details'),blocks:[{type:'image',text:'Historic view',url:'photo.jpg'},{type:'embed',text:'Return',url:'pages/history.html#return'}]},page('unused')];
   p.scenes[0].viewpoints[0].extendedDescription={enabled:true,richText:richLink('pages/history.html?entry=1#top'),links:[]};const original=structuredClone(p);
   for(const portable of [true,false]){
-   const destination=path.join(root,String(portable));await exportTour({project:p,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination,dist,portable,omitSplats:false,websiteOnly:true});
+   const destination=path.join(root,String(portable));await exportTour({project:p,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination,dist,portable,websiteOnly:true});
    const saved=ProjectSchema.parse(JSON.parse(await fs.readFile(path.join(destination,'config/tour.json'),'utf8')));assert.deepEqual(saved.pages.map(pg=>pg.id),['history','details']);
    assert.equal(saved.pages[0].blocks[0].url,'./pages/%64etails.html?from=view#photo');assert.match(await fs.readFile(path.join(destination,'pages/history.html'),'utf8'),/\.\.\/\.\/pages\/%64etails\.html\?from=view#photo/);
    await fs.access(path.join(destination,'pages/details.html'));assert.equal(await fs.readFile(path.join(destination,'photo.jpg'),'utf8'),'original photo');await assert.rejects(fs.access(path.join(destination,'pages/unused.html')));

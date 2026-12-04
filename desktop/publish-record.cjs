@@ -83,7 +83,7 @@ function cleanPlace(name,value){
 
 // Version 1 -> version 2, exactly the tables of README 7.3. Never throws.
 function migrate(value){
- const record={version:2,current:'',places:{},publishedFrom:'',migratedFrom:1};
+ const record={version:2,current:'',places:{},publishedFrom:'',sceneFiles:[],migratedFrom:1};
  if(!isObject(value))return record;
  const repository=safeRepository(value.repository),destination=safePath(value.destination);
  const mode=['folder','local','github'].includes(value.mode)?value.mode:repository?'github':'folder';
@@ -99,10 +99,24 @@ function migrate(value){
  return record;
 }
 
+// Scene files Studio found where the author hosts them (desktop/publish-scene-host.cjs): one entry per scene file,
+// background or collision file and the address it was found at. Only these are left out of a publish.
+const sceneKey=/^(?:scene|background|collision):[^\u0000-\u001f\u007f]{1,200}$/;
+function cleanSceneFiles(value){
+ if(!Array.isArray(value))return [];
+ const seen=new Set(),out=[];
+ for(const entry of value.slice(0,4000)){
+  if(!isObject(entry)||typeof entry.key!=='string'||!sceneKey.test(entry.key))continue;
+  const address=safeAddress(entry.address);if(!address||address.length>4096)continue;
+  const pair=entry.key+' '+address;if(seen.has(pair))continue;seen.add(pair);out.push({key:entry.key,address});
+ }
+ return out;
+}
+
 function clean(value){
- if(!isObject(value))return {version:2,current:'',places:{},publishedFrom:''};
+ if(!isObject(value))return {version:2,current:'',places:{},publishedFrom:'',sceneFiles:[]};
  if(value.version!==2)return migrate(value);
- const record={version:2,current:'',places:{},publishedFrom:safePath(value.publishedFrom)};
+ const record={version:2,current:'',places:{},publishedFrom:safePath(value.publishedFrom),sceneFiles:cleanSceneFiles(value.sceneFiles)};
  if(isObject(value.places))for(const name of placeNames){const place=cleanPlace(name,value.places[name]);if(place)record.places[name]=place;}
  record.current=placeNames.includes(value.current)&&record.places[value.current]?value.current:'';
  return record;
@@ -144,7 +158,7 @@ async function atomicWrite(file,data,api=fs){
 // `api` lets a test interrupt the write between the temporary file and the rename.
 async function writeRecord(projectRoot,record,api=fs){
  const next=clean(isObject(record)?{...record,version:2}:null);
- const file={version:2,current:next.current,places:next.places,publishedFrom:next.publishedFrom,...legacyFields(next)};
+ const file={version:2,current:next.current,places:next.places,publishedFrom:next.publishedFrom,...(next.sceneFiles.length?{sceneFiles:next.sceneFiles}:{}),...legacyFields(next)};
  await atomicWrite(path.join(projectRoot,recordName),JSON.stringify(file,null,2),api);
  return next;
 }

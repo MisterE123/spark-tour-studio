@@ -60,7 +60,7 @@ const settings=PerformanceSettingsSchema.parse({adaptiveDetail:true,adaptiveTarg
 }});
 const project={...blankProject(),startScene:scene.id,scenes:[scene],performance:{defaultPresetId:'walking',presets:[{id:'walking',name:'Walking',settings}]}};
 await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination,
- dist:path.resolve(process.env.RADIX_VIEWER_DIST||'dist'),portable:true,omitSplats:false,websiteOnly:true});
+ dist:path.resolve(process.env.RADIX_VIEWER_DIST||'dist'),portable:true,websiteOnly:true});
 const {url,server}=await startServer({root:destination});
 const errors=[],requests=[],checks=[];
 let browser,page;

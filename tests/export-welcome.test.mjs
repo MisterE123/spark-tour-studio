@@ -11,7 +11,7 @@ test('exported index.html carries the tour welcome, sharing tags and noscript wi
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tour-welcome-export-'));
  try{
   const f=await fixture(root),output=path.join(root,'site');
-  await exportTour({...f,destination:output,portable:true,omitSplats:false,websiteOnly:true});
+  await exportTour({...f,destination:output,portable:true,websiteOnly:true});
   const html=await fs.readFile(path.join(output,'index.html'),'utf8');
   assert.match(html,/<title>Harbor Lights<\/title>/);
   assert.equal(meta(html,'description'),'An evening walk along the harbor.');
@@ -65,10 +65,10 @@ test('republishing after a title change rewrites only index.html and the configu
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tour-welcome-retitle-'));
  try{
   const f=await fixture(root),first=path.join(root,'site-a'),second=path.join(root,'site-b');
-  await exportTour({...f,destination:first,portable:true,omitSplats:false,websiteOnly:true});
+  await exportTour({...f,destination:first,portable:true,websiteOnly:true});
   const before=await fileHashes(first);
   f.project.title='Harbor Lights at Night';
-  await exportTour({...f,destination:second,portable:true,omitSplats:false,websiteOnly:true});
+  await exportTour({...f,destination:second,portable:true,websiteOnly:true});
   const after=await fileHashes(second);
   const changed=Object.keys({...before,...after}).filter(key=>before[key]!==after[key]).sort();
   assert.deepEqual(changed,['config/tour.json','index.html']);

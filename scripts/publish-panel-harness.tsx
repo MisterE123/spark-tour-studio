@@ -3,6 +3,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPublishStandIn} from '../src/publish-bridge-standin';
 import {PublishPanel} from '../src/publish-panel';
+import {EditorSceneHosting} from '../src/editor-scene-hosting';
 import {cloudflareProblems, publishProblems} from '../src/publish-wording';
 import {blankProject} from '../shared/project.mjs';
 
@@ -13,5 +14,11 @@ const state = (window as unknown as {harness: {closed: number; copied: string[];
 const project = {...(blankProject() as object), title: 'Harbour tour'} as never;
 // options.editor mounts the panel as src/editor-publishing.tsx does, with a folder picker that answers options.picked.
 const editor = options.editor ? {githubPages: true, forgetDestinations: ['cloudflare'], onSceneFiles: () => undefined, chooseLocalFolder: async () => options.picked ?? null} : {};
-createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}} {...editor}
+// options.sceneCheck mounts the Scene files screen (src/editor-scene-hosting.tsx) instead, with a check that answers it.
+if (options.sceneCheck) {
+  (window as unknown as {studio: unknown}).studio = {checkPublishSceneFiles: async () => options.sceneCheck};
+  const hosted = {...(blankProject() as object), title: 'Harbour tour', scenes: [{id: 'a', name: 'Harbour'}, {id: 'b', name: 'Lighthouse'}, {id: 'c', name: 'Market'}]} as never;
+  createRoot(document.getElementById('root')!).render(<EditorSceneHosting project={hosted} hosting={{assetBaseUrl: 'https://files.example.com/tour/', sceneUrls: {}}}
+    onApply={value => { (state as unknown as {applied: unknown}).applied = value; }} onClose={() => { state.closed++; }} />);
+} else createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}} {...editor}
   onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; }} signOut={async () => { state.signedOut++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);

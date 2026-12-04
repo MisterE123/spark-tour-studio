@@ -16,8 +16,8 @@ try{
  await page.getByRole('menuitem',{name:'Open recent',exact:true}).click();
  await expect(page.getByRole('menu',{name:'Open recent',exact:true}).getByRole('menuitem',{name:'No recent projects',exact:true})).toBeDisabled();
  assert.equal(await page.getByRole('region',{name:'Recent projects',exact:true}).count(),0);
- assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).count(),1);
- assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).locator('svg.material-icon').count(),1);
+ assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).count(),0);
+ assert.equal(await page.getByRole('menuitem',{name:'Publish tour…',exact:true}).locator('svg.material-icon').count(),1);
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('.editor-menu-popup').count(),0);
  console.log('PASS: packaged Windows editor starts with its menus, browser and bundled icons');

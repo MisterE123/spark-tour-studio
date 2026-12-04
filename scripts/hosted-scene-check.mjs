@@ -144,7 +144,7 @@ try{
  finding('Size estimate counts the hosted scenes as remote and copies nothing',estimate.remoteCount>=2&&estimate.missing.length===0,{bytes:estimate.bytes,remoteCount:estimate.remoteCount,missing:estimate.missing});
  const exportAs=async(mode,folder)=>{
   await fs.mkdir(folder,{recursive:true});await choose([folder]);
-  let ok=true,said='';try{await exportTourToFolder(page,{portable:mode==='portable',omitSplats:false});await expect.poll(async()=>{try{return !(await fs.readdir(folder)).includes('EXPORT_INCOMPLETE.txt')&&JSON.parse(await fs.readFile(path.join(folder,'config','tour.json'),'utf8')).scenes.length===2;}catch{return false;}},{timeout:30000}).toBe(true);}catch(error){ok=false;said=String(error).slice(0,600);}
+  let ok=true,said='';try{await exportTourToFolder(page,{portable:mode==='portable'});await expect.poll(async()=>{try{return !(await fs.readdir(folder)).includes('EXPORT_INCOMPLETE.txt')&&JSON.parse(await fs.readFile(path.join(folder,'config','tour.json'),'utf8')).scenes.length===2;}catch{return false;}},{timeout:30000}).toBe(true);}catch(error){ok=false;said=String(error).slice(0,600);}
   const listing=[];const walk=async dir=>{for(const e of await fs.readdir(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())await walk(p);else listing.push(path.relative(folder,p).replaceAll('\\','/'));}};if(ok)await walk(folder);
   const config=ok?await json(path.join(folder,'config','tour.json')):null;
   return {ok,said,listing,config,splatFiles:listing.filter(f=>/(^|\/)(lod-meta|meta)\.json$|\.sog$|\.webp$/i.test(f))};

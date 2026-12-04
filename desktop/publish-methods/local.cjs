@@ -258,7 +258,7 @@ function localMethod(options={}){
   try{await fs.access(path.join(site.destination,INCOMPLETE));throw blocked('upload-interrupted','The folder was not finished.');}
   catch(error){if(error.publishCode)throw error;}
   const unchanged=!!(site.config.marker&&site.identity.revision===site.config.marker.revision);
-  const place={siteId:site.identity.siteId,folder:site.destination,branch:result.kind==='tracked'?await currentBranch(site.destination):'main',includeHosted:!!site.includeHosted,last:{status:'exported',commit:result.commit}};
+  const place={siteId:site.identity.siteId,folder:site.destination,branch:result.kind==='tracked'?await currentBranch(site.destination):'main',includeHosted:!!site.includeHosted,last:{status:'exported',commit:result.commit,revision:site.identity.revision,publishedAt:site.identity.publishedAt,fingerprint:site.identity.fingerprint}};
   return {head:result.commit,unchanged,place,gitKind:result.kind,versionsKept:result.kind==='tracked',links:[{kind:'folder',address:site.destination,button:'open-folder'}]};
  }
 

@@ -1,0 +1,117 @@
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {PublishPanel} from './publish-panel';
+import {EditorSceneHosting} from './editor-scene-hosting';
+import {Button} from './ui';
+import {publishProblems} from './publish-wording';
+import type {EditorBridge,Hosting,Project} from './model';
+import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishStep,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination} from './publish-model';
+
+type ActiveDestination='local'|'github';
+type DesktopStatus=Omit<PublishStatus,'destinations'>;
+type DesktopResult={state:'in-sync'|'failed'|'stopped';problems?:PublishProblem[]};
+type DesktopProgress={step:'checking'|'building'|'uploading'|'confirming'|'finished';canStop:boolean};
+type DesktopCheck={availability?:'free'|'empty'|'this-tour';private?:boolean;git?:PublishStatus['tracked'];problems?:PublishProblem[]};
+type PublishDesktop=EditorBridge & {
+  getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
+  checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
+  publishNow(p:Project,h:Hosting,input:Parameters<PublishBridge['publishNow']>[2]):Promise<DesktopResult>;
+  stopPublishing():Promise<boolean>;
+  onPublishProgress(callback:(p:DesktopProgress)=>void):()=>void;
+  openLocalPublishFolder():Promise<void>;
+};
+const destinations:PublishStatus['destinations']={
+ local:{name:'A folder on this computer',sentence:'Keep a copy you can open or host.',available:true,needs:[],limits:{}},
+ github:{name:'GitHub',sentence:'Keep a versioned copy on GitHub.',available:true,needs:[],limits:{maxFileBytes:104857600}},
+ cloudflare:{name:'Cloudflare',sentence:'Publish to a web address.',available:false,needs:[],limits:{}},
+};
+const isActive=(id:PublishDestinationId|null|undefined):id is ActiveDestination=>id==='github'||id==='local';
+const steps:Record<DesktopProgress['step'],PublishStep>={checking:'checking',building:'building',uploading:'sending',confirming:'verifying',finished:'verifying'};
+const unsupported=async():Promise<never>=>{throw Error('This action is not available in this publishing preview.');};
+const generic=(code:PublishProblem['code']='no-answer'):PublishProblem=>({code,values:{}});
+const issue=(problem?:PublishProblem):PublishProblem=>problem&&Object.hasOwn(publishProblems,problem.code)?{...problem,values:problem.values??{}}:{...generic(),technical:problem?.technical};
+
+export async function readSavedPublishStatus(project:Project,hosting:Hosting){
+ return (window.studio as PublishDesktop|undefined)?.getPublishStatus(project,hosting,{online:false});
+}
+export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHosting}:{project:Project;hosting:Hosting;onClose:()=>void;onLegacy:()=>void;onStatus:(value:DesktopStatus)=>void;onHosting:(hosting:Hosting)=>void}){
+ const desktop=window.studio as PublishDesktop;
+ const [showHosting,setShowHosting]=useState(false);
+ const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
+ const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
+ useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
+ const bridge=useMemo<PublishBridge>(()=>{
+   const load=async(p:Project,h:Hosting,online:boolean):Promise<PublishStatus>=>{
+    try{
+     const dest=current.current;
+     const raw=await desktop.getPublishStatus(p,h,{online:online&&dest==='github',...(dest?{destination:dest}:{})});
+     if(!current.current&&isActive(raw.current))current.current=raw.current;
+     const selected=current.current??null;
+     const hasRecord=!!selected&&raw.current===selected;
+     const account=selected==='github'&&online&&!raw.account?await desktop.getGithubState().catch(()=>null):null;
+     const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
+     const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
+     const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
+     if(account?.authenticated)result.account=account.login;
+     if(hasRecord&&(raw.copyOf||selected==='github'&&raw.webPage&&raw.webPage.state!=='off')){
+       result.state='problem';
+       result.problem={...generic('no-answer'),technical:raw.copyOf?'This is a copy of another published tour. Use the existing publishing tools to choose its destination.':'This site uses GitHub Pages. Use the existing publishing tools for it until Pages is ready in the new panel.'};
+     }
+     last.current=result;return result;
+    }catch{return {current:current.current??null,state:current.current?'problem':'never',links:[],destinations,problem:generic()};}
+   };
+   return {
+    getPublishStatus:(p,h,{online})=>{const start=firstLoad.current;firstLoad.current=false;return load(p,h,online&&!start);},
+    showDestination:async id=>{if(!isActive(id))return unsupported();current.current=id;return load(project,hosting,id==='github');},
+    checkPublishSetup:async <D extends PublishDestinationId>(id:D,values:PublishSetupByDestination[D]):Promise<PublishSetupCheckByDestination[D]>=>{
+      if(!isActive(id))return unsupported();
+      const checked=await desktop.checkPublishSetup({destination:id,setup:values as PublishSetupByDestination[ActiveDestination]});
+      const fail=checked.problems?.[0];
+      if(id==='local'){
+        const state=checked.availability==='this-tour'?'this-tour':checked.availability==='empty'?'empty':fail?.code==='file-in-the-way'?'other-files':/inside the project/i.test(fail?.technical??'')?'inside-project':'not-writable';
+        return {state,tracked:checked.git??'plain'} as PublishSetupCheckByDestination[D];
+      }
+      const state=checked.availability==='this-tour'?'holds-this-tour':checked.availability?'free':fail?.code==='file-in-the-way'?'holds-something-else':'not-allowed';
+      return {state,private:checked.private} as PublishSetupCheckByDestination[D];
+    },
+    publishNow:async(p,h,request)=>{
+      const before=last.current;
+      const dest=request.destination;
+      if(!isActive(dest)||!before||before.current!==dest||before.copyOf||before.webPage&&before.webPage.state!=='off')return before??{current:current.current??null,state:'problem',links:[],destinations,problem:generic()};
+      try{
+       let input=request;
+       if(request.destination==='github'){
+         const existing=before.links.find(link=>link.kind==='repository')?.address;
+         input={...request,setup:{...request.setup,name:existing?new URL(existing).pathname.slice(1):request.setup.name,webPage:false}};
+       }else if(request.destination==='local'){
+         input={...request,setup:{...request.setup,folder:request.setup.folder||before.folder||''}};
+       }
+       const result=await desktop.publishNow(p,h,input);
+       if(result.state==='in-sync'){const status=await load(p,h,false);onStatus(status);return status;}
+       return {...before,state:'problem',problem:issue(result.problems?.[0])};
+      }catch{return {...before,state:'problem',problem:generic()};}
+    },
+    stopPublish:async()=>{await desktop.stopPublishing();},
+    onPublishProgress:callback=>desktop.onPublishProgress(p=>{
+      const step=current.current==='local'&&p.step==='uploading'?'writing':steps[p.step];if(!step)return;
+      const progress:PublishProgress={step,index:Object.keys(steps).indexOf(p.step)+1,of:5,canStop:p.canStop};
+      callback(progress);
+    }),
+    listPublishedVersions:async()=>({kept:false}),putBack:unsupported,setWebPage:unsupported,
+    findPublishFolder:unsupported,usePublishFolder:unsupported,attachPublished:unsupported,planMovePublishFolder:unsupported,movePublishFolder:unsupported,
+    openPublishFolder:async()=>{if(current.current!=='local')return unsupported();await desktop.openLocalPublishFolder();},
+    setSceneFilesHost:unsupported,checkSceneFilesHost:unsupported,forgetPublishing:unsupported,
+   };
+ },[desktop,project,hosting,onStatus]);
+ const signIn=async()=>{
+  setSigning(true);setSignInError(false);
+  try{setSignInError(!(await desktop.loginGithub()).authenticated);}
+  catch{setSignInError(true);}
+  finally{setDevice(null);setSigning(false);}
+ };
+ if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
+ return <>
+   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview onLegacy={onLegacy} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
+   {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
+ </>;
+}

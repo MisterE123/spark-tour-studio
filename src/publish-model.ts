@@ -20,6 +20,7 @@ export interface PublishProgress {
   step: PublishStep;
   index: number;
   of: number;
+  canStop?: boolean;
   sentBytes?: number;
   totalBytes?: number;
   /** Cloudflare: files sent of those asked for, and a wait Cloudflare asked for, in seconds (K4, K19). */
@@ -47,6 +48,7 @@ export interface PublishStatus {
   state: PublishState;
   links: PublishLink[];
   folder?: string;
+  includeHosted?: boolean;
   tracked?: PublishGitDetection;
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};

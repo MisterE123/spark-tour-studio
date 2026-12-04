@@ -45,7 +45,8 @@ function sameBytes(published,fresh,allowed=new Set(['config/site-publication.jso
 }
 
 async function fixture(t,{git=true,fault}={}){
- const base=await fs.mkdtemp(path.join(os.tmpdir(),'studio local publish '));
+ // The real path: on Windows the temporary folder may be given by its short name (RUNNER~1), and Studio records the long one.
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'studio local publish ')));
  t.after(()=>fs.rm(base,{recursive:true,force:true}));
  const root=path.join(base,'Tour'),dist=path.join(base,'Viewer'),dest=path.join(base,'Folder'),cache=path.join(base,'cache'),userData=path.join(base,'user');
  const launcher=path.join(base,LAUNCHER);

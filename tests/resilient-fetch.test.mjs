@@ -116,12 +116,29 @@ test('the collision download retries a passing failure and keeps its own message
  assert.deepEqual(seen,[urls.json,urls.json]);
 });
 
+const shortBody=(text,length)=>new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(text));c.close();}}),{headers:{'content-length':String(length)}});
+
 test('a body that ends short of its length is fetched again, unless it is encoded',async()=>{
- const short=()=>new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('ab'));c.close();}}),{headers:{'content-length':'4'}});
  let calls=0;
- assert.equal(await fetchWithRetry('https://x/g',text,{...quick,limiter:null,fetch:async()=>++calls===1?short():body('abcd',{headers:{'content-length':'4'}})}),'abcd');
+ assert.equal(await fetchWithRetry('https://x/g',text,{...quick,limiter:null,fetch:async()=>++calls===1?shortBody('ab',4):body('abcd',{headers:{'content-length':'4'}})}),'abcd');
  assert.equal(calls,2);
- await assert.rejects(fetchWithRetry('https://x/h',text,{...quick,limiter:null,attempts:2,fetch:async()=>short()}),{name:'TruncatedError'});
  const gzip=new Response('decoded',{headers:{'content-length':'100','content-encoding':'gzip'}});
  assert.equal(await fetchWithRetry('https://x/i',text,{...quick,limiter:null,fetch:async()=>gzip}),'decoded');
+});
+
+test('a body that ends at the same byte twice is taken as the whole body, and is no failure for the limiter',async()=>{
+ const limiter=new RequestLimiter();let calls=0;const retries=[];
+ assert.equal(await fetchWithRetry('https://x/j',text,{...quick,limiter,onRetry:e=>retries.push(e.name),fetch:async()=>{calls++;return shortBody('abcdef',12);}}),'abcdef');
+ assert.equal(calls,2,'accepted after one retry');assert.deepEqual(retries,['TruncatedError']);
+ assert.equal(limiter.cap,6);assert.equal(limiter.counts.failed,0);assert.equal(limiter.counts.succeeded,1);
+});
+
+test('a short body whose length differs between attempts stays a truncation and is retried',async()=>{
+ const limiter=new RequestLimiter();let calls=0;
+ const lengths=['a','abc','ab','abcdef'];
+ assert.equal(await fetchWithRetry('https://x/k',text,{...quick,limiter,fetch:async()=>shortBody(lengths[calls++],6)}),'abcdef');
+ assert.equal(calls,4);assert.equal(limiter.counts.failed,3,'each cut counts once the next attempt shows it');
+ calls=0;
+ await assert.rejects(fetchWithRetry('https://x/l',text,{...quick,limiter:null,fetch:async()=>shortBody('x'.repeat(++calls),10)}),{name:'TruncatedError'});
+ assert.equal(calls,ATTEMPTS);
 });

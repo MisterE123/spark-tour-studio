@@ -14,6 +14,8 @@ export declare class StallError extends Error {
 }
 
 export declare class TruncatedError extends Error {
+  readonly received: number;
+  readonly length: number;
   constructor(url: string, received: number, length: number);
 }
 

@@ -32,10 +32,13 @@ export class StallError extends Error{
 /**
  * A body that ended short of its Content-Length. Chrome, for one, ends a body
  * normally when an HTTP/2 server resets the stream part-way (as a server's
- * send timeout does), so a cut-off is seen only by counting.
+ * send timeout does), so a cut-off is seen only by counting. Some servers and
+ * protocol handlers state a length above the body every time, though: a body
+ * that ends at the same byte on the next attempt is taken as the whole body
+ * (a cut link does not stop at the same byte twice).
  */
 export class TruncatedError extends Error{
- constructor(url,received,length){super(`${url}: the download ended after ${received} of ${length} bytes`);this.name='TruncatedError';}
+ constructor(url,received,length){super(`${url}: the download ended after ${received} of ${length} bytes`);this.name='TruncatedError';this.received=received;this.length=length;}
 }
 
 /**
@@ -138,10 +141,12 @@ function expectedLength(response){
  * The response's body, each chunk calling `touch`; cancelling it cancels the
  * original, and when `signal` aborts (a stall, or the caller) it fails with
  * the signal's reason, whatever its reader is waiting for. A body that ends
- * short of its known length fails with a TruncatedError. Its headers and
- * status are the response's.
+ * short of its known length fails with a TruncatedError, unless it ends at
+ * exactly `acceptShort` bytes (where the last attempt ended too): then it
+ * ends normally and `onAccepted` is called. Its headers and status are the
+ * response's.
  */
-function watched(url,response,touch,signal){
+function watched(url,response,touch,signal,acceptShort,onAccepted){
  if(!response.body)return response;
  const reader=response.body.getReader(),length=expectedLength(response);
  let stream,received=0;
@@ -155,7 +160,8 @@ function watched(url,response,touch,signal){
    if(signal.aborted)return;
    if(chunk.done){
     signal.removeEventListener('abort',stop);
-    if(received<length)controller.error(new TruncatedError(url,received,length));else controller.close();
+    if(received<length&&received!==acceptShort)controller.error(new TruncatedError(url,received,length));
+    else{if(received<length)onAccepted();controller.close();}
     return;
    }
    received+=chunk.value.byteLength;
@@ -178,6 +184,10 @@ function watched(url,response,touch,signal){
  * @returns {Promise<T>}
  */
 export async function fetchWithRetry(url,read,{signal,limiter=sceneRequests,attempts=ATTEMPTS,stallMs=STALL_MS,fetch:request,delay=retryDelay,onRetry}={}){
+ // The last attempt's short body: its length, and its request, whose failure
+ // counts for the limiter only once the next attempt shows it was a cut.
+ let short;
+ const cut=()=>{if(short){limiter?.failed(short.ticket);short=undefined;}};
  for(let attempt=1;;attempt++){
   signal?.throwIfAborted();
   // A free place is taken at once, so the request starts in this same task.
@@ -189,16 +199,21 @@ export async function fetchWithRetry(url,read,{signal,limiter=sceneRequests,atte
    touch();
    const response=await (request??globalThis.fetch)(url,{signal:active});
    if(!response.ok){void response.body?.cancel().catch(()=>{});throw new HttpError(url,response.status);}
-   const result=await read(watched(url,response,touch,active),active);
+   let accepted=false;
+   const result=await read(watched(url,response,touch,active,short?.received,()=>{accepted=true;}),active);
    clearTimeout(timer);signal?.throwIfAborted();
+   // Ended where the last attempt did: the length header is wrong, the link is not.
+   if(accepted)short=undefined;else cut();
    limiter?.succeeded(ticket);
    return result;
   }catch(caught){
    // A cancelled download ends here, whatever it was doing.
    if(signal?.aborted)throw caught;
    const error=own.signal.aborted?own.signal.reason:caught;
-   if(!isRetryable(error))throw error;
-   limiter?.failed(ticket);
+   if(!isRetryable(error)){cut();throw error;}
+   cut();
+   if(error instanceof TruncatedError&&attempt<attempts)short={received:error.received,ticket};
+   else limiter?.failed(ticket);
    if(attempt>=attempts)throw error;
    onRetry?.(error,attempt);
   }finally{

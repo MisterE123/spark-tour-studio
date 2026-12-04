@@ -10,10 +10,13 @@ test('progress: desktop {step, text} becomes the panel step with index and count
   assert.deepEqual(progressFrom('github', {step: 'building', text: 'x'}), {step: 'building', index: 2, of: 4});
   assert.deepEqual(progressFrom('github', {step: 'uploading', text: 'Sending the saved version.'}), {step: 'sending', index: 3, of: 4});
   assert.deepEqual(progressFrom('github', {step: 'confirming', text: 'Confirming the final GitHub update.', canStop: false}), {step: 'verifying', index: 4, of: 4, canStop: false});
-  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', text: "Sending large files to Cloudflare's storage · 1 of 2"}), {step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2});
-  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', text: 'Sending to Cloudflare · 1,240 of 6,480', canStop: true}), {step: 'sending', index: 4, of: 6, canStop: true, sentFiles: 1240, totalFiles: 6480});
-  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', text: 'Sending to Cloudflare.'}), {step: 'sending', index: 4, of: 6});
-  assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', text: 'Putting it online.', canStop: false}), {step: 'waiting-for-web-page', index: 5, of: 6, canStop: false});
+  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'storage', sent: 1, total: 2}), {step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2});
+  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 1240, total: 6480, canStop: true}), {step: 'sending', index: 4, of: 6, canStop: true, sentFiles: 1240, totalFiles: 6480});
+  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site'}), {step: 'sending', index: 4, of: 6});
+  assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 10, total: 20, waitSeconds: 30}), {step: 'sending', index: 4, of: 6, sentFiles: 10, totalFiles: 20, waitSeconds: 30});
+  // The text is never read: a line that mentions storage does not move the step.
+  assert.equal(progressFrom('cloudflare', {step: 'uploading', text: "Sending large files to Cloudflare's storage · 1 of 2"}).step, 'sending');
+  assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', stage: 'online', canStop: false}), {step: 'waiting-for-web-page', index: 5, of: 6, canStop: false});
   assert.deepEqual(progressFrom('cloudflare', {step: 'confirming', text: 'Checking the published version.'}), {step: 'verifying', index: 6, of: 6});
   assert.equal(progressFrom('cloudflare', {step: 'finished', text: 'The tour online is up to date.'}).index, 6);
   assert.equal(progressFrom('local', {step: 'something-else'}), null);

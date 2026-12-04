@@ -64,7 +64,8 @@ function createPublishRun(options){
    const controller=new AbortController(), signal=controller.signal;
    active={controller,final:false};
    let site,pre;
-   const report=(step,text)=>progress({step,text,canStop:!active.final});
+   // A destination reports a line of text, or a structured update ({text, stage, sent, total, waitSeconds}).
+   const report=(step,update)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:!active.final});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     report('checking','Checking tour files and destination.');
@@ -75,7 +76,7 @@ function createPublishRun(options){
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
     report('uploading',destination==='local'?'Writing the folder.':destination==='cloudflare'?'Sending to Cloudflare.':'Sending the saved version.');
-    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':destination==='cloudflare'?'Putting it online.':'Confirming the final GitHub update.');}});
+    const result=await adapter.upload(site,{...context,progress:text=>report('uploading',text),onFinal(){active.final=true;report('confirming',destination==='local'?'Checking the folder.':destination==='cloudflare'?{text:'Putting it online.',stage:'online'}:'Confirming the final GitHub update.');}});
     active.final=true;
     if(result.status==='upload-stopped')return {state:'stopped',problems:[problem('upload-stopped',result.error)]};
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};

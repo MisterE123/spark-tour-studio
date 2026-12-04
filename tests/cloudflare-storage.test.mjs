@@ -25,6 +25,7 @@ const { createConnection } = require('../desktop/cloudflare/connect.cjs');
 const { createCredentialStore } = require('../desktop/cloudflare/credentials.cjs');
 const { dashboardLink } = require('../desktop/cloudflare/links.cjs');
 const record = require('../desktop/publish-record.cjs');
+const publishStatus = require('../desktop/publish-status.cjs');
 
 const PART = 16 * 1024;
 const standIn = await startStandIn({ minPartSize: PART });
@@ -413,6 +414,12 @@ test('publish with large files: bucket made and marked, files in parts, configur
   const place = (await record.readRecord(d.t.root)).places.cloudflare;
   assert.equal(place.usesStorage, true);
   assert.equal(place.storage, 'harbour-tour-files');
+  // The size at the web address and the size in storage are recorded apart (Details K6).
+  assert.equal(place.last.storageBytes, pre.storage.bytes, 'storage size recorded on its own');
+  const status = await publishStatus.status({ projectRoot: d.t.root, project: d.t.project, hosting: d.t.hosting, online: false });
+  assert.equal(status.size?.storageBytes, pre.storage.bytes, JSON.stringify(status));
+  assert.equal(status.size.bytes, place.last.bytes);
+  assert.ok(place.last.bytes > 0 && place.last.bytes < 300_000, 'the web-address size leaves the large files out: ' + place.last.bytes);
   const marker = JSON.parse(d.bucket().objects.get(MARKER_KEY).body);
   assert.equal(marker.siteId, place.siteId);
   const keys = bigKeys(d.bucket());

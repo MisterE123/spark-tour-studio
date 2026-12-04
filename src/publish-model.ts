@@ -55,7 +55,8 @@ export interface PublishStatus {
   last?: {id: string; publishedAt: string};
   account?: string;
   problem?: PublishProblem;
-  size?: {bytes: number; hostedFiles: number; hostedBytes: number; files?: number; largeFiles?: number; largeBytes?: number};
+  /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */
+  size?: {bytes: number; hostedFiles: number; hostedBytes: number; files?: number; largeFiles?: number; largeBytes?: number; storageBytes?: number};
   copyOf?: {place: string};
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }

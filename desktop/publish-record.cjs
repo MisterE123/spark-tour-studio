@@ -22,7 +22,7 @@ const safeVersion=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,79
 const safeWorkerName=value=>typeof value==='string'&&/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value)?value:'';
 
 function cleanLast(value){
- const last={revision:'',commit:'',publishedAt:'',fingerprint:'',status:'',bytes:0,url:'',error:'',batches:0,versionId:'',manifest:'',files:0};
+ const last={revision:'',commit:'',publishedAt:'',fingerprint:'',status:'',bytes:0,url:'',error:'',batches:0,versionId:'',manifest:'',files:0,storageBytes:0};
  if(!isObject(value))return last;
  last.revision=typeof value.revision==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value.revision)?value.revision:'';
  last.commit=typeof value.commit==='string'&&hex.test(value.commit)?value.commit:'';
@@ -31,7 +31,7 @@ function cleanLast(value){
  last.status=text(value.status,80);last.bytes=safeCount(value.bytes);last.batches=safeCount(value.batches);
  last.url=safeAddress(value.url);last.error=github.redact(text(value.error,3000)).slice(0,3000);
  // Cloudflare (README 7): the version Cloudflare gave the publish, the digest of its manifest, its file count.
- last.versionId=safeVersion(value.versionId);last.manifest=typeof value.manifest==='string'&&/^[0-9a-f]{64}$/.test(value.manifest)?value.manifest:'';last.files=safeCount(value.files);
+ last.versionId=safeVersion(value.versionId);last.manifest=typeof value.manifest==='string'&&/^[0-9a-f]{64}$/.test(value.manifest)?value.manifest:'';last.files=safeCount(value.files);last.storageBytes=safeCount(value.storageBytes);
  return last;
 }
 const hasLast=last=>!!(last.status||last.commit||last.revision||last.publishedAt||last.fingerprint);

@@ -41,7 +41,8 @@ async function status(options){
   if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(place.accountName)out.account=place.accountName;}
   const last=place.last;
   // Cloudflare: the size and file count of the last published version, from the listing it was sent from.
-  if(name==='cloudflare'&&Number.isFinite(last?.bytes))out.size={bytes:last.bytes,hostedFiles:0,hostedBytes:0,...(Number.isFinite(last.files)?{files:last.files}:{})};
+  // Records from before storageBytes counted storage in bytes; they show no storage part.
+  if(name==='cloudflare'&&Number.isFinite(last?.bytes))out.size={bytes:last.bytes,hostedFiles:0,hostedBytes:0,...(Number.isFinite(last.files)?{files:last.files}:{}),...(Number.isFinite(last.storageBytes)?{storageBytes:last.storageBytes}:{})};
   if(last.publishedAt||last.revision)out.last={id:last.revision,publishedAt:last.publishedAt};
   // Where the project is against the record.
   let state='in-sync';

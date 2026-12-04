@@ -3,7 +3,9 @@
 import type {PublishDestinationId, PublishFolderCheck, PublishNameCheck, PublishProgress, PublishStatus, PublishStep, PublishedVersion} from './publish-model';
 
 export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'finished';
-export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean}
+// The run controller's event: a step, a line of text for logs, and, from Cloudflare, a structured part:
+// stage ('storage' | 'site' | 'online'), files sent of total, and the seconds Cloudflare asked Studio to wait.
+export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; waitSeconds?: number}
 export interface DesktopProblem {code: string; values?: Record<string, unknown>; technical?: string}
 export interface DesktopCheck {
   availability?: 'free' | 'empty' | 'this-tour'; private?: boolean; git?: PublishFolderCheck['tracked']; problems?: DesktopProblem[];
@@ -22,23 +24,19 @@ export const publishSteps: Record<PublishDestinationId, PublishStep[]> = {
   cloudflare: ['checking', 'building', 'sending-scene-files', 'sending', 'waiting-for-web-page', 'verifying'],
 };
 
-const number = (text: string) => Number(text.replace(/[,\s]/g, ''));
-
-/** One desktop progress event ({step, text, canStop}) as the panel's PublishProgress, or null for an event it does not show. */
+/** One desktop progress event as the panel's PublishProgress, or null for an event it does not show. Reads fields, never the text. */
 export function progressFrom(destination: PublishDestinationId, event: DesktopProgress): PublishProgress | null {
-  const text = typeof event?.text === 'string' ? event.text : '';
   let step: PublishStep;
   if (event?.step === 'checking' || event?.step === 'building') step = event.step;
-  else if (event?.step === 'uploading') step = destination === 'local' ? 'writing' : destination === 'cloudflare' && /storage/i.test(text) ? 'sending-scene-files' : 'sending';
-  else if (event?.step === 'confirming') step = destination === 'cloudflare' && /online/i.test(text) && !/checking/i.test(text) ? 'waiting-for-web-page' : 'verifying';
+  else if (event?.step === 'uploading') step = destination === 'local' ? 'writing' : event.stage === 'storage' ? 'sending-scene-files' : 'sending';
+  else if (event?.step === 'confirming') step = event.stage === 'online' ? 'waiting-for-web-page' : 'verifying';
   else if (event?.step === 'finished') step = 'verifying';
   else return null;
   const list = publishSteps[destination];
   const progress: PublishProgress = {step, index: list.indexOf(step) + 1, of: list.length};
   if (typeof event.canStop === 'boolean') progress.canStop = event.canStop;
-  // Cloudflare reports "… · {sent} of {total}" files while sending.
-  const counted = destination === 'cloudflare' && (step === 'sending' || step === 'sending-scene-files') ? /(\d[\d,]*) of (\d[\d,]*)/.exec(text) : null;
-  if (counted) { progress.sentFiles = number(counted[1]); progress.totalFiles = number(counted[2]); }
+  if (Number.isFinite(event.sent) && Number.isFinite(event.total)) { progress.sentFiles = event.sent; progress.totalFiles = event.total; }
+  if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) progress.waitSeconds = event.waitSeconds;
   return progress;
 }
 

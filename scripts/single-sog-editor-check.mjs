@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 import {zipSync} from 'fflate';
 import {plyFixture} from '../tests/fixtures.mjs';
 import {sogLodFixture} from '../tests/sog-fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 
 const require=createRequire(import.meta.url);
 const {sogFiles}=require('../desktop/sogs.cjs');
@@ -249,9 +250,7 @@ try{
  const persisted=await save();
  checked('Saving, reopening, replacing the scene with streaming and relinking to its archive preserve the scene, bubble and content IDs.');
 
- await choose([exportRoot]);await page.getByRole('button',{name:'Export tour',exact:true}).click();
- await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();
- await expect(page.getByRole('status').filter({hasText:'Export complete:'})).toBeVisible({timeout:120000});
+ await choose([exportRoot]);await exportTourPortable(page);
  const exported=await config(exportRoot),exportedObject=exported.pages.find(record=>record.id===bubble.target);
  assert.deepEqual(exportedObject,content);
  assert.deepEqual(exported.scenes.map(scene=>scene.id),persisted.scenes.map(scene=>scene.id));

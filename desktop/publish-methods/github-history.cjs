@@ -80,7 +80,7 @@ function githubHistory({git,client,network,run,userData,now=()=>new Date(),revis
     const saved=await identityAt(folder,id,signal);
     if(saved?.identity.siteId!==place.siteId||seen.has(saved.identity.revision))continue;
     seen.add(saved.identity.revision);
-    result.push({id,publishedAt:saved.identity.publishedAt||date,source:saved.value.source?.commit||saved.identity.fingerprint,newest:result.length===0,title:saved.identity.title||subject});
+    result.push({id,publishedAt:saved.identity.publishedAt||date,source:saved.value.source?.kind==='outside-studio'?'outside-studio':saved.value.source?.commit||saved.identity.fingerprint,newest:result.length===0,title:saved.value.source?.kind==='outside-studio'?subject:saved.identity.title||subject});
    }
    return result;
   };

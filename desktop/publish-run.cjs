@@ -72,7 +72,7 @@ function createPublishRun(options){
    try{const saved=await record.readRecord(root);return {state:'done',...await adapter.deleteVersions({place:saved.places[destination],root,running:false})};}
    catch(error){return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};}
   },
-  async now(tour,{destination,setup,confirm=[],progress=()=>{}}){
+  async now(tour,{destination,setup,confirm=[],remoteHead,progress=()=>{}}){
    const adapter=method(destination);
    if(!adapter)return {state:'failed',problems:[problem('service-says','This destination is not ready.')]};
    if(active)return {state:'failed',problems:[problem('service-says','A publish is already in progress.')]};
@@ -88,7 +88,7 @@ function createPublishRun(options){
     const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems,...(preflight.storage?{storage:preflight.storage}:{})};
-    const context={tour:snapshot,setup,place,confirm,config:preflight.config,signal,progress:text=>report('building',text)};
+    const context={tour:snapshot,setup,place,config:preflight.config,confirm,remoteHead,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
     report('uploading',destination==='local'?'Writing the folder.':destination==='cloudflare'?'Sending to Cloudflare.':'Sending the saved version.');
@@ -116,7 +116,8 @@ function createPublishRun(options){
     return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
-    return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};
+    if(error.publishCode==='updated-elsewhere')return {state:'updated-elsewhere',remoteHead:error.remoteHead,updatedAt:error.updatedAt};
+    return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:error.files?{values:{files:error.files.join(', ')}}:{})]};
    }finally{
     if(site)try{await adapter.discard(site);}catch{}
     else if(pre?.config&&adapter.discardConfig)try{await adapter.discardConfig(pre.config);}catch{}
@@ -129,7 +130,7 @@ function createPublishRun(options){
 function versionList(found){
  if(found?.kept===false)return {kept:false,versions:[]};
  const list=Array.isArray(found)?found:Array.isArray(found?.versions)?found.versions:[];
- const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',...(v.source&&typeof v.source==='object'&&typeof v.source.kind==='string'?{source:v.source}:{}),newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
+ const versions=list.filter(v=>v&&typeof v.id==='string'&&v.id).map((v,i)=>({id:v.id,publishedAt:String(v.publishedAt||''),fingerprint:typeof v.source==='string'&&v.source!=='outside-studio'?v.source:typeof v.fingerprint==='string'?v.fingerprint:'',...(v.source&&typeof v.source==='object'&&typeof v.source.kind==='string'?{source:v.source}:v.source==='outside-studio'?{source:{kind:'outside-studio'}}:{}),newest:i===0,...(typeof v.live==='boolean'?{live:v.live}:{}),...(typeof v.title==='string'&&v.title?{title:v.title}:{})}));
  return {kept:true,versions};
 }
 // The built site as a listing (path, source file, size, time, type) for destinations without a website folder.

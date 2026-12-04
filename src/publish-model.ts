@@ -53,6 +53,8 @@ export interface PublishStatus {
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};
   last?: {id: string; publishedAt: string};
+  remoteHead?: string;
+  updatedAt?: string;
   account?: string;
   problem?: PublishProblem;
   /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */
@@ -72,6 +74,7 @@ export type PublishRequest = {
     destination: D;
     setup: PublishSetupByDestination[D];
     confirm: PublishConfirmation[];
+    remoteHead?: string;
   };
 }[PublishDestinationId];
 export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable';

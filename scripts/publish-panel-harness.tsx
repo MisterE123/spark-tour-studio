@@ -8,8 +8,10 @@ import {blankProject} from '../shared/project.mjs';
 
 const options = JSON.parse(new URLSearchParams(location.search).get('options') ?? '{}');
 const bridge = createPublishStandIn(options);
-(window as unknown as {harness: unknown}).harness = {calls: bridge.calls, release: () => bridge.releasePublish(), problemCodes: Object.keys(publishProblems), placeholders: [...new Set([...JSON.stringify([publishProblems, cloudflareProblems]).matchAll(/\{(\w+)\}/g)].map(match => match[1]))], closed: 0, copied: [] as string[], opened: [] as string[], signedIn: 0};
-const state = (window as unknown as {harness: {closed: number; copied: string[]; opened: string[]; signedIn: number}}).harness;
+(window as unknown as {harness: unknown}).harness = {calls: bridge.calls, release: () => bridge.releasePublish(), problemCodes: Object.keys(publishProblems), placeholders: [...new Set([...JSON.stringify([publishProblems, cloudflareProblems]).matchAll(/\{(\w+)\}/g)].map(match => match[1]))], closed: 0, copied: [] as string[], opened: [] as string[], signedIn: 0, signedOut: 0};
+const state = (window as unknown as {harness: {closed: number; copied: string[]; opened: string[]; signedIn: number; signedOut: number}}).harness;
 const project = {...(blankProject() as object), title: 'Harbour tour'} as never;
-createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}}
-  onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);
+// options.editor mounts the panel as src/editor-publishing.tsx does, with a folder picker that answers options.picked.
+const editor = options.editor ? {githubPages: true, forgetDestinations: ['cloudflare'], onSceneFiles: () => undefined, chooseLocalFolder: async () => options.picked ?? null} : {};
+createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}} {...editor}
+  onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; }} signOut={async () => { state.signedOut++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);

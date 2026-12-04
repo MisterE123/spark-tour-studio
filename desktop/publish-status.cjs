@@ -75,7 +75,7 @@ async function status(options){
     if(remote?.signedIn===false)state='sign-in-needed';
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
-     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem')state='updated-elsewhere';
+     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}
      // Cloudflare: the live version against the one this computer last put online (published or put back).
      if(name==='cloudflare'&&state!=='problem'){
       if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name}};state='problem';}

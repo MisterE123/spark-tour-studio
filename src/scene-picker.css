@@ -19,6 +19,8 @@
 .viewer-compact .scene-brand { max-width: 28px; max-height: 24px; }
 .viewer .scene-panel { z-index: 3; position: fixed; margin: 0; padding: 0; flex-direction: column; overflow: hidden; border-radius: 17px; box-shadow: 0 18px 60px #0005,var(--shine); }
 .scene-panel[open] { display: flex; }
+/* The guide tells the visitor to open this panel (step 5), so while it is open it stacks above the guide and takes the pointer (#37). */
+.viewer-header:has(.scene-panel[open]) { z-index: 36; }
 .scene-popover { inset: 78px auto auto 18px; width: calc(var(--scene-columns)*210px + 18px); max-height: calc(100dvh - 96px); animation: scene-pop .14s ease-out; }
 .scene-panel > header { display: flex; flex: none; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-bottom: 1px solid #ffffff28; }
 .scene-panel header > div { min-width: 0; flex: 1; }

@@ -1,6 +1,6 @@
 // Walks the publish panel (src/publish-panel.tsx) on the stand-in bridge: every README 5.6 state for each destination, every problem
 // code, and the main flows. Pictures go to test-output/publish-panel-<time>/ (or $SPARK_PANEL_PICTURES).
-//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_BROWSER_CHANNEL or SPARK_TEST_BROWSER_CHANNEL=chrome|msedge to use an installed browser)
+//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_TEST_BROWSER_CHANNEL=chrome|msedge, as the other checks, or SPARK_BROWSER_CHANNEL, to use an installed browser)
 //   SPARK_PANEL_ONLY=cloudflare runs only the Cloudflare part; its pictures (1280 x 800) go to evidence-cf-ui/ (or $SPARK_CF_EVIDENCE).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -13,7 +13,7 @@ await fs.mkdir(out, {recursive: true});
 const server = await createServer({server: {port: 0, host: '127.0.0.1'}, logLevel: 'error'});
 await server.listen();
 const base = 'http://127.0.0.1:' + server.config.server.port;
-const channel = process.env.SPARK_BROWSER_CHANNEL || process.env.SPARK_TEST_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
+const channel = process.env.SPARK_TEST_BROWSER_CHANNEL || process.env.SPARK_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
 const onlyCloudflare = process.env.SPARK_PANEL_ONLY === 'cloudflare';
 const browser = await chromium.launch({channel, args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist']});
 const errors = [];
@@ -121,6 +121,56 @@ for (const id of Object.keys(names)) {
   await hosted.waitForSelector('.publish-check');
   await shot(hosted, 'local-hosted-tick');
   await hosted.close();
+}
+// Local folder in the editor (issue #35): after a publish the panel offers "Use a different folder…" (L22) and one Open folder, not a second
+// "Open website folder" that opens the same place; choosing another folder sets it up and publishes there.
+{
+  const picked = 'D:/Other place/Harbour tour';
+  for (const state of ['in-sync', 'changes']) {
+    const page = await open({editor: true, picked, current: 'local', statuses: {local: {...published('local'), state}}});
+    await page.waitForTimeout(300);
+    const pane = dialog(page);
+    assert.equal(await pane.getByRole('button', {name: 'Open website folder', exact: true}).count(), 0, state + ': no second button for the same folder');
+    assert.equal(await pane.getByRole('button', {name: 'Open folder', exact: true}).filter({visible: true}).count(), 1, state + ': one Open folder');
+    await pane.locator('summary', {hasText: 'Details'}).click();
+    const other = pane.getByRole('button', {name: 'Use a different folder…', exact: true});
+    assert.equal(await other.count(), 1, state + ': Use a different folder… is offered');
+    await shot(page, 'editor-local-' + state + '-details');
+    await other.click();
+    await page.waitForFunction(value => document.querySelector('.publish-folder-row input')?.value === value, picked);
+    await pane.locator('button.primary').click();
+    await page.waitForSelector('.publish-done');
+    assert.match(await pane.innerText(), /D:\/Other place\/Harbour tour/, state + ': published to the new folder');
+    await shot(page, 'editor-local-' + state + '-other-folder');
+    await page.close();
+  }
+}
+// The editor's panel shows what its bridge supports: earlier versions and Put back for local and GitHub, Publish changes,
+// Open folder and Move… in Details, Sign out that signs out; Stop publishing only where it has a backend (Cloudflare).
+{
+  for (const id of ['local', 'github']) {
+    const page = await open({editor: true, current: id, statuses: {[id]: {...published(id), state: 'changes', account: 'tour-author', folder: 'C:/Tour preview/site', ...(id === 'local' ? {tracked: 'tracked'} : {})}}, versions: {[id]: versions(id)}});
+    await page.waitForTimeout(300);
+    const pane = dialog(page);
+    assert.equal(await pane.getByRole('button', {name: 'Publish changes', exact: true}).count(), 1, id + ': Publish changes');
+    assert.equal(await pane.getByText('Open existing publishing tools').count(), 0, id + ': no link to the removed tools');
+    await pane.locator('summary', {hasText: 'Earlier versions'}).click();
+    assert.equal(await pane.locator('.publish-versions button', {hasText: 'Put back'}).count(), 2, id + ': Put back for the earlier versions');
+    await pane.locator('summary', {hasText: /^Details$/}).click();
+    assert.equal(await pane.getByRole('button', {name: 'Stop publishing', exact: true}).count(), 0, id + ': no Stop publishing without a backend');
+    if (id === 'github') {
+      assert.equal(await pane.getByRole('button', {name: 'Move…', exact: true}).count(), 1, 'github: Move… in Details');
+      await pane.getByRole('button', {name: 'Sign out', exact: true}).click();
+      const harness = await page.evaluate(() => ({signedOut: window.harness.signedOut, signedIn: window.harness.signedIn}));
+      assert.deepEqual(harness, {signedOut: 1, signedIn: 0}, 'Sign out signs out');
+    }
+    const cloudflareCalls = (await page.evaluate(() => window.harness.calls.map(c => c.call))).filter(c => /Cloudflare|Licence|PublishedAgain/.test(c));
+    assert.deepEqual(cloudflareCalls, [], id + ': nothing of Cloudflare runs unless its tile is chosen');
+    await shot(page, 'editor-' + id + '-ungated');
+    await pane.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
+    await page.waitForSelector('.publish-confirm');
+    await page.close();
+  }
 }
 // GitHub: private first, web page ticked selects public unless the author chose; finished state shows the address and Copy address.
 {

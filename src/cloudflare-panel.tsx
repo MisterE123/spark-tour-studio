@@ -8,7 +8,7 @@ import {Button} from './ui';
 import {Icon} from './icons';
 import * as cf from './cloudflare-panel-text';
 import * as text from './publish-panel-text';
-import {cloudflareSignUp} from './publish-wording';
+import {cloudflareProblemKey, cloudflareSignUp} from './publish-wording';
 import {estimate, recommend, type Answers, type CardKind} from './cloudflare-recommend';
 
 // The Cloudflare destination inside the publish panel (specs/publishing/cloudflare/README.md 5.2 to 5.7; plan CF9 and CF10).
@@ -201,13 +201,14 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const s = status;
 
   // ---- Problems (README 5.4; cloudflareProblems and K31) ----
-  const nameProblem = s.state === 'problem' && s.problem && ['account-address-needed', 'holds-something-else', 'not-allowed', 'storage-holds-something-else'].includes(s.problem.code);
+  const problemKey = s.problem ? cloudflareProblemKey(s.problem.code, s.problem.values) : '';
+  const nameProblem = s.state === 'problem' && s.problem && ['account-address-needed', 'holds-something-else', 'not-allowed', 'storage-holds-something-else'].includes(problemKey);
   if (s.state === 'problem' && s.problem && !dismissed && !nameProblem) {
-    const code = s.problem.code as string, values = s.problem.values;
+    const code = problemKey, values = s.problem.values;
     const p = cf.problem(code, values);
     const own: Record<string, () => void | Promise<void>> = {
       again: () => publishWith(), check: () => publishWith(), connect: () => setView('connect'), elsewhere: chooseElsewhere, dismiss: () => setDismissed(true),
-      plans: () => dashboard('workers-plans'), r2: () => dashboard('r2'), tokens: () => dashboard('api-tokens'), tours: () => setView('tours'), openTour: () => openExternal(webAddress),
+      plans: () => dashboard('workers-plans'), r2: () => dashboard('r2'), tokens: () => dashboard('api-tokens'), worker: () => dashboard('worker', String(values.name ?? '')), tours: () => setView('tours'), openTour: () => openExternal(webAddress),
       asNew: () => publishWith(['publish-as-new']), replace: () => publishWith(['different-tour']), rename: () => setDismissed(true),
       checkLive: () => run(async () => {
         const result = await bridge.checkPublishedAgain?.();
@@ -216,8 +217,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       }),
     };
     const map: Record<string, (string | null)[]> = {
-      'sign-in-needed': ['connect'], 'different-tour': ['rename', 'replace'], 'no-permission': ['connect', 'elsewhere'],
-      'too-many-files': values.plan === 'any' ? ['elsewhere'] : ['plans', 'check', 'elsewhere'], 'too-many-workers': ['tours', 'plans', 'elsewhere'],
+      'sign-in-needed': ['connect'], 'different-tour': ['rename', 'replace'], 'different-tour-storage': ['rename', 'replace'], 'holds-something-else-replaced': ['worker', 'rename'], 'no-permission': ['connect', 'elsewhere'],
+      'too-many-files': values.plan === 'any' ? ['elsewhere'] : ['plans', 'check', 'elsewhere'], 'too-many-files-any-plan': ['elsewhere'], 'too-many-workers': ['tours', 'plans', 'elsewhere'],
       'rate-limited': ['again', 'dismiss'], 'place-gone': ['asNew', 'elsewhere'], 'not-showing': ['checkLive', 'openTour'], 'file-too-large': [null, 'elsewhere'],
       'no-answer': ['again'], 'storage-off': ['r2', 'check'], 'storage-keys-refused': ['connect', 'elsewhere'], 'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'],
       'files-missing': ['check'], 'looks-private': ['check'], 'took-too-long': ['again'], unexpected: ['again'],
@@ -236,9 +237,10 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   }
 
   // ---- Not published yet: the guided setup, then the name (README 5.5, 5.2 step 5) ----
-  if (s.state === 'never' || nameProblem) {
+  // "Choose another name" after a failed first publish goes back to the name.
+  if (s.state === 'never' || nameProblem || dismissed && s.state === 'problem' && !s.last) {
     const firstTour = !tours || tours.workers.mine === 0;
-    if (!guideDone && firstTour && !nameProblem) {
+    if (!guideDone && firstTour && !nameProblem && !dismissed) {
       const c = card === 'free' ? cf.cards.free : card === 'storage' ? cf.cards.storage : card === 'paid' ? cf.cards.paid : null;
       const todo = card === 'paid' ? 'paid' : card === 'storage' ? 'storage' : 'nothing';
       const setup = c ? c.setup + (rec.ownAddress ? cf.cards.own.suffix : '') : '';

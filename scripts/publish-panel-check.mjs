@@ -467,6 +467,30 @@ async function cloudflareChecks() {
     assert.ok(!(await text(page)).includes("already holds something under this tour's name"), 'another name clears the line');
     assert.ok(await page.locator('.publish-panel button.primary').isEnabled(), 'another name can be published');
     await page.close(); }
+  // holds-something-else with replaced: true (something appeared under the name in the last instant): said plainly, with the link to it.
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: {state: 'problem', links: [], problem: {code: 'holds-something-else', values: {name: 'harbour-tour', replaced: true}}}}}));
+    await check(page, 'cf-67-replaced', {view: 'problem', primary: 'Open in Cloudflare ↗', has: ['Something appeared under this name while Studio was publishing', 'Something named harbour-tour appeared', 'Cloudflare may have replaced it with this tour', 'Studio did not switch the address on.', 'Choose another name'], not: ['Studio changes nothing there', 'already used for something else']});
+    await button(page, 'Open in Cloudflare ↗').click();
+    const opened = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args;
+    assert.equal(opened[0], 'worker');
+    assert.equal(opened[1]?.worker, 'harbour-tour', 'the link goes to that name in Cloudflare');
+    await button(page, 'Choose another name').click();
+    await check(page, 'cf-67-replaced-choose-name', {view: 'setup'});
+    await page.close(); }
+  // different-tour, from the Worker and from the storage bucket: each reads right; Replace it confirms by name.
+  for (const [name, values, has, not] of [
+    ['cf-68-different-tour-worker', {name: 'harbour-tour'}, ['That name already holds a different tour', 'harbour-tour holds another tour published from Studio.', 'this tour replaces it online'], ["large files"]],
+    ['cf-69-different-tour-storage', {bucket: 'harbour-tour-files', name: 'harbour-tour'}, ["That name already holds another tour's large files", "Cloudflare's storage for harbour-tour holds the large files of another tour published from Studio.", 'takes that storage over'], ['Its earlier versions are kept', 'harbour-tour-files']],
+  ]) {
+    const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('problem', {problem: {code: 'different-tour', values}})}}));
+    await check(page, name, {view: 'problem', primary: 'Choose another name', has: [...has, 'Replace it'], not});
+    await button(page, 'Replace it').click();
+    await page.waitForFunction(() => window.harness.calls.some(c => c.call === 'publishNow'));
+    const request = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow'))).at(-1).args.at(-1);
+    assert.deepEqual(request.confirm, ['different-tour'], name + ': Replace it confirms the replacement by name');
+    await page.close();
+  }
+
   // Your tours with what each keeps in storage (K49, K51, K53, K54 with their storage parts).
   { const stored = {...tours, storage: {bytes: 3.4e9}, tours: tours.tours.map((tour, i) => i === 1 ? {...tour, storageBytes: 3.4e9, earlierStorageBytes: 1.1e9} : tour)};
     const page = await openCf(base({cloudflare: {connection: connected(), tours: stored}, statuses: {cloudflare: cfPublished('in-sync')}}));

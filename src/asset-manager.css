@@ -86,3 +86,4 @@
 .asset-facts dd .asset-address{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}
 /* A scene file's detail says kind, size and scene: it wraps instead of cutting the scene's name. */
 .asset-row.scene-file small.line2>span:last-child{white-space:normal;overflow:visible}
+.asset-reading .loading-ring{margin-right:6px}

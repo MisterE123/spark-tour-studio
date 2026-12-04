@@ -1,6 +1,6 @@
 // Walks the publish panel (src/publish-panel.tsx) on the stand-in bridge: every README 5.6 state for each destination, every problem
 // code, and the main flows. Pictures go to test-output/publish-panel-<time>/ (or $SPARK_PANEL_PICTURES).
-//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_BROWSER_CHANNEL or SPARK_TEST_BROWSER_CHANNEL=chrome|msedge to use an installed browser)
+//   node scripts/publish-panel-check.mjs        (Chromium; set SPARK_TEST_BROWSER_CHANNEL=chrome|msedge, as the other checks, or SPARK_BROWSER_CHANNEL, to use an installed browser)
 //   SPARK_PANEL_ONLY=cloudflare runs only the Cloudflare part; its pictures (1280 x 800) go to evidence-cf-ui/ (or $SPARK_CF_EVIDENCE).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -13,7 +13,7 @@ await fs.mkdir(out, {recursive: true});
 const server = await createServer({server: {port: 0, host: '127.0.0.1'}, logLevel: 'error'});
 await server.listen();
 const base = 'http://127.0.0.1:' + server.config.server.port;
-const channel = process.env.SPARK_BROWSER_CHANNEL || process.env.SPARK_TEST_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
+const channel = process.env.SPARK_TEST_BROWSER_CHANNEL || process.env.SPARK_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
 const onlyCloudflare = process.env.SPARK_PANEL_ONLY === 'cloudflare';
 const browser = await chromium.launch({channel, args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist']});
 const errors = [];
@@ -164,6 +164,8 @@ for (const id of Object.keys(names)) {
       const harness = await page.evaluate(() => ({signedOut: window.harness.signedOut, signedIn: window.harness.signedIn}));
       assert.deepEqual(harness, {signedOut: 1, signedIn: 0}, 'Sign out signs out');
     }
+    const cloudflareCalls = (await page.evaluate(() => window.harness.calls.map(c => c.call))).filter(c => /Cloudflare|Licence|PublishedAgain/.test(c));
+    assert.deepEqual(cloudflareCalls, [], id + ': nothing of Cloudflare runs unless its tile is chosen');
     await shot(page, 'editor-' + id + '-ungated');
     await pane.locator('.publish-versions button', {hasText: 'Put back'}).first().click();
     await page.waitForSelector('.publish-confirm');

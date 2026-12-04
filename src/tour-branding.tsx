@@ -21,7 +21,7 @@ export function TourFooter({project}:{project:Project}){
 /** Mirror exported metadata when loading authored JSON directly in the viewer. */
 export function useTourDocumentBranding(project:Project|null,base:string){
  useEffect(()=>{
-  if(!project){document.title='Virtual tour';return;}
+  if(!project){if(!document.getElementById('tour-welcome'))document.title='Virtual tour';return;}
   const brand=resolveBranding(project),canonical=brandUrl(brand.publicUrl,base),image=brandUrl(brand.socialImage,canonical||base),favicon=brandUrl(brand.favicon,base);
   document.title=brand.tabTitle;
   const meta=(attribute:'name'|'property',key:string,value:string)=>{

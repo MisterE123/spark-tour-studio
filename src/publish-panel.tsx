@@ -19,6 +19,7 @@ export interface PublishPanelProps {
   githubPreview?: boolean;
   onLegacy?: () => void;
   onSceneFiles?: () => void;
+  onCopyDecision?: (decision:'new'|'keep') => Promise<void>;
   chooseLocalFolder?: () => Promise<string|null>;
   /** Signs in to GitHub (the code flow); the bridge of task A has no call for it. */
   signIn?: () => Promise<void>;
@@ -39,11 +40,12 @@ const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, onCopyDecision, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   const fullWorkflow = !githubPreview;
   const [status, setStatus] = useState<PublishStatus | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [copyError,setCopyError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -117,8 +119,13 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   const tiles = <Tiles status={status} onChoose={choose} />;
   const showTiles = choosing || !current;
   const place = current ? status.destinations[current] : null;
-  const copyBanner = status.copyOf && !dismissed && fullWorkflow
-    ? <div className="publish-note publish-copy"><p>{text.copyOf(status.copyOf.place).line}</p><div className="publish-actions"><Button onClick={() => setChoosing(true)}>{text.copyChoices.publishElsewhere}</Button><Button onClick={() => setDismissed(true)}>{text.copyChoices.keepPublishing}</Button></div></div> : null;
+  const copyBanner = status.copyOf && !dismissed && (fullWorkflow || !!onCopyDecision)
+    ? <div className="publish-note publish-copy"><p>{text.copyOf(status.copyOf.place).line}</p><div className="publish-actions"><Button disabled={busy} onClick={() => decideCopy('new')}>{text.copyChoices.publishElsewhere}</Button><Button disabled={busy} onClick={() => decideCopy('keep')}>{text.copyChoices.keepPublishing}</Button></div>{copyError&&<p role="alert">Studio could not save that choice. No publication was changed.</p>}</div> : null;
+  const decideCopy=(choice:'new'|'keep')=>{
+    if(!onCopyDecision){if(choice==='new')setChoosing(true);else setDismissed(true);return;}
+    setCopyError(false);
+    void run(async()=>{try{await onCopyDecision(choice);return bridge.getPublishStatus(project,hosting,{online:false});}catch{setCopyError(true);}});
+  };
 
   const body = (() => {
     if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : ''} headlineRef={headline} />;
@@ -128,9 +135,9 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       {fullWorkflow && <ConnectLink onClick={() => setCard({kind: 'connect', address: ''})} />}{card && renderCard()}
     </>;
     return <>
-      <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" onClick={() => setChoosing(true)}>{text.folded('').change}</button></div>
+      <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={() => setChoosing(true)}>{text.folded('').change}</button></div>
       {copyBanner}
-      {confirm ? renderConfirm() : card ? renderCard() : renderState()}
+      {onCopyDecision && copyBanner ? null : confirm ? renderConfirm() : card ? renderCard() : renderState()}
     </>;
   })();
 
@@ -275,7 +282,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       {publishButton(text.github.publish, text.github.about(size), !validName(draft.name) || name?.state === 'holds-something-else' || name?.state === 'not-allowed' || !fullWorkflow && (!name || name.state === 'holds-this-tour'))}<p className="publish-muted">{text.github.firstNote}</p></>;
   }
 
-  return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}{!fullWorkflow && !busy && <p className="publish-muted"><button className="publish-link" onClick={onLegacy}>Open existing publishing tools</button></p>}</PanelFrame>;
+  return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}{!fullWorkflow && !busy && !copyBanner && <p className="publish-muted"><button className="publish-link" onClick={onLegacy}>Open existing publishing tools</button></p>}</PanelFrame>;
 }
 
 function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose: () => void; busy: boolean}>) {

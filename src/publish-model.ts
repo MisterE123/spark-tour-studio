@@ -5,7 +5,7 @@ export type PublishState = 'never' | 'in-sync' | 'changes' | 'earlier-published'
   | 'folder-missing' | 'not-set-up-here' | 'updated-elsewhere' | 'sign-in-needed';
 export type PublishWebPageState = 'off' | 'on' | 'behind' | 'refused' | 'failed';
 export type PublishGitDetection = 'plain' | 'tracked' | 'inside-larger-repository' | 'tracked-no-git';
-export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public';
+export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'keep-copy-destination';
 export type PublishStep = 'checking' | 'building' | 'writing' | 'sending' | 'verifying'
   | 'waiting-for-web-page' | 'sending-scene-files' | 'downloading';
 export type PublishValue = string | number;

@@ -293,6 +293,7 @@ try{
    await expect(picker).toHaveClass(/guide-highlight/);
    const g=await guide.boundingBox(),r=await row.boundingBox(),h=await p.locator('.compact-viewer-header').boundingBox();
    assert.ok(g.y>=h.y+h.height&&g.y+g.height<=r.y,'guide stays between the rows');
+   if(landscape)assert.ok(g.x>=width/2&&Math.abs(width-g.x-g.width-10)<=1&&g.width<=380,'landscape guide sits at the top right, at most 380 px wide');
   }finally{release();await context.close();}
  }
  {

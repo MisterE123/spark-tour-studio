@@ -48,7 +48,7 @@
  .viewer-compact .mobile-controls .touch-pad,.viewer-compact .touch-actions{bottom:max(16px,var(--nav-bottom))}
  .viewer-compact .settings.floating{left:auto;width:min(430px,calc(100vw - 24px))}
  .viewer-compact .viewpoint-story.floating{left:auto;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 80px)}
- .viewer-compact .viewer-compact .viewer-guide{left:auto;top:calc(max(10px,var(--nav-top)) + 52px);bottom:auto;width:min(380px,calc(100% - 24px));max-height:calc(100dvh - max(10px,var(--nav-top)) - 52px - max(8px,var(--nav-bottom)) - 64px);padding:12px 14px}
+ .viewer-compact .viewer-guide{left:auto;top:calc(max(10px,var(--nav-top)) + 52px);bottom:auto;width:min(380px,calc(100% - 24px));max-height:calc(100dvh - max(10px,var(--nav-top)) - 52px - max(8px,var(--nav-bottom)) - 64px);padding:12px 14px}
  .viewer-compact .title-screen{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;grid-template-rows:auto}
  .viewer-compact .title-copy{padding:20px}
  .viewer-compact .title-copy h1{font-size:32px}

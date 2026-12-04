@@ -49,8 +49,9 @@ async function fixture(t){
 }
 test('controller lists historical publications newest first and keeps unsupported destinations explicit',async t=>{
  const f=await fixture(t);
- assert.deepEqual(await f.controller.listPublishedVersions({destination:'local',root:f.project}),{kept:false});
- const actual=await f.controller.listPublishedVersions({destination:'github',root:f.project});
+ assert.deepEqual(await f.controller.listPublishedVersions({destination:'local',root:f.project}),{kept:false,versions:[]});
+ const {kept,versions:actual}=await f.controller.listPublishedVersions({destination:'github',root:f.project});
+ assert.equal(kept,true);
  assert.deepEqual(actual.map(x=>[x.id,x.newest,x.title]),[[f.history[2],true,'Tour 3'],[f.history[1],false,'Tour 2'],[f.history[0],false,'Tour 1']]);
  assert.equal(await f.tip(),f.history[2]);
  assert.deepEqual(f.netOps,['ls-remote'],'reading an up-to-date checkout does not download the website');
@@ -69,13 +70,16 @@ test('put back restores an earlier tree as a fresh fast-forward and preserves hi
  const marker=JSON.parse(await fs.readFile(path.join(f.folder,f.mark),'utf8'));
  assert.equal(marker.source.fingerprint,'fingerprint-1');assert.notEqual(marker.revision,'revision1');
  assert.equal((await readRecord(f.project)).places.github.last.commit,next.commit);
- assert.equal((await f.controller.listPublishedVersions({destination:'github',root:f.project})).length,4);
+ assert.equal((await f.controller.listPublishedVersions({destination:'github',root:f.project})).versions.length,4);
 });
 test('invalid versions and local hand edits cannot move the remote',async t=>{
  const f=await fixture(t), request={destination:'github',root:f.project,tour:{root:f.project}};
- await assert.rejects(f.controller.putBack('0'.repeat(40),request),/could not find/);
+ // The run controller answers a failed put back as a problem, as for every destination.
+ const missing=await f.controller.putBack('0'.repeat(40),request);
+ assert.equal(missing.state,'failed');assert.match(missing.problems[0].technical,/could not find/);
  await fs.writeFile(path.join(f.folder,'index.html'),'keep this');
- await assert.rejects(f.controller.putBack(f.history[0],request),/local edits/);
+ const edited=await f.controller.putBack(f.history[0],request);
+ assert.equal(edited.state,'failed');assert.match(edited.problems[0].technical,/local edits/);
  assert.equal(await f.tip(),f.history[2]);assert.equal(await fs.readFile(path.join(f.folder,'index.html'),'utf8'),'keep this');
 });
 
@@ -92,7 +96,7 @@ test('history includes the newest remote-only version and restores without rewri
  await f.go(another,'commit','-m','Publish from another computer');
  await f.go(another,'push','origin','main');
  const remoteOnly=await f.tip();
- const versions=await f.controller.listPublishedVersions({destination:'github',root:f.project});
+ const {versions}=await f.controller.listPublishedVersions({destination:'github',root:f.project});
  assert.equal(versions[0].id,remoteOnly);assert.equal(versions.length,4);
  assert.equal((await f.go(f.folder,'rev-parse','HEAD')).output.trim(),f.history[2]);
  const result=await f.controller.putBack(f.history[0],{destination:'github',root:f.project,tour:{root:f.project}});

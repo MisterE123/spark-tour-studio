@@ -2,12 +2,14 @@
 // collision pair, a cover image whose name has a space and a #, and a disposable viewer build.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { blankProject, newScene } from '../shared/project.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+// fileURLToPath, not URL.pathname: on Windows a pathname has a leading slash before the drive and %20 for spaces.
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 // A RAD scene whose header names `count` chunk files, so the tour has about that many files.
 function radWithChunks(count) {
@@ -21,7 +23,8 @@ function radWithChunks(count) {
 }
 
 export async function makeTour({ chunks = 2000 } = {}) {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'cf listing '));
+  // The real path: Windows may give the temporary folder as a short 8.3 name, which realpath (and so the listing) expands.
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cf listing ')));
   const root = path.join(base, 'project');
   const dist = path.join(base, 'runtime');
   const cache = path.join(base, 'site-staging');

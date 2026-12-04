@@ -26,6 +26,7 @@ await gitTools.runGit(git.executable,null,['init','--bare','-b','main',bare]);
 // A fake Cloudflare account and token; nothing leaves this computer.
 const standIn=await startStandIn(),cfAccount=standIn.addAccount({name:'Tern Studio',subdomain:'tern-studio'}),cfToken=standIn.addToken({value:'cfat_'+'FAKEFAKE'.repeat(5),accounts:[cfAccount.id]});
 const cloudflareNetwork=JSON.stringify({ca:standIn.network.ca,port:standIn.network.resolve('api.cloudflare.com').port});
+let sweepProfile=false;
 const app=await electron.launch({
  args:['.','--disable-background-timer-throttling','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader'],
  env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile'),SPARK_TEST_CLOUDFLARE:cloudflareNetwork},timeout:60000,
@@ -318,8 +319,12 @@ try{
  const firstVersion=liveId();
  // The token went in once and is kept nowhere in the clear: not in the page, not in Studio's profile.
  assert.ok(!(await page.content()).includes('FAKEFAKE'),'the token is not in the page');
- const profileFiles=async dir=>(await fs.readdir(dir,{withFileTypes:true,recursive:true})).filter(e=>e.isFile()).map(e=>path.join(e.parentPath??e.path,e.name));
- for(const file of await profileFiles(path.join(root,'profile')))assert.ok(!(await fs.readFile(file)).includes('FAKEFAKE'),'the token is not stored in the clear: '+file);
+ // While Studio runs, Chromium keeps files in the profile locked (EBUSY on Windows): read only the credential store
+ // now, which Studio writes whole and closes; the whole profile is swept after Studio has closed, below.
+ const store=await fs.readFile(path.join(root,'profile','cloudflare-credentials.bin'));
+ assert.ok(store.length>0,'the token was stored');
+ for(const form of [cfToken.value,Buffer.from(cfToken.value).toString('base64'),'FAKEFAKE'])assert.ok(!store.includes(form),'the stored token is not in the clear');
+ sweepProfile=true;
  await page.keyboard.press('Escape');
  await button('Tools').click();
  await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
@@ -356,4 +361,12 @@ try{
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});
  await app.close().catch(()=>{});
  await standIn.close().catch(()=>{});
+}
+// After Studio has closed no file in its profile is locked: every file is read, and none holds the token in the clear.
+if(sweepProfile){
+ const readClosed=async file=>{for(let attempt=0;;attempt++){try{return await fs.readFile(file);}catch(error){if(error.code!=='EBUSY'||attempt>=20)throw error;await new Promise(done=>setTimeout(done,250));}}};
+ const files=(await fs.readdir(path.join(root,'profile'),{withFileTypes:true,recursive:true})).filter(e=>e.isFile()).map(e=>path.join(e.parentPath??e.path,e.name));
+ assert.ok(files.length>0);
+ for(const file of files)assert.ok(!(await readClosed(file)).includes('FAKEFAKE'),'the token is not stored in the clear: '+file);
+ console.log('PASS no plain-text token anywhere in the closed profile ('+files.length+' files)');
 }

@@ -44,14 +44,16 @@ test('Cloudflare: versions, rollback and deleteVersions take the same object arg
 });
 
 test('the contract destinations get {place, id, tour}; errors and missing support come back as problems', async t => {
-  const root = await project(t, 'local', {siteId: 'site-abcdefgh', folder: '/tmp/x', includeHosted: false, last: {status: 'exported'}});
+  // An OS-native folder path: on Windows the record keeps it with back-slashes and a drive letter.
+  const folder = path.join(os.tmpdir(), 'run-versions-site');
+  const root = await project(t, 'local', {siteId: 'site-abcdefgh', folder, includeHosted: false, last: {status: 'exported'}});
   const local = {
     async versions({place}) { return [{id: 'a'.repeat(40), publishedAt: 'd', source: 'fp', newest: true, folder: place.folder}]; },
     async rollback({place, id, tour}) { if (id === 'bad') throw Object.assign(Error('Choose a saved version.'), {publishCode: 'service-says'}); return {state: 'earlier-published', folder: place.folder, root: tour.root}; },
   };
   const run = createPublishRun({methods: new Map([['local', local], ['github', {}]])});
   assert.equal((await run.listPublishedVersions({destination: 'local', root})).versions[0].fingerprint, 'fp');
-  assert.deepEqual(await run.putBack('a'.repeat(40), {destination: 'local', root}), {state: 'earlier-published', folder: '/tmp/x', root});
+  assert.deepEqual(await run.putBack('a'.repeat(40), {destination: 'local', root}), {state: 'earlier-published', folder, root});
   const bad = await run.putBack('bad', {destination: 'local', root});
   assert.equal(bad.state, 'failed');
   assert.equal(bad.problems[0].code, 'service-says');
@@ -88,7 +90,7 @@ test('GitHub (github-history.cjs shape): versions and put back go through the sa
     },
     async rollback({place, id, tour, progress}) {
       seen.push(['rollback', place.repository, id, tour.root === root, typeof progress]);
-      return {state: 'earlier-published', commit: commit(3), folder: '/tmp/site', unchanged: false, warning: 'The web page may take a minute.'};
+      return {state: 'earlier-published', commit: commit(3), folder: path.join(os.tmpdir(), 'site'), unchanged: false, warning: 'The web page may take a minute.'};
     },
   };
   const run = createPublishRun({methods: new Map([['github', github]])});
@@ -98,7 +100,7 @@ test('GitHub (github-history.cjs shape): versions and put back go through the sa
     {id: commit(1), publishedAt: '2026-12-02T10:00:00Z', fingerprint: 'fp-1', newest: false, title: 'Harbour tour'},
   ]});
   const put = await run.putBack(commit(1), {destination: 'github', root});
-  assert.deepEqual(put, {state: 'earlier-published', commit: commit(3), folder: '/tmp/site', unchanged: false, warning: 'The web page may take a minute.'});
+  assert.deepEqual(put, {state: 'earlier-published', commit: commit(3), folder: path.join(os.tmpdir(), 'site'), unchanged: false, warning: 'The web page may take a minute.'});
   assert.deepEqual(seen, [['versions', 'tour-author/harbour'], ['rollback', 'tour-author/harbour', commit(1), true, 'undefined']]);
   // GitHub marks a version made from hand edits with source 'outside-studio': it arrives as that kind, not as a fingerprint.
   const edited = createPublishRun({methods: new Map([['github', {versions: async () => [{id: commit(4), publishedAt: 'd', source: 'outside-studio', newest: true, title: 'Changes made outside Studio'}]}]])});

@@ -60,6 +60,8 @@ export interface PublishStatus {
   /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */
   size?: {bytes: number; hostedFiles: number; hostedBytes: number; files?: number; largeFiles?: number; largeBytes?: number; storageBytes?: number};
   copyOf?: {place: string};
+  /** Scenes set as hosted somewhere else (README 5.16): how many load from there and are not sent, how many are still sent because their files were not found there, and the files the published tour loads from the internet. */
+  sceneFiles?: {total: number; fromAddress: number; notFound: number; hostedFiles: number};
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
@@ -120,7 +122,7 @@ export interface FoundPublishedTour {
 }
 export interface PublishMovePlan {from: string; to: string; neededBytes: number; freeBytes: number; ok: boolean; message?: string; reason?: 'other-files' | 'no-space' | 'inside-project' | 'inside-larger-repository'}
 export interface SceneFilesHostValues {address: string; collisionAddress?: string; scenes?: Record<string, string>}
-export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number}
+export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number; scenes?: {found: number; total: number}}
 export interface PublishBridge extends CloudflareBridge {
   getPublishStatus(project: Project, hosting: Hosting, options: {online: boolean}): Promise<PublishStatus>;
   checkPublishSetup<D extends PublishDestinationId>(destination: D, values: PublishSetupByDestination[D]): Promise<PublishSetupCheckByDestination[D]>;

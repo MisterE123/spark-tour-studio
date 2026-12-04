@@ -9,7 +9,7 @@ import websites from '../desktop/site-publish.cjs';
 import records from '../desktop/publish-record.cjs';
 import gitTools from '../desktop/git.cjs';
 
-async function fixture(t) {
+async function fixture(t,{estimate=async()=>({missing:[]})}={}) {
  const base=await fs.mkdtemp(path.join(os.tmpdir(),'studio one step '));
  t.after(()=>fs.rm(base,{recursive:true,force:true}));
  const root=path.join(base,'Tour'), dist=path.join(base,'Viewer'), bare=path.join(base,'remote.git'), userData=path.join(base,'user');
@@ -34,7 +34,7 @@ async function fixture(t) {
   if(args[0]==='remote'&&args[1]==='get-url')return {code:0,output:url+'.git\n',error:''};
   return raw(dir,args.map(arg=>arg===url+'.git'?bare:arg),options);
  };
- const publisher=websites.publisher({git,cache:path.join(base,'cache'),dist,client,run,estimate:async()=>({missing:[]})});
+ const publisher=websites.publisher({git,cache:path.join(base,'cache'),dist,client,run,estimate});
  const controller=publishing.createPublishRun({git,client,publisher,userData,run});
  const seedRemote=async hidden=>{exists=true;privateRepo=hidden;await raw(null,['init','--bare',bare]);};
  return {base,root,project,hosting,controller,creations,remoteHead,url,raw,bare,seedRemote,publisher};
@@ -232,4 +232,37 @@ test('the GitHub setup check through the run controller: free, this tour, anothe
  await records.writePlace(f.root,'github',saved.places.github);
  const elsewhere=await check();
  assert.equal(elsewhere.problems?.[0]?.code,'file-in-the-way',JSON.stringify(elsewhere));
+});
+
+// README 5.16 through the GitHub destination: a scene found where it is hosted is not sent, the others are,
+// the 1 GB check sees only what is sent, and the next version removes files that are now hosted.
+test('GitHub: a scene found where it is hosted is not sent; the next version removes its files; the size check counts only what is sent',async t=>{
+ const sized=[];
+ const f=await fixture(t,{estimate:async options=>{sized.push(structuredClone(options.hosting));return {missing:[],bytes:1,overPagesLimit:false};}});
+ const {radFixture}=await import('./fixtures.mjs'),sceneHost=(await import('../desktop/publish-scene-host.cjs')).default;
+ for(const name of ['near','far']){const {rad,chunk}=radFixture(name+'.radc');await fs.mkdir(path.join(f.root,name));await fs.writeFile(path.join(f.root,name,name+'.rad'),rad);await fs.writeFile(path.join(f.root,name,name+'.radc'),chunk);}
+ f.project.scenes=[newScene('near','Near','near/near.rad'),newScene('far','Far','far/far.rad')];f.project.startScene='near';
+ const address='https://files.example.test/tour/';
+ const tour={root:f.root,project:f.project,hosting:{assetBaseUrl:address,sceneUrls:{}},sources:{}};
+ const tree=async()=>(await f.raw(f.bare,['ls-tree','-r','--name-only','main'])).output.split('\n').filter(Boolean);
+ const hostingOnGithub=async()=>JSON.parse((await f.raw(f.bare,['show','main:config/hosting.json'])).output);
+ // Not checked: both scenes are sent and the published tour loads them from its own files.
+ let result=await f.controller.now(tour,{destination:'github',setup:{name:'demo'}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ let files=await tree();
+ for(const name of ['near/near.rad','near/near.radc','far/far.rad','far/far.radc'])assert.ok(files.includes(name),name);
+ assert.deepEqual(await hostingOnGithub(),{assetBaseUrl:'./',sceneUrls:{}});
+ assert.equal(sized.at(-1).assetBaseUrl,'./');
+ // Far found there, near not: far's files leave GitHub in an ordinary new version; near stays.
+ await sceneHost.rememberChecks(f.root,f.project,[{key:'scene:far',address:address+'far/far.rad',found:true},{key:'scene:near',address:address+'near/near.rad',found:false}]);
+ const first=result.commit;
+ result=await f.controller.now(tour,{destination:'github',setup:{}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ assert.notEqual(result.commit,first);
+ assert.equal((await f.raw(f.bare,['rev-parse','main~1'])).output.trim(),first,'one ordinary version on top of the last');
+ files=await tree();
+ assert.equal(files.some(name=>name.startsWith('far/')),false);
+ for(const name of ['near/near.rad','near/near.radc'])assert.ok(files.includes(name),name);
+ assert.deepEqual(await hostingOnGithub(),{assetBaseUrl:'./',sceneUrls:{far:address+'far/far.rad'}});
+ assert.deepEqual(sized.at(-1),{assetBaseUrl:'./',sceneUrls:{far:address+'far/far.rad'}},'the size check is given the hosting that is published');
 });

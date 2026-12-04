@@ -2,6 +2,7 @@
 const { registry }=require('./publish-methods/index.cjs');
 const { problem }=require('./publish-methods/github.cjs');
 const record=require('./publish-record.cjs');
+const sceneHost=require('./publish-scene-host.cjs');
 // V13 (specs/publishing/README.md 6.4, src/publish-wording.ts): the one refusal for put back and delete earlier versions
 // while a publish runs, here and at desktop/main.cjs's busy gate.
 const WAIT_FOR_PUBLISH='Wait until publishing has finished.';
@@ -41,7 +42,8 @@ function createPublishRun(options){
    const adapter=method('github');
    if(!adapter?.available)return {available:false,reason:'This destination cannot serve a web page.'};
    const saved=await record.readRecord(root);
-   return adapter.available({setup,place:saved.places.github,tour:{...tour,root},signal});
+   const sized=tour?.project&&tour.hosting?{...tour,root,hosting:(await sceneHost.forPublishing({root,project:tour.project,hosting:tour.hosting})).hosting}:{...tour,root};
+   return adapter.available({setup,place:saved.places.github,tour:sized,signal});
   },
   async checkSetup(root,{destination,setup}){
    const adapter=method(destination);
@@ -87,6 +89,8 @@ function createPublishRun(options){
    const report=(step,update,canStop)=>progress({step,...(update&&typeof update==='object'?update:{text:update}),canStop:canStop??(!active.final||!!active.waitingForPage)});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
+    // Scene files set as hosted and found there are left out of what every destination writes; the rest are published as usual.
+    if(snapshot.project&&snapshot.hosting)snapshot.hosting=(await sceneHost.forPublishing({root:snapshot.root,project:snapshot.project,hosting:snapshot.hosting})).hosting;
     report('checking','Checking tour files and destination.');
     const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();

@@ -10,8 +10,8 @@ try{
  assert.equal(await page.getByRole('tab',{name:'Scenes',exact:true}).count(),1);
  await page.getByRole('button',{name:'File',exact:true}).click();
  assert.equal(await page.getByRole('menuitem',{name:'Open project',exact:true}).count(),1);
- assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).count(),1);
- assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).locator('svg.material-icon').count(),1);
+ assert.equal(await page.getByRole('menuitem',{name:'Export tour',exact:true}).count(),0);
+ assert.equal(await page.getByRole('menuitem',{name:'Publish tour…',exact:true}).locator('svg.material-icon').count(),1);
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('.editor-menu-popup').count(),0);
  console.log('PASS: packaged Windows editor starts with its menus, browser and bundled icons');

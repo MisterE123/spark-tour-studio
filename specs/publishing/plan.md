@@ -439,6 +439,12 @@ A `problem` is `{code, values, technical}` with `code` from README 6.5. `technic
 
 ---
 
+### J, follow-up: scene files hosted somewhere else (owner's decision, 4 December)
+
+"Omit local splats" is folded into Scene files (README 5.16): a scene set as hosted and found there by **Check scene files** is left out of every destination's publish; everything else is published as before. The check is remembered in the private record (`sceneFiles`); `desktop/publish-scene-host.cjs` (`publishedHosting`, `forPublishing`) gives the hosting a publish, its size, its fingerprint and the status use. The slim File → Export tour dialog is removed, and `omitSplats` with it from `exportTour`, `collectTourFiles`, `prepare` and the bridge. `tour:export` stays only for the Electron checks' export helper. Tests: `tests/publish-scene-host.test.mjs`, the "scene files" tests in `tests/publish-local.test.mjs` and `tests/publish-cloudflare.test.mjs`, the GitHub one in `tests/publish-run.test.mjs`; the panel check's scene-files states; the scene-hosting part of `scripts/publish-editor-check.mjs` (Windows).
+
+---
+
 ## K. Release gate
 
 **Risk:** none to the code; this is the "test properly before handing over" step. **Depends on:** J.

@@ -9,6 +9,7 @@ import {Icon, IconButton} from './icons';
 import * as text from './publish-panel-text';
 import * as cfText from './cloudflare-panel-text';
 import {CloudflareBody} from './cloudflare-panel';
+import {SceneFilesLines} from './publish-scene-lines';
 import './publish-panel.css';
 
 // The publish panel of specs/publishing/README.md section 5. It talks only to a PublishBridge, so the stand-in or the real bridge
@@ -241,7 +242,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     if (state === 'updated-elsewhere') return <>{head(text.ahead.headline, text.ahead.sentence(remoteDate(s)))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
       {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer',remoteHead:s.remoteHead})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
-    if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
+    if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}<SceneFilesLines status={s} everything={isLocal && !!s.includeHosted} />{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
     // in-sync
     const pagesState = s.webPage?.state;
     if (id === 'github' && pagesState === 'behind') return <>{problemView({code: 'web-page-behind', values: {}}, head, buttons)}{linkRows()}{extras()}</>;
@@ -293,7 +294,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}
         {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{s.size!.hostedBytes?text.local.hosted(s.size!.hostedFiles,s.size!.hostedBytes):'Also download hosted scene files so the folder works offline'}</label>}
-        <p className="publish-muted">{text.local.note}</p>{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
+        <p className="publish-muted">{text.local.note}</p><SceneFilesLines status={s} everything={draft.includeHosted} />{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
     if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void (async () => { await signIn?.(); await load(); })(); }}>{text.github.signIn}</Button></div></>;
     const name = check as PublishNameCheck | null;
@@ -303,7 +304,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const web = name?.webPage, webBlocked = web && !web.available, reasonIndex = web?.reason === 'size' ? 0 : web?.reason === 'permission' ? 1 : 2;
     if (id === 'cloudflare') return <>{head(text.chooser.title)}<p className="publish-muted">{text.cloudflare.signInNote}</p>
       <Field label={text.cloudflare.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} /></Field><p className="publish-muted">{text.cloudflare.link(draft.name)}</p>
-      <p className="publish-muted">{text.cloudflare.note(s.size?.hostedFiles ?? 0, s.size?.hostedBytes ?? 0, size)}</p>{publishButton(text.local.publish, text.local.about(size))}</>;
+      <p className="publish-muted">{text.cloudflare.note(s.size?.hostedFiles ?? 0, s.size?.hostedBytes ?? 0, size)}</p><SceneFilesLines status={s} />{publishButton(text.local.publish, text.local.about(size))}</>;
     return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signedIn(s.account ?? '').split(' · ')[0]}</p>
       <Field label={text.github.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} aria-invalid={!!message && !name?.state?.startsWith('free')} /></Field>
       {taken ? <div className="publish-note"><p role="status">{taken.sentence}</p>{<Button primary onClick={() => setCard({kind: 'connect', address: 'https://github.com/' + place + '.git'})}>{taken.connect}</Button>} <span className="publish-muted">{taken.other}</span></div> : message && <p className={name?.state === 'free' ? 'publish-muted' : 'publish-problem-line'} role="status">{message}</p>}
@@ -314,7 +315,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       {webBlocked && <p className="publish-muted">{web?.reason && !['size','permission','different-site'].includes(web.reason)?web.reason:text.github.webUnavailable[reasonIndex].replace('{size}', text.formatPublishSize(size)).replace('{place}', place)}</p>}
       {draft.webPage && !webBlocked && <p className="publish-muted">{text.github.visitors('https://' + (s.account ?? '') + '.github.io/' + draft.name + '/')}</p>}
       {draft.webPage && draft.private && <p className="publish-note">{text.github.privateWebNote}</p>}
-      {publishButton(text.github.publish, text.github.about(size), !!(draft.webPage && webBlocked) || !validName(draft.name) || name?.state === 'holds-something-else' || name?.state === 'not-allowed' || !name || name.state === 'holds-this-tour')}<p className="publish-muted">{text.github.firstNote}</p></>;
+      <SceneFilesLines status={s} />{publishButton(text.github.publish, text.github.about(size), !!(draft.webPage && webBlocked) || !validName(draft.name) || name?.state === 'holds-something-else' || name?.state === 'not-allowed' || !name || name.state === 'holds-this-tour')}<p className="publish-muted">{text.github.firstNote}</p></>;
   }
 
   return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}</PanelFrame>;

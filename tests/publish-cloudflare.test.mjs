@@ -411,3 +411,57 @@ test('the name check through the run controller: free, this tour, then another t
   assert.equal(other.state, 'holds-something-else');
   assert.equal(other.studioTour, true);
 });
+
+// README 5.16 through Cloudflare: a scene found where it is hosted is not sent (nor put in storage); the next
+// version no longer lists the files that are now hosted; the storage summary counts only what would be stored.
+const sceneHost = require('../desktop/publish-scene-host.cjs');
+const HOSTED = 'https://files.example.test/tour/scene%20one/scene.rad';
+
+test('scene files: found where hosted means not sent; the next version drops them; unchecked means sent', async () => {
+  const s = await setup();
+  s.t.hosting = { assetBaseUrl: './', sceneUrls: { scene: HOSTED } };
+  const link = address(s.acct, 'harbour-tour');
+  const liveFiles = async () => JSON.parse((await fetchLive(s.tok, link + 'config/site-publication.json')).body.toString()).files;
+  // Unchecked: sent as before.
+  let result = await s.publish();
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+  let files = await liveFiles();
+  const chunk = files.find((f) => f.endsWith('scene one/chunks/c0003.radc'));
+  assert.ok(chunk, 'scene files are sent while unchecked');
+  assert.ok(files.some((f) => f.endsWith('scene one/scene.rad')));
+  // Found there: not sent, and the new version no longer has them.
+  await sceneHost.rememberChecks(s.t.root, s.t.project, [{ key: 'scene:scene', address: HOSTED, found: true }]);
+  assert.equal((await s.statusOf(false)).state, 'changes');
+  result = await s.publish();
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+  files = await liveFiles();
+  assert.equal(files.some((f) => f.includes('scene one/')), false, files.join('\n'));
+  assert.ok(files.some((f) => f.endsWith('collision/tiny.voxel.bin')), 'collision files are not hosted, so they are still sent');
+  // Cloudflare's existing rule (CF11, desktop/cloudflare/scene-paths.cjs): the folder the version before used is carried,
+  // unlisted, so a visitor already in the tour can finish loading it. It is no longer part of the tour's files.
+  assert.equal((await fetchLive(s.tok, link + encodeURI(chunk))).status, 200);
+  const hosting = JSON.parse((await fetchLive(s.tok, link + 'config/hosting.json')).body.toString());
+  assert.equal(hosting.sceneUrls.scene, HOSTED);
+  const status = await s.statusOf(false);
+  assert.equal(status.state, 'in-sync');
+  assert.deepEqual(status.sceneFiles, { total: 1, fromAddress: 1, notFound: 0, hostedFiles: 1 });
+});
+
+test('scene files: the storage summary counts only files that would really be stored', async () => {
+  const s = await setup({ account: { r2Enabled: false }, cf: { bigFileBytes: 20 } });
+  const sent = async () => {
+    const result = await s.publish();
+    assert.equal(result.state, 'failed');
+    assert.ok(result.problems.some((p) => p.code === 'storage-off'), JSON.stringify(result.problems));
+    return result.storage;
+  };
+  s.t.hosting = { assetBaseUrl: './', sceneUrls: { scene: HOSTED } };
+  const all = await sent();
+  assert.ok(all.files.some((f) => f.path.endsWith('scene one/scene.rad')));
+  await sceneHost.rememberChecks(s.t.root, s.t.project, [{ key: 'scene:scene', address: HOSTED, found: true }]);
+  const hosted = await sent();
+  assert.equal(hosted.files.some((f) => f.path.includes('scene one/')), false);
+  assert.equal(all.count - hosted.count, 7, 'the scene file and its six chunks');
+  const scene = all.files.filter((f) => f.path.includes('scene one/')).reduce((total, f) => total + f.bytes, 0);
+  assert.equal(all.bytes - hosted.bytes, scene);
+});

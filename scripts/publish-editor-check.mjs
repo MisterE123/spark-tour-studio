@@ -151,14 +151,12 @@ try{
  await expect(button('Publish')).toBeFocused();
  await expect(button('Export tour')).toHaveCount(0);
  await button('File').click();
- await expect(page.getByRole('menuitem',{name:'Export tour',exact:true})).toBeVisible();
+ // README 5.16: leaving scene files out is Scene files' job now; File → Export tour is gone.
+ await expect(page.getByRole('menuitem',{name:'Export tour',exact:true})).toHaveCount(0);
  await expect(page.getByRole('menuitem',{name:'Publish tour…',exact:true})).toBeVisible();
- await page.getByRole('menuitem',{name:'Export tour',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Leave local scene files out',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Publishing options',exact:true})).toHaveCount(0);
  await expect(page.getByLabel('Asset delivery',{exact:true})).toHaveCount(0);
- await page.getByRole('dialog',{name:'Export tour',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Leave local scene files out',exact:true})).toHaveCount(0);
+ await page.keyboard.press('Escape');
  await button('Tools').click();
  await expect(page.getByRole('menuitem',{name:'Publish tour',exact:true})).toHaveCount(0);
  await expect(page.getByRole('menuitem',{name:'Hosting & delivery',exact:true})).toHaveCount(0);
@@ -250,8 +248,16 @@ try{
  await address.fill('https://fixture.example.test/files/');
  await host.getByRole('button',{name:'Check scene files',exact:true}).click();
  await expect(host.getByRole('status')).toContainText('found all 2 scene files');
+ await expect(host.getByText('The scene files are in the project folder, in its imports folder.',{exact:false})).toBeVisible();
  await host.getByRole('button',{name:'Done',exact:true}).click();
  await expect(pane).toBeVisible();
+ // README 5.16: the scene found there is left out of the next publish, and the copy written before is removed.
+ await expect(pane.getByText('1 of 1 scenes load from where you host them and are not sent with the tour.',{exact:true})).toBeVisible();
+ await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ await assert.rejects(fs.stat(path.join(output,'scene.radc')),'a scene found where it is hosted is not in the folder');
+ await assert.rejects(fs.stat(path.join(output,'scene.rad')));
+ assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/hosting.json'),'utf8')).assetBaseUrl,'https://fixture.example.test/files/');
  await page.keyboard.press('Escape');
  await button('Save').click();
  await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
@@ -260,6 +266,13 @@ try{
  await page.keyboard.press('Control+z');
  await button('Save').click();
  await expect.poll(async()=>(await getHosting()).assetBaseUrl).toBe('./');
+ // Back with the tour: the next publish writes the scene files again.
+ await button('Publish').click();
+ await expect(pane.locator('.publish-scene-files')).toHaveCount(0);
+ await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ await fs.stat(path.join(output,'scene.radc'));
+ await page.keyboard.press('Escape');
  const originalRecord=await fs.readFile(path.join(folder,'.spark-tour-publish.json'),'utf8');
  const copy=path.join(root,'Copied tour');await fs.mkdir(copy);
  await app.evaluate(({dialog},copy)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[copy]});},copy);

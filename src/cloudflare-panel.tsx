@@ -10,6 +10,7 @@ import * as cf from './cloudflare-panel-text';
 import * as text from './publish-panel-text';
 import {cloudflareProblemKey, cloudflareSignUp} from './publish-wording';
 import {estimate, recommend, type Answers, type CardKind} from './cloudflare-recommend';
+import {SceneFilesLines} from './publish-scene-lines';
 
 // The Cloudflare destination inside the publish panel (specs/publishing/cloudflare/README.md 5.2 to 5.7; plan CF9 and CF10).
 // It talks only to the PublishBridge's Cloudflare calls. The pasted token is read from the field once, at the moment of
@@ -300,6 +301,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
         <p className="publish-muted">{cf.setup.accountNote.replace('{this name}', accountAddress || '…')}</p>{accountAddress && !NAME.test(accountAddress) && <p className="publish-problem-line" role="alert">{cf.setup.rule}</p>}</>}
       <p className="publish-muted">{large > 0 ? cf.setup.someLarge(large, facts.largeBytes ?? 0) : cf.setup.allWeb}</p>
       <p className="publish-muted">{cf.setup.public}</p>
+      <SceneFilesLines status={s} />
       <div className="publish-actions"><Button primary disabled={busy || !nameOk || !accountOk || state === 'not-allowed' || state === 'holds-something-else' || problemCode === 'storage-holds-something-else' && name === s.problem!.values.name} onClick={() => { void publishWith(); }}>{text.github.publish}</Button><span className="publish-muted">{text.github.about(facts.bytes)}</span></div>
       <p className="publish-muted">{text.github.firstNote}</p>
       {otherDestination && <p className="publish-muted">{cf.guide.staysWhereItIs}</p>}
@@ -315,7 +317,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   if (s.state === 'earlier-published') return <div className="cf-view" data-cf-view="earlier">{head(cf.versions.earlierHeadline, cf.earlier.sentence(date))}<p className="publish-muted">{cf.earlier.restoreNote}</p>
     {actions([{label: cf.earlier.publishMine, primary: true, run: () => publishWith()}])}{linkRow}{extras}</div>;
   if (s.state === 'changes' || dismissed || s.state === 'folder-missing' || s.state === 'problem') return <div className="cf-view" data-cf-view="changes">{head(cf.changes.headline, cf.changes.sentence(date))}{noExpiry}{linkRow}
-    {actions([{label: cf.changes.publish, primary: true, run: () => publishWith()}])}{extras}</div>;
+    <SceneFilesLines status={s} />{actions([{label: cf.changes.publish, primary: true, run: () => publishWith()}])}{extras}</div>;
   return <div className="cf-view" data-cf-view="synced"><div className="publish-done"><Icon name="check_circle" size={28} /><div>{head(cf.synced.headline, cf.synced.sentence(date))}</div></div>{noExpiry}{linkRow}
     {actions(webAddress ? [{label: cf.synced.open, primary: true, run: () => openExternal(webAddress)}] : [])}{extras}</div>;
 }

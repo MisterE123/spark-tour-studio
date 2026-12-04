@@ -260,11 +260,11 @@ test('referenced delivery bundles local inspector assets independently of the sc
  inspector(project,scene,'online',remoteFirst);
  const downloads=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected download');});
  const destination=path.join(base,'referenced');
- await exportTour({project,projectRoot:root,hosting,sources,dist,websiteOnly:true,portable:false,omitSplats:true,destination});
+ await exportTour({project,projectRoot:root,hosting,sources,dist,websiteOnly:true,portable:false,destination});
  const saved=await exported(destination);
  assert.deepEqual(saved.pages.map(page=>page.objectSog),[encoded,remoteFirst]);
  assert.equal(downloads.mock.callCount(),0);
- const inventory=await collectTourFiles({projectRoot:destination,project:saved,hosting,resolveHosting:true,omitSplats:true});
+ const inventory=await collectTourFiles({projectRoot:destination,project:saved,hosting,resolveHosting:true});
  assert.deepEqual(inventory.missing,[]);
  assert.equal(inventory.remoteCount,2);
  assert.deepEqual(inventory.files.map(file=>file.path),[`${sourcePrefix}/${filename}`]);

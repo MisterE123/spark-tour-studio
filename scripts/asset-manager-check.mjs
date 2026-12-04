@@ -38,7 +38,7 @@ try{
 
  // Reading (README 4.3): the disk answers late. Rows show at once by name with "…" for sizes; the list says it is
  // reading; the count line is busy; Not used and Missing show "…" and cannot be chosen.
- await page.evaluate(()=>{window.__factsDelay=1500;});
+ await page.evaluate(()=>{window.__factsDelay=3500;});
  await open();
  await browserPanel.getByRole('tab',{name:assetText.tab,exact:true}).click();
  await expect(reading).toHaveText(assetText.reading.line);
@@ -51,6 +51,12 @@ try{
  await expect(browserPanel.getByRole('button',{name:assetText.reading.missing,exact:true})).toBeDisabled();
  assert.equal(await list.locator('.pill.missing').count(),0,'nothing looks missing while reading');
  await page.screenshot({path:path.join(out,'reading.png')});
+ // State audit: the inspector says the size is being read, with a ring, never a bare "…".
+ await row('lighthouse-lens').click();
+ await expect(inspector.locator('.asset-facts')).toContainText(assetText.reading.line);
+ await expect(inspector.locator('.asset-facts .loading-ring').first()).toBeVisible();
+ assert.doesNotMatch(await inspector.locator('.asset-facts').innerText(),/^…$/m);
+ await inspector.screenshot({path:path.join(out,'inspector-reading.png')});
  // The answer: the line clears, the count is no longer busy, the chips have their numbers.
  await expect(reading).toHaveText('');
  await expect(count).not.toHaveAttribute('aria-busy','true');

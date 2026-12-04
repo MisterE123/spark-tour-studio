@@ -375,7 +375,16 @@ export class TourRuntime {
   this.onWristHome?.();
  }
  private syncLoadingCard(){
-  const state=this.loading;
+  const state=this.loading,issue=this.renderIssue;
+  // A failed scene load in a session (plan T4): the failure card takes the loading card's place on its anchor, and the wrist menu stays shut.
+  if(!state&&issue&&this.statusScope==='scene'&&this.renderer.xr.isPresenting){
+   if(!this.loadingCard.failure||this.loadingCard.sceneId!==issue.sceneId){
+    const placed=this.loadingCard.lastSceneId===issue.sceneId,name=this.project?.scenes.find(scene=>scene.id===issue.sceneId)?.name??issue.sceneId;
+    this.loadingCard.showFailure({sceneId:issue.sceneId,name,unsupported:!!issue.unsupported},{retry:()=>{const destination=this.pendingDestination;if(destination)void this.selectScene(destination.id,destination.viewpoint);},home:()=>this.cancelLoading()});
+    if(!placed)this.loadingAttached.restart();
+   }
+   return;
+  }
   if(!state||!this.renderer.xr.isPresenting){if(this.loadingCard.shown){this.loadingCard.hide();if(this.renderer.xr.isPresenting)this.fadeUntil=performance.now()+220;}return;}
   if(!this.loadingCard.shown||this.loadingCard.sceneId!==state.sceneId){this.loadingCard.onCancel=()=>this.cancelLoading();this.loadingCard.show(state);this.loadingAttached.restart();this.fadeUntil=performance.now()+220;}else this.loadingCard.update(state);
  }
@@ -391,7 +400,7 @@ export class TourRuntime {
   this.loadingCard.tick(performance.now());
   this.loadingAttached.place(this.rig,this.xrHead,dt,suspended);
  }
- private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error)this.menuOpen=true;this.refreshHud(error);}}
+ private report(text:string,error=false,scope:'scene'|'navigation'='scene'){this.statusScope=scope;if(scope==='navigation'){this.navigationFailure=error;if(this.wristNavigation.pending)this.wristNavigation.problem=text;this.onStatus(text,false);if(this.renderer.xr.isPresenting)this.refreshHud();return;}if(error){this.firstDisplay=undefined;this.setLoading(null);}this.status=text;this.onStatus(text,error);if(this.renderer.xr.isPresenting){if(error&&!this.renderIssue)this.menuOpen=true;this.refreshHud(error);}}
  private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
@@ -513,7 +522,7 @@ export class TourRuntime {
  /** The shell and the title panel while a session is at the home; both are hidden otherwise. */
  private updateXRHome(){
   // The waiting place (T3b): while a scene loads in a session the shell is all there is, with the loading card. The arriving scene stays visible to the backend (an invisible Radix asset is neither composed nor presented, so `firstDisplay` could not be met); the shell is drawn over it.
-  const home=this.atXRHome,waiting=!home&&this.renderer.xr.isPresenting&&!!this.loading;
+  const home=this.atXRHome,waiting=!home&&this.renderer.xr.isPresenting&&(!!this.loading||this.loadingCard.shown);
   this.xrShell.group.visible=home||waiting;
   if(!home){this.xrHome.group.visible=false;if(!waiting)return;}
   const grid=this.scene.getObjectByName('empty-grid');if(grid)grid.visible=false;

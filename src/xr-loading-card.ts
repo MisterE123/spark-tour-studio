@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type {SceneLoadState} from './runtime';
 import {imagePanel, releaseUI} from './spatial-ui';
+import {drawMaterialSymbol} from './material-symbols';
 import {addSurface,button,rounded,text,wrap,type PanelSpace} from './wrist-panel';
 
 /** The loading card (specs/vr-home README section 6): 1.04 x 0.48 m, read from 1.5 m, its centre 10 degrees below the eyes. */
@@ -25,6 +26,10 @@ export class XRLoadingCard {
  readonly group=new THREE.Group();
  shownAt=0;
  sceneId='';
+ /** The scene the card was last shown for, kept through `hide`, so a failure can keep the loading card's place. */
+ lastSceneId='';
+ /** What the failure card says, while it is shown (the check reads it). */
+ failure?:{title:string;body:string;unsupported:boolean};
  slow?:THREE.Mesh;
  /** Chosen by the runtime: stop the load and go to the home. */
  onCancel:()=>void=()=>{};
@@ -73,6 +78,35 @@ export class XRLoadingCard {
   return this;
  }
 
+ /** The failure card (specs/vr-home README section 9), in the loading card's place: Try again and Back to home, or Back to home only for a scene that cannot be shown. */
+ showFailure(info:{sceneId:string;name:string;unsupported:boolean},actions:{retry:()=>void;home:()=>void}){
+  this.hide();
+  this.on=true;this.sceneId=info.sceneId;this.shownAt=performance.now();
+  const title='This scene did not load',body=info.unsupported?`${info.name} cannot be shown in this viewer.`:`${info.name} could not be loaded. Check your connection and try again.`;
+  this.failure={title,body,unsupported:info.unsupported};
+  const ppm=LOADING_CARD.pixelsPerMetre,W=Math.round(LOADING_CARD.width*ppm),H=Math.round(LOADING_CARD.height*ppm),pad=Math.round(.04*ppm);
+  const space:PanelSpace={width:W,height:H,pixelsPerUnit:ppm,radius:12};
+  addSurface(this.group,{x:0,y:0,w:W,h:H},ctx=>{
+   rounded(ctx,W,H,34,'rgba(0,0,0,.66)');rounded(ctx,W,H,34,'rgba(30,34,38,.62)');
+   const sheen=ctx.createLinearGradient(0,0,W,H);sheen.addColorStop(0,'rgba(255,255,255,.09)');sheen.addColorStop(1,'rgba(255,255,255,.012)');
+   rounded(ctx,W,H,34,sheen,'rgba(255,255,255,.36)');
+  },undefined,true,space);
+  const iconSize=72,textX=pad+iconSize+Math.round(.03*ppm);
+  addSurface(this.group,{x:pad,y:pad,w:iconSize,h:iconSize},ctx=>drawMaterialSymbol(ctx,'error',0,0,iconSize,'#ffb4a8'),undefined,false,space);
+  addSurface(this.group,{x:textX,y:pad,w:W-textX-pad,h:Math.round(.26*ppm)},(ctx,w)=>{
+   text(ctx,title,0,34,w,46,'#f5f5f5',700);
+   wrap(ctx,body,w,30).slice(0,4).forEach((line,index)=>text(ctx,line,0,104+index*42,w,30,'#ccced1',500));
+  },undefined,false,space);
+  const y=H-pad-Math.round(.10*ppm),h=Math.round(.10*ppm),homeWidth=Math.round(.26*ppm),retryWidth=Math.round(.22*ppm),gap=Math.round(.02*ppm);
+  const retryX=W-pad-retryWidth;
+  if(info.unsupported)button(this.group,{x:W-pad-homeWidth,y,w:homeWidth,h},{label:'Back to home',action:actions.home},'horizontal',{...space,labelSize:32});
+  else{
+   button(this.group,{x:retryX-gap-homeWidth,y,w:homeWidth,h},{label:'Back to home',action:actions.home},'horizontal',{...space,labelSize:32});
+   button(this.group,{x:retryX,y,w:retryWidth,h},{label:'Try again',action:actions.retry},'horizontal',{...space,labelSize:32});
+  }
+  return this;
+ }
+
  /** The same scene, a new phase: change what is drawn, nothing else. A different scene builds a new card. */
  update(state:SceneLoadState){
   if(!this.on||state.sceneId!==this.sceneId){this.show(state);return;}
@@ -94,7 +128,8 @@ export class XRLoadingCard {
  }
 
  hide(){
-  this.on=false;this.sceneId='';this.face=undefined;this.fill=undefined;this.slow=undefined;this.group.visible=false;
+  if(this.sceneId)this.lastSceneId=this.sceneId;
+  this.on=false;this.sceneId='';this.failure=undefined;this.face=undefined;this.fill=undefined;this.slow=undefined;this.group.visible=false;
   for(const child of [...this.group.children])releaseUI(child);
  }
 

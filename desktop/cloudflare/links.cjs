@@ -30,12 +30,13 @@ const DEFAULT_TOKEN_NAME = '3DGS Perspectives Studio';
 //
 // The template keys `workers_r2` and `account_settings` are documented [S15] and the
 // trial's link applied them. The documented Workers key, `workers_scripts`, is the group
-// the dashboard now marks Legacy, which Studio must not ask for; the key (and type) that
-// selects "Workers" with the role Admin is not documented and was not seen. Until it is
-// known, `key` stays null: the link leaves Workers out, and tokenInstructions() asks the
-// person to add it. To use a key once it is proven, set it here and nothing else changes.
+// the dashboard now marks Legacy, which Studio does not ask for. The key that selects
+// "Workers" with the role Admin is `workers` with the type `admin`: Cloudflare does not
+// document it; the owner opened a link with it on 3 December 2026 and the form came up
+// with Workers: Admin ticked ("Previously named Workers Scripts Write"). A permission
+// with no key is left out of the link and tokenInstructions() asks for it by hand.
 const PERMISSIONS = Object.freeze([
-  Object.freeze({ id: 'workers', key: null, type: null, label: 'Workers', role: 'Admin', allows: 'publish websites' }),
+  Object.freeze({ id: 'workers', key: 'workers', type: 'admin', label: 'Workers', role: 'Admin', allows: 'publish websites' }),
   Object.freeze({ id: 'workers_r2', key: 'workers_r2', type: 'edit', label: 'Workers R2 Storage', role: 'Edit', allows: 'use storage' }),
   Object.freeze({ id: 'account_settings', key: 'account_settings', type: 'read', label: 'Account Settings', role: 'Read', allows: 'see your account' }),
 ]);

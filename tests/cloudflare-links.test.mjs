@@ -11,7 +11,7 @@ const ACCOUNT = '0123456789abcdef0123456789abcdef'; // a fake account ID of the 
 
 test('the token link is the account template link with only documented parameters', () => {
   const link = links.tokenCreationLink();
-  const keys = [{ key: 'workers_r2', type: 'edit' }, { key: 'account_settings', type: 'read' }];
+  const keys = [{ key: 'workers', type: 'admin' }, { key: 'workers_r2', type: 'edit' }, { key: 'account_settings', type: 'read' }];
   assert.equal(link, `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${encodeURIComponent(JSON.stringify(keys))}&name=3DGS%20Perspectives%20Studio`);
   const url = new URL(link);
   assert.equal(url.origin, 'https://dash.cloudflare.com');
@@ -42,9 +42,8 @@ test('the user token link is the by-hand fallback of README 2.4', () => {
   assert.equal(url.searchParams.get('zoneId'), 'all');
 });
 
-test('the instructions ask for Workers: Admin (its key is unknown) and for 7 days', () => {
+test('the link carries every permission, so the instructions ask only for 7 days', () => {
   assert.deepEqual(links.tokenInstructions(), [
-    'Under Permissions, add Workers with the role Admin.',
     'Under Token expiration, choose 7 days before you create the token.',
   ]);
   assert.deepEqual(links.PERMISSIONS.map((p) => `${p.label}: ${p.role}`), ['Workers: Admin', 'Workers R2 Storage: Edit', 'Account Settings: Read']);

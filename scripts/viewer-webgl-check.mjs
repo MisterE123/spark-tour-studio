@@ -8,7 +8,7 @@ import {blankProject,newScene} from '../shared/project.mjs';
 const output=path.resolve('test-output','viewer webgl '+Date.now());await fs.mkdir(output,{recursive:true});
 const project=blankProject();project.title='Museum tour';project.description='Explore the collection.';project.scenes=[newScene('gallery','Gallery','gallery.rad')];project.startScene='gallery';
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),{server,url}=await startServer({root:path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist')});
-const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader']});
 try{
  for(const unavailable of [true,false]){
   const context=await browser.newContext({viewport:{width:1200,height:850}}),page=await context.newPage(),external=[],errors=[];page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message));

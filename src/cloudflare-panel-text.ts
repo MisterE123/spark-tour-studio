@@ -89,7 +89,12 @@ export function stepLabel(progress: PublishProgress): string {
   const of = (label: string) => progress.sentFiles !== undefined && progress.totalFiles ? label + ' · ' + fill(k4[3], {sent: count(progress.sentFiles), total: count(progress.totalFiles)}) : label;
   if (step === 'checking') return steps.checking;
   if (step === 'building') return steps.building;
-  if (step === 'sending-scene-files') return of(steps.storage);
+  if (step === 'sending-scene-files') {
+    const present = progress.presentFiles ?? 0;
+    if (!present) return of(steps.storage);
+    if (!progress.totalFiles) return steps.storage + ' · ' + fill(l.allStored, {n: count(present)});
+    return of(steps.storage) + ' · ' + fill(l.alreadyStored, {n: count(present)});
+  }
   if (step === 'sending' || step === 'writing') return of(steps.sending);
   if (step === 'waiting-for-web-page') return steps.online;
   return steps.verifying;
@@ -104,6 +109,11 @@ export const retryWait = (seconds: number) => inSeconds(l.retryWait, seconds);
 export const storageReady = (seconds: number) => inSeconds(l.storageReady, seconds);
 // Leftovers of an unfinished publish from this project (desktop/cloudflare/leftovers.cjs).
 const leftoverReasons: Record<string, string> = {older: l.leftoversOlder, 'holds-files': l.leftoversHoldsFiles, 'not-ours': l.leftoversNotOurs, 'other-versions': l.leftoversOtherVersions};
+export const versionShape = {copy: l.copyVersionShape, copied: l.versionShapeCopied};
+export const deleteOutcome = (deleted: number, skipped: number) => [
+  deleted === 1 ? l.deletedVersion : deleted > 1 ? fill(l.deletedVersions, {n: deleted}) : l.nothingDeleted,
+  skipped === 1 ? l.skippedVersion : skipped > 1 ? fill(l.skippedVersions, {n: skipped}) : '',
+].filter(Boolean).join(' ');
 export const leftovers = {
   note: (names: string[]) => fill(l.leftoversNote, {names: names.join(', ')}),
   check: l.leftoversCheck, checking: l.leftoversChecking, remove: l.leftoversRemove, dismiss: l.leftoversDismiss, notDone: l.leftoversNotDone, tag: l.leftoverTag,
@@ -171,6 +181,7 @@ export const tours = {
   // K49's storage part and K51's storage row: only when the list says what the tour, or the account, keeps in storage.
   inStorage: (bytes: number) => fill(dot(k49[2])[1], {size: formatPublishSize(bytes)}),
   storageUsed: (bytes: number) => fill(k51rows[1], {size: formatPublishSize(bytes)}),
+  storageLags: (bytes: number) => fill(l.storageLags, {size: formatPublishSize(bytes)}),
   versions: (n: number, date: string) => fill(k49[3], {n, date: when(date)}),
   cost: (cost: number) => fill(k49[4], {cost}),
   takeDown: dot(k49actions[0])[0], deleteVersions: dot(k49actions[0])[1], deleteAll: dot(k49actions[0])[2],

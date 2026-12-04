@@ -18,7 +18,7 @@
 //   check  -> [{ kind: 'bucket'|'worker', name, state: 'removable'|'kept'|'gone', reason? }]
 //   remove -> the same, with state 'removed' for what was removed
 
-const { parseMessage, TAG } = require('./workers-host.cjs');
+const { parseMessage, TAG, createWorkersHost } = require('./workers-host.cjs');
 const { MARKER_KEY, FORMAT } = require('./storage.cjs');
 
 const CLOCK_SKEW_MS = 10 * 60 * 1000;
@@ -70,9 +70,10 @@ function createLeftovers({ client, s3, accountId, now = Date.now } = {}) {
     const scripts = await client.request('GET', `${a}/workers/scripts`);
     const script = (Array.isArray(scripts) ? scripts : []).find((s) => s?.id === item.name);
     if (!after(script?.created_on, item.at)) return { ...out, state: 'kept', reason: 'older' };
-    const versions = await client.request('GET', `${route}/versions`);
-    const items = Array.isArray(versions?.items) ? versions.items : [];
-    if (items.some((v) => parseMessage(v?.annotations?.['workers/message'])?.siteId !== item.siteId)) return { ...out, state: 'kept', reason: 'other-versions' };
+    // Every version must carry Studio's message for this attempt's site (where Cloudflare shows messages: the
+    // newer versions list, workers-host.cjs). No record of version IDs exists for an unfinished attempt.
+    const { items, messages } = await createWorkersHost({ client, accountId, now }).versionMessages(item.name);
+    if (items.some((v) => parseMessage(messages.get(v?.id))?.siteId !== item.siteId)) return { ...out, state: 'kept', reason: 'other-versions' };
     return { ...out, state: 'removable' };
   }
 

@@ -288,13 +288,16 @@ test('multipart upload: parts with Content-MD5, completion that never overwrites
   assert.match(stored.etag, /-6"$/, 'six parts');
   assert.deepEqual(partNumbers(partPuts(before)), [1, 2, 3, 4, 5, 6]);
   assert.ok(standIn.signaturesChecked > 0);
-  assert.deepEqual(progress.at(-1), { sentFiles: 1, totalFiles: 1, sentBytes: file.size, totalBytes: file.size });
+  assert.deepEqual(progress.at(-1), { sentFiles: 1, totalFiles: 1, sentBytes: file.size, totalBytes: file.size, presentFiles: 0, presentBytes: 0 });
   const index = await storage.readIndex(bucket, who);
   assert.ok(index.objects[file.key].lastUsed > 0, 'marked as in use before sending');
   assert.deepEqual(JSON.parse(await fs.readFile(stateFile, 'utf8')).uploads, {}, 'nothing left unfinished');
 
   const again = standIn.requests.length;
-  assert.deepEqual(await storage.upload(bucket, { ...who, files: [file] }), { sent: { files: 0, bytes: 0 }, present: 1 });
+  const progressAgain = [];
+  assert.deepEqual(await storage.upload(bucket, { ...who, files: [file], progress: (p) => progressAgain.push(p) }), { sent: { files: 0, bytes: 0 }, present: 1 });
+  // R4: what storage already has is not counted as to be sent; it is said separately.
+  assert.deepEqual(progressAgain.at(-1), { sentFiles: 0, totalFiles: 0, sentBytes: 0, totalBytes: 0, presentFiles: 1, presentBytes: file.size });
   const r2Writes = standIn.requests.slice(again).filter((r) => R2.test(r.host) && WRITES.has(r.method));
   assert.deepEqual(r2Writes.map((r) => r.path), [`/${bucket}/studio/index.json`], 'HEAD found it: only the index is written');
 

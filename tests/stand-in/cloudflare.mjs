@@ -516,12 +516,21 @@ export async function startStandIn(options = {}) {
     has_assets: s.versions.some((v) => v.assets),
     has_modules: s.versions.some((v) => v.hasModule),
   });
+  // Cloudflare's API reference (cloudflare/api-schemas, workers_version-item-short and -full): List Versions and
+  // Get Version Detail under /workers/scripts/{name}/versions give id, number and metadata (with the author's
+  // e-mail address), and the detail adds resources; neither lists the annotations set on upload. The newer
+  // /workers/workers/{name}/versions list (workers_Version) has them. The stand-in answers the same way;
+  // options.annotationsInList puts them back in the older list, as the stand-in used to.
   const versionView = (v) => ({
     id: v.id,
     number: v.number,
-    metadata: { created_on: iso(v.createdOn), modified_on: iso(v.createdOn), source: 'api', has_preview: false },
-    annotations: v.annotations,
+    metadata: { author_email: 'author@example.invalid', author_id: 'a0', created_on: iso(v.createdOn), modified_on: iso(v.createdOn), source: 'api', hasPreview: false },
+    ...(options.annotationsInList ? { annotations: v.annotations } : {}),
     resources: { bindings: v.bindings, script: { has_assets: !!v.assets, has_modules: v.hasModule } },
+  });
+  const newerVersionView = (v) => ({
+    id: v.id, number: v.number, created_on: iso(v.createdOn), author_email: 'author@example.invalid', source: 'api',
+    annotations: { ...v.annotations, 'workers/triggered_by': 'upload' }, bindings: v.bindings, main_module: v.mainModule,
   });
   const liveVersion = (s) => {
     const d = s.deployments.at(-1);
@@ -732,6 +741,12 @@ export async function startStandIn(options = {}) {
     const s = script(ctx, ctx.params[1]);
     if (!s) return err(ctx.res, 404, 10007, 'This Worker does not exist on your account.');
     ok(ctx.res, { items: [...s.versions].reverse().map(versionView) });
+  });
+  on('GET', /^\/accounts\/([^/]+)\/workers\/workers\/([^/]+)\/versions$/, 'workers_scripts', (ctx) => {
+    const s = script(ctx, decodeURIComponent(ctx.params[1]));
+    if (!s) return err(ctx.res, 404, 10007, 'This Worker does not exist on your account.');
+    const per = Math.min(100, Number(ctx.url.searchParams.get('per_page')) || 10), page = Math.max(1, Number(ctx.url.searchParams.get('page')) || 1);
+    ok(ctx.res, [...s.versions].reverse().slice((page - 1) * per, page * per).map(newerVersionView));
   });
   on('GET', /^\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions\/([^/]+)$/, 'workers_scripts', (ctx) => {
     const s = script(ctx, ctx.params[1]);

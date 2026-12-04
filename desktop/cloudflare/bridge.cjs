@@ -38,7 +38,7 @@ function connectOptions(options) {
 }
 const expected = (options) => ({ expectedAccountId: accountIdOf(options?.expectedAccountId) });
 
-function cloudflareHandlers({ connection, openExternal, licence, checkLive, leftovers, inventory = connection && createInventory({ connection }) } = {}) {
+function cloudflareHandlers({ connection, openExternal, licence, checkLive, leftovers, versionShape, inventory = connection && createInventory({ connection }) } = {}) {
   if (!connection) throw new Error('The Cloudflare bridge needs the connection.');
 
   // Wraps a handler: its value is redacted against `secrets`, and so is any error, which leaves
@@ -133,6 +133,11 @@ function cloudflareHandlers({ connection, openExternal, licence, checkLive, left
     'publish:remove-leftovers': guarded(async (_secrets, options) => {
       if (!leftovers) throw new Error('Not available.');
       return leftovers.remove({ name: typeof options?.name === 'string' ? options.name : undefined });
+    }),
+    // Technical details: how Cloudflare lists one version of this tour (keys and types; no e-mail, no account).
+    'publish:cloudflare-version-shape': guarded(async () => {
+      if (!versionShape) throw new Error('Not available.');
+      return versionShape();
     }),
     'publish:dismiss-leftover': guarded(async (_secrets, name) => {
       if (!leftovers || typeof name !== 'string') throw new Error('Not available.');

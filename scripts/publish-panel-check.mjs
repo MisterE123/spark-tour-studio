@@ -443,6 +443,22 @@ async function cloudflareChecks() {
     await page.locator('[data-cf-view=confirm] button.primary').click();
     await page.waitForSelector('[data-cf-view=synced]');
     assert.ok((await calls(page)).includes('deleteEarlierVersions'));
+    // R2: what really happened is said, not a silent refresh.
+    await page.waitForSelector('[data-cf-delete-outcome]');
+    await check(page, 'cf-21b-delete-versions-done', {view: 'synced', has: ['Deleted 2 earlier versions.']});
+    await page.close(); }
+  // R2: Cloudflare left every earlier version (not Studio's): a visible outcome, not success. R6: K53 names the size.
+  { const withSizes = {...tours, tours: tours.tours.map(tour => tour.name === 'harbour-tour' ? {...tour, earlierStorageBytes: 98.2e6} : tour)};
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: withSizes, deleteSkips: ['v2', 'v3']}, statuses: {cloudflare: cfPublished('in-sync')}, versions: {cloudflare: cfVersions}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: 'Earlier versions'}).click();
+    await button(page, 'Delete earlier versions…').click();
+    await page.waitForFunction(() => document.querySelector('[data-cf-view=confirm]')?.textContent.includes('of files in storage'));
+    await check(page, 'cf-21c-delete-versions-size', {view: 'confirm', has: ['98.2 MB of files in storage that only they used are deleted.']});
+    await page.locator('[data-cf-view=confirm] button.primary').click();
+    await page.waitForSelector('[data-cf-delete-outcome]');
+    await check(page, 'cf-21d-delete-versions-skipped', {view: 'synced', has: ['Nothing was deleted. 2 versions were not made by Studio for this tour and were left. You can remove them in Cloudflare.']});
+    assert.equal(await page.locator('[data-cf-delete-outcome]').getAttribute('role'), 'alert');
     await page.close(); }
   for (const [name, state, expect] of [
     ['changes', 'changes', {view: 'changes', primary: 'Publish changes', has: ['You have changes that are not online']}],
@@ -541,6 +557,14 @@ async function cloudflareChecks() {
     await page.close();
   }
 
+  // R5: Cloudflare's account storage figure lags (0 MB beside a tour holding 98.2 MB): never shown smaller than the row beside it.
+  { const lagging = {...tours, storage: {bytes: 0}, tours: tours.tours.map((tour, i) => i === 0 ? {...tour, storageBytes: 98.2e6} : tour)};
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: lagging}, statuses: {cloudflare: cfPublished('in-sync')}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Your tours on Cloudflare…').click();
+    await check(page, 'cf-63b-tours-storage-lags', {view: 'tours', has: ['98.2 MB of 10 GB free storage used', "At least this much: Cloudflare's own figure for the account (0 MB) can take a while to catch up.", "98.2 MB in Cloudflare's storage"], not: ['0 MB of 10 GB']});
+    await page.close(); }
   // Your tours with what each keeps in storage (K49, K51, K53, K54 with their storage parts).
   { const stored = {...tours, storage: {bytes: 3.4e9}, tours: tours.tours.map((tour, i) => i === 1 ? {...tour, storageBytes: 3.4e9, earlierStorageBytes: 1.1e9} : tour)};
     const page = await openCf(base({cloudflare: {connection: connected(), tours: stored}, statuses: {cloudflare: cfPublished('in-sync')}}));
@@ -568,6 +592,9 @@ async function cloudflareChecks() {
     await check(page, 'cf-40-details', {view: 'synced', has: ['Published with', 'Cloudflare account', 'Tern Studio', 'Disconnect', 'Size', '1.2 GB at the web address, 6,480 of 20,000 files', 'About this setup', 'Your tours on Cloudflare…', 'Stop publishing to Cloudflare…', 'Worker', 'Account ID', '0123456789abcdef0123456789abcdef', 'Version ID', 'Open in Cloudflare ↗']});
     await button(page, 'Open in Cloudflare ↗').click();
     assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'worker');
+    // R1 (d): how Cloudflare lists a version, copied for a report.
+    await button(page, 'Copy how Cloudflare lists a version').click();
+    await page.waitForFunction(() => window.harness.copied.some(text => text.includes('listEntry')));
     await button(page, 'Disconnect').click();
     await check(page, 'cf-41-disconnect-confirm', {view: 'confirm', has: ['Disconnect from Cloudflare on this computer?', 'Published tours stay online.']});
     await page.locator('[data-cf-view=confirm] button', {hasText: 'Cancel'}).click();

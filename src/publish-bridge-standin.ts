@@ -53,6 +53,8 @@ export interface PublishStandInOptions {
     waitSeconds?: number;
     /** What checkCloudflareLeftovers finds for the notes in statuses.cloudflare.unfinished. */
     leftovers?: CloudflareLeftover[];
+    /** Versions deleteEarlierVersions leaves as not Studio's. */
+    deleteSkips?: string[];
   };
 }
 
@@ -309,8 +311,14 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     },
     async deleteEarlierVersions() {
       log('deleteEarlierVersions');
-      versions.cloudflare = (versions.cloudflare ?? []).filter(version => version.newest);
-      return {deleted: []};
+      const before = versions.cloudflare ?? [];
+      const skipped = cf.deleteSkips ?? [];
+      versions.cloudflare = before.filter(version => version.newest || skipped.includes(version.id));
+      return {deleted: before.filter(version => !version.newest && !skipped.includes(version.id)).map(version => version.id), skipped};
+    },
+    async getCloudflareVersionShape() {
+      log('getCloudflareVersionShape');
+      return JSON.stringify({listEntry: {id: 'v-stand-in', keys: {id: 'string', metadata: {author_email: 'string'}, number: 'number'}, message: null}});
     },
     async listCloudflareTours() {
       log('listCloudflareTours');

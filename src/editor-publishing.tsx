@@ -5,6 +5,7 @@ import {Button} from './ui';
 import {cloudflareProblems,fill,publishLogLines,publishProblems} from './publish-wording';
 import * as panelText from './publish-panel-text';
 import * as cfText from './cloudflare-panel-text';
+import {createPublishLog,scrub,took} from './publish-log';
 import {progressFrom,setupCheckFrom,sizeFrom,versionsFrom,type DesktopCheck,type DesktopProgress,type DesktopProblem,type DesktopStorage,type DesktopVersions} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
@@ -13,7 +14,7 @@ import type {CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,Publish
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
-type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'> & {
+type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'|'getCloudflareVersionShape'> & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
   publishNow(p:Project,h:Hosting,input:Parameters<PublishBridge['publishNow']>[2]):Promise<DesktopResult>;
@@ -98,16 +99,16 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      last.current=result;return result;
     }catch{return {current:current.current??null,state:current.current?'problem':'never',links:[],destinations,problem:generic()};}
    };
-   const after=async(p:Project,h:Hosting,result:DesktopResult,before:PublishStatus):Promise<PublishStatus>=>{
+   const after=async(p:Project,h:Hosting,result:DesktopResult,before:PublishStatus,quiet=false):Promise<PublishStatus>=>{
     if(result.state==='in-sync'||result.state==='earlier-published'){storage=null;const status=await load(p,h,false);onStatus(status);return status;}
     if(result.storage){storage=result.storage;}
     const status=result.state==='problem'?await load(p,h,false):before;
     const shown={...status,state:'problem' as const,problem:issue(result.problems?.[0])};
     if(result.links?.length)shown.links=result.links;
-    // The failure and its Technical details go into the editor's status history too.
+    // The failure and its Technical details go into the editor's status history too (a publish logs its own, publish-log.ts).
     const dest=current.current;
     const onLog=logTo.current;
-    if(dest&&onLog){
+    if(dest&&onLog&&!quiet){
      const words=dest==='cloudflare'?cfText.problem(shown.problem.code,shown.problem.values):panelText.problemText(shown.problem.code,shown.problem.values,dest);
      onLog(fill(publishLogLines.failed,{destination:destinations[dest].name,headline:words.headline||words.sentence,technical:result.problems?.[0]?.technical??''}).trim());
     }
@@ -129,8 +130,16 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
     checkPublishedAgain:()=>desktop.checkPublishedAgain(),
     listCloudflareTours:()=>desktop.listCloudflareTours(),
     changeCloudflareTour:(name,how,options)=>desktop.changeCloudflareTour(name,how,options),
+    ...(desktop.getCloudflareVersionShape?{getCloudflareVersionShape:()=>desktop.getCloudflareVersionShape!()}:{}),
     ...(desktop.checkCloudflareLeftovers?{checkCloudflareLeftovers:(o?:{name?:string})=>desktop.checkCloudflareLeftovers!(o),removeCloudflareLeftovers:(o?:{name?:string})=>desktop.removeCloudflareLeftovers!(o),dismissCloudflareLeftover:(n:string)=>desktop.dismissCloudflareLeftover!(n)}:{}),
-    deleteEarlierVersions:async()=>{const result=await desktop.deleteEarlierVersions();if(result?.state==='failed')throw Error(result.problems?.[0]?.technical||'Nothing was deleted.');return result;},
+    deleteEarlierVersions:async()=>{
+      const name=current.current?destinations[current.current].name:'',say=(line:string)=>logTo.current?.(scrub(line));
+      say(fill(publishLogLines.deleteStart,{destination:name}));
+      const result=await desktop.deleteEarlierVersions() as DesktopResult&{deleted?:unknown[];skipped?:unknown[]};
+      if(result?.state==='failed'){say(fill(publishLogLines.failed,{destination:name,headline:cfText.deleteOutcome(0,0),technical:result.problems?.[0]?.technical??''}));throw Error(result.problems?.[0]?.technical||'Nothing was deleted.');}
+      say(fill(publishLogLines.deleteDone,{destination:name,outcome:cfText.deleteOutcome(result?.deleted?.length??0,result?.skipped?.length??0)}));
+      return result;
+    },
    };
    const attach=async(options:{address:string;confirm?:'connect'}):Promise<PublishStatus|{found:FoundPublishedTour}>=>{
     if(current.current==='cloudflare'){
@@ -180,12 +189,26 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
        }else if(request.destination==='local'){
          input={...request,setup:{...request.setup,folder:request.setup.folder||before.folder||''}};
        }
-       const result=await desktop.publishNow(p,h,keepCopyDestination.current?{...input,confirm:[...input.confirm,'keep-copy-destination']}:input);
+       // The editor's status history: this publish from start to result (publish-log.ts).
+       const where=dest==='local'?(input.setup as PublishSetupByDestination['local']).folder:(input.setup as {name?:string}).name||before.links.find(link=>link.kind==='web'||link.kind==='repository')?.address||'';
+       const emit=logTo.current;
+       const log=emit?createPublishLog({destination:destinations[dest].name,where,emit}):null;
+       const off=log?desktop.onPublishProgress(event=>log.progress(event)):()=>{};
+       let result:DesktopResult;
+       try{result=await desktop.publishNow(p,h,keepCopyDestination.current?{...input,confirm:[...input.confirm,'keep-copy-destination']}:input);}
+       catch(error){off();log?.finish({state:'failed',problems:[{technical:error instanceof Error?error.message:''}]},{headline:generic().code});throw error;}
+       off();
        if(result.state==='updated-elsewhere'){
         const status={...before,state:'updated-elsewhere' as const,remoteHead:result.remoteHead,updatedAt:result.updatedAt};last.current=status;return status;
        }
        if(result.state==='in-sync')keepCopyDestination.current=false;
-       const status=await after(p,h,result,before);
+       const status=await after(p,h,result,before,!!log);
+       if(log){
+        const problem=status.problem;
+        const words=problem?(dest==='cloudflare'?cfText.problem(problem.code,problem.values):panelText.problemText(problem.code,problem.values,dest)):null;
+        const address=status.links.find(link=>link.kind==='web')?.address||status.links.find(link=>link.kind==='repository'||link.kind==='folder')?.address;
+        log.finish(result as DesktopResult&{unchanged?:boolean;commit?:string},{versionId:status.last?.id,address,headline:words?words.headline||words.sentence:''});
+       }
        return dest==='github'&&result.state==='in-sync'?withWebResult(status,result):status;
       }catch{return {...before,state:'problem',problem:generic()};}
     },
@@ -197,7 +220,14 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
     listPublishedVersions:async()=>versionsFrom(await desktop.listPublishedVersions()),
     putBack:async id=>{
       const before=last.current;if(!before||!current.current)return unsupported();
-      try{return await after(project,hosting,await desktop.putBack(id),before);}catch{return {...before,state:'problem',problem:generic()};}
+      const name=destinations[current.current].name,started=Date.now(),say=(line:string)=>logTo.current?.(scrub(line));
+      say(fill(publishLogLines.putBack,{destination:name,id}));
+      try{
+       const result=await desktop.putBack(id);
+       const status=await after(project,hosting,result,before);
+       if(result.state==='in-sync'||result.state==='earlier-published')say(fill(publishLogLines.putBackDone,{destination:name,id,took:took(Date.now()-started)}));
+       return status;
+      }catch(error){say(fill(publishLogLines.failed,{destination:name,headline:generic().code,technical:error instanceof Error?error.message:''}));return {...before,state:'problem',problem:generic()};}
     },
     forgetPublishing:async id=>{
       if(id!=='cloudflare')return unsupported();

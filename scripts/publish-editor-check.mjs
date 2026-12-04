@@ -371,6 +371,16 @@ try{
  await pane.getByRole('button',{name:'← Back',exact:true}).click();
  await expect(pane.getByRole('heading',{name:'An earlier version is online',exact:true})).toBeVisible();
  assert.ok(standIn.requests.every(r=>r.host),'every Cloudflare call went to the stand-in');
+ // The editor's status history (the log window behind the status line): each publish, its stages, the wait
+ // Cloudflare asked for, the result, and the put back; never the token.
+ await page.keyboard.press('Escape');await expect(page.locator('.publish-panel')).toHaveCount(0);
+ await page.getByRole('button',{name:'Show status history',exact:true}).click();
+ const logRows=page.getByRole('dialog',{name:'Editor status log',exact:true}).getByLabel('Log entries');
+ for(const line of ['Publishing to GitHub started','Published to GitHub in','Publishing to Cloudflare started: '+cfName+'.','Cloudflare: Sending to Cloudflare —','Cloudflare asked Studio to slow down, continuing in 4 seconds (1 so far)','Published to Cloudflare in','Putting back on Cloudflare the version','Put back on Cloudflare in'])
+  await expect(logRows).toContainText(line);
+ const logText=await logRows.textContent();
+ assert.ok(!logText.includes(cfToken.value)&&!logText.includes('FAKEFAKE'),'no token in the editor log');
+ await page.keyboard.press('Escape');
  console.log('PASS editor publishing, page switches, folder recovery, scene hosting/Undo, Save As, publication confirmation safeguards, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.

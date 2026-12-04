@@ -118,7 +118,7 @@ function createPublishRun(options){
     const links=confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}];
     return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
-    if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
+    if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error,error?.problemValues?{values:error.problemValues}:{})]};
     if(error.publishCode==='updated-elsewhere')return {state:'updated-elsewhere',remoteHead:error.remoteHead,updatedAt:error.updatedAt};
     return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:error.files?{values:{files:error.files.join(', ')}}:{})]};
    }finally{

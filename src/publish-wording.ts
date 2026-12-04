@@ -695,6 +695,20 @@ export const cloudflareLines = {
   leftoversNotDone: 'Studio could not ask Cloudflare. Nothing was changed.',
   // Your tours on Cloudflare: a leftover of this project.
   leftoverTag: 'Left by an unfinished publish from this project',
+  // K53's outcome, shown after Delete earlier versions: what Cloudflare really did.
+  deletedVersions: 'Deleted {n} earlier versions.',
+  deletedVersion: 'Deleted 1 earlier version.',
+  skippedVersions: '{n} versions were not made by Studio for this tour and were left. You can remove them in Cloudflare.',
+  skippedVersion: '1 version was not made by Studio for this tour and was left. You can remove it in Cloudflare.',
+  nothingDeleted: 'Nothing was deleted.',
+  // K4, large files: what storage already has is not sent and not counted in {sent} of {total}.
+  alreadyStored: '{n} already stored',
+  // K51, Storage row: Cloudflare's account figure lags behind (the owner saw 0 MB beside a tour holding 98.2 MB).
+  storageLags: "At least this much: Cloudflare's own figure for the account ({size}) can take a while to catch up.",
+  allStored: 'all {n} already stored',
+  // Technical details: copies how Cloudflare lists one version (for a report when versions are not recognised).
+  copyVersionShape: 'Copy how Cloudflare lists a version',
+  versionShapeCopied: 'Copied.',
 } as const;
 
 // K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).
@@ -764,4 +778,26 @@ export function fillProblem(code: string, entry: {headline: string; sentence: st
 }
 
 // A publish that did not finish, as it goes into the editor's status history (Help → status log).
-export const publishLogLines = {failed: 'Publishing to {destination} did not finish: {headline}. {technical}'};
+// The editor's status history (the log behind the status line): one line for each step of a publish, for every
+// destination. Never a token or a signed address: every line passes through publish-log.ts's scrub().
+export const publishLogLines = {
+  failed: 'Publishing to {destination} did not finish: {headline}. {technical}',
+  start: 'Publishing to {destination} started: {where}.',
+  stage: '{destination}: {stage}',
+  counts: '{destination}: {stage} — {sent} of {total} files to send ({bytes}).',
+  unchanged: '{destination}: {count} files Cloudflare already has were not sent again.',
+  sentAll: '{destination}: {stage} — {sent} files sent ({bytes}).',
+  rate: '{destination}: Cloudflare asked Studio to slow down, continuing in {seconds} ({count} so far).',
+  retry: '{destination}: Cloudflare did not answer ({why}); trying again in {seconds} ({count} so far).',
+  storage: '{destination}: Cloudflare is still getting storage ready; trying again in {seconds} ({count} so far).',
+  done: 'Published to {destination} in {took}: {what}.',
+  nothingChanged: 'Published to {destination} in {took}: nothing had changed, nothing was sent.',
+  version: 'version {id}',
+  address: 'at {address}',
+  stopped: 'Publishing to {destination} was stopped after {took}. {technical}',
+  waitsTotal: '{rate} slow-down waits and {retry} retries on the way',
+  putBack: 'Putting back on {destination} the version {id}.',
+  putBackDone: 'Put back on {destination} in {took}: version {id} is online.',
+  deleteStart: 'Deleting the earlier versions on {destination}.',
+  deleteDone: '{destination}: {outcome}',
+};

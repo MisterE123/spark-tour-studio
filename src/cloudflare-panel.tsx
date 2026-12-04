@@ -54,6 +54,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const [accountAddress, setAccountAddress] = useState('');
   const [check, setCheck] = useState<PublishNameCheck | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [shapeCopied, setShapeCopied] = useState(false);
+  const [deleted, setDeleted] = useState<{text: string; failed: boolean} | null>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
   const headline = useRef<HTMLHeadingElement>(null);
 
@@ -70,6 +72,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     try { const result = await bridge.listCloudflareTours(); setTours(result.state === 'tours' ? result : null); } catch { setTours(null); }
   }, [bridge]);
   useEffect(() => { if (connected && status.state === 'never') void loadTours(); }, [!!connected, status.state, loadTours]);
+  // K53's size: what the earlier versions alone keep in storage, from the list of tours.
+  useEffect(() => { if (connected && confirm?.kind === 'delete-versions' && !tours) void loadTours(); }, [!!connected, confirm?.kind, tours, loadTours]);
   // Empties the paste field if the panel closes with something in it.
   useEffect(() => () => { if (tokenRef.current) tokenRef.current.value = ''; }, []);
 
@@ -176,8 +180,18 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     let c: {title: string; body: string; note?: React.ReactNode; yes: string; no: string; danger?: boolean; go: () => void};
     if (confirm.kind === 'put-back') { const v = confirm.version, p = cf.putBack(v.publishedAt); c = {...p, go: () => done(() => bridge.putBack(v.id))}; }
     else if (confirm.kind === 'delete-versions') {
-      const p = cf.deleteVersions(Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '');
-      c = {...p, danger: true, go: () => done(async () => { await bridge.deleteEarlierVersions?.(); props.reloadVersions(); })};
+      // K53 names what it frees in storage when the list of tours knows it (earlier versions' own large files).
+      const freed = tours?.tours.find(tour => tour.address === webAddress || tour.name === nameOfAddress(webAddress))?.earlierStorageBytes;
+      const p = cf.deleteVersions(Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '', freed);
+      // Not through run(): the panel's busy view would replace this one and lose the outcome line (R2).
+      c = {...p, danger: true, go: () => { setConfirm(null); void (async () => {
+        setDeleted({text: cf.tours.loading, failed: false});
+        try {
+          const result = await bridge.deleteEarlierVersions?.() as {deleted?: unknown[]; skipped?: unknown[]} | undefined;
+          setDeleted({text: cf.deleteOutcome(result?.deleted?.length ?? 0, result?.skipped?.length ?? 0), failed: !(result?.deleted?.length)});
+        } catch { setDeleted({text: cf.deleteOutcome(0, 0) + ' ' + cf.tours.notDone, failed: true}); }
+        props.reloadVersions(); void loadTours();
+      })(); }};
     } else if (confirm.kind === 'disconnect') {
       const p = cf.disconnect;
       c = {title: p.title, body: p.body, yes: p.yes, no: p.no, note: <button className="publish-link" onClick={() => dashboard('api-tokens')}>{p.deleteNote}</button>,
@@ -194,12 +208,14 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   }
 
   const details = <CloudflareDetails status={status} conn={connected} name={nameOfAddress(webAddress) || name} address={webAddress} onDisconnect={() => setConfirm({kind: 'disconnect'})}
-    onAbout={() => setView('notice')} onTours={() => setView('tours')} onElsewhere={chooseElsewhere} onForget={() => setConfirm({kind: 'forget'})} dashboard={dashboard} />;
+    onAbout={() => setView('notice')} onTours={() => setView('tours')} onElsewhere={chooseElsewhere} onForget={() => setConfirm({kind: 'forget'})} dashboard={dashboard}
+    shape={bridge.getCloudflareVersionShape && connected ? async () => { try { await copy(await bridge.getCloudflareVersionShape!()); setShapeCopied(true); } catch { setShapeCopied(false); } } : undefined} shapeCopied={shapeCopied} />;
   const linkRow = webAddress ? <div className="publish-links"><div className="publish-link-row"><div className="publish-address"><Icon name="link" /><span>{webAddress}</span>
     <button className="publish-copy-button" onClick={() => { void copy(webAddress); }}><Icon name={copied === webAddress ? 'check_circle' : 'content_copy'} />{cf.synced.copy}</button></div></div></div> : null;
   const versionList = versions && versions.length > 0 ? <CloudflareVersions versions={versions} onPutBack={version => setConfirm({kind: 'put-back', version})} onDelete={() => setConfirm({kind: 'delete-versions'})} busy={busy} /> : null;
   const leftoverBox = connected && status.unfinished?.length ? <CloudflareLeftovers bridge={bridge} notes={status.unfinished} name={name} load={load} dashboard={dashboard} /> : null;
-  const extras = <>{leftoverBox}{versionList}{details}</>;
+  const deleteLine = deleted ? <p className={deleted.failed ? 'publish-problem-line' : 'publish-muted'} role={deleted.failed ? 'alert' : 'status'} data-cf-delete-outcome="">{deleted.text}</p> : null;
+  const extras = <>{deleteLine}{leftoverBox}{versionList}{details}</>;
   const s = status;
 
   // ---- Problems (README 5.4; cloudflareProblems and K31) ----
@@ -330,9 +346,10 @@ function CloudflareVersions({versions, onPutBack, onDelete, busy}: {versions: Pu
     {versions.length > 1 && <div className="publish-actions cf-versions-delete"><Button disabled={busy} onClick={onDelete}>{cf.tours.deleteVersions}</Button></div>}</details>;
 }
 
-function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard}: {
+function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard, shape, shapeCopied}: {
   status: PublishStatus; conn: Extract<CloudflareConnectionState, {state: 'connected'}> | null; name: string; address: string;
   onDisconnect: () => void; onAbout: () => void; onTours: () => void; onElsewhere: () => void; onForget: () => void; dashboard: (page: CloudflareDashboardPage, worker?: string) => void;
+  shape?: () => Promise<void>; shapeCopied?: boolean;
 }) {
   const d = cf.details;
   const row = (label: string, value: React.ReactNode) => <div className="publish-detail-row" key={label}><dt>{label}</dt><dd>{value}</dd></div>;
@@ -348,6 +365,7 @@ function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, 
       {row(d.worker(name).split(': ')[0], <code>{name}</code>)}
       {conn && row(d.accountId, <code>{conn.account.id}</code>)}
       {status.last?.id && row(d.versionId, <code>{status.last.id}</code>)}
+      {shape && <div className="publish-detail-row"><dd><button className="publish-link" data-cf-version-shape="" onClick={() => { void shape(); }}>{shapeCopied ? cf.versionShape.copied : cf.versionShape.copy}</button></dd></div>}
       <div className="publish-detail-row"><dd>{link(d.openInCloudflare, () => dashboard('worker', name))}</dd></div></dl></details></details>;
 }
 
@@ -438,7 +456,12 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
     <div className="publish-card cf-account"><dl className="publish-details">
       <div className="publish-detail-row"><dt>{rows[0]}</dt><dd>{list.account.name ?? list.account.id}</dd></div>
       <div className="publish-detail-row"><dt>{rows[1]}</dt><dd>{t.workers(list.workers.count, list.workers.limit, list.workers.mine)}</dd></div>
-      {list.storage && <div className="publish-detail-row"><dt>{rows[2]}</dt><dd>{t.storageUsed(list.storage.bytes)}</dd></div>}
+      {list.storage && (() => {
+        // Never a smaller account figure than the tours' own storage beside it (R5): Cloudflare's metric lags.
+        const tourBytes = list.tours.reduce((sum, tour) => sum + (tour.storageBytes ?? 0), 0);
+        const lags = list.storage.bytes < tourBytes;
+        return <div className="publish-detail-row"><dt>{rows[2]}</dt><dd>{t.storageUsed(Math.max(list.storage.bytes, tourBytes))}{lags && <span className="publish-muted" data-cf-storage-lags=""><br />{t.storageLags(list.storage.bytes)}</span>}</dd></div>;
+      })()}
       <div className="publish-detail-row"><dt>{rows[3]}</dt><dd>{t.paid(costs!.needsPaid.length)}</dd></div>
       </dl><p><strong>{t.estimated(costs!.total)}</strong></p>
       <p className="publish-muted">{t.assumptions}</p>

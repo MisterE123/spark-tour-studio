@@ -90,6 +90,8 @@ async function status(options){
     }
    }catch{out.checked=false;}
   }
+  // An earlier version is online (put back): its own time, not the newest publish's.
+  if(name==='cloudflare'&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};
   out.state=state;return out;
  }catch(error){
   // Never throws: the last known state with a generic problem.

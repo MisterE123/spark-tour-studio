@@ -259,7 +259,10 @@ test('a first publish, an update with one change, a put back and a tour address 
   // Put back version 1 by deploying it.
   const versions = await api.request('GET', `${a}/workers/scripts/my-tour/versions`);
   assert.deepEqual(versions.items.map((v) => v.number), [2, 1]);
-  assert.equal(versions.items[0].annotations['workers/message'], 'revision 2');
+  // As Cloudflare's API reference documents it: no annotations in this list; they are in the newer one.
+  assert.equal(versions.items[0].annotations, undefined);
+  const newer = await api.request('GET', `${a}/workers/workers/my-tour/versions?per_page=10`);
+  assert.equal(newer.find((v) => v.id === versions.items[0].id).annotations['workers/message'], 'revision 2');
   await api.request('POST', `${a}/workers/scripts/my-tour/deployments`, { body: { strategy: 'percentage', versions: [{ version_id: versions.items[1].id, percentage: 100 }] } });
   assert.equal((await verifier.fetchAddress(`https://${host}/config/tour.json`)).body.toString(), '{"v":1}');
   const deployments = await api.request('GET', `${a}/workers/scripts/my-tour/deployments`);

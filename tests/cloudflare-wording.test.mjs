@@ -62,3 +62,16 @@ test('every Cloudflare problem code and K31 have a headline or sentence, and no 
   assert.match(text.problem('no-permission', {}).sentence, /publish websites/);
   assert.equal(text.problem('not-showing', {address: 'a', date: '2026-12-03T14:10:00Z'}).sentence.includes('2026-12-03T'), false, 'dates are formatted');
 });
+
+test('K4 large files: storage already holding some is said apart from what is sent (R4)', async () => {
+  const { registerHooks } = await import('node:module');
+  registerHooks({ resolve(specifier, context, next) {
+    if (specifier === './publish-wording' && /cloudflare-panel-text\.ts$/.test(context.parentURL ?? '')) return next('./publish-wording.ts', context);
+    return next(specifier, context);
+  } });
+  const cf = await import('../src/cloudflare-panel-text.ts');
+  const { default: assert } = await import('node:assert/strict');
+  assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 0, totalFiles: 1, presentFiles: 1 }), "Sending large files to Cloudflare's storage · 0 of 1 · 1 already stored");
+  assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 0, totalFiles: 0, presentFiles: 2 }), "Sending large files to Cloudflare's storage · all 2 already stored");
+  assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2 }), "Sending large files to Cloudflare's storage · 1 of 2");
+});

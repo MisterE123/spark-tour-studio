@@ -441,24 +441,28 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     await mustBeOurs(bucket, who);
     await markInUse(bucket, who, files, signal);
     const state = await loadState();
-    const totalBytes = files.reduce((t, f) => t + f.size, 0);
-    const sent = { files: 0, bytes: 0 };
-    let doneBytes = 0;
+    // First what storage already has (one HEAD each), so the counts say only what is really sent
+    // (the owner's run showed "0 of 2" for two files already stored).
+    const toSend = [];
     let present = 0;
-    const tell = () => progress({ sentFiles: sent.files, totalFiles: files.length, sentBytes: doneBytes, totalBytes });
-    tell();
+    let presentBytes = 0;
     for (const file of files) {
       signal?.throwIfAborted();
-      if (file !== files[0]) await mustBeOurs(bucket, who); // again before each further file
       const there = await objects().head(bucket, file.key, { signal });
       if (there) {
         if (there.size !== file.size) throw storageError('storage-holds-something-else', `Storage holds other bytes under ${file.key}. Studio changes nothing there.`, { problemValues: { bucket } });
         present += 1;
-        doneBytes += file.size;
-        sent.files += 1;
-        tell();
-        continue;
-      }
+        presentBytes += file.size;
+      } else toSend.push(file);
+    }
+    const totalBytes = toSend.reduce((t, f) => t + f.size, 0);
+    const sent = { files: 0, bytes: 0 };
+    let doneBytes = 0;
+    const tell = () => progress({ sentFiles: sent.files, totalFiles: toSend.length, sentBytes: doneBytes, totalBytes, presentFiles: present, presentBytes });
+    tell();
+    for (const file of toSend) {
+      signal?.throwIfAborted();
+      await mustBeOurs(bucket, who); // again before each file sent
       await sendOne(bucket, file, state, (n) => {
         doneBytes += n;
         sent.bytes += n;
@@ -475,7 +479,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
       delete state.uploads[id];
     }
     await saveState(state);
-    return { sent: { files: sent.files - present, bytes: sent.bytes }, present };
+    return { sent: { files: sent.files, bytes: sent.bytes }, present };
   }
 
   // Refuses unless the bucket's marker names this tour. Called before every write that is not

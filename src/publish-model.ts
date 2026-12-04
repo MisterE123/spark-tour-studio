@@ -29,6 +29,8 @@ export interface PublishProgress {
   waitSeconds?: number;
   /** Why: 'rate' Cloudflare asked Studio to slow down (429); 'retry' a request got no answer and is tried again. */
   waitReason?: 'rate' | 'retry' | 'storage';
+  /** Large files storage already holds: not sent, not counted in sentFiles of totalFiles. */
+  presentFiles?: number;
 }
 
 export interface PublishDestination {
@@ -196,6 +198,8 @@ export interface CloudflareBridge {
   checkCloudflareLeftovers?(options?: {name?: string}): Promise<{items: CloudflareLeftover[]}>;
   removeCloudflareLeftovers?(options?: {name?: string}): Promise<{items: CloudflareLeftover[]}>;
   dismissCloudflareLeftover?(name: string): Promise<{dismissed: number}>;
+  /** Technical details: how Cloudflare lists one version of this tour, redacted (keys and types, Studio's message). */
+  getCloudflareVersionShape?(): Promise<string>;
 }
 export interface CloudflareLeftover { kind: 'bucket' | 'worker'; name: string; state: 'removable' | 'removed' | 'kept' | 'gone'; reason?: string }
 export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';

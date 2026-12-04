@@ -280,7 +280,7 @@ async function withRetries(attempt, { sleep, now, signal, onWait, log, label, se
     // Another request of this client was told to wait: this one waits too (once per pause).
     const paused = pacer && pacer.until > waitedFor ? Math.ceil((pacer.until - now()) / 1000) : 0;
     if (paused > 0) {
-      onWait?.({ seconds: paused, reason: 'rate-limited' });
+      onWait?.({ seconds: paused, reason: 'rate-limited', paced: true });
       waited += paused;
       waitedFor = pacer.until;
       await sleep(paused * 1000, signal);

@@ -69,6 +69,10 @@ function cleanPlace(name,value){
   place.accountId=typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'';
   place.address=safeAddress(value.address);place.ownAddress=safeAddress(value.ownAddress);
   place.usesStorage=value.usesStorage===true;place.live=safeVersion(value.live);
+  // When the live version was made (a put back puts an earlier one online), and the IDs of the versions this
+  // project made, newest first: Studio's own evidence of which versions on Cloudflare are this tour's.
+  const liveAt=safeTime(value.liveAt);if(liveAt)place.liveAt=liveAt;
+  const versionIds=Array.isArray(value.versionIds)?[...new Set(value.versionIds.map(safeVersion).filter(Boolean))].slice(0,50):[];if(versionIds.length)place.versionIds=versionIds;
   const pending=cleanPending(value.pending);if(pending)place.pending=pending;
   // Unfinished first attempts under another name (each: name, siteId, when, and the bucket if one was
   // made): kept until Studio removes what they left, finds it gone, or the author dismisses it.

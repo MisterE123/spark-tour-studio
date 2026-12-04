@@ -101,7 +101,7 @@ test('one 429 pauses the other requests of the same client (the whole stage slow
   clock -= 2000;
   const waits = [];
   await api.request('GET', `${a}/workers/subdomain`, { onWait: (w) => waits.push(w) }).catch(() => {});
-  assert.deepEqual(waits, [{ seconds: 2, reason: 'rate-limited' }]);
+  assert.deepEqual(waits, [{ seconds: 2, reason: 'rate-limited', paced: true }]);
   assert.deepEqual(sleeps, [5000, 2000]);
 });
 
@@ -170,4 +170,50 @@ test('storage only just switched on: the first write into the new bucket is trie
   assert.equal(waits.length, 3, JSON.stringify(s.events.filter((e) => e.waitSeconds)));
   assert.ok(waits.every((e) => e.waitSeconds === 5));
   assert.ok(s.acct.buckets.get('harbour-tour-files').objects.has('studio/marker.json'), 'the bucket is marked');
+});
+
+test('R8: Stop while large files are sent gives a stopped problem whose words have no placeholder', async () => {
+  const fs = await import('node:fs/promises');
+  const crypto = await import('node:crypto');
+  const { registerHooks } = await import('node:module');
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === './publish-wording' && /cloudflare-panel-text\.ts$/.test(context.parentURL ?? '')) return next('./publish-wording.ts', context);
+    return next(specifier, context);
+  } });
+  const cf = await import('../src/cloudflare-panel-text.ts');
+  hook.deregister();
+  const s = await setup({ chunks: 3, client: { bigFileBytes: 100_000, partBytes: 16 * 1024 } });
+  await fs.writeFile(path.join(s.t.root, 'cover #1.webp'), crypto.randomBytes(150_000));
+  let stopped = false;
+  const result = await s.run.now({ root: s.t.root, project: s.t.project, hosting: s.t.hosting, sources: {} }, { destination: 'cloudflare', setup: { name: 'harbour-tour' }, progress: (e) => {
+    if (!stopped && e.stage === 'storage' && e.total > 0) { stopped = true; s.run.stop(); }
+  } });
+  assert.equal(result.state, 'stopped', JSON.stringify(result));
+  const problem = result.problems[0];
+  assert.equal(problem.code, 'upload-stopped');
+  assert.deepEqual(problem.values, { sent: 0, total: 1 });
+  const words = cf.problem(problem.code, problem.values);
+  assert.ok(!/[{}]/.test(words.headline + words.sentence), JSON.stringify(words));
+  assert.match(words.sentence, /^0 of 1 were sent\. The tour online has not changed\./);
+  const none = cf.problem('upload-stopped', {});
+  assert.ok(!/[{}]/.test(none.headline + none.sentence), JSON.stringify(none));
+  assert.equal(s.acct.scripts.has('harbour-tour'), false, 'nothing went online');
+});
+
+test('R10: Cloudflare error 1042 from the new address for a moment during a first publish is "not showing yet", not a failure', async () => {
+  const s = await setup({ chunks: 3 });
+  const host = standIn.tourHost(s.acct.id, 'harbour-tour');
+  standIn.switches.answer(404, { host }, 3, 'error code: 1042');
+  const result = await s.publish();
+  standIn.switches.clear();
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
+});
+
+test('R10: 1042 on a file check after the version shows is looked at again, not failed at once', async () => {
+  const s = await setup({ chunks: 3 });
+  const host = standIn.tourHost(s.acct.id, 'harbour-tour');
+  standIn.switches.answer(404, { host, method: 'HEAD' }, 2, 'error code: 1042');
+  const result = await s.publish();
+  standIn.switches.clear();
+  assert.equal(result.state, 'in-sync', JSON.stringify(result.problems));
 });

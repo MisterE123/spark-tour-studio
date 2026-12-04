@@ -51,13 +51,16 @@ try{
  const locked=async()=>{
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
   const before=await app.evaluate(()=>({saves:globalThis.__importCheck.saves,dialogs:globalThis.__importCheck.dialogs.length}));
-  await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:'File',exact:true}).click();for(const label of ['New project','Open project','Save','Save as','Export tour'])await expect(page.getByRole('menuitem',{name:label,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
+  await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:'File',exact:true}).click();for(const label of ['New project','Open project','Open recent','Save','Save as','Export tour'])await expect(page.getByRole('menuitem',{name:label,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
   await page.locator('.workspace-state').click();for(const key of ['Control+s','Control+Shift+s','Control+o'])await page.keyboard.press(key);
   assert.deepEqual(await app.evaluate(()=>({saves:globalThis.__importCheck.saves,dialogs:globalThis.__importCheck.dialogs.length})),before,'Held imports cannot be interrupted by Save, Save As or Open shortcuts');
  };
  const drop=async(file,selector)=>{await page.evaluate(()=>{const input=document.createElement('input');input.type='file';input.id='fixture-drop-input';input.hidden=true;document.body.append(input);});await page.locator('#fixture-drop-input').setInputFiles(file);await page.evaluate(selector=>{const input=document.querySelector('#fixture-drop-input'),data=new DataTransfer();data.items.add(input.files[0]);document.querySelector(selector).dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));input.remove();},selector);};
 
- await choose([folder]);await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id==='a');await selectBubble('Picture and story');const otherPage=(await state()).pages[1];
+ await choose([folder]);await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id==='a');
+ // Issue #40: the window title names the tour and its folder; Studio's own recent list (in the test profile, not the project) has it first.
+ await expect(page).toHaveTitle('Serialized imports — '+folder+' — 3DGS Perspectives Studio');const recentList=async()=>JSON.parse(await fs.readFile(path.join(root,'profile','recent-projects.json'),'utf8')).projects.map(item=>item.path);assert.deepEqual(await recentList(),[await fs.realpath(folder)]);assert.equal(await fs.stat(path.join(folder,'recent-projects.json')).catch(()=>null),null);
+await selectBubble('Picture and story');const otherPage=(await state()).pages[1];
  // Choose-image stays bound to the original content even if Preview is opened.
  await choose([image],true);await page.locator('.image-picker').getByRole('button',{name:'Choose image file…',exact:true}).click();await heldDialog();await locked();await preview();await releaseDialog();await expect.poll(async()=>(await state()).pages[0].blocks[0].url).toMatch(/Chosen\.png$/);await expect.poll(dirty).toBe(true);const chosen=(await state()).pages[0].blocks[0].url;assert.deepEqual((await state()).pages[1],otherPage);await preview();await save();
  console.log('PASS held choose-image serializes Save/Save As/Open, safely commits after Preview, and saves the exact original page binding.');
@@ -87,6 +90,7 @@ try{
  // Existing native collider import intentionally commits through the busy lock.
  await selectScene('Original scene');await inspector('Mesh');await choose([collider],true);await page.getByRole('button',{name:'Import / relink collider',exact:true}).click();await heldDialog();await locked();await preview();await releaseDialog();await expect.poll(async()=>(await state()).scenes[0].collider).toMatch(/floor\.glb$/);await preview();await save();
  const latest=await state();await choose([copy]);await menu('File','Save as');await expect.poll(async()=>{try{return JSON.parse(await fs.readFile(path.join(copy,'config/tour.json'),'utf8'));}catch{return null;}}).toEqual(latest);await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();assert.equal(await dirty(),false);
+ await expect(page).toHaveTitle('Serialized imports — '+copy+' — 3DGS Perspectives Studio');assert.deepEqual(await recentList(),[await fs.realpath(copy),await fs.realpath(folder)],'Save as puts the copy first');
  await choose([output]);await exportTourPortable(page);await expect.poll(async()=>{try{return JSON.parse(await fs.readFile(path.join(output,'config/tour.json'),'utf8'));}catch{return null;}},{timeout:120000}).toEqual(latest);
  // Save As preserves the working project's existing referenced-source model;
  // it copies owned media and .sources bindings, not every external file. The

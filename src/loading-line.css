@@ -5,3 +5,4 @@
 .loading-ring.small{width:12px;height:12px;border-width:2px;vertical-align:-1px;margin-right:7px}
 @keyframes loading-ring-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.loading-ring{animation-duration:2.4s}}
+.inspector-wait{margin:0 0 14px;font-size:12px}

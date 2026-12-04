@@ -23,7 +23,7 @@ export function createStatusLog(limit=2500,now=Date.now){
   notify();
  };
  const format=(at,text,count)=>`[${at}] ${text}${count>1?` (×${count})`:''}`;
- const read=()=>[...(omitted?[`[${omitted} earlier log entries omitted]`]:[]),...entries.flatMap(e=>e.final?
+ const read=()=>[...(omitted?[`[${omitted} earlier log ${omitted===1?'entry':'entries'} omitted]`]:[]),...entries.flatMap(e=>e.final?
   [format(e.at,e.first,e.firstCount),format(e.final.at,e.final.text,e.count)]:
   [format(e.at,e.text,e.count)])].join('\n');
  return {append,read,version:()=>revision,subscribe(listener){listeners.add(listener);return()=>{listeners.delete(listener);};}};

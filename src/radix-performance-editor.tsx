@@ -33,7 +33,8 @@ export function RadixPerformanceControls({value,onChange,lockedRadixKeys=[]}:{va
 export function RadixPerformanceStats({runtime}:{runtime:TourRuntime|null}){
  const [text,setText]=useState('');
  useEffect(()=>{
-  const update=()=>{if(!runtime){setText('');return;}const stats=runtime.getRenderStats(),fps=runtime.frameMs>0?Math.round(1000/runtime.frameMs):0,backend=stats.backend==='webgpu'?'WebGPU':'WebGL2 fallback';setText(`${backend} · ${fps} FPS · ${stats.visible.toLocaleString()} visible · ${stats.shown.toLocaleString()} supplied · ${stats.selected.toLocaleString()} selected · ${stats.residentSplats.toLocaleString()} resident${stats.loading?` · ${stats.loading} loading`:''}${stats.failed?` · ${stats.failed} failed`:''}${runtime.performanceSettings.adaptiveDetail?` · Auto detail ${Math.round(runtime.adaptiveDetailScale*100)}%`:''}`);};
+  // No counts until a scene is in view: zeros from an empty or failed scene would read as a measurement.
+  const update=()=>{if(!runtime?.active||!runtime.ready){setText('');return;}const stats=runtime.getRenderStats(),fps=runtime.frameMs>0?Math.round(1000/runtime.frameMs):0,backend=stats.backend==='webgpu'?'WebGPU':'WebGL2 fallback';setText(`${backend} · ${fps} FPS · ${stats.visible.toLocaleString()} visible · ${stats.shown.toLocaleString()} supplied · ${stats.selected.toLocaleString()} selected · ${stats.residentSplats.toLocaleString()} resident${stats.loading?` · ${stats.loading} loading`:''}${stats.failed?` · ${stats.failed} failed`:''}${runtime.performanceSettings.adaptiveDetail?` · Auto detail ${Math.round(runtime.adaptiveDetailScale*100)}%`:''}`);};
   update();const timer=setInterval(update,500);return()=>clearInterval(timer);
  },[runtime]);
  return <p className="muted" aria-live="off" data-renderer-stats="radix">{text||'Load a scene to measure performance.'}</p>;

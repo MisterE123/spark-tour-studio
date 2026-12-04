@@ -29,10 +29,18 @@ test('sessions are isolated and the cap retains newest groups with truncation no
  const a=createStatusLog(2,()=>0),b=createStatusLog(2,()=>0);
  for(const m of ['one','two','Chunk · 2 / 400','Chunk · 400 / 400'])a.append(m);
  b.append('other job');
- assert.match(a.read(),/^\[1 earlier log entries omitted\]/);
+ assert.match(a.read(),/^\[1 earlier log entry omitted\]/);
  assert.doesNotMatch(a.read(),/ one/);
  assert.match(a.read(),/ two/);
  assert.match(a.read(),/Chunk · 400 \/ 400/);
  assert.doesNotMatch(a.read(),/other job/);
  assert.match(b.read(),/other job/);
+});
+
+test('the truncation notice counts with its noun',()=>{
+ const log=createStatusLog(1,()=>0);
+ log.append('one');log.append('two');
+ assert.match(log.read(),/^\[1 earlier log entry omitted\]/);
+ log.append('three');
+ assert.match(log.read(),/^\[2 earlier log entries omitted\]/);
 });

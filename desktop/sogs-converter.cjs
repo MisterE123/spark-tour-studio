@@ -6,6 +6,14 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {contained}=require('./server.cjs');
 const {sogFiles,describeArchive}=require('./sogs.cjs');
+// A PLY on another drive is copied, not linked: several gigabytes, so the import row says how far the copy is.
+async function copyWithProgress(source,target,signal,progress){
+ const total=(await fs.stat(source)).size;let done=0,shown=-1;
+ const report=()=>{const percent=total?Math.floor(done/total*100):100;if(percent!==shown){shown=percent;progress(`Copying the PLY into the project… ${percent}%`);}};
+ report();
+ const stream=createReadStream(source);stream.on('data',chunk=>{done+=chunk.length;report();});
+ await pipeline(stream,createWriteStream(target,{flags:'wx'}),{signal});
+}
 function conversionOptions(value={}){
  const format=value.format??'streamed',compute=value.compute??'auto',maxSh=value.maxSh??3,iterations=value.iterations??10;
  if(!['streamed','single'].includes(format)||!['auto','cpu','gpu'].includes(compute)||!Number.isInteger(maxSh)||maxSh<0||maxSh>3||!Number.isInteger(iterations)||iterations<1||iterations>100)throw Error('Invalid SOG conversion settings.');
@@ -24,7 +32,7 @@ function convertPlyToSogs({source,projectRoot,tools,progress=()=>{},...value}){
  const cancel=()=>{abort.abort();child?.kill();};
  const promise=(async()=>{let log,promoted=false;try{
   await fs.access(path.join(tools,'node.exe'));await fs.access(path.join(tools,'convert.mjs'));await fs.mkdir(staging,{recursive:false});
-  const input=path.join(staging,'source.ply');progress('Preparing PLY for SOG conversion…');try{await fs.link(source,input);}catch{check();await pipeline(createReadStream(source),createWriteStream(input,{flags:'wx'}),{signal:abort.signal});}check();
+  const input=path.join(staging,'source.ply');progress('Preparing PLY for SOG conversion…');try{await fs.link(source,input);}catch{check();await copyWithProgress(source,input,abort.signal,progress);}check();
   log=await fs.open(path.join(staging,'conversion.log'),'w');let config,attemptDir,gpuFallbackReason='';
   for(let attempt=0;attempt<2;attempt++){
    check();const compute=attempt?'cpu':options.compute;attemptDir=path.join(staging,'attempt-'+attempt);await fs.mkdir(attemptDir);
@@ -51,4 +59,4 @@ function convertPlyToSogs({source,projectRoot,tools,progress=()=>{},...value}){
  }catch(error){await log?.close().catch(()=>{});try{await fs.mkdir(path.join(root,'conversion-logs'),{recursive:true});await fs.copyFile(path.join(promoted?destination:staging,'conversion.log'),path.join(root,'conversion-logs',id+'.log'));}catch{}if(promoted&&contained(root,destination))await fs.rm(destination,{recursive:true,force:true});if(contained(root,staging)&&path.basename(staging)==='.sogs-conversion-'+id)await fs.rm(staging,{recursive:true,force:true});if(abort.signal.aborted)throw Error('PLY conversion cancelled. Original PLY is unchanged.');throw Error(`SOG conversion failed: ${error.message}. Logs are saved under conversion-logs.`);}})();
  return {promise,cancel};
 }
-module.exports={convertPlyToSogs,conversionOptions};
+module.exports={convertPlyToSogs,conversionOptions,copyWithProgress};

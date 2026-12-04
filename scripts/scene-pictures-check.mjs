@@ -1,7 +1,7 @@
 // Issue #44: every scene card a visitor sees shows the scene's picture without that scene being visited first.
-// Exports a seven-scene tour whose pictures come from a custom file, a legacy custom file, the starting
-// view's stored picture, a legacy starting-view picture, an older path form, an unlisted starting view and
-// nothing at all; then compares the welcome page's scene list, the in-tour Scenes panel and the VR home cards.
+// Exports an eight-scene tour whose pictures come from a custom file, a legacy custom file, the starting
+// view's stored picture, a legacy starting-view picture, an older path form, an unlisted starting view (with and
+// without thumbnailMode, as in the reported tour) and nothing at all; then compares the welcome page's scene list, the in-tour Scenes panel and the VR home cards.
 // Run after `npm run build` (uses dist/).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -29,10 +29,12 @@ project.scenes=[
  scene('library','Library',s=>{s.viewpoints[0].thumbnail=stored;}),                                     // (b) before thumbnailMode
  scene('attic','Attic',s=>{s.thumbnailMode='custom';s.thumbnail='./media/old%20place/attic.png';}),     // (c) older path form
  scene('cellar','Cellar',s=>{s.thumbnailMode='starting-view';s.viewpoints[0].listed=false;s.viewpoints[0].thumbnail=stored;}), // starting view not listed
+ // The published tour of issue #44: no thumbnailMode, no scene.thumbnail, and the only view is the unlisted entry with its stored picture.
+ scene('loft','Loft',s=>{s.thumbnail='';s.viewpoints[0].listed=false;s.viewpoints[0].thumbnail=stored;}),
  scene('vault','Vault',()=>{}),                                                                          // (d) nothing
 ];
 project.startScene='lobby';
-const expected={Lobby:true,Hall:true,Garden:true,Library:true,Attic:true,Cellar:true,Vault:false};
+const expected={Lobby:true,Hall:true,Garden:true,Library:true,Attic:true,Cellar:true,Loft:true,Vault:false};
 await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:output,dist:path.resolve(process.env.SPARK_TEST_VIEWER_ROOT||'dist'),launcher:path.join(root,'none.exe'),portable:true,websiteOnly:true});
 
 const {server,url}=await startServer({root:output});
@@ -51,7 +53,7 @@ try{
  await page.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id,undefined,{timeout:60000});
  const loadedScenes=await page.evaluate(()=>window.tourRuntime.active?.id);assert.equal(loadedScenes,'lobby');
  await page.getByRole('button',{name:/^Scenes\. You are in/}).click();
- const panel=page.getByRole('dialog',{name:'Scenes',exact:true}),cards=panel.locator('.scene-card');await expect(cards).toHaveCount(7);
+ const panel=page.getByRole('dialog',{name:'Scenes',exact:true}),cards=panel.locator('.scene-card');await expect(cards).toHaveCount(8);
  // Give lazy pictures every chance: wait until each picture in the panel has finished or failed.
  await page.waitForFunction(()=>[...document.querySelectorAll('.scene-card img')].every(img=>img.complete),undefined,{timeout:10000}).catch(()=>{});
  await page.waitForTimeout(500);

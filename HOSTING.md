@@ -1,6 +1,6 @@
 # Hosting and loading performance
 
-Export a tour from Studio, then upload the complete website folder to a static HTTPS host. Preserve its subdirectories. A tour hosted under `/museum/` should be opened at `/museum/`, with the trailing slash. The Windows launcher is for local viewing; it is not required on the web server.
+Publish the tour to a folder on this computer, then upload that website folder to a static HTTPS host. Preserve its subdirectories. A tour hosted under `/museum/` should be opened at `/museum/`, with the trailing slash. The Windows launcher is for local viewing; it is not required on the web server.
 
 ## Local viewing and Wi-Fi sharing
 
@@ -15,7 +15,7 @@ Local files use `Cache-Control: no-cache`, an ETag and Last-Modified. A repeat v
 
 Local validators are weak. Requests with `If-Range` receive the full current file rather than appending bytes to an unverified older download. Ordinary byte-range streaming retains `206 Partial Content`; normal cache validation can still return `304`.
 
-Existing exported launchers need to be replaced by a newly built launcher to receive local server changes. Uploading an exported website to a VPS uses that VPS's HTTP configuration instead.
+Existing published launchers need to be replaced by a newly built launcher to receive local server changes. Uploading a published website to a VPS uses that VPS's HTTP configuration instead.
 
 ## VPS and static hosting
 
@@ -70,8 +70,8 @@ Set `assetBaseUrl` or per-scene `sceneUrls` in `config/hosting.json` to move spl
 
 Object inspector bubbles use a standalone `.sog` archive. Each inspector's
 `objectSog` in `config/tour.json` accepts a path relative to the tour website or
-an absolute HTTPS URL. Portable export includes both local and remote archives.
-Referenced export includes local archives and keeps explicit HTTPS URLs.
+an absolute HTTPS URL. A folder that includes the scene files contains both local and remote archives.
+When scene files are hosted somewhere else, local archives are included and explicit HTTPS URLs are kept.
 
 Studio's file chooser encodes local filenames in asset URLs. A file named `Photo #1.png` is referenced as `Photo%20%231.png`; a literal `%20` in a filename becomes `%2520`. Keep these encoded references when editing configuration. A real URL query or fragment remains separate, for example `Photo%20%231.png?rev=2#detail`.
 
@@ -79,7 +79,7 @@ Manifest companion references follow URL rules too. For a physical texture named
 `part #1.webp`, its reference must be `part%20%231.webp`. A raw `#` is a fragment,
 and a raw `%20` means a space. This also applies to retained RAD metadata: encoding
 the root cannot repair mismatched internal companion references. Studio validates
-and copies references without rewriting original source assets. Portable
+and copies references without rewriting original source assets. Published
 companions must remain inside the scene's asset folder; traversal, private editor
 files and links escaping that folder are rejected.
 

@@ -34,10 +34,14 @@ try{
  await page.getByRole('button',{name:'Help',exact:true}).click();await expect(page.getByRole('menuitem',{name:'Version '+version,exact:true})).toBeDisabled();await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await choose([folder]);await menu('File','Open project');await expect(page.getByRole('tab',{name:'Scenes',exact:true})).toHaveAttribute('aria-selected','true',{timeout:30000});await page.waitForFunction(()=>window.tourRuntime.active?.id==='a'&&window.tourRuntime.ready);assert.deepEqual(await rows(),['Alpha grounds','Zulu gardens','Unavailable gallery']);
  if(await page.getByRole('button',{name:'Use saved version',exact:true}).count())await page.getByRole('button',{name:'Use saved version',exact:true}).click();
- // The unavailable scene is hosted at an address that does not answer, so the export leaves it out (README 5.16 replaced "omit local splats").
- await choose([out]);await exportTourToFolder(page,{portable:false,hosting:{assetBaseUrl:'./',sceneUrls:{bad:'https://unavailable.invalid/missing.sog'}}});
+ // The unavailable scene stays a local scene whose file is missing from the exported folder (the retry below supplies it).
+ // An export copies every local scene file (README 5.16 replaced "omit local splats"), so give it a stand-in for the
+ // export only, then take it out of both folders again.
+ await fs.copyFile(path.join(folder,'main.sog'),path.join(folder,'missing.sog'));
+ try{await choose([out]);await exportTourToFolder(page,{portable:false});}finally{await fs.rm(path.join(folder,'missing.sog'),{force:true});}
+ await fs.rm(path.join(out,'missing.sog'));assert.deepEqual(JSON.parse(await fs.readFile(path.join(out,'config/hosting.json'),'utf8')).sceneUrls,{});
  const saved=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.deepEqual(saved.scenes.map(s=>s.id),['b','a','bad']);assert.equal(saved.startScene,'a');assert.equal(saved.pages[0].blocks[0].richText.doc.content[0].attrs.textAlign,'justify');assert.match(await fs.readFile(path.join(out,'pages/content-story.html'),'utf8'),/text-align:justify/);assert.equal(errors.length,0,errors.join('\n'));
- // Omitted fixture scans are supplied exactly as they would be on a separate host.
+ // The export already holds main.sog; copying it again keeps the original fixture step harmless.
  await fs.copyFile(path.join(folder,'main.sog'),path.join(out,'main.sog'));console.log('PASS native scene ordering/undo/reopen/export, rich justification and version/distribution help. '+root);
 }finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>{});await app.close();}
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),{server,url}=await startServer({root:out});const browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});

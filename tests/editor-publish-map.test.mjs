@@ -7,9 +7,10 @@ test('progress: desktop {step, text} becomes the panel step with index and count
   assert.deepEqual(progressFrom('local', {step: 'checking', text: 'Checking tour files and destination.', canStop: true}), {step: 'checking', index: 1, of: 4, canStop: true});
   assert.deepEqual(progressFrom('local', {step: 'uploading', text: 'Writing the folder.', canStop: true}), {step: 'writing', index: 3, of: 4, canStop: true});
   assert.deepEqual(progressFrom('local', {step: 'confirming', text: 'Checking the folder.', canStop: false}), {step: 'verifying', index: 4, of: 4, canStop: false});
-  assert.deepEqual(progressFrom('github', {step: 'building', text: 'x'}), {step: 'building', index: 2, of: 4});
-  assert.deepEqual(progressFrom('github', {step: 'uploading', text: 'Sending the saved version.'}), {step: 'sending', index: 3, of: 4});
-  assert.deepEqual(progressFrom('github', {step: 'confirming', text: 'Confirming the final GitHub update.', canStop: false}), {step: 'verifying', index: 4, of: 4, canStop: false});
+  assert.deepEqual(progressFrom('github', {step: 'building', text: 'x'}), {step: 'building', index: 2, of: 5});
+  assert.deepEqual(progressFrom('github', {step: 'uploading', text: 'Sending the saved version.'}), {step: 'sending', index: 3, of: 5});
+  assert.deepEqual(progressFrom('github', {step: 'confirming', text: 'Confirming the final GitHub update.', canStop: false}), {step: 'verifying', index: 4, of: 5, canStop: false});
+  assert.deepEqual(progressFrom('github', {step: 'waiting', text: 'Waiting for GitHub to show the web page.', canStop: true}), {step: 'waiting-for-web-page', index: 5, of: 5, canStop: true});
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'storage', sent: 1, total: 2}), {step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2});
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site', sent: 1240, total: 6480, canStop: true}), {step: 'sending', index: 4, of: 6, canStop: true, sentFiles: 1240, totalFiles: 6480});
   assert.deepEqual(progressFrom('cloudflare', {step: 'uploading', stage: 'site'}), {step: 'sending', index: 4, of: 6});

@@ -72,3 +72,40 @@ test('put back and delete wait while a publish runs', async t => {
   assert.match(put.problems[0].technical ?? put.problems[0].values?.message ?? JSON.stringify(put.problems[0]), /Wait until publishing has finished/);
   assert.equal(called, 0);
 });
+
+test('GitHub (github-history.cjs shape): versions and put back go through the same calls and the same answer', async t => {
+  const root = await project(t, 'github', {siteId: 'site-abcdefgh', repository: 'tour-author/harbour', includeHosted: false, last: {status: 'published'}});
+  const seen = [];
+  const commit = n => String(n).repeat(40);
+  const github = {
+    async versions({place}) {
+      seen.push(['versions', place.repository]);
+      return [
+        {id: commit(2), publishedAt: '2026-12-03T10:00:00Z', source: 'fp-2', newest: true, title: 'Harbour tour'},
+        {id: commit(1), publishedAt: '2026-12-02T10:00:00Z', source: 'fp-1', newest: false, title: 'Harbour tour'},
+      ];
+    },
+    async rollback({place, id, tour, progress}) {
+      seen.push(['rollback', place.repository, id, tour.root === root, typeof progress]);
+      return {state: 'earlier-published', commit: commit(3), folder: '/tmp/site', unchanged: false, warning: 'The web page may take a minute.'};
+    },
+  };
+  const run = createPublishRun({methods: new Map([['github', github]])});
+  const listed = await run.listPublishedVersions({destination: 'github', root});
+  assert.deepEqual(listed, {kept: true, versions: [
+    {id: commit(2), publishedAt: '2026-12-03T10:00:00Z', fingerprint: 'fp-2', newest: true, title: 'Harbour tour'},
+    {id: commit(1), publishedAt: '2026-12-02T10:00:00Z', fingerprint: 'fp-1', newest: false, title: 'Harbour tour'},
+  ]});
+  const put = await run.putBack(commit(1), {destination: 'github', root});
+  assert.deepEqual(put, {state: 'earlier-published', commit: commit(3), folder: '/tmp/site', unchanged: false, warning: 'The web page may take a minute.'});
+  assert.deepEqual(seen, [['versions', 'tour-author/harbour'], ['rollback', 'tour-author/harbour', commit(1), true, 'undefined']]);
+  // A repository with no versions kept answers {kept:false} as every destination does.
+  const none = createPublishRun({methods: new Map([['github', {versions: async () => ({kept: false})}]])});
+  assert.deepEqual(await none.listPublishedVersions({destination: 'github', root}), {kept: false, versions: []});
+  // GitHub has no "delete earlier versions": it says so instead of failing silently.
+  assert.equal((await run.deleteEarlierVersions({destination: 'github', root})).state, 'failed');
+  // The editor adapter turns the one answer into the panel's list for all three destinations alike.
+  const {versionsFrom} = await import('../src/editor-publish-map.ts');
+  assert.deepEqual(versionsFrom(listed).map(v => [v.id, v.newest, v.source.kind]), [[commit(2), true, 'studio'], [commit(1), false, 'studio']]);
+  assert.deepEqual(versionsFrom({kept: false, versions: []}), {kept: false});
+});

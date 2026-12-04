@@ -716,12 +716,12 @@ Decisions 1 to 5 of the first review are settled as recommended (section
    touch puts it down again. Other: only the first scene of a visit; after
    that the row stays as the visitor left it. Either is one line in T4.
 
-## 13. Not verified
+## 13. Verification
 
-- Anything in the real viewer. The design exists only in the mockup; this
-  machine has no GPU. The captures in `current/` are from the built viewer
-  under software rendering at 4ce1b2b, before b35f26d; the b35f26d layout is
-  read from its code and its own screenshots, not captured here.
+The built viewer ran in headless Chrome under software rendering with invented tours: `scripts/mobile-viewer-check.mjs`, `scripts/slow-host-check.mjs` and `scripts/voxel-collision-runtime-check.mjs` exercise scene and view selection, focus, pointer lock, collision waiting, refusal and retry, and the phone row with emulated touch and simulated safe-area insets. `after/` holds the captures of the states in section 6, made with `current/capture.mjs` from the integrated branch `claude/nav-integration` on Linux (software rendering, emulated phones). The outside agent reports a run on Windows with an NVIDIA GPU at 1280 × 800 and 1920 × 1080; those captures were not published and that run is not repeated here. See [the implementation report](implementation-report.md).
+
+### Not verified on hardware or with visitors
+
 - Real phones: safe areas, the 16 px filter text against iOS zoom, the
   sheet's rise next to the browser's own toolbars, `100dvh`, touch on the
   pad while a sheet animates. The mockup draws a notch and a home bar from

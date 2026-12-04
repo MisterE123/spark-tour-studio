@@ -188,7 +188,7 @@ test('Stop during the upload: state stopped, the tour online unchanged, the next
   const before = standIn.uploads.length;
   let stopped = false;
   const result = await s.run.now(s.tour(), { destination: 'cloudflare', setup: { name: 'harbour-tour' }, progress: (e) => {
-    if (!stopped && /Sending to Cloudflare · [1-9]/.test(e.text || '')) { stopped = true; s.run.stop(); }
+    if (!stopped && e.stage === 'site' && e.sent > 0) { stopped = true; s.run.stop(); }
   } });
   assert.equal(result.state, 'stopped');
   assert.equal(result.problems[0].code, 'upload-stopped');

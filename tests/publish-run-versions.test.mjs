@@ -27,20 +27,20 @@ test('the one shape: arrays, {kept, versions} and {kept:false} all become {kept,
   assert.deepEqual(versionList(undefined), {kept: true, versions: []});
 });
 
-test('Cloudflare: versions(place), rollback(root, id), deleteVersions(root) are called as that destination takes them', async t => {
+test('Cloudflare: versions, rollback and deleteVersions take the same object arguments as every destination (issue #31)', async t => {
   const root = await project(t, 'cloudflare', cloudflarePlace);
   const seen = [];
   const cloudflare = {
-    async versions(place) { seen.push(['versions', place.name]); return {kept: true, live: 'v2', versions: [{id: 'v2', publishedAt: 'd2', source: 'fp', newest: true, live: true}, {id: 'v1', publishedAt: 'd1', source: 'fp', newest: false, live: false}]}; },
-    async rollback(r, id) { seen.push(['rollback', r === root, id]); return {state: 'earlier-published', live: id}; },
-    async deleteVersions(r, options) { seen.push(['delete', r === root, options.running]); return {kept: 'v2', deleted: ['v1']}; },
+    async versions({place}) { seen.push(['versions', place.name]); return {kept: true, live: 'v2', versions: [{id: 'v2', publishedAt: 'd2', source: 'fp', newest: true, live: true}, {id: 'v1', publishedAt: 'd1', source: 'fp', newest: false, live: false}]}; },
+    async rollback({place, id, tour}) { seen.push(['rollback', tour.root === root && place.name, id]); return {state: 'earlier-published', live: id}; },
+    async deleteVersions({place, root: r, running}) { seen.push(['delete', r === root && place.name, running]); return {kept: 'v2', deleted: ['v1']}; },
   };
   const run = createPublishRun({methods: new Map([['cloudflare', cloudflare]])});
   const listed = await run.listPublishedVersions({destination: 'cloudflare', root});
   assert.deepEqual(listed.versions.map(v => [v.id, v.newest, v.live]), [['v2', true, true], ['v1', false, false]]);
   assert.deepEqual(await run.putBack('v1', {destination: 'cloudflare', root}), {state: 'earlier-published', live: 'v1'});
   assert.deepEqual(await run.deleteEarlierVersions({destination: 'cloudflare', root}), {state: 'done', kept: 'v2', deleted: ['v1']});
-  assert.deepEqual(seen, [['versions', 'harbour-tour'], ['rollback', true, 'v1'], ['delete', true, false]]);
+  assert.deepEqual(seen, [['versions', 'harbour-tour'], ['rollback', 'harbour-tour', 'v1'], ['delete', 'harbour-tour', false]]);
 });
 
 test('the contract destinations get {place, id, tour}; errors and missing support come back as problems', async t => {

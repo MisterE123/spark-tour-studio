@@ -57,14 +57,14 @@ test('after three publishes, put back the first: it is live, nothing was uploade
   const v1 = await s.publish('Tour one');
   const v2 = await s.publish('Tour two');
   const v3 = await s.publish('Tour three');
-  const listed = await s.method.versions((await record.readRecord(s.t.root)).places.cloudflare);
+  const listed = await s.method.versions({ place: (await record.readRecord(s.t.root)).places.cloudflare });
   assert.deepEqual(listed.versions.map((v) => v.id), [v3, v2, v1], 'newest first');
   assert.equal(listed.versions[0].newest, true);
   assert.equal(listed.versions[0].live, true);
   assert.ok(listed.versions.every((v) => v.publishedAt && v.revision));
   const before = standIn.requests.length;
   const uploads = standIn.uploads.length;
-  const result = await s.method.rollback(s.t.root, v1);
+  const result = await s.method.rollback({ id: v1, tour: { root: s.t.root } });
   assert.equal(result.state, 'earlier-published');
   assert.equal(s.live(), v1);
   assert.equal(standIn.uploads.length, uploads, 'nothing uploaded');
@@ -72,7 +72,7 @@ test('after three publishes, put back the first: it is live, nothing was uploade
   assert.equal(JSON.parse((await s.fetchLive('config/tour.json')).body.toString()).title, 'Tour one');
   assert.equal((await s.status(true)).state, 'earlier-published');
   assert.equal((await s.status(false)).state, 'earlier-published', 'known offline too');
-  const after = await s.method.versions((await record.readRecord(s.t.root)).places.cloudflare);
+  const after = await s.method.versions({ place: (await record.readRecord(s.t.root)).places.cloudflare });
   assert.equal(after.versions.length, 3, 'a put back selects a version; it adds none');
   assert.equal(after.versions.find((v) => v.live).id, v1);
   // Publish my project: forward again.
@@ -85,7 +85,7 @@ test('put back refuses a version that is not one of this tour\'s, and changes no
   const s = await setup();
   await s.publish('Tour one');
   const before = standIn.requests.length;
-  await assert.rejects(s.method.rollback(s.t.root, '00000000-0000-4000-8000-000000000000'), (e) => e.publishCode === 'place-gone');
+  await assert.rejects(s.method.rollback({ id: '00000000-0000-4000-8000-000000000000', tour: { root: s.t.root } }), (e) => e.publishCode === 'place-gone');
   assert.ok(!standIn.requests.slice(before).some((r) => WRITES.has(r.method)));
 });
 
@@ -106,8 +106,8 @@ test('delete earlier versions leaves the live version and its files byte for byt
   const files = ['index.html', 'config/tour.json', 'config/site-publication.json', 'cover%20%231.webp', ...published.filter((f) => f.startsWith('_s/')).slice(0, 4).map(encodeURI)];
   assert.ok(files.length > 6);
   const before = await Promise.all(files.map(async (f) => (await s.fetchLive(f)).body.toString('base64')));
-  await assert.rejects(s.method.deleteVersions(s.t.root, { running: true }), /publishing has finished/);
-  const result = await s.method.deleteVersions(s.t.root);
+  await assert.rejects(s.method.deleteVersions({ root: s.t.root, running: true }), /publishing has finished/);
+  const result = await s.method.deleteVersions({ root: s.t.root });
   assert.equal(result.deleted.length, 2);
   assert.equal(result.kept, v3);
   assert.deepEqual(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id), [v3]);
@@ -122,8 +122,8 @@ test('delete earlier versions on a Worker without this tour\'s tags makes no cal
   await s.publish('Tour two');
   await s.api.request('PATCH', `/accounts/${s.acct.id}/workers/scripts/harbour-tour/settings`, { body: { tags: ['something-else'] } });
   const before = standIn.requests.length;
-  await assert.rejects(s.method.deleteVersions(s.t.root), (e) => e.publishCode === 'holds-something-else');
-  await assert.rejects(s.method.rollback(s.t.root, standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions[0].id), (e) => e.publishCode === 'holds-something-else');
+  await assert.rejects(s.method.deleteVersions({ root: s.t.root }), (e) => e.publishCode === 'holds-something-else');
+  await assert.rejects(s.method.rollback({ id: standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions[0].id, tour: { root: s.t.root } }), (e) => e.publishCode === 'holds-something-else');
   assert.deepEqual(standIn.requests.slice(before).filter((r) => WRITES.has(r.method)), []);
   assert.equal(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.length, 2);
 });
@@ -147,7 +147,7 @@ test('an interrupted deletion leaves the tour consistent and the next run comple
   assert.equal(left.length, 3);
   assert.ok(left.includes(liveId));
   assert.equal(s.live(), liveId, 'the live version never changed');
-  const second = await s.method.deleteVersions(s.t.root);
+  const second = await s.method.deleteVersions({ root: s.t.root });
   assert.equal(second.deleted.length, 2);
   assert.deepEqual(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id), [liveId]);
 });

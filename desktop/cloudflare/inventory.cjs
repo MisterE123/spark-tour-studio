@@ -9,11 +9,17 @@
 //     one `site-<siteId>` tag, a live version whose message Studio wrote for that same siteId, and,
 //     when the address is on, a version file (config/site-publication.json) naming that siteId.
 //     Anything else on the account is counted (the Workers line of K51) and never listed.
-//   act(name, how, { confirmName }) -> { done: true, how } | { done: false, reason } | connection state
+//     Each tour also carries storageBytes and earlierStorageBytes when its own bucket (marker proved)
+//     holds files Studio recorded, and the list carries storage: { bytes }, Cloudflare's figure for
+//     the account's storage (K49, K51, K53).
+//   act(name, how, { confirmName }) -> { done: true, how, storage? } | { done: false, reason } | connection state
 //     how: 'take-down'  the workers.dev address off; the Worker, its versions and files stay (K52)
 //          'online'     the address on again ("Put it back online")
-//          'delete-versions'  every version but the live one (K53)
-//          'delete'     the Worker with every version (K54); only when confirmName is the name
+//          'delete-versions'  every version but the live one (K53), then the files in the tour's bucket
+//                       that only those versions used (storage.cjs afterDeleteVersions)
+//          'delete'     the Worker with every version (K54); only when confirmName is the name; then
+//                       every file Studio recorded in the tour's bucket, and the bucket if nothing
+//                       else is in it (storage.cjs removeAll). Nothing Studio did not create is touched.
 //     The marks are checked again inside the same call, just before the write; the host checks the
 //     two tags once more before each write (workers-host.cjs assertOurs).
 //
@@ -21,6 +27,7 @@
 // Worker without Studio's marks, and no billing endpoint is ever called.
 
 const { createWorkersHost, TAG, WORKER_LIMITS } = require('./workers-host.cjs');
+const storageModule = require('./storage.cjs');
 
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const SITE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/;
@@ -34,7 +41,7 @@ function siteIdOf(tags) {
   return sites.length === 1 && SITE_ID.test(sites[0]) ? sites[0] : '';
 }
 
-function createInventory({ connection, createHost = createWorkersHost } = {}) {
+function createInventory({ connection, createHost = createWorkersHost, createStorage = storageModule.createStorage } = {}) {
   if (!connection) throw new Error('The list of tours needs the Cloudflare connection.');
 
   // The Worker `name` with its marks checked: { siteId, versions, live } or null.
@@ -51,10 +58,41 @@ function createInventory({ connection, createHost = createWorkersHost } = {}) {
     return { siteId, versions, live };
   }
 
+  // The tour's storage (CF6), or null: a bucket its live version is bound to, or the one its name
+  // gives, and only if that bucket's marker names this Worker and this siteId (storage.cjs inspect).
+  // Storage that is off, or a token without storage keys, gives null: the list still shows the tour.
+  function storageOf(client, who) {
+    if (typeof who.s3 !== 'function') return null;
+    return createStorage({ client, s3: who.s3, accountId: who.accountId });
+  }
+  async function tourBucket(host, storage, name, found) {
+    if (!storage) return '';
+    const candidates = new Set();
+    for (const b of await host.bucketsOf(name, found.siteId, found.live.id).catch(() => [])) candidates.add(b);
+    try { candidates.add(storageModule.bucketName(name)); } catch {}
+    for (const bucket of candidates) {
+      const state = await storage.inspect(bucket, { siteId: found.siteId, name }).then((f) => f.state, () => '');
+      if (state === 'ours') return bucket;
+    }
+    return '';
+  }
+  // Cloudflare's storage used on the account (K51), from its metrics; undefined when it cannot say.
+  async function accountStorage(client, a) {
+    try {
+      const m = await client.request('GET', `${a}/r2/metrics`);
+      let bytes = 0;
+      for (const cls of Object.values(m || {})) for (const part of Object.values(cls || {})) bytes += (Number(part?.payloadSize) || 0) + (Number(part?.metadataSize) || 0);
+      return Number.isFinite(bytes) ? bytes : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function list() {
     const first = await connection.use(async (client, who) => {
       const a = `/accounts/${who.accountId}`;
       const host = createHost({ client, accountId: who.accountId });
+      const storage = storageOf(client, who);
       const all = await client.request('GET', `${a}/workers/scripts`);
       const tagged = await client.request('GET', `${a}/workers/scripts?tags=${encodeURIComponent(`${TAG}:yes`)}`);
       const subdomain = await host.accountAddress();
@@ -67,17 +105,22 @@ function createInventory({ connection, createHost = createWorkersHost } = {}) {
         const found = await marked(host, client, a, name);
         if (!found) continue;
         const sub = await client.request('GET', `${a}/workers/scripts/${encodeURIComponent(name)}/subdomain`);
+        // K49 and K53: what the tour keeps in storage, and what only its earlier versions use.
+        const bucket = await tourBucket(host, storage, name, found);
+        const kept = bucket ? await storage.summary(bucket, { siteId: found.siteId, name, remaining: [found.live.id] }).catch(() => null) : null;
         tours.push({
           name, siteId: found.siteId, online: !!sub?.enabled,
           address: subdomain ? host.addressOf(name, subdomain) : '',
           publishedAt: found.live.createdOn || '', earlierVersions: Math.max(0, found.versions.length - 1),
+          ...(kept ? { storageBytes: kept.bytes, earlierStorageBytes: kept.earlierBytes } : {}),
         });
       }
       const count = Array.isArray(all) ? all.length : 0;
-      return { account: { id: who.accountId, name: who.accountName }, count, tours };
+      const used = storage ? await accountStorage(client, a) : undefined;
+      return { account: { id: who.accountId, name: who.accountName }, count, tours, ...(used !== undefined ? { storage: { bytes: used } } : {}) };
     });
     if (first.state !== 'connected') return first;
-    const { account, count, tours } = first.value;
+    const { account, count, tours, storage } = first.value;
     // Mark 2: the version file at the tour's own address, when the address is on.
     const origins = tours.filter((t) => t.online && t.address).map((t) => t.address);
     const read = new Map();
@@ -104,9 +147,10 @@ function createInventory({ connection, createHost = createWorkersHost } = {}) {
         publishedAt: typeof file?.publishedAt === 'string' ? file.publishedAt : tour.publishedAt,
         earlierVersions: tour.earlierVersions,
         ...(Array.isArray(file?.files) ? { files: file.files.length } : {}),
+        ...(tour.storageBytes !== undefined ? { storageBytes: tour.storageBytes, earlierStorageBytes: tour.earlierStorageBytes } : {}),
       });
     }
-    return { state: 'tours', account, workers: { count, mine: shown.length, limit: WORKER_LIMITS.free }, tours: shown };
+    return { state: 'tours', account, workers: { count, mine: shown.length, limit: WORKER_LIMITS.free }, tours: shown, ...(storage ? { storage } : {}) };
   }
 
   async function act(name, how, { confirmName } = {}) {
@@ -117,8 +161,22 @@ function createInventory({ connection, createHost = createWorkersHost } = {}) {
       const host = createHost({ client, accountId: who.accountId });
       const found = await marked(host, client, a, name);
       if (!found) return { done: false, reason: 'not-studio' };
-      if (how === 'delete-versions') await host.deleteVersions(name, found.siteId);
-      else await host.remove(name, found.siteId, { how });
+      // The tour's own bucket, found before anything changes (its marker names this Worker and siteId).
+      const storage = how === 'delete-versions' || how === 'delete' ? storageOf(client, who) : null;
+      const bucket = storage ? await tourBucket(host, storage, name, found) : '';
+      const binds = async (id) => (await host.bucketsOf(name, found.siteId, id)).includes(bucket);
+      if (how === 'delete-versions') {
+        const out = await host.deleteVersions(name, found.siteId);
+        // K53: then the files in storage that only the deleted versions used.
+        const stored = bucket ? await storage.afterDeleteVersions(bucket, { siteId: found.siteId, name, remaining: [out.kept, ...(out.skipped || [])], bindsBucket: binds }) : null;
+        return { done: true, how, ...(stored ? { storage: { deleted: stored.deleted.length, bytes: stored.bytes, ...(stored.skipped ? { skipped: stored.skipped } : {}) } } : {}) };
+      }
+      await host.remove(name, found.siteId, { how });
+      // K54: the Worker is gone; then every file Studio recorded in its bucket, and the bucket if nothing else is in it.
+      if (how === 'delete' && bucket) {
+        const stored = await storage.removeAll(bucket, { siteId: found.siteId, name });
+        return { done: true, how, storage: { deleted: stored.deleted.length, bytes: stored.bytes, bucketDeleted: stored.bucketDeleted, ...(stored.kept ? { kept: stored.kept } : {}) } };
+      }
       return { done: true, how };
     });
     return outcome.state === 'connected' ? outcome.value : outcome;

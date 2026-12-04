@@ -19,6 +19,7 @@ export interface PublishPanelProps {
   hosting: Hosting;
   onClose: () => void;
   githubPreview?: boolean;
+  folderRecovery?: boolean;
   onLegacy?: () => void;
   onSceneFiles?: () => void;
   onCopyDecision?: (decision:'new'|'keep') => Promise<void>;
@@ -43,9 +44,13 @@ const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, folderRecovery = false, onLegacy, onSceneFiles, onCopyDecision, readStandings, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   const fullWorkflow = !githubPreview;
+  const recovery = fullWorkflow || folderRecovery;
+  const [recoveryMessage,setRecoveryMessage]=useState('');
+  const [movedFrom,setMovedFrom]=useState('');
+  const [rewriteLocal,setRewriteLocal]=useState(false);
   const [status, setStatus] = useState<PublishStatus | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [copyError,setCopyError] = useState(false);
@@ -112,8 +117,16 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   const choose = (id: Destination) => run(async () => { setChoosing(false); setCard(null); setCheck(null); return bridge.showDestination(id); });
   const copy = async (value: string) => { try { await copyText(value); setCopied(value); window.setTimeout(() => setCopied(current => current === value ? '' : current), 2000); } catch { /* nothing to confirm */ } };
   const findFolder = () => run(async () => {
-    const result = await bridge.findPublishFolder();
-    if (result.ok) setCard({kind: 'found', folder: result.folder, title: result.title, versions: result.versions});
+    setRecoveryMessage('');
+    try {const result = await bridge.findPublishFolder();
+      if (result.ok) setCard({kind: 'found', folder: result.folder, title: result.title, versions: result.versions});
+      else if(result.reason!=='cancelled')setRecoveryMessage(result.message||'Studio could not open that website folder.');
+    }catch{setRecoveryMessage('Studio could not open that website folder.');}
+  });
+  const planMove=()=>run(async()=>{
+    setRecoveryMessage('');
+    try{const plan=await bridge.planMovePublishFolder();if(plan)setCard({kind:'move',plan});}
+    catch{setRecoveryMessage('Studio could not prepare that move.');}
   });
   const webAddress = status?.links.find(link => link.kind === 'web')?.address ?? status?.webPage?.address ?? '';
   const repoAddress = status?.links.find(link => link.kind === 'repository')?.address ?? '';
@@ -139,11 +152,13 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     if (busy && current && !progress) return <Running destination={current} progress={null} onStop={() => { void bridge.stopPublish(); }} note="" headlineRef={headline} />;
     if (showTiles) return <>
       <h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.chooser.title}</h2><p className="publish-muted">{text.chooser.intro}</p>{tiles}<p className="publish-muted">{text.chooser.eachOwnSetup}</p>
-      {fullWorkflow && <ConnectLink onClick={() => setCard({kind: 'connect', address: ''})} />}{card && renderCard()}
+      {recovery && <ConnectLink onClick={() => setCard({kind: 'connect', address: ''})} />}{card && renderCard()}
     </>;
     return <>
       <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={showChoices}>{text.folded('').change}</button></div>
       {copyBanner}
+      {recoveryMessage&&<p className="publish-problem-line" role="alert">{recoveryMessage}</p>}
+      {movedFrom&&<p className="publish-muted" role="status">The original is still at {movedFrom}. <button className="publish-link" onClick={()=>void bridge.openPublishFolder('old')}>Show old folder</button></p>}
       {onCopyDecision && copyBanner ? null : current === 'cloudflare' ? <CloudflareBody bridge={bridge} status={status} project={project} hosting={hosting} busy={busy} versions={versions} reloadVersions={() => setVersionsKey(n => n + 1)}
         run={run} load={load} chooseElsewhere={showChoices} openExternal={openExternal} copy={copy} copied={copied} />
         : confirm ? renderConfirm() : card ? renderCard() : renderState()}
@@ -153,18 +168,19 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   function renderCard() {
     if (!card) return null;
     if (card.kind === 'found') return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.found.headline}</h2><p>{text.found.sentence(card.title, status!.last?.publishedAt ?? '')}</p><p className="publish-muted">{card.folder} · {text.versions.heading(card.versions)}</p>
-      <div className="publish-actions"><Button primary onClick={() => run(async () => { const next = await bridge.usePublishFolder(card.folder); setCard(null); return next; })}>{text.found.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.found.buttons[1]}</Button></div></div>;
+      <div className="publish-actions"><Button primary onClick={() => run(async () => { try{const next = await bridge.usePublishFolder(card.folder); setCard(null); return next;}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not use that folder.');} })}>{text.found.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.found.buttons[1]}</Button></div></div>;
     if (card.kind === 'move') return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.moved.headline}</h2><p>{text.moved.sentence}</p>
-      <p className="publish-muted">{card.plan.from} → {card.plan.to}</p><p className={card.plan.ok ? 'publish-muted' : 'publish-problem-line'}>{card.plan.ok ? text.moved.ok : text.moved.notEmpty[0]}</p>
-      <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { await bridge.movePublishFolder(card.plan.to); setCard(null); return bridge.getPublishStatus(project, hosting, {online: true}); })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
+      <p className="publish-muted">{card.plan.from} → {card.plan.to}</p><p className={card.plan.ok ? 'publish-muted' : 'publish-problem-line'}>{card.plan.ok ? text.moved.ok : card.plan.message||text.moved.notEmpty[0]}</p>
+      {card.plan.ok&&<p className="publish-muted">Space needed: {Math.ceil(card.plan.neededBytes/1048576)} MB. Free space: {Math.floor(card.plan.freeBytes/1048576)} MB.</p>}
+      <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { try{const moved=await bridge.movePublishFolder(card.plan.to); setMovedFrom(moved.from);setCard(null);return bridge.getPublishStatus(project, hosting, {online: false});}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not move that website.');} })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
     const c = card;
     return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.connect.headline}</h2><p className="publish-muted">{text.connect.sentence}</p>
       <Field label={text.connect.find[0]}><input value={c.address} placeholder={text.connect.hint} onChange={event => setCard({...c, address: event.target.value, found: undefined, error: undefined})} /></Field>
       {c.error && <p className="publish-problem-line" role="alert">{c.error}</p>}
-      {c.found && <p role="status">{text.connect.found(c.found.title)} {c.found.sameTour ? text.connect.matches : text.connect.different}</p>}
+      {c.found && <p role="status">{text.connect.found(c.found.title)} {c.found.sameTour ? text.connect.matches : c.found.hasProjectIdentity===false ? 'Connect this project to the published tour.' : text.connect.different}{c.found.publishedAt&&<> Last published {new Date(c.found.publishedAt).toLocaleDateString()}.</>}{c.found.bytes>0&&<> Download estimate: {Math.ceil(c.found.bytes/1048576)} MB.</>}</p>}
       <div className="publish-actions">{c.found
-        ? <><Button primary onClick={() => run(async () => { const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: 'connect'}); setCard(null); return next; })}>{c.found.sameTour ? text.connect.buttons[0] : text.connect.differentButtons[1]}</Button><Button onClick={() => setCard(null)}>{c.found.sameTour ? text.connect.buttons[1] : text.connect.differentButtons[0]}</Button></>
-        : <><Button primary disabled={!c.address} onClick={() => run(async () => { try { const {found} = await bridge.attachPublished({address: c.address, folder: status!.folder ?? ''}); setCard({...c, found}); } catch { setCard({...c, error: text.connect.notFound}); } })}>{text.connect.find[1]}</Button><Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button></>}</div></div>;
+        ? <>{!c.found.sameTour&&c.found.hasProjectIdentity!==false&&<Button primary onClick={()=>setCard(null)}>Back</Button>}<Button primary={c.found.sameTour||c.found.hasProjectIdentity===false} onClick={() => run(async () => { try{const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: 'connect'}); setCard(null); return next;}catch(error){setCard({...c,found:undefined,error:error instanceof Error?error.message:text.connect.notFound});} })}>{c.found.sameTour||c.found.hasProjectIdentity===false ? text.connect.buttons[0] : text.connect.differentButtons[1]}</Button>{(c.found.sameTour||c.found.hasProjectIdentity===false)&&<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button>}</>
+        : <><Button primary disabled={!c.address} onClick={() => run(async () => { try { const {found} = await bridge.attachPublished({address: c.address, folder: status!.folder ?? ''}); setCard({...c, found}); } catch (error) { setCard({...c,error:error instanceof Error?error.message:text.connect.notFound}); } })}>{text.connect.find[1]}</Button>{c.error&&signIn&&<Button onClick={()=>void signIn()}>{text.github.signIn}</Button>}<Button onClick={() => setCard(null)}>{text.connect.buttons[1]}</Button></>}</div></div>;
   }
 
   function renderConfirm() {
@@ -197,20 +213,20 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const s = status!, id = current!, state = s.state, isLocal = id === 'local', name = s.destinations[id].name;
     const head = (headlineText: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{headlineText}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
     const buttons = (actions: Action[]) => actions.length ? <div className="publish-actions">{actions.map(action => <Button key={action.id} primary={action.primary} disabled={busy} onClick={() => { void action.run(); }}>{action.label}</Button>)}</div> : null;
-    if (!fullWorkflow && isLocal && state === 'folder-missing' && chooseLocalFolder) return setup(id);
-    if (!fullWorkflow && ['folder-missing','not-set-up-here','updated-elsewhere'].includes(state)) return head(text.details.whatWent, 'Open existing publishing tools to reconnect this site or check its newer version.');
-    if (state === 'never') return setup(id);
+    if (!recovery && isLocal && state === 'folder-missing' && chooseLocalFolder) return setup(id);
+    if (!fullWorkflow && (state==='updated-elsewhere'||!recovery&&['folder-missing','not-set-up-here'].includes(state))) return head(text.details.whatWent, 'Open existing publishing tools to reconnect this site or check its newer version.');
+    if (state === 'never'||rewriteLocal&&isLocal&&state==='folder-missing') return setup(id);
     if (state === 'problem' && s.problem && !dismissed) return problemView(s.problem, head, buttons);
     if (state === 'sign-in-needed') return <>{head(text.signInNeeded.headline, text.signInNeeded.sentence(asDate(s)))}{buttons([{id: 'sign-in', label: text.github.signIn, primary: true, run: async () => { await signIn?.(); await load(); }}])}</>;
     if (state === 'folder-missing') {
       const gone = s.folder ?? '';
       if (isLocal) return <>{head(text.local.missingHeadline, text.local.missing(gone))}<p className="publish-muted">{text.local.lost}</p>{buttons([
-        {id: 'again', label: text.local.missingButtons[0], primary: true, run: () => publish()}, {id: 'find', label: text.local.missingButtons[1], run: findFolder}, {id: 'other', label: text.local.missingButtons[2], run: findFolder}])}</>;
+        {id: 'again', label: text.local.missingButtons[0], primary: true, run: async () => {if(!chooseLocalFolder){await publish();return;}const picked=await chooseLocalFolder();if(picked){setCheck(null);setDraft(value=>({...value,folder:picked}));setRewriteLocal(true);}}}, {id: 'find', label: text.local.missingButtons[1], run: findFolder}, {id: 'other', label: text.local.missingButtons[2], run: findFolder}])}</>;
       return <>{head(text.missing.headline, text.missing.sentence(gone))}{buttons([
-        {id: 'download', label: text.missing.buttons[0], primary: true, run: () => run(() => bridge.attachPublished({address: repoAddress, folder: gone, confirm: 'connect'}))}, {id: 'find', label: text.missing.buttons[1], run: findFolder}])}</>;
+        {id: 'download', label: text.missing.buttons[0], primary: true, run: () => setCard({kind:'connect',address:repoAddress})}, {id: 'find', label: text.missing.buttons[1], run: findFolder}])}</>;
     }
     if (state === 'not-set-up-here') return <>{head(text.notHere.headline, text.notHere.sentence)}{buttons([
-      {id: 'setup', label: text.notHere.buttons[0], primary: true, run: () => run(() => bridge.attachPublished({address: repoAddress, folder: s.folder ?? '', confirm: 'connect'}))}, {id: 'else', label: text.notHere.buttons[1], run: () => setChoosing(true)}])}</>;
+      {id: 'setup', label: text.notHere.buttons[0], primary: true, run: () => setCard({kind:'connect',address:repoAddress})}, {id: 'else', label: text.notHere.buttons[1], run: () => setChoosing(true)}])}</>;
     if (state === 'updated-elsewhere') return <>{head(text.ahead.headline, text.ahead.sentence(asDate(s) ?? ''))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
       {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
@@ -232,7 +248,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       again: () => publish([], true), check: () => load(), dismiss: () => setDismissed(true), elsewhere: () => setChoosing(true), details: () => undefined,
       openFolder: () => bridge.openPublishFolder('current'), keepCopy: () => publish(['keep-hand-edits'], true), signInOther: async () => { await signIn?.(); await load(); },
       git: () => openExternal('https://git-scm.com/download/win'), webOff: () => run(() => bridge.setWebPage(false, {confirm: []})), makePublic: () => setConfirm({kind: 'make-public', then: 'web-page'}),
-      openTour: () => openExternal(webAddress), move: async () => setCard({kind: 'move', plan: await bridge.planMovePublishFolder()}), connect: () => setCard({kind: 'connect', address: ''}), host: () => setKeepCopy(true),
+      openTour: () => openExternal(webAddress), move: planMove, connect: () => setCard({kind: 'connect', address: ''}), host: () => setKeepCopy(true),
       storage: () => { void bridge.openCloudflareDashboard?.('r2'); },
     };
     const map: Partial<Record<string, string[]>> = {
@@ -247,11 +263,11 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
 
   function sCanRetry(){ return !status?.copyOf && (!status?.webPage || status.webPage.state === 'off'); }
   function extras() {
-    if (!fullWorkflow) return null;
+    if (!fullWorkflow){if(!folderRecovery||!status?.folder)return null;return <div className="publish-actions"><Button onClick={()=>void bridge.openPublishFolder('current')}>Open website folder</Button>{current==='github'&&<Button onClick={()=>void planMove()}>Move website folder</Button>}</div>;}
     const s = status!, id = current!;
     return <>{versions && versions.length > 0 && <VersionList destination={id} versions={versions} onPutBack={version => setConfirm({kind: 'put-back', version})} />}
       <DetailsBlock status={s} destination={id} open={keepCopy} onOpen={() => setKeepCopy(true)} actions={{
-        openFolder: () => { void bridge.openPublishFolder('current'); }, otherFolder: findFolder, elsewhere: () => setChoosing(true), move: async () => setCard({kind: 'move', plan: await bridge.planMovePublishFolder()}),
+        openFolder: () => { void bridge.openPublishFolder('current'); }, otherFolder: findFolder, elsewhere: () => setChoosing(true), move: planMove,
         webOn: () => setConfirm({kind: 'web-on'}), webOff: () => setConfirm({kind: 'web-off'}), forget: () => setConfirm({kind: 'forget'}), signOut: async () => { await signIn?.(); await load(); }, external: openExternal,
       }} />
     </>;

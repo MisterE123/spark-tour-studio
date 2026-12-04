@@ -60,13 +60,21 @@ try{
    api:async endpoint=>{
     const exe=(await git.findGit()).executable;
     if(endpoint.endsWith('/branches/main'))return {commit:{sha:(await realRun(exe,bare,['rev-parse','main'])).output.trim()}};
-    if(endpoint.includes('/contents/config/site-publication.json?ref=')){const head=endpoint.split('=').at(-1),result=await realRun(exe,bare,['show',head+':config/site-publication.json']);return {content:Buffer.from(result.output).toString('base64')};}
+    if(endpoint.includes('/contents/config/site-publication.json?ref=')){const head=endpoint.split('=').at(-1),result=await realRun(exe,bare,['show',head+':config/site-publication.json']);return {encoding:'base64',content:Buffer.from(result.output).toString('base64')};}
+    if(endpoint.includes('/contents/config/tour.json?ref=')){const head=endpoint.split('=').at(-1),result=await realRun(exe,bare,['show',head+':config/tour.json']);return {encoding:'base64',content:Buffer.from(result.output).toString('base64')};}
+    if(endpoint.includes('/commits/'))return {commit:{committer:{date:'2026-12-04T00:00:00Z'}}};
+    if(endpoint==='repos/'+repo)return {size:400};
     throw Error('Unexpected API call: '+endpoint);
    },
-   pages:async()=>{throw Error('Pages must not be touched by the panel preview');},
+   pages:async()=>null,
   };
   gh.findGh=async()=>({executable:process.execPath,version:'fixture'});
   gh.client=()=>client;
+  const adapter=get('publish-methods/github.cjs'),actualMethod=adapter.githubMethod;
+  adapter.githubMethod=options=>actualMethod({...options,run,network:options.git?async(where,args,opts)=>{
+   if(args[2]==='clone'){const target=args.at(-1);const cloned=await realRun(options.git.executable,where,['clone','--no-local',...args.slice(3,-2),bare,target],opts);await realRun(options.git.executable,target,['remote','set-url','origin',url+'.git']);return cloned;}
+   return run(options.git.executable,where,args,opts);
+  }:undefined});
   const sceneHost=get('publish-scene-host.cjs'),realCheck=sceneHost.checkSceneFiles;
   sceneHost.checkSceneFiles=options=>realCheck({...options,probe:async url=>url.startsWith('https://fixture.example.test/')});
   const createPublisher=site.publisher;
@@ -111,6 +119,30 @@ try{
  assert.notEqual(second.revision,first.revision);
  assert.equal(second.title,'Renamed after the first publish');
  assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2');
+ const setPick=value=>app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},value);
+ const website=path.join(root,'Tour website'),renamedWebsite=path.join(root,'Manually relocated website'),movedWebsite=path.join(root,'New website location'),parkedWebsite=path.join(root,'Parked move destination');
+ assert.equal((await fs.stat(website)).isDirectory(),true);
+ await fs.rename(website,renamedWebsite);
+ await page.keyboard.press('Escape');await button('Publish').click();
+ await setPick(renamedWebsite);await page.getByRole('button',{name:/I moved it|Find it/}).first().click();
+ await expect(page.getByText(renamedWebsite,{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:/Use this folder/}).click();
+ await expect(button('Move website folder')).toBeVisible();
+ await fs.mkdir(movedWebsite);await setPick(movedWebsite);await button('Move website folder').click();
+ await expect(page.getByText(/Space needed:/)).toBeVisible();
+ await button('Move').click();
+ await expect(page.getByText(/The original is still at/)).toBeVisible({timeout:60000});
+ const movedMarker=async dir=>JSON.parse(await fs.readFile(path.join(dir,'config/site-publication.json'),'utf8'));
+ assert.deepEqual(await movedMarker(renamedWebsite),second);assert.deepEqual(await movedMarker(movedWebsite),second);
+ await fs.rename(movedWebsite,parkedWebsite);
+ await page.keyboard.press('Escape');await button('Publish').click();
+ await page.getByRole('button',{name:/Download it again|Set up this computer/}).click();
+ await page.getByRole('button',{name:/Find the tour|Find/}).first().click();
+ await expect(page.getByText(/Download estimate:/)).toBeVisible();
+ await button('Connect').click();
+ await expect(button('Move website folder')).toBeVisible({timeout:60000});
+ assert.deepEqual(await movedMarker(website),second);
+ assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2','reconnect did not write to GitHub');
  const pane=page.locator('.publish-panel');
  await pane.getByRole('button',{name:'Change',exact:true}).click();
  await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
@@ -211,7 +243,10 @@ try{
  await button('Save').click();
  await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
  await button('Publish').click();
+ // Cloudflare asks Studio to wait once while the change is sent: the panel says so (K19) and goes on by itself.
+ standIn.switches.rateLimit(4,{method:'POST',path:`/client/v4/accounts/${cfAccount.id}/workers/assets/upload`});
  await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByText(/Cloudflare asked Studio to slow down\. Continuing in 4 seconds\./)).toBeVisible({timeout:60000});
  await expect(pane.getByRole('heading',{name:'Online and up to date',exact:true})).toBeVisible({timeout:180000});
  assert.equal(script().versions.length,2,'the change made a second version');
  assert.notEqual(liveId(),firstVersion);

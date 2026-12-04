@@ -120,12 +120,12 @@ test('connect, publish, republish, versions, put back, token expires, sign in ag
 
   // Versions, newest first; put back the first.
   const place = (await record.readRecord(s.t.root)).places.cloudflare;
-  const listed = await s.method.versions(place);
+  const listed = await s.method.versions({ place });
   assert.equal(listed.versions.length, 2);
   assert.equal(listed.versions[0].live, true);
   assert.equal(listed.versions[1].id, firstVersion);
   const writesBefore = standIn.requests.length;
-  const putBack = await s.method.rollback(s.t.root, firstVersion);
+  const putBack = await s.method.rollback({ id: firstVersion, tour: { root: s.t.root } });
   assert.equal(putBack.state, 'earlier-published');
   assert.equal(standIn.liveVersion(s.acct.id, 'harbour-tour').id, firstVersion);
   assert.ok(!standIn.requests.slice(writesBefore).some((r) => r.path.includes('assets/upload')), 'nothing uploaded');
@@ -147,7 +147,7 @@ test('connect, publish, republish, versions, put back, token expires, sign in ag
   assert.equal(signedOut.account.id, s.acct.id);
   // Every other operation now gives the sign-in state without a request carrying a token.
   const quiet = standIn.requests.length;
-  await assert.rejects(s.method.versions(place), (e) => e.publishCode === 'sign-in-needed');
+  await assert.rejects(s.method.versions({ place }), (e) => e.publishCode === 'sign-in-needed');
   assert.equal((await s.method.status({ place })).signedIn, false);
   assert.equal(standIn.requests.length, quiet, 'no request without a token');
 
@@ -193,7 +193,7 @@ test('a token that expires by this computer\'s clock gives the sign-in state wit
   const local = createConnection({ store: s.store, network: standIn.network, now: () => Date.now() + 2 * 60 * 60 * 1000 });
   const method = cloudflareMethod({ userData: s.t.userData, cloudflare: { connection: local, dist: s.t.dist } });
   const before = standIn.requests.length;
-  await assert.rejects(method.versions({ name: 'harbour-tour', siteId: crypto.randomUUID() }), (e) => e.publishCode === 'sign-in-needed' && e.problemValues?.reason === 'expired');
+  await assert.rejects(method.versions({ place: { name: 'harbour-tour', siteId: crypto.randomUUID() } }), (e) => e.publishCode === 'sign-in-needed' && e.problemValues?.reason === 'expired');
   assert.equal(standIn.requests.length, before);
   assert.equal(s.store.load(), null);
   assert.equal(local.status().reason, 'expired');

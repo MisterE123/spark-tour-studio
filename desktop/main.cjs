@@ -136,13 +136,77 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  handle('site:discard',id=>publication?.discard(id));
  const findRecordedLocal=async(root,git)=>(await require('./publish-record.cjs').findFolder({projectRoot:root,place:'local',userData:app.getPath('userData'),git})).folder;
  handle('publish:open-local',async()=>{if(!projectRoot)throw Error('Open a tour project first.');const location=await findRecordedLocal(projectRoot,await getGit());if(!location)throw Error('Choose a publishing folder first.');return shell.openPath(location);});
+ const folderRecovery=require('./publish-folder.cjs'),publishRecords=require('./publish-record.cjs');
+ let foundPublishFolder,plannedPublishMove,inspectedPublishTour;
+ const recoveryContext=async (root,git,destination)=>{if(!['local','github'].includes(destination))throw Error('Choose a publishing destination first.');const record=(await publishRecords.readRecord(root)).places[destination];return {projectRoot:root,userData:app.getPath('userData'),git,destination,record};};
+ const recoveryError=error=>({ok:false,message:githubTools.redact(String(error.message||error)).slice(0,350),code:error.publishCode||'no-answer'});
+ handle('publish:find-folder',destination=>historyTask(async({root,git})=>{
+  foundPublishFolder=undefined;
+  const choice=await folder('Find the website folder');
+  if(!choice)return {ok:false,reason:'cancelled'};
+  try{
+   const ctx=await recoveryContext(root,git,destination);
+   const result=await folderRecovery.checkFolder(choice,{...ctx,requireGit:destination==='github'});
+   foundPublishFolder={root,destination,folder:result.folder};
+   return {ok:true,...result};
+  }catch(error){return {...recoveryError(error),reason:'unreadable'};}
+ }));
+ handle('publish:use-folder',(destination,choice)=>historyTask(async({root,git})=>{
+  if(foundPublishFolder?.root!==root||foundPublishFolder?.destination!==destination||foundPublishFolder?.folder!==choice)throw Error('Find the website folder first.');
+  const ctx=await recoveryContext(root,git,destination);
+  const result=await folderRecovery.useFolder(choice,ctx);
+  foundPublishFolder=undefined;publicationFolders.add(path.resolve(result.folder));return result;
+ }));
+ handle('publish:plan-move',()=>historyTask(async({root,git})=>{
+  plannedPublishMove=undefined;
+  const choice=await folder('Choose an empty folder for the website');
+  if(!choice)return null;
+  try{
+   const ctx=await recoveryContext(root,git,'github'),{folder:source}=await publishRecords.findFolder({...ctx,place:'github'});
+   if(!source)throw Error('Find the current website folder first.');
+   const plan=await folderRecovery.planMove({...ctx,source,target:choice});
+   plannedPublishMove={root,source,target:plan.to,siteId:plan.from.siteId};
+   return {ok:true,from:source,to:plan.to,neededBytes:plan.required,freeBytes:plan.free};
+  }catch(error){return {...recoveryError(error),from:'',to:choice,neededBytes:0,freeBytes:0};}
+ }));
+ handle('publish:move',target=>historyTask(async({root,git})=>{
+  if(plannedPublishMove?.root!==root||plannedPublishMove.target!==target)throw Error('Review the move before continuing.');
+  const ctx=await recoveryContext(root,git,'github');
+  if(ctx.record?.siteId!==plannedPublishMove.siteId)throw Error('The publication changed; review the move again.');
+  const result=await folderRecovery.move({...ctx,source:plannedPublishMove.source,target});
+  plannedPublishMove=undefined;publicationFolders.add(path.resolve(result.folder));publicationFolders.add(path.resolve(result.oldFolder));
+  return {from:result.oldFolder,to:result.folder};
+ }));
+ // GitHub (publishing E) inspects first and connects second; Cloudflare (K39) goes through its own destination.
+ handle('publish:attach',(address,connect,destination)=>destination==='cloudflare'?attachCloudflare(address,connect):historyTask(async({root,git})=>{
+  const gh=await getGh(),adapter=require('./publish-methods/github.cjs').githubMethod({git,gh,client:gh?githubTools.client(gh):undefined,userData:app.getPath('userData')});
+  try{
+   if(connect!==true){
+    inspectedPublishTour=undefined;
+    const ctx=await recoveryContext(root,git,'github');
+    const plan=await adapter.inspectAttach({address,place:ctx.record,signal:AbortSignal.timeout(25000)});
+    inspectedPublishTour={root,address,plan};return {ok:true,...plan};
+   }
+   if(inspectedPublishTour?.root!==root||inspectedPublishTour.address!==address)throw Error('Find the published tour first.');
+   const result=await adapter.attach({root,address,confirm:inspectedPublishTour.plan,signal:AbortSignal.timeout(900000)});
+   if(result.needsConfirmation)throw Error('The published tour changed. Find it again before connecting.');
+   inspectedPublishTour=undefined;publicationFolders.add(path.resolve(result.folder));
+   return {ok:true,...result};
+  }catch(error){return recoveryError(error);}
+ }));
+ handle('publish:open-website',()=>historyTask(async({root,git})=>{
+  const {folder:source}=await publishRecords.findFolder({projectRoot:root,place:'github',userData:app.getPath('userData'),git});
+  if(!source)throw Error('Find the website folder first.');return shell.openPath(source);
+ }));
+
  let publishRun;
  const makePublishRun=async git=>{const gh=await getGh();return require('./publish-run.cjs').createPublishRun({git,gh,client:gh?githubTools.client(gh):undefined,publisher:git&&gh?await getPublisher():undefined,documents:app.getPath('documents'),userData:app.getPath('userData'),dist,launcher:app.isPackaged?path.join(process.resourcesPath,'Launch Tour.exe'):path.join(__dirname,'..','launcher','Launch Tour.exe'),cache:path.join(app.getPath('userData'),'local-publishing'),appVersion:app.getVersion(),cloudflare:cloudflareOptions()});};
  // ---- Cloudflare connection (CF2 wired to CF7) begin ----
  // One credential store (Electron safeStorage) and one connection for the app. The token exists only inside desktop/cloudflare/connect.cjs and credentials.cjs, for the length of one call;
  // the destination runs every remote operation through connection.use(). The handlers (desktop/cloudflare/bridge.cjs) return no token and redact every error.
- // Tests only (SPARK_TEST=1): SPARK_TEST_CLOUDFLARE={"ca":…,"port":…} points every Cloudflare call at the local stand-in (tests/stand-in/cloudflare.mjs).
- const cloudflareTestNetwork=(()=>{if(process.env.SPARK_TEST!=='1'||!process.env.SPARK_TEST_CLOUDFLARE)return undefined;const {ca,port}=JSON.parse(process.env.SPARK_TEST_CLOUDFLARE);return {ca,resolve:()=>({address:'127.0.0.1',port})};})();
+ // Tests only: SPARK_TEST=1 with SPARK_TEST_CLOUDFLARE points every Cloudflare call, the token included, at the local stand-in.
+ // Refused in a packaged Studio (app.isPackaged): see desktop/cloudflare/test-network.cjs.
+ const cloudflareTestNetwork=require('./cloudflare/test-network.cjs').testNetwork({env:process.env,packaged:app.isPackaged});
  const cloudflareConnection=require('./cloudflare/connect.cjs').createConnection({network:cloudflareTestNetwork,store:require('./cloudflare/credentials.cjs').createCredentialStore({userData:app.getPath('userData'),safeStorage:require('electron').safeStorage})});
  const cloudflareOptions=()=>({dist,cache:path.join(app.getPath('userData'),'site-staging'),connection:cloudflareConnection});
  for(const [name,fn] of Object.entries(require('./cloudflare/bridge.cjs').cloudflareHandlers({connection:cloudflareConnection,openExternal:url=>shell.openExternal(url),licence:{source:path.join(app.getAppPath(),'LICENSE'),folder:app.getPath('userData'),openPath:file=>shell.openPath(file)},checkLive:()=>{if(!projectRoot)throw Error('Open a tour project first.');return cloudflareMethod().checkLive(projectRoot);}})))handle(name,(...args)=>fn(...args));
@@ -162,7 +226,7 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
  handle('publish:versions',async()=>{if(!projectRoot)throw Error('Open a tour project first.');const destination=await recordedDestination();if(!destination)return {kept:false,versions:[]};return (await makePublishRun(await getGit().catch(()=>undefined))).listPublishedVersions({destination,root:projectRoot});});
  handle('publish:put-back',async id=>{if(!projectRoot)throw Error('Open a tour project first.');const root=projectRoot,destination=await recordedDestination();return (await makePublishRun(await getGit().catch(()=>undefined))).putBack(String(id||''),{destination,root,tour:{root},running:!!publishRun});});
  handle('publish:delete-earlier-versions',async()=>{if(!projectRoot)throw Error('Open a tour project first.');const destination=await recordedDestination();return (await makePublishRun(await getGit().catch(()=>undefined))).deleteEarlierVersions({destination,root:projectRoot,running:!!publishRun});});
- handle('publish:attach',async input=>{if(!projectRoot)throw Error('Open a tour project first.');const method=cloudflareMethod(),result=await method.attach({address:String(input?.address||'')});if(input?.confirm==='connect')await method.connectFound(projectRoot,result.found);return result;});
+ const attachCloudflare=async(address,connect)=>{if(!projectRoot)throw Error('Open a tour project first.');const method=cloudflareMethod(),result=await method.attach({address:String(address||'')});if(connect===true)await method.connectFound(projectRoot,result.found);return {ok:true,...result};};
  handle('publish:forget',async destination=>{if(!projectRoot)throw Error('Open a tour project first.');if(destination!=='cloudflare')throw Error('Not available for this destination.');await cloudflareMethod().forget(projectRoot);return true;});
  handle('publish:check-setup',async input=>{if(!projectRoot)throw Error('Open a tour project first.');const root=projectRoot,git=await getGit().catch(()=>undefined);if(input?.destination==='local'){const folder=input.setup?.folder;const selected=typeof folder==='string'&&path.isAbsolute(folder);const recorded=selected&&!publicationFolders.has(path.resolve(folder))?await findRecordedLocal(root,git):'';if(!selected||!publicationFolders.has(path.resolve(folder))&&(!recorded||path.relative(recorded,folder)!==''))throw Error('Choose a website folder first.');return (await makePublishRun(git)).checkSetup(root,{destination:'local',setup:{folder,projectRoot:root}});}return (await makePublishRun(git)).checkSetup(root,input||{});});
  handle('publish:status',async(p,h,options)=>{if(!projectRoot)throw Error('Open a tour project first.');const project=model.ProjectSchema.parse(p),hosting=model.HostingSchema.parse(h),online=options?.online===true,git=await getGit().catch(()=>undefined);return require('./publish-status.cjs').status({projectRoot,project,hosting,sources,online,destination:options?.destination==='github'||options?.destination==='local'||options?.destination==='cloudflare'?options.destination:undefined,userData:app.getPath('userData'),git,localStatus:({destination,place})=>destination==='cloudflare'?cloudflareMethod().localStatus({place}):null,destinationStatus:async({destination,place})=>{if(destination==='cloudflare')return cloudflareMethod().status({place});if(destination!=='github')return {};const gh=await getGh(),client=gh?githubTools.client(gh):undefined;return require('./publish-methods/github.cjs').githubMethod({client}).status({place,signal:AbortSignal.timeout(9500)});}});});

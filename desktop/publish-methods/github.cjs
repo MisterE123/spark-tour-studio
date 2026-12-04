@@ -11,9 +11,94 @@ const describe = () => ({ id:'github', name:'GitHub', needs:['github-account','g
 const problem = (code, error, details={}) => ({ code, ...details, ...(error?{technical:redact(error.message || error)}:{}) });
 const blocked = (code,message) => Object.assign(Error(message),{publishCode:code});
 
-function githubMethod({ git, gh, client, publisher, documents, userData, run, network = git && networkRunner(git,{gh,run}) }) {
+function attachRepository(address){
+ const value=String(address||'').trim();
+ if(/^https:\/\/[^/]+\.github\.io\//i.test(value)){
+  const url=new URL(value), slug=url.pathname.replace(/^\/|\/$/g,'');
+  if(url.username||url.password||url.port||url.search||url.hash||!slug||slug.includes('/'))throw Error('Use the GitHub Pages address of the tour, without a path inside it.');
+  return githubRepository(url.hostname.slice(0,-10)+'/'+slug);
+ }
+ return githubRepository(value);
+}
+
+function readAttachPlan({git,client,refs}){
+ return async function inspectAttach({address,place={},signal}){
+  if(!git)throw blocked('git-missing','Install Git before reconnecting a website.');
+  if(!client||(await client.authState({signal})).authenticated!==true)throw blocked('no-permission','Sign in to GitHub before reconnecting the tour.');
+  const repository=attachRepository(address||place.repository);
+  let info;
+  try{info=await client.repository(repository,{signal});}
+  catch(error){if([403,404].includes(error.status))throw blocked('no-permission','This GitHub account cannot open '+repository+'.');throw error;}
+  if(!info.canPush)throw blocked('no-permission','This GitHub account cannot publish to '+repository+'.');
+  const pages=await client.pages(info.name), heads=await refs(info.name,signal);
+  const sameRepo=place.repository?.toLowerCase()===info.name.toLowerCase();
+  const branches=[sameRepo?place.branch:undefined,pages?.source?.branch,info.defaultBranch,'main','gh-pages'].filter(Boolean);
+  let selected;
+  for(const branch of new Set(branches)){
+   if(!/^[A-Za-z0-9][A-Za-z0-9_./-]*$/.test(branch)||branch.includes('..'))continue;
+   const sha=heads.find(([,ref])=>ref==='refs/heads/'+branch)?.[0];
+   if(!/^[a-f0-9]{40,64}$/i.test(sha||''))continue;
+   const read=async name=>{
+    try{
+     const file=await client.api('repos/'+info.name+'/contents/'+name+'?ref='+encodeURIComponent(sha),{signal});
+     if(file?.encoding!=='base64'||typeof file.content!=='string')return null;
+     return JSON.parse(Buffer.from(file.content,'base64').toString('utf8'));
+    }catch(error){if(error.status===404||error instanceof SyntaxError)return null;throw error;}
+   };
+   const marker=await read('config/site-publication.json');
+   if(!marker)continue;
+   try{siteManifest(marker);}catch{continue;}
+   if(!/^[a-z0-9][a-z0-9_-]{7,79}$/i.test(marker.siteId||''))continue;
+   const manifest=await read('config/tour.json');
+   const metadata=await client.api('repos/'+info.name+'/commits/'+sha,{signal});
+   selected={branch,revision:sha,marker,title:String(manifest?.title||marker.title||info.name).slice(0,120),publishedAt:metadata?.commit?.committer?.date||''};
+   break;
+  }
+  if(!selected)throw blocked('file-in-the-way','GitHub repository '+info.name+' has something else in it, not a Studio published tour.');
+  const {branch,revision,marker,title,publishedAt}=selected;
+  const bytes=Number((await client.api('repos/'+info.name,{signal}))?.size)*1024;
+  const sameTour=!!place.siteId&&place.siteId===marker.siteId;
+  return {repository:info.name,branch,revision,siteId:marker.siteId,sameTour,hasProjectIdentity:!!place.siteId,
+   title,publishedAt,estimateBytes:Number.isSafeInteger(bytes)&&bytes>=0?bytes:null,private:info.private,
+   webPage:!!pages,webAddress:pages?.html_url||'',sourceFingerprint:marker.source?.fingerprint||'',publishedRevision:marker.revision||''};
+ };
+}
+
+
+function githubMethod({ git, gh, client, publisher, documents, userData, run = require('../git.cjs').runGit, network = git && networkRunner(git,{gh,run}) }) {
  const refs = async (repository, signal) => (await network(null,['ls-remote','--heads','https://github.com/'+repository+'.git'],{signal})).output.trim()
   .split(/\r?\n/).filter(Boolean).map(line=>line.split(/\s+/));
+ const inspectAttach=readAttachPlan({git,client,refs});
+ async function attach({root,address,confirm,progress=()=>{},signal}={}){
+  const fs=require('node:fs/promises'),{attachFolder}=require('../publish-folder.cjs');
+  const project=await record.readRecord(root),old=project.places.github||{};
+  const plan=await inspectAttach({address,place:old,signal});
+  if((!plan.sameTour||confirm)&&(confirm?.siteId!==plan.siteId||confirm?.revision!==plan.revision||confirm?.repository!==plan.repository)){
+   return {...plan,needsConfirmation:true};
+  }
+  const gitLocal=(folder,args)=>run(git.executable,folder,args,{signal});
+  const remote='https://github.com/'+plan.repository+'.git';
+  const result=await attachFolder({projectRoot:root,record:plan,git,run,download:async folder=>{
+   progress('Downloading published website history.');
+   await network(null,['-c','protocol.file.allow=never','clone','--no-checkout','--no-tags','--single-branch','--branch',plan.branch,'--',remote,folder],{signal,timeout:900000});
+   const head=(await gitLocal(folder,['rev-parse','--verify','HEAD'])).output.trim();
+   if(head!==plan.revision)throw blocked('attach-changed','The GitHub website changed. Check it again before connecting.');
+   const listing=(await gitLocal(folder,['ls-tree','-rz',head])).output.split('\0').filter(Boolean);
+   if(listing.some(entry=>!/^100(?:644|755) blob [a-f0-9]+\t/.test(entry)))throw blocked('file-in-the-way','The published website contains a link or submodule that Studio cannot reconnect.');
+   await gitLocal(folder,['-c','core.hooksPath='+path.join(folder,'.git','studio-no-hooks'),'reset','--hard',head]);
+  }});
+  if(result.adopted){
+   const origin=githubRepository((await gitLocal(result.folder,['remote','get-url','origin'])).output.trim());
+   const branch=(await gitLocal(result.folder,['branch','--show-current'])).output.trim();
+   if(origin.toLowerCase()!==plan.repository.toLowerCase()||branch!==plan.branch)throw blocked('file-in-the-way','That folder has another Git remote or branch. Studio did not change it.');
+  }
+  const publishedFrom=await fs.realpath(root);
+  const last={...(plan.sameTour?old.last:null),commit:plan.revision,revision:plan.publishedRevision||'',publishedAt:plan.publishedAt,fingerprint:plan.sourceFingerprint,status:'built',url:plan.webAddress||'https://github.com/'+plan.repository};
+  await record.rememberFolder(userData,plan.siteId,result.folder);
+  await record.writePlace(root,'github',{siteId:plan.siteId,repository:plan.repository,branch:plan.branch,private:plan.private,webPage:plan.webPage,webAddress:plan.webAddress,destination:result.folder,includeHosted:plan.sameTour&&old.includeHosted,last},{publishedFrom});
+  return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false};
+ }
+
  async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
   if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
@@ -104,7 +189,7 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   return {head,address:site.config.url||'https://github.com/'+site.config.repository};
  }
  return {describe,checkSetup,status,preflight,build,upload,verify,discard:site=>publisher.discard(site.review.id),
-  versions:undefined,rollback:undefined,attach:undefined};
+  versions:undefined,rollback:undefined,attach,inspectAttach};
 }
 
-module.exports={githubMethod,describe,problem};
+module.exports={githubMethod,describe,problem,attachRepository};

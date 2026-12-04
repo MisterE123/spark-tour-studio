@@ -1,3 +1,4 @@
+import {problemText} from './problem-text';
 import {movementSpeed,vrWorldScale,walkingSettings,walkStepHeight,DEFAULT_WALK_STEP_HEIGHT} from '../shared/navigation-settings.mjs';
 import {scaleTrackedRig,rigidXRViews} from '../shared/xr-scale.mjs';
 import {richTextPlainText} from '../shared/rich-text.mjs';
@@ -1781,7 +1782,10 @@ export class TourRuntime {
 // A hosted scene whose address stops answering fails with the browser's bare
 // "Failed to fetch". Say which address, and what to do, instead (#27).
 function hostedSceneFailure(error:unknown,source:string){
- const raw=error instanceof Error?error.message:String(error);
+ const raw=problemText(error,'The scene could not load.');
+ // A web page where scene data should be: the address (or a missing file behind a server that answers every path with
+ // its home page) gave HTML. The JSON parser's own words ("Unexpected token '<'") say nothing a person can act on.
+ if(error instanceof SyntaxError&&/JSON|Unexpected token/i.test(raw))return 'The scene\u2019s address gave a web page instead of scene data. Check that the file is there, or use Replace scene files.';
  if(!(error instanceof TypeError)||!/fetch|network/i.test(raw))return raw;
  try{const url=new URL(source,location.href);if(url.origin===location.origin)return raw;return `The scene\u2019s address (${url.host}) does not answer, or does not let this page read it. Check the address and the connection, then retry. (${raw})`;}catch{return raw;}
 }

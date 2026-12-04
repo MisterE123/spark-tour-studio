@@ -119,7 +119,9 @@ function createPublishRun(options){
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
     if(destination==='github'&&updated.places.github){
-     const githubPlace={...updated.places.github,private:site.config.private};
+     const {live:_live,liveAt:_liveAt,...publishedPlace}=updated.places.github;
+     // A publish ends a put back (issue #48): the newest version is this project's again.
+     const githubPlace={...publishedPlace,private:site.config.private};
      if(confirmation.webPage==='on'||confirmation.webPage==='behind'||confirmation.webPage==='failed'){githubPlace.webPage=true;githubPlace.webAddress=confirmation.webAddress||githubPlace.webAddress||'';}
      else if(confirmation.webPage==='refused'){githubPlace.webPage=false;githubPlace.webAddress='';githubPlace.last={...(githubPlace.last||{}),status:'setup-needed',error:confirmation.message||''};}
      await record.writePlace(snapshot.root,destination,githubPlace,{publishedFrom:snapshot.root});

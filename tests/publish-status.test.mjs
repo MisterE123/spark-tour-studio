@@ -192,4 +192,15 @@ test('status carries no UI strings: its fields are ids, states and codes',async(
  const f=await setup('github',{last:{status:'upload-failed',error:'boom'}}),s=await publishStatus.status(f.args());
  const states=['never','in-sync','changes','earlier-published','problem','folder-missing','not-set-up-here','updated-elsewhere','sign-in-needed'];assert.ok(states.includes(s.state));
  assert.match(s.problem.code,/^[a-z]+(-[a-z]+)*$/);assert.deepEqual(Object.keys(s.problem).sort(),['code','technical','values']);
+});test('status: after Put back on GitHub, an earlier version is online with its own time, until the next publish (issue #48)',async()=>{
+ const liveAt='2026-11-01T10:00:00.000Z';
+ let f=await setup('github',{place:{live:'a'.repeat(40),liveAt}});
+ let s=await publishStatus.status(f.args());
+ assert.equal(s.state,'earlier-published');assert.equal(s.last.publishedAt,liveAt);
+ // Online, GitHub's newest commit is the put-back one: not "updated elsewhere".
+ s=await publishStatus.status(f.args({online:true,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'a'.repeat(40)})}));
+ assert.equal(s.state,'earlier-published');
+ // A publish since (another newest commit) ends it.
+ f=await setup('github',{place:{live:'b'.repeat(40),liveAt}});
+ assert.equal((await publishStatus.status(f.args())).state,'in-sync');
 });

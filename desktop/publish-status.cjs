@@ -75,6 +75,8 @@ async function status(options){
    if(local?.accountName)out.account=local.accountName;
   }
   if(name==='cloudflare'&&state==='in-sync'&&place.live&&place.last.versionId&&place.live!==place.last.versionId)state='earlier-published';
+  // GitHub after Put back (issue #48): the newest commit there is an earlier version put back, and nothing was published since.
+  if(name==='github'&&state==='in-sync'&&place.live&&place.live===last.commit)state='earlier-published';
   // Only when asked, and only through the destination's own interface.
   if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'&&!(name==='cloudflare'&&state==='sign-in-needed')){
    try{
@@ -100,7 +102,7 @@ async function status(options){
    }catch{out.checked=false;}
   }
   // An earlier version is online (put back): its own time, not the newest publish's.
-  if(name==='cloudflare'&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};
+  if((name==='cloudflare'||name==='github')&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};
   out.state=state;return out;
  }catch(error){
   // Never throws: the last known state with a generic problem.

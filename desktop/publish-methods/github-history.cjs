@@ -144,7 +144,12 @@ function githubHistory({git,client,network,run,userData,now=()=>new Date(),revis
    }catch{warning='The version was restored on GitHub. Reconnect to update the website folder on this computer.';}
    const webStatus=place.webPage?'queued':'uploaded';
    // Published at: when GitHub took the restored version, not when Studio began restoring it.
-   await writePlace(root,'github',{...place,last:{...place.last,commit,revision:publication.revision,publishedAt:now().toISOString(),builtAt:publication.publishedAt,fingerprint:source.identity.fingerprint,status:webStatus,url:place.webAddress||dest.info.url}});
+   // Issue #48: the project's own last publish stays what it was (its fingerprint and time); GitHub's newest commit is
+   // the put-back one, recorded as `live` with the restored version's own time, as Cloudflare does. Status then says
+   // "an earlier version is on GitHub" until the next publish. Putting back the project's own version is no put back.
+   const own=!!place.last?.fingerprint&&source.identity.fingerprint===place.last.fingerprint;
+   const {live:_live,liveAt:_liveAt,...rest}=place;
+   await writePlace(root,'github',{...rest,...(own?{}:{live:commit,liveAt:source.identity.publishedAt||source.value?.publishedAt||''}),last:{...place.last,commit,revision:publication.revision,status:webStatus,url:place.webAddress||dest.info.url}});
    return {state:'earlier-published',commit,folder:current.folder,unchanged:false,warning};
   });
  }

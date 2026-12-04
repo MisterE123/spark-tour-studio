@@ -70,6 +70,9 @@ test('put back restores an earlier tree as a fresh fast-forward and preserves hi
  const marker=JSON.parse(await fs.readFile(path.join(f.folder,f.mark),'utf8'));
  assert.equal(marker.source.fingerprint,'fingerprint-1');assert.notEqual(marker.revision,'revision1');
  assert.equal((await readRecord(f.project)).places.github.last.commit,next.commit);
+ // Issue #48: the project's own last publish is kept; the put-back version is recorded as live, with its own time.
+ const saved=(await readRecord(f.project)).places.github;
+ assert.equal(saved.live,next.commit);assert.equal(saved.liveAt,'2026-12-01T00:00:00.000Z');assert.equal(saved.last.fingerprint,'fingerprint-3');
  assert.equal((await f.controller.listPublishedVersions({destination:'github',root:f.project})).versions.length,4);
 });
 test('invalid versions and local hand edits cannot move the remote',async t=>{

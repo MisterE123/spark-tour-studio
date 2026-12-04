@@ -12,6 +12,7 @@ import {buildInventory,historyFiles,placeGlyph,placeText,removeLineKind,unusedGr
 import {AssetList,initialAssetView,visibleAssets,assetCounts,effectiveFilter,type AssetView} from './asset-list';
 import {AssetInspector,cantFind,type AssetActions} from './asset-inspector';
 import type {RowMenuEntry} from './row-menu';
+import type {AssetFieldEnv} from './asset-field';
 import {assetGroup,assetPlaces,defaultAssetName,nameClash,removeReference,replaceReference,setAssetName,type AssetGroup,type AssetPlace} from '../shared/assets.mjs';
 
 /** The file dialog's kinds for Replace and for an asset field's "Add a new … file…" (README 4.5: the same kind only). */
@@ -212,6 +213,23 @@ export function useAssetManager(o:AssetManagerOptions){
  };
  const actions:AssetActions={replace,rename:t=>startRename(t.ref),reveal,find,remove:askRemove,del:t=>askDelete([t]),jump:o.jump,openObject:t=>o.openObject(t.ref,t.name)};
 
+ // Show in Assets (an asset field's name, a finished import): the tab, with the asset visible and selected.
+ const show=(ref:string)=>{
+  const target=items.find(i=>i.ref===ref);if(!target)return;
+  o.showBrowser();o.setScope('assets');
+  setView(v=>{const shown=visibleAssets(items,v).some(i=>i.ref===ref);return {...v,query:shown?v.query:'',filter:shown?v.filter:target.places.length?'all':'unused',collapsed:{...v.collapsed,[target.group]:false}};});
+  select(ref);focusRow(ref);
+ };
+ const fieldEnv:AssetFieldEnv={items,base,loaded,find,show,setStatus,
+  remember:(ref,name,group)=>{if(name&&!s.names.has(ref))s.names.set(ref,name);s.groups.set(ref,group);},
+  refresh:()=>void facts.refresh()};
+ /** Inside `change`: an added file a field now uses gets its original name in the tour, in the same Undo step. */
+ const adoptNames=(p:Project)=>{
+  if(!s.names.size)return;
+  let used:Set<string>;try{used=new Set(assetPlaces(p,o.liveHosting.current||hosting).map(e=>e.ref));}catch{return;}
+  for(const [ref,name] of s.names)if(used.has(ref)&&!p.assetNames?.[ref])setAssetName(p,ref,name);
+ };
+
  const counts=assetCounts(items),filter=effectiveFilter(view.filter,counts);
  const deletable=visibleAssets(items,view).filter(i=>!i.places.length&&!i.web);
  const list=<AssetList items={items} view={view} setView={setView} selected={selected} renaming={renaming} base={base} loaded={loaded} empty={empty}
@@ -224,7 +242,7 @@ export function useAssetManager(o:AssetManagerOptions){
  if(dialog?.kind==='remove'){const target=items.find(i=>i.ref===dialog.ref);dialogs=target?<RemoveDialog item={target} project={project} disabled={locked} onConfirm={()=>confirmRemove(target)} onKeep={()=>closeDialog()}/>:null;}
  if(dialog?.kind==='delete'){const targets=dialog.refs.map(ref=>items.find(i=>i.ref===ref)).filter((i):i is AssetItem=>!!i);dialogs=targets.length?<DeleteDialog items={targets} disabled={busy} onConfirm={()=>confirmDelete(targets)} onKeep={()=>closeDialog()}/>:null;}
  useEffect(()=>{if(dialog&&!dialogs)setDialog(null);});
- return {items,list,footer,inspector,dialogs,dialogOpen:!!dialog,selected,select,startRename,removeOrDelete,refresh:facts.refresh,facts:facts.facts,loaded,
+ return {items,list,footer,inspector,dialogs,dialogOpen:!!dialog,selected,select,show,startRename,removeOrDelete,refresh:facts.refresh,facts:facts.facts,loaded,fieldEnv,adoptNames,
   /** For the asset fields: the session's names of added files, and remembering where a file was meant to go. */
   session:s,nameOf};
 }

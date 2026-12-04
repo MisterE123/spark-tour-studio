@@ -199,20 +199,38 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
  async function status({place,signal}){
   // Signed out is "sign in"; any other sign-in answer (no permission, another server, no answer, a failed check)
   // is its own problem with the tool's message, never shown as signed out (issue #45).
+  // The three questions go to GitHub at once (each starts the sign-in tool; one after another they could outlast the check).
+  const branchOf=repository=>client.api('repos/'+repository+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});
+  const [signIn,repo,head]=await Promise.allSettled([signedIn(client,{signal}),place?.repository?client.repository(place.repository,{signal}):null,place?.repository?branchOf(place.repository):null]);
   let auth;
-  try{auth=await signedIn(client,{signal});}
-  catch(error){if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
+  if(signIn.status==='fulfilled')auth=signIn.value;
+  else{const error=signIn.reason;if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
   if(!place?.repository)return {signedIn:true,account:auth.login};
   let info;
-  try{info=await client.repository(place.repository,{signal});}
+  try{if(repo.status==='rejected')throw repo.reason;info=repo.value;}
   catch(error){
    if(![403,404].includes(error.status))throw error;
    // Signed in, but this account cannot see the tour: another account's tour, or the tour is gone.
    const owner=String(place.repository).split('/')[0].toLowerCase();
    return {signedIn:true,account:auth.login,problem:owner!==String(auth.login).toLowerCase()?{code:'no-permission',values:{account:auth.login,place:place.repository}}:{code:'place-gone',values:{place:place.repository}}};
   }
-  let commit,updatedAt;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
-  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{}};
+  let commit,updatedAt;try{const branch=head.status==='fulfilled'&&info.name.toLowerCase()===place.repository.toLowerCase()?head.value:await branchOf(info.name);commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
+  const outside=commit&&place.last?.commit&&commit!==place.last.commit?await outsideChange({name:info.name,place,head:commit,signal}).catch(()=>null):null;
+  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{},...(outside?{outside}:{})};
+ }
+ // Issue #48: GitHub's newest commit is not the one Studio last published. Published by Studio elsewhere (its version
+ // file has a new revision of this tour), or changed outside Studio (the version file is as Studio left it, or gone):
+ // then the files changed since Studio's commit, as GitHub lists them.
+ async function outsideChange({name,place,head,signal}){
+  let marker=null;
+  try{const file=await client.api('repos/'+name+'/contents/config/site-publication.json?ref='+encodeURIComponent(head),{signal});marker=JSON.parse(Buffer.from(file.content,'base64').toString('utf8'));}
+  catch(error){if(error.status!==404&&!(error instanceof SyntaxError))throw error;}
+  const identity=marker?siteVersion.parseIdentity(marker):null;
+  if(identity?.siteId===place.siteId&&identity.revision&&identity.revision!==place.last.revision)return null;
+  let files=[];
+  try{const compared=await client.api('repos/'+name+'/compare/'+place.last.commit+'...'+head,{signal});files=(compared?.files||[]).map(file=>String(file.filename||'')).filter(Boolean);}
+  catch(error){if(signal?.aborted)throw error;}
+  return {files:files.slice(0,20),count:files.length};
  }
  // The Git work tree the automatic website folder would be inside, if any; nothing when a folder is chosen or found.
  async function trackedParent({tour,setup={},place={},config}){

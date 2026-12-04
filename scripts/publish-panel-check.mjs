@@ -154,6 +154,16 @@ for (const id of Object.keys(names)) {
     await page.close();
   }
 }
+// Issue #48: GitHub's newest version was changed outside Studio: said so, with the files named, and publishing asks first.
+{
+  const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'updated-elsewhere', remoteHead: 'f'.repeat(40), outside: {files: ['notes.txt', 'config/tour.json', 'a.txt', 'b.txt'], count: 4}}}});
+  const info = await inspect(page, 'github-changed-outside-studio');
+  assert.match(info.headline, /changed outside Studio/);
+  assert.ok(info.text.includes('"notes.txt", "config/tour.json", "a.txt" and 1 more changed on GitHub'), info.text);
+  await dialog(page).getByRole('button', {name: 'Publish my version…', exact: true}).click();
+  await page.waitForSelector('.publish-confirm');
+  await page.close();
+}
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {
   const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'sign-in-needed'}}, afterSignIn: {state: 'in-sync'}});

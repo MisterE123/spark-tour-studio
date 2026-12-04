@@ -82,6 +82,13 @@ function githubHistory({git,client,network,run,userData,now=()=>new Date(),revis
     seen.add(saved.identity.revision);
     result.push({id,publishedAt:saved.identity.publishedAt||date,source:saved.value.source?.kind==='outside-studio'?'outside-studio':saved.value.source?.commit||saved.identity.fingerprint,newest:result.length===0,title:saved.value.source?.kind==='outside-studio'?subject:saved.identity.title||subject});
    }
+   // Issue #48: GitHub's newest commit left the version file alone (a file added or edited on GitHub): it is a version
+   // too, changed outside Studio, and the newest one.
+   if(result.length&&result[0].id!==head){
+    const [date,subject]=(await execute(folder,['log','-1','--format=%cI%x00%s',head],{signal})).output.trim().split('\0');
+    for(const item of result)item.newest=false;
+    result.unshift({id:head,publishedAt:date,source:'outside-studio',newest:true,title:subject||''});
+   }
    return result;
   };
   // Prefer the existing object database when it already contains the newest version.

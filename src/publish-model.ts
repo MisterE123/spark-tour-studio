@@ -58,6 +58,8 @@ export interface PublishStatus {
   webPage?: {state: PublishWebPageState; address?: string};
   last?: {id: string; publishedAt: string};
   remoteHead?: string;
+  /** Issue #48: GitHub's newest version was changed outside Studio: the files GitHub names, and how many. */
+  outside?: {files: string[]; count: number};
   updatedAt?: string;
   account?: string;
   problem?: PublishProblem;

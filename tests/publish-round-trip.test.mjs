@@ -264,3 +264,51 @@ test('first setup with the project inside another Git work tree is refused befor
   const retry = await elsewhere.controller.now(tourOf(elsewhere.root, project), {destination: 'github', setup: {name: 'harbour'}});
   assert.equal(retry.state, 'in-sync', JSON.stringify(retry)); assert.equal(created.length, 1, 'the empty repository was reused');
 });
+
+// Issue #48: a change made on GitHub outside Studio is noticed and named, listed as a version, and publishing asks
+// before replacing it. Files that are not part of the tour (added by hand) are kept by the next publish; the tour's
+// own files (here config/tour.json, edited by hand) are replaced by the project's.
+test('a change made outside Studio is named, listed and never replaced silently; files added by hand are kept', async t => {
+  const f = await standIn(t);
+  const first = await f.computer('first');
+  const project = blankProject(); project.title = 'Harbour'; project.scenes = [newScene('quay', 'Quay', 'https://example.invalid/quay.sog')]; project.startScene = 'quay';
+  const tour = tourOf(first.root, project);
+  assert.equal((await first.controller.now(tour, {destination: 'github', setup: {name: 'harbour'}})).state, 'in-sync');
+  const studioHead = (await f.raw(f.bare, ['rev-parse', 'refs/heads/main'])).output.trim();
+  // On GitHub, by hand: a note added and the tour's title edited.
+  const work = path.join(f.base, 'by hand');
+  await f.raw(null, ['clone', '--branch', 'main', f.bare, work]);
+  await fs.writeFile(path.join(work, 'notes.txt'), 'added on GitHub');
+  const data = JSON.parse(await fs.readFile(path.join(work, 'config', 'tour.json'), 'utf8')); data.title = 'Edited on GitHub';
+  await fs.writeFile(path.join(work, 'config', 'tour.json'), JSON.stringify(data));
+  await f.raw(work, ['add', '.']); await f.raw(work, ['-c', 'user.name=Someone', '-c', 'user.email=someone@example.invalid', 'commit', '-m', 'Edit on GitHub']);
+  await f.raw(work, ['push', 'origin', 'main']);
+  const handHead = (await f.raw(f.bare, ['rev-parse', 'refs/heads/main'])).output.trim();
+  // GitHub's compare answer, as the stand-in's API.
+  const api = f.client.api;
+  f.client.api = async (endpoint, options) => {
+    const compare = endpoint.match(/\/compare\/([a-f0-9]+)\.\.\.([a-f0-9]+)$/);
+    if (compare) return {files: (await f.raw(f.bare, ['diff', '--name-only', compare[1], compare[2]])).output.trim().split('\n').map(filename => ({filename}))};
+    return api(endpoint, options);
+  };
+  const place = (await records.readRecord(first.root)).places.github;
+  const remote = await first.method.status({place});
+  assert.equal(remote.commit, handHead);
+  assert.deepEqual(remote.outside, {files: ['config/tour.json', 'notes.txt'], count: 2});
+  const status = await publishStatus.status({projectRoot: first.root, ...tour, userData: first.userData, git: f.git, run: f.run, online: true, destinationStatus: () => remote});
+  assert.equal(status.state, 'updated-elsewhere'); assert.deepEqual(status.outside.files, ['config/tour.json', 'notes.txt']);
+  // Listed as the newest version, changed outside Studio.
+  const versions = await first.controller.listPublishedVersions({destination: 'github', root: first.root});
+  assert.equal(versions.versions[0].id, handHead); assert.equal(versions.versions[0].source.kind ?? versions.versions[0].source, 'outside-studio');
+  // Publishing asks first, and replaces only after the explicit choice.
+  project.title = 'Harbour, from the project';
+  const asked = await first.controller.now(tour, {destination: 'github', setup: {}});
+  assert.equal(asked.state, 'updated-elsewhere'); assert.equal(asked.remoteHead, handHead);
+  assert.equal((await f.raw(f.bare, ['rev-parse', 'refs/heads/main'])).output.trim(), handHead, 'nothing replaced without asking');
+  const replaced = await first.controller.now(tour, {destination: 'github', setup: {}, confirm: ['replace-newer'], remoteHead: handHead});
+  assert.equal(replaced.state, 'in-sync', JSON.stringify(replaced));
+  assert.equal(JSON.parse((await f.raw(f.bare, ['show', 'main:config/tour.json'])).output).title, 'Harbour, from the project');
+  assert.equal((await f.raw(f.bare, ['show', 'main:notes.txt'])).output, 'added on GitHub', 'a file added by hand is kept');
+  assert.equal((await f.raw(f.bare, ['merge-base', '--is-ancestor', handHead, 'main'], {allowFailure: true})).code, 0, 'the changed version stays in the history');
+  assert.notEqual(studioHead, handHead);
+});

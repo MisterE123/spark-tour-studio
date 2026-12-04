@@ -87,7 +87,9 @@ async function status(options){
     else if(remote?.signedIn===false)state='sign-in-needed';
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
-     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}
+     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;
+      // Issue #48: changed outside Studio (a file added or edited on GitHub), with the files GitHub names.
+      if(remote.outside)out.outside={files:Array.isArray(remote.outside.files)?remote.outside.files.slice(0,20):[],count:Number(remote.outside.count)||0};}
      // Cloudflare: the live version against the one this computer last put online (published or put back).
      if(name==='cloudflare'&&state!=='problem'){
       if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';}

@@ -1017,6 +1017,9 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M50 | Found, empty project | This project is empty. Studio puts "{title}" in this project's folder and opens it here. |
 | M51 | Buttons for M50 | Download and open · Back |
 | M52 | After opening the downloaded tour | Studio downloaded "{title}" from GitHub and opened it. The project is at {folder}. Its website folder is at {website}. |
+| M53 | Changed outside Studio, headline | The tour on GitHub was changed outside Studio |
+| M54 | Sentence | {files} changed on GitHub, not through Studio. Publishing from here puts this project's tour back over them; files that are not part of the tour stay. The changed version is kept in Earlier versions. |
+| M55 | More files | {files} and {count} more |
 
 ### 6.7 Scene files, Tour history, Cloudflare
 

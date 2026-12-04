@@ -103,6 +103,11 @@ export const connect = {headline: w.M19, sentence: w.M20, find: dot(w.M21), hint
   different: (project: string, title: string) => fill(w.M30, {project, title}), differentButtons: dot(w.M31),
   empty: (title: string) => fill(w.M50, {title}), emptyButtons: dot(w.M51),
   opened: (title: string, folder: string, website: string) => fill(w.M52, {title, folder, website})};
+// Issue #48: changed outside Studio, with the files GitHub names (the first three, then how many more).
+export const outside = {headline: w.M53, sentence: (files: string[], count: number) => {
+  const shown = files.slice(0, 3).map(name => '"' + name + '"').join(', ');
+  return fill(w.M54, {files: count > 3 ? fill(w.M55, {files: shown, count: count - 3}) : shown});
+}};
 export const ahead = {headline: w.M32, sentence: (date: string) => fill(w.M33, {date: formatPublishDate(date)}), buttons: dot(w.M34), note: w.M35, confirm: (date: string) => ({title: fill(w.M36, {date: formatPublishDate(date)}), body: fill(w.M37, {date: formatPublishDate(date)}), buttons: dot(w.M38)})};
 export const signInNeeded = {headline: w.M39, sentence: (date?: string) => fill(w.M40, {date: date ? formatPublishDate(date) : ''})};
 export const moved = {headline: w.M41, sentence: w.M42, plan: dot(w.M43), ok: w.M44, notEmpty: slash(w.M45), buttons: dot(w.M46), note: w.M47, done: (to: string, from: string) => fill(w.M48, {new: to, old: from}), failed: (old: string) => fill(w.M49, {old})};

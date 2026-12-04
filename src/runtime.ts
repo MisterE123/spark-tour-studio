@@ -1762,7 +1762,7 @@ export class TourRuntime {
    this.framePerformance.sample(time,interval,this.canObserveScene(suspended)&&opacity===0,(this.active?.id||'')+':'+(xr?'xr':'desktop'));
    this.updateAdaptivePerformance(time,interval,xr,suspended,opacity);
   }
-  if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0){const id=this.thumbnailPending.id;this.thumbnailPending=undefined;this.onViewpointThumbnail(id,this.thumbnail());}}
+  if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0&&this.mesh&&this.backend.hasPresented(this.mesh)){const id=this.thumbnailPending.id;this.thumbnailPending=undefined;this.onViewpointThumbnail(id,this.thumbnail());}}
  }
  private comfortTranslationSpeed(dt:number){return this.comfortPosition.distanceTo(this.rig.position)/(this.xrUnit*dt);}
  // The overlay is drawn in the scene's own render pass. With the direct output path a

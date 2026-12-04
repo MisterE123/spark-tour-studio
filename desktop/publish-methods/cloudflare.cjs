@@ -473,7 +473,10 @@ function cloudflareMethod(options = {}) {
         // Large files first (K4: "Sending large files to Cloudflare's storage"); the tour online
         // does not change until the version that names them is deployed.
         if (big.length) {
-          tell({ text: "Sending large files to Cloudflare's storage.", stage: 'storage', sent: 0, total: big.length });
+          // No count yet: storage first looks at what it already has, and the first count (files to send now,
+          // their size, and those already stored apart) comes from storage.upload. A count of every large file
+          // here put "0 of 3 (0 MB)" in the log while the panel said "0 of 2 · 1 already stored".
+          tell({ text: "Sending large files to Cloudflare's storage.", stage: 'storage' });
           await storage.ensure(bucket, {
             ...who, confirm, signal,
             intent: bucketIntent(place, bucket, config.siteId, config.accountId),

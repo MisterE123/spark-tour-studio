@@ -18,6 +18,7 @@ export interface PublishPanelProps {
   onClose: () => void;
   githubPreview?: boolean;
   onLegacy?: () => void;
+  chooseLocalFolder?: () => Promise<string|null>;
   /** Signs in to GitHub (the code flow); the bridge of task A has no call for it. */
   signIn?: () => Promise<void>;
   openExternal?: (address: string) => void;
@@ -37,7 +38,7 @@ const slug = (title: string) => (title.toLowerCase().replace(/[^a-z0-9._-]+/g, '
 const validName = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name);
 const asDate = (status: PublishStatus) => status.last?.publishedAt;
 
-export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
+export function PublishPanel({bridge, project, hosting, onClose, signIn, githubPreview = false, onLegacy, chooseLocalFolder, openExternal = defaultOpen, copyText = defaultCopy}: PublishPanelProps) {
   // H1 mounts the GitHub flow; the fixture and full panel keep every destination and action.
   const fullWorkflow = !githubPreview;
   const [status, setStatus] = useState<PublishStatus | null>(null);
@@ -65,7 +66,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   useEffect(() => bridge.onPublishProgress(setProgress), [bridge]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busyRef.current) onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
-  useEffect(() => { if (status?.folder && !draft.folder) setDraft(value => ({...value, folder: status.folder ?? ''})); }, [status?.folder]);
+  useEffect(() => { if (status?.current === 'local') setDraft(value => ({...value, folder: status.folder ?? '', includeHosted: status.includeHosted ?? false})); }, [status?.current, status?.folder, status?.includeHosted]);
   useEffect(() => {
     if (!fullWorkflow || !status?.current || status.state !== 'in-sync' && status.state !== 'changes' && status.state !== 'earlier-published') { setVersions(null); return; }
     let live = true;
@@ -179,6 +180,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     const s = status!, id = current!, state = s.state, isLocal = id === 'local', name = s.destinations[id].name;
     const head = (headlineText: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{headlineText}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
     const buttons = (actions: Action[]) => actions.length ? <div className="publish-actions">{actions.map(action => <Button key={action.id} primary={action.primary} disabled={busy} onClick={() => { void action.run(); }}>{action.label}</Button>)}</div> : null;
+    if (!fullWorkflow && isLocal && state === 'folder-missing' && chooseLocalFolder) return setup(id);
     if (!fullWorkflow && ['folder-missing','not-set-up-here','updated-elsewhere'].includes(state)) return head(text.details.whatWent, 'Open existing publishing tools to reconnect this site or check its newer version.');
     if (state === 'never') return setup(id);
     if (state === 'problem' && s.problem && !dismissed) return problemView(s.problem, head, buttons);
@@ -195,6 +197,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
     if (state === 'updated-elsewhere') return <>{head(text.ahead.headline, text.ahead.sentence(asDate(s) ?? ''))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
       {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
+    if (isLocal && !fullWorkflow && (state === 'changes' || dismissed)) return <>{head(text.local.changesHeadline,text.local.changes(asDate(s)))}{linkRows()}{buttons([{id:'publish',label:text.local.publish,primary:true,run:()=>publish()}])}</>;
     if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
     // in-sync
     const pagesState = s.webPage?.state;
@@ -244,10 +247,10 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
       const result = check as {state: string; tracked?: string} | null, errors = text.local.folderErrors;
       const error = result?.state === 'other-files' ? errors[0] : result?.state === 'inside-project' ? errors[1] : result?.state === 'not-writable' ? errors[2] : '';
       const trackedLine = result?.tracked === 'tracked' ? text.local.tracked : result?.tracked === 'inside-larger-repository' ? text.local.inside : result?.tracked === 'tracked-no-git' ? text.local.noGit : '';
-      return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={findFolder}>{text.local.change}</Button></div>
+      return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}
         {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{text.local.hosted(s.size!.hostedFiles, s.size!.hostedBytes)}</label>}
-        <p className="publish-muted">{text.local.note}</p>{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder)}</>;
+        <p className="publish-muted">{text.local.note}</p>{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
     if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void (async () => { await signIn?.(); await load(); })(); }}>{text.github.signIn}</Button></div></>;
     const name = check as PublishNameCheck | null;

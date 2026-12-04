@@ -44,6 +44,7 @@ export interface PublishStatus {
   state: PublishState;
   links: PublishLink[];
   folder?: string;
+  includeHosted?: boolean;
   tracked?: PublishGitDetection;
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};

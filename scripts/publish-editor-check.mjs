@@ -10,7 +10,9 @@ import {radFixture} from '../tests/fixtures.mjs';
 
 const require=createRequire(import.meta.url),gitTools=require('../desktop/git.cjs'),git=await gitTools.findGit();
 assert.ok(git);
-const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-publish-editor-')),folder=path.join(root,'Tour'),bare=path.join(root,'github.git');
+const root=await fs.mkdtemp(path.join(os.tmpdir(),'studio-publish-editor-')),folder=path.join(root,'Tour'),bare=path.join(root,'github.git'),output=path.join(root,'Local website'),launcher=path.join(root,'fixture-launcher.exe');
+await fs.mkdir(output);
+await fs.writeFile(launcher,'Disposable launcher fixture');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});
 const project=blankProject();project.title='Publishing test';project.scenes=[newScene('scene','Scene','scene.rad')];project.startScene='scene';
 const {rad,chunk}=radFixture('scene.radc');
@@ -24,7 +26,7 @@ const app=await electron.launch({
  env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000,
 });
 try{
- await app.evaluate(({app,dialog,shell},{root,folder,bare})=>{
+ await app.evaluate(({app,dialog,shell},{root,folder,bare,launcher})=>{
   const get=name=>process.mainModule.require(app.getAppPath()+'/desktop/'+name);
   const git=get('git.cjs'),gh=get('github.cjs'),site=get('site-publish.cjs'),publish=get('publish-run.cjs');
   const repo='tour-author/publishing-test',url='https://github.com/'+repo,documents=app.getPath.bind(app);
@@ -56,8 +58,8 @@ try{
   const createPublisher=site.publisher;
   site.publisher=options=>createPublisher({...options,gh:undefined,launcher:undefined,client,run});
   const createPublishRun=publish.createPublishRun;
-  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run});
- },{root,folder,bare});
+  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run,launcher});
+ },{root,folder,bare,launcher});
  const page=await app.firstWindow();page.setDefaultTimeout(15000);
  const button=name=>page.getByRole('button',{name,exact:true});
  const enter=async()=>{await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();await expect(page.getByText(/Signed in to GitHub as tour-author/)).toBeVisible();};
@@ -65,7 +67,7 @@ try{
  await button('File').click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
  await expect(button('Publish')).toBeEnabled();await button('Publish').click();
  await expect(page.locator('.publish-panel')).toBeVisible();
- await expect(page.locator('.publish-tile:disabled')).toHaveCount(2);
+ await expect(page.locator('.publish-tile:disabled')).toHaveCount(1);
  await enter();
  const start=page.locator('.publish-panel').getByRole('button',{name:'Publish',exact:true});
  await expect(start).toBeEnabled();await start.click();
@@ -87,7 +89,6 @@ try{
  await button('Save').click();
  await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
  await button('Publish').click();
- await page.locator('.publish-tile').filter({hasText:/^GitHub/}).click();
  await page.locator('.publish-panel').getByRole('button',{name:'Publish changes',exact:true}).click();
  await expect(page.getByRole('heading',{name:'On GitHub and up to date',exact:true})).toBeVisible({timeout:120000});
  const second=await marker();
@@ -95,7 +96,36 @@ try{
  assert.notEqual(second.revision,first.revision);
  assert.equal(second.title,'Renamed after the first publish');
  assert.equal((await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim(),'2');
- console.log('PASS editor toolbar and File menu, one-step GitHub publish, renamed tour republish to the original repository, and legacy export retained');
+ const pane=page.locator('.publish-panel');
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ await pane.locator('.publish-tile').filter({hasText:/^A folder on this computer/}).click();
+ await app.evaluate(({dialog},output)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[output]});},output);
+ await pane.locator('.publish-folder-row button').click();
+ await expect(pane.getByRole('textbox',{name:'Folder',exact:true})).toHaveValue(output);
+ await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal(await fs.readFile(path.join(output,'Launch Tour.exe'),'utf8'),'Disposable launcher fixture');
+ const localMarker=JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8'));
+ assert.equal(localMarker.title,second.title);
+ await fs.writeFile(path.join(output,'notes.txt'),'Author notes');
+ await page.keyboard.press('Escape');
+ await button('Publish').click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible();
+ assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
+ await page.keyboard.press('Escape');
+ await button('Tools').click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Changed local only');
+ await button('Close settings').click();
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'The folder is up to date',exact:true})).toBeVisible({timeout:120000});
+ assert.equal(JSON.parse(await fs.readFile(path.join(output,'config/site-publication.json'),'utf8')).title,'Changed local only');
+ assert.equal(await fs.readFile(path.join(output,'notes.txt'),'utf8'),'Author notes');
+ assert.deepEqual(await marker(),second,'GitHub was not touched by local publish');
+ console.log('PASS editor one-step GitHub and local publish, renamed repo continuity, launcher, offline last-destination restore, and legacy export');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});

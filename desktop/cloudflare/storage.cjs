@@ -173,7 +173,14 @@ function planCleanup(index, { now, keep, minUnusedMs = UNUSED_MS } = {}) {
  *   s3()        returns the S3 client for this account (the connection makes it on first use)
  *   stateFile   where unfinished multipart uploads are remembered (no secret in it)
  */
-function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, partBytes = PART_BYTES, partsAtOnce = PARTS_AT_ONCE, stateFile } = {}) {
+// Right after the author switches storage on, Cloudflare can make a bucket before its storage interface
+// accepts the token's keys or finds the bucket (the owner's first real publish: a bucket with nothing in it,
+// not even the marker). Studio's first write into a bucket it has just made is tried again for this long.
+const READY_WAIT_MS = 2 * 60 * 1000;
+const READY_EVERY_MS = 5 * 1000;
+const NOT_READY = new Set(['sign-in-needed', 'storage-keys-refused', 'no-permission', 'place-gone', 'no-answer', 'storage-off', 'unexpected']);
+
+function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, partBytes = PART_BYTES, partsAtOnce = PARTS_AT_ONCE, stateFile, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), readyWaitMs = READY_WAIT_MS } = {}) {
   if (!/^[A-Za-z0-9]{8,64}$/.test(accountId || '')) throw new Error('A Cloudflare account ID is required.');
   const a = `/accounts/${accountId}`;
   const objects = () => s3();
@@ -238,7 +245,23 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
   //   beforeCreate()  records on this computer, before the create, that Studio is about to make
   //                   this bucket; resolves the intent ({ at }) it recorded
   //   createRefused() Cloudflare said the bucket already exists: it is not Studio's, the intent goes
-  async function ensure(bucket, { siteId, name, confirm = [], signal, intent, beforeCreate, createRefused }) {
+  // fn() tried again while Cloudflare's storage is still getting ready (see READY_WAIT_MS); onWait(seconds)
+  // before each wait, for the panel's line. A stop ends it at once.
+  async function whenReady(fn, { onWait, signal } = {}) {
+    const started = now();
+    for (;;) {
+      try {
+        return await fn();
+      } catch (error) {
+        if (signal?.aborted || error?.code === 'stopped' || !NOT_READY.has(error?.code) || now() - started >= readyWaitMs) throw error;
+        log(`storage not ready yet (${error.code}); trying again in ${READY_EVERY_MS / 1000} s`);
+        onWait?.(READY_EVERY_MS / 1000);
+        await sleep(READY_EVERY_MS);
+      }
+    }
+  }
+
+  async function ensure(bucket, { siteId, name, confirm = [], signal, intent, beforeCreate, createRefused, onWait }) {
     let found = await inspect(bucket, { siteId, name, intent });
     if (found.state === 'absent') {
       signal?.throwIfAborted();
@@ -253,7 +276,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
         await createRefused?.();
       }
       if (made) {
-        const marked = await writeMarker(bucket, { siteId, name });
+        const marked = await whenReady(() => writeMarker(bucket, { siteId, name }), { onWait, signal });
         if (marked.created) return { created: true };
       }
       found = await inspect(bucket, { siteId, name, intent });
@@ -418,24 +441,28 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
     await mustBeOurs(bucket, who);
     await markInUse(bucket, who, files, signal);
     const state = await loadState();
-    const totalBytes = files.reduce((t, f) => t + f.size, 0);
-    const sent = { files: 0, bytes: 0 };
-    let doneBytes = 0;
+    // First what storage already has (one HEAD each), so the counts say only what is really sent
+    // (the owner's run showed "0 of 2" for two files already stored).
+    const toSend = [];
     let present = 0;
-    const tell = () => progress({ sentFiles: sent.files, totalFiles: files.length, sentBytes: doneBytes, totalBytes });
-    tell();
+    let presentBytes = 0;
     for (const file of files) {
       signal?.throwIfAborted();
-      if (file !== files[0]) await mustBeOurs(bucket, who); // again before each further file
       const there = await objects().head(bucket, file.key, { signal });
       if (there) {
         if (there.size !== file.size) throw storageError('storage-holds-something-else', `Storage holds other bytes under ${file.key}. Studio changes nothing there.`, { problemValues: { bucket } });
         present += 1;
-        doneBytes += file.size;
-        sent.files += 1;
-        tell();
-        continue;
-      }
+        presentBytes += file.size;
+      } else toSend.push(file);
+    }
+    const totalBytes = toSend.reduce((t, f) => t + f.size, 0);
+    const sent = { files: 0, bytes: 0 };
+    let doneBytes = 0;
+    const tell = () => progress({ sentFiles: sent.files, totalFiles: toSend.length, sentBytes: doneBytes, totalBytes, presentFiles: present, presentBytes });
+    tell();
+    for (const file of toSend) {
+      signal?.throwIfAborted();
+      await mustBeOurs(bucket, who); // again before each file sent
       await sendOne(bucket, file, state, (n) => {
         doneBytes += n;
         sent.bytes += n;
@@ -452,7 +479,7 @@ function createStorage({ client, s3, accountId, now = Date.now, log = () => {}, 
       delete state.uploads[id];
     }
     await saveState(state);
-    return { sent: { files: sent.files - present, bytes: sent.bytes }, present };
+    return { sent: { files: sent.files, bytes: sent.bytes }, present };
   }
 
   // Refuses unless the bucket's marker names this tour. Called before every write that is not

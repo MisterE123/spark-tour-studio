@@ -188,7 +188,7 @@ test('when this computer cannot encrypt, a valid token is not stored and the sta
 
 test('Cloudflare not answering is no-answer, not a refusal', async () => {
   const { connection, tok, userData } = setup();
-  standIn.switches.serverError({ path: '/client/v4/accounts' }, 6);
+  standIn.switches.serverError({ path: '/client/v4/accounts' }, 20);
   const result = await connection.connect(tok.value);
   assert.equal(result.state, 'no-answer');
   assert.deepEqual(fs.readdirSync(userData), []);

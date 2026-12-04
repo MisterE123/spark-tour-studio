@@ -151,3 +151,89 @@ test('an interrupted deletion leaves the tour consistent and the next run comple
   assert.equal(second.deleted.length, 2);
   assert.deepEqual(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').versions.map((v) => v.id), [liveId]);
 });
+
+// R1 from the owner's real account: Studio's own versions were listed as "made outside Studio" and Delete earlier
+// versions did nothing. Cloudflare's API reference gives no annotations in List Versions; the stand-in now answers
+// as documented, and Studio recognises its versions by the newer list's annotation or by its own record.
+test('real API shape: the older list has no annotations; Studio still lists its versions as its own and deletes the earlier ones', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  const v2 = await s.publish('Tour two');
+  const v3 = await s.publish('Tour three');
+  const listed = (await s.run.listPublishedVersions({ destination: 'cloudflare', root: s.t.root })).versions;
+  assert.deepEqual(listed.map((v) => v.id), [v3, v2, v1]);
+  assert.ok(listed.every((v) => v.fingerprint), 'every version is Studio\'s: ' + JSON.stringify(listed));
+  const result = await s.run.deleteEarlierVersions({ destination: 'cloudflare', root: s.t.root });
+  assert.equal(result.state, 'done', JSON.stringify(result));
+  assert.deepEqual([...result.deleted].sort(), [v1, v2].sort());
+  assert.deepEqual(result.skipped, []);
+  assert.equal(s.acct.scripts.get('harbour-tour').versions.length, 1);
+});
+
+test('without any annotation anywhere, the project record\'s version IDs are the evidence; a version from elsewhere is left', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  const v2 = await s.publish('Tour two');
+  // Cloudflare shows no message at all: not in either list, not in the detail.
+  const w = s.acct.scripts.get('harbour-tour');
+  for (const v of w.versions) v.annotations = {};
+  // A version uploaded by another tool, not deployed.
+  w.versions.push({ ...w.versions[0], id: '00000000-0000-4000-8000-00000000abcd', number: 3, annotations: {} });
+  const v3 = await s.publish('Tour three');
+  for (const v of w.versions) v.annotations = {};
+  const listed = (await s.run.listPublishedVersions({ destination: 'cloudflare', root: s.t.root })).versions;
+  assert.deepEqual(listed.map((v) => v.id), [v3, v2, v1], 'the foreign version is not listed as Studio\'s');
+  assert.ok(listed.every((v) => v.fingerprint));
+  const result = await s.run.deleteEarlierVersions({ destination: 'cloudflare', root: s.t.root });
+  assert.deepEqual([...result.deleted].sort(), [v1, v2].sort());
+  assert.deepEqual(result.skipped, ['00000000-0000-4000-8000-00000000abcd']);
+});
+
+test('the newer list not answering: the record still recognises the versions', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  const v2 = await s.publish('Tour two');
+  standIn.switches.answer(404, { method: 'GET', path: /\/workers\/workers\/harbour-tour\/versions$/ }, 50);
+  const listed = (await s.run.listPublishedVersions({ destination: 'cloudflare', root: s.t.root })).versions;
+  standIn.switches.clear();
+  assert.deepEqual(listed.map((v) => v.id), [v2, v1]);
+});
+
+test('R3: after a put back, the state names the time of the version that is online, not the newest one', async () => {
+  const s = await setup();
+  const v1 = await s.publish('Tour one');
+  const madeAt = s.acct.scripts.get('harbour-tour').versions.find((v) => v.id === v1).createdOn;
+  standIn.advanceClock(2 * 60_000);
+  await s.publish('Tour two');
+  const back = await s.run.putBack(v1, { destination: 'cloudflare', root: s.t.root });
+  assert.equal(back.state, 'earlier-published', JSON.stringify(back));
+  const shown = await s.status(true);
+  standIn.advanceClock(-2 * 60_000);
+  assert.equal(shown.state, 'earlier-published');
+  assert.equal(shown.last.publishedAt, new Date(madeAt).toISOString());
+});
+
+test('the version shape for Technical details: keys and types, Studio\'s message, no e-mail address or account', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  const text = await s.method.versionShape({ root: s.t.root });
+  JSON.parse(text);
+  assert.match(text, /"author_email":"string"/);
+  assert.ok(!text.includes('example.invalid') && !text.includes(s.acct.id), text);
+  assert.match(text, /3dgs-studio site=/);
+});
+
+test('R12: the tour was deleted and another tour now uses its name: the original project is not shown as online', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  s.acct.scripts.delete('harbour-tour');
+  const { TAG } = require('../desktop/cloudflare/workers-host.cjs');
+  standIn.addWorker(s.acct.id, 'harbour-tour', { tags: [TAG, 'site-anothertour0001'] });
+  const shown = await s.status(true);
+  assert.equal(shown.state, 'problem');
+  assert.deepEqual(shown.problem, { code: 'place-gone', values: { name: 'harbour-tour', taken: 'yes' } });
+  // Simply deleted: the plain place-gone, without "taken".
+  s.acct.scripts.delete('harbour-tour');
+  const gone = await s.status(true);
+  assert.deepEqual(gone.problem, { code: 'place-gone', values: { name: 'harbour-tour' } });
+});

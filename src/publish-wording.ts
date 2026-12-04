@@ -668,8 +668,50 @@ export const cloudflareLines = {
   stopPayingTitle: 'Stop paying…',
   // The tile's tag: Cloudflare publishing is built on the experimental branch (README 15) and not yet released.
   experimental: 'Experimental',
+  // 5.4: a request got no answer, a dropped connection or a server error; Studio tries again by itself.
+  // Not K19, which is only for Cloudflare asking Studio to slow down.
+  retryWait: 'Cloudflare did not answer. Trying again in {n} seconds.',
+  // 5.4: right after storage is switched on, Cloudflare can take a little while before it accepts files.
+  storageReady: 'Cloudflare is still getting storage ready. Trying again in {n} seconds.',
   // storage-holds-something-else: the storage page in the dashboard, to see what is there.
   openStorage: "Open Cloudflare's storage ↗",
+  // Leftovers: what an unfinished publish from this project may have left in Cloudflare. Studio removes one only
+  // when this project's record names it, Cloudflare dates it after that publish began, and it holds nothing else.
+  leftoversNote: 'An unfinished publish from this project may have left something in Cloudflare: {names}.',
+  leftoversCheck: 'Check and remove…',
+  leftoversChecking: 'Asking Cloudflare…',
+  leftoversRemovable: '{name} was left by an unfinished publish from this project and holds nothing else. Studio can remove it.',
+  leftoversRemove: 'Remove',
+  leftoversRemoved: '{name} was removed.',
+  leftoversGone: '{name} is no longer in Cloudflare.',
+  // Why Studio leaves one where it is; the author can remove it in the dashboard.
+  leftoversKept: '{name} is left where it is: {reason} If you no longer need it, remove it in Cloudflare.',
+  leftoversOlder: 'Cloudflare says it was made before this project tried to publish there.',
+  leftoversHoldsFiles: 'it holds files.',
+  leftoversNotOurs: 'it does not carry this project\'s marks.',
+  leftoversOtherVersions: 'it has versions Studio did not make for this tour.',
+  leftoversNoAnswer: 'Cloudflare did not answer about it.',
+  leftoversDismiss: 'Forget this',
+  leftoversNotDone: 'Studio could not ask Cloudflare. Nothing was changed.',
+  // Your tours on Cloudflare: a leftover of this project.
+  leftoverTag: 'Left by an unfinished publish from this project',
+  // K53's outcome, shown after Delete earlier versions: what Cloudflare really did.
+  deletedVersions: 'Deleted {n} earlier versions.',
+  deletedVersion: 'Deleted 1 earlier version.',
+  skippedVersions: '{n} versions were not made by Studio for this tour and were left. You can remove them in Cloudflare.',
+  skippedVersion: '1 version was not made by Studio for this tour and was left. You can remove it in Cloudflare.',
+  nothingDeleted: 'Nothing was deleted.',
+  // K4, large files: what storage already has is not sent and not counted in {sent} of {total}.
+  alreadyStored: '{n} already stored',
+  // K36 when the name now holds another tour or something else (R12): this project's tour was deleted there.
+  placeTakenHeadline: 'This tour is no longer online at {name}',
+  placeTaken: 'It was deleted from Cloudflare, and the name {name} is now used by another tour or site. Nothing of it belongs to this project any more.',
+  // K51, Storage row: Cloudflare's account figure lags behind (the owner saw 0 MB beside a tour holding 98.2 MB).
+  storageLags: "At least this much: Cloudflare's own figure for the account ({size}) can take a while to catch up.",
+  allStored: 'all {n} already stored',
+  // Technical details: copies how Cloudflare lists one version (for a report when versions are not recognised).
+  copyVersionShape: 'Copy how Cloudflare lists a version',
+  versionShapeCopied: 'Copied.',
 } as const;
 
 // K10's "Create one free ↗": Cloudflare's sign-up page (not an account page, so not in the table below).
@@ -689,3 +731,76 @@ export const cloudflareDashboardPages = {
   worker: {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour'},
   'worker-settings': {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour → Settings'},
 } as const;
+
+// ---------------------------------------------------------------------------
+// A problem's words when the desktop could not give a value its sentence names (README main 6.5:
+// the screen never shows a placeholder). The sentence, or headline, here replaces the one whose
+// placeholder stayed empty; anything without an entry loses only the sentences that named it.
+export const problemsWithoutValues: Readonly<Record<string, {headline?: string; sentence?: string}>> = {
+  'upload-interrupted': {sentence: 'The connection dropped before everything was sent. {place unchanged}'},
+  'upload-stopped': {sentence: 'Not everything was sent. {place unchanged}'},
+  'files-missing': {headline: 'Files this tour needs are missing'},
+  'service-says': {sentence: 'It answered in a way Studio did not expect.'},
+  'web-page-failed': {sentence: 'GitHub has the new version, but reported a problem building the web page, which still shows an earlier version.'},
+  'no-permission': {sentence: 'This account is not allowed to open or upload to the tour. Sign in with the account that owns it, or ask its owner to add you.'},
+  'place-gone': {sentence: 'The tour was deleted or renamed, or this account can no longer open it.'},
+  'file-in-the-way': {sentence: 'The website folder has a file Studio did not put there, in a spot the tour needs. Move or rename it, then publish again.'},
+  'looks-private': {sentence: 'A file in the tour looks like it contains a password or key. Nothing was uploaded. Take it out of the tour, then publish again.'},
+  'private-in-history': {sentence: 'Some private files are in the website folder\'s earlier versions. Nothing was uploaded. Removing them needs a separate tool; see Technical details.'},
+  'no-space': {sentence: 'There is not enough free space to build the website.'},
+  'account-address-needed': {sentence: 'Every tour from this account will be at an address under this name. It is public, and you choose it once.'},
+  'different-tour': {sentence: 'That name holds another tour published from Studio. If you publish there, this tour replaces it online. Its earlier versions are kept.'},
+  'different-tour-storage': {sentence: 'Cloudflare\'s storage for that name holds the large files of another tour published from Studio. If you publish there, this tour takes that storage over, and the other tour\'s large files there may be removed once no version uses them.'},
+  'holds-something-else-replaced': {sentence: 'Something with this name appeared in this Cloudflare account while Studio was creating the tour there, and Cloudflare may have replaced it with this tour. That cannot be undone. Studio did not switch the address on. Check it in Cloudflare before you publish again.'},
+  'too-many-workers': {sentence: 'Cloudflare\'s plan for this account allows no more Workers. Nothing was sent.'},
+  'not-showing': {sentence: 'Cloudflare accepted the new version, but the live tour still shows an earlier one.'},
+  'storage-off': {sentence: 'Some files in this tour are larger than 25 MB and have to go into Cloudflare\'s storage (R2). It has a free allowance, but Cloudflare asks you to switch it on once. Nothing was sent.'},
+};
+
+// "{place unchanged}" for each destination (README main 6.5): left out for a folder.
+export const placeUnchanged: Readonly<Record<'local' | 'github' | 'cloudflare', string>> = {
+  local: '', github: 'GitHub has not changed.', cloudflare: cloudflareLines.placeUnchanged,
+};
+
+const UNFILLED = /\{[^{}]+\}/;
+// Drops each sentence that still names an empty value; a headline loses just the placeholder.
+function withoutUnfilled(text: string, headline: boolean): string {
+  if (headline) return text.replace(/\{[^{}]+\}\s*/g, '').replace(/^\s*(\S)/, (m, c: string) => c.toUpperCase()).trim();
+  return text.split(/(?<=[.!?])\s+/).filter((sentence) => !UNFILLED.test(sentence)).join(' ').trim();
+}
+
+/** A problem's headline and sentence with `values` filled in, never with a placeholder left on screen. */
+export function fillProblem(code: string, entry: {headline: string; sentence: string}, values: Readonly<Record<string, string | number | null | undefined>>) {
+  const known = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+  const words = (part: 'headline' | 'sentence') => {
+    let text = fill(entry[part], known).trim();
+    if (UNFILLED.test(text) && problemsWithoutValues[code]?.[part] !== undefined) text = fill(problemsWithoutValues[code][part]!, known).trim();
+    return UNFILLED.test(text) ? withoutUnfilled(text, part === 'headline') : text;
+  };
+  return {headline: words('headline'), sentence: words('sentence')};
+}
+
+// A publish that did not finish, as it goes into the editor's status history (Help → status log).
+// The editor's status history (the log behind the status line): one line for each step of a publish, for every
+// destination. Never a token or a signed address: every line passes through publish-log.ts's scrub().
+export const publishLogLines = {
+  failed: 'Publishing to {destination} did not finish: {headline}. {technical}',
+  start: 'Publishing to {destination} started: {where}.',
+  stage: '{destination}: {stage}',
+  counts: '{destination}: {stage} — {sent} of {total} files to send ({bytes}).',
+  unchanged: '{destination}: {count} files Cloudflare already has were not sent again.',
+  sentAll: '{destination}: {stage} — {sent} files sent ({bytes}).',
+  rate: '{destination}: Cloudflare asked Studio to slow down, continuing in {seconds} ({count} so far).',
+  retry: '{destination}: Cloudflare did not answer ({why}); trying again in {seconds} ({count} so far).',
+  storage: '{destination}: Cloudflare is still getting storage ready; trying again in {seconds} ({count} so far).',
+  done: 'Published to {destination} in {took}: {what}.',
+  nothingChanged: 'Published to {destination} in {took}: nothing had changed, nothing was sent.',
+  version: 'version {id}',
+  address: 'at {address}',
+  stopped: 'Publishing to {destination} was stopped after {took}. {technical}',
+  waitsTotal: '{rate} slow-down waits and {retry} retries on the way',
+  putBack: 'Putting back on {destination} the version {id}.',
+  putBackDone: 'Put back on {destination} in {took}: version {id} is online.',
+  deleteStart: 'Deleting the earlier versions on {destination}.',
+  deleteDone: '{destination}: {outcome}',
+};

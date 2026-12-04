@@ -216,6 +216,7 @@ export async function startStandIn(options = {}) {
   const foreignWrites = [];
   const uploads = []; // every asset upload request: { accountId, script, hashes, bytes }
   const rules = [];
+  const bodyRules = [];
   const timers = new Set();
   let signaturesChecked = 0;
 
@@ -311,7 +312,14 @@ export async function startStandIn(options = {}) {
     before: (fn, match, times = 1) => inject(match, { before: fn }, { times }),
     // Runs fn (synchronously) right after the matching request has been answered.
     after: (fn, match, times = 1) => inject(match, { after: fn }, { times }),
-    clear: () => rules.splice(0),
+    // Bodies: Cloudflare reads the request body at `bytesPerSecond` (a slow uplink, as seen from the far end),
+    // or drops the connection after `afterBytes` of it (a connection lost mid-upload).
+    slowBody: (bytesPerSecond, match, times = 1) => bodyRules.push({ match, times, bytesPerSecond }),
+    dropBody: (afterBytes, match, times = 1) => bodyRules.push({ match, times, dropAfterBytes: afterBytes }),
+    // For `forMs` from now, every `every`-th matching request answers 429 with retry-after `seconds`
+    // (Cloudflare's per-account limit over minutes, met by a publish of thousands of files).
+    rateLimitShare: (seconds, match, { every = 2, forMs = 60_000 } = {}) => inject(match, { status: 429, retryAfter: seconds, body: { code: 971, message: 'Please wait and consider throttling your request speed' }, every, until: now() + forMs, seen: 0 }, { times: Infinity }),
+    clear: () => { rules.splice(0); bodyRules.splice(0); },
   };
 
   // ----- answers ----------------------------------------------------------
@@ -400,7 +408,23 @@ export async function startStandIn(options = {}) {
     ...authority.issue('localhost'),
   }, (req, res) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    const early = new URL(req.url, 'https://stand-in');
+    const bodyRule = bodyRules.find((r) => r.times > 0 && matches(r.match, req, early));
+    if (bodyRule) bodyRule.times -= 1;
+    let received = 0;
+    req.on('data', (c) => {
+      chunks.push(c);
+      received += c.length;
+      if (bodyRule?.dropAfterBytes !== undefined && received >= bodyRule.dropAfterBytes) {
+        requests.push({ method: req.method, host: (req.headers.host || '').split(':')[0], path: early.pathname, query: early.search, status: 'dropped mid-body' });
+        req.socket.destroy();
+        return;
+      }
+      if (bodyRule?.bytesPerSecond) {
+        req.pause();
+        later(Math.ceil((c.length / bodyRule.bytesPerSecond) * 1000), () => req.resume());
+      }
+    });
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       const url = new URL(req.url, 'https://stand-in');
@@ -408,7 +432,8 @@ export async function startStandIn(options = {}) {
       res.log = { method: req.method, host, path: url.pathname, query: url.search, authorization: req.headers.authorization, status: undefined };
       res.req = req;
       requests.push(res.log);
-      const rule = rules.find((r) => r.times > 0 && matches(r.match, req, url));
+      // A shared 429 applies to every `every`-th matching request while it lasts; the others pass.
+      const rule = rules.find((r) => r.times > 0 && matches(r.match, req, url) && (!r.action.every || (now() < r.action.until && (r.action.seen++ % r.action.every) === 0)));
       const proceed = () => route(req, res, body, url, host);
       if (rule) {
         rule.times -= 1;
@@ -491,12 +516,21 @@ export async function startStandIn(options = {}) {
     has_assets: s.versions.some((v) => v.assets),
     has_modules: s.versions.some((v) => v.hasModule),
   });
+  // Cloudflare's API reference (cloudflare/api-schemas, workers_version-item-short and -full): List Versions and
+  // Get Version Detail under /workers/scripts/{name}/versions give id, number and metadata (with the author's
+  // e-mail address), and the detail adds resources; neither lists the annotations set on upload. The newer
+  // /workers/workers/{name}/versions list (workers_Version) has them. The stand-in answers the same way;
+  // options.annotationsInList puts them back in the older list, as the stand-in used to.
   const versionView = (v) => ({
     id: v.id,
     number: v.number,
-    metadata: { created_on: iso(v.createdOn), modified_on: iso(v.createdOn), source: 'api', has_preview: false },
-    annotations: v.annotations,
+    metadata: { author_email: 'author@example.invalid', author_id: 'a0', created_on: iso(v.createdOn), modified_on: iso(v.createdOn), source: 'api', hasPreview: false },
+    ...(options.annotationsInList ? { annotations: v.annotations } : {}),
     resources: { bindings: v.bindings, script: { has_assets: !!v.assets, has_modules: v.hasModule } },
+  });
+  const newerVersionView = (v) => ({
+    id: v.id, number: v.number, created_on: iso(v.createdOn), author_email: 'author@example.invalid', source: 'api',
+    annotations: { ...v.annotations, 'workers/triggered_by': 'upload' }, bindings: v.bindings, main_module: v.mainModule,
   });
   const liveVersion = (s) => {
     const d = s.deployments.at(-1);
@@ -707,6 +741,12 @@ export async function startStandIn(options = {}) {
     const s = script(ctx, ctx.params[1]);
     if (!s) return err(ctx.res, 404, 10007, 'This Worker does not exist on your account.');
     ok(ctx.res, { items: [...s.versions].reverse().map(versionView) });
+  });
+  on('GET', /^\/accounts\/([^/]+)\/workers\/workers\/([^/]+)\/versions$/, 'workers_scripts', (ctx) => {
+    const s = script(ctx, decodeURIComponent(ctx.params[1]));
+    if (!s) return err(ctx.res, 404, 10007, 'This Worker does not exist on your account.');
+    const per = Math.min(100, Number(ctx.url.searchParams.get('per_page')) || 10), page = Math.max(1, Number(ctx.url.searchParams.get('page')) || 1);
+    ok(ctx.res, [...s.versions].reverse().slice((page - 1) * per, page * per).map(newerVersionView));
   });
   on('GET', /^\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/versions\/([^/]+)$/, 'workers_scripts', (ctx) => {
     const s = script(ctx, ctx.params[1]);

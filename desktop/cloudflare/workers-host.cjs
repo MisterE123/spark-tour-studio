@@ -46,6 +46,12 @@ const WORKER_LIMITS = { free: 100, paid: 500 }; // per account [S2]
 const SESSION_RENEW_MS = 55 * 60 * 1000;
 const COMPATIBILITY_DATE = '2026-12-01';
 const BUCKETS_AT_ONCE = 3;
+// Pacing of the file buckets (README 2.2, S17: 1,200 API calls in five minutes for the user, counted across
+// tokens, over which every call is refused for five minutes). Studio starts at 2 bucket calls a second, half
+// the average the limit allows, leaving room for its other calls and the author's dashboard; each 429 halves
+// it, down to one call every two seconds, so that 429s stay rare and never end a publish on their own.
+const BUCKETS_PER_SECOND = 2;
+const BUCKETS_PER_SECOND_MIN = 0.5;
 const MESSAGE = /^3dgs-studio site=([A-Za-z0-9_-]+) revision=([A-Za-z0-9_-]*)(?: source=([A-Za-z0-9:_-]*))?/;
 
 // README 9.2. Scene paths that never change (`/_s/*`) are added by the destination (CF11).
@@ -88,7 +94,7 @@ function parseMessage(text) {
  *   plan       'free' (default) or 'paid': which limits preflight applies. Studio cannot see the
  *              plan; 'paid' is used once Cloudflare has accepted a version over the free limit.
  */
-function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', log = () => {} }) {
+function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', log = () => {}, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   if (!/^[A-Za-z0-9]{8,64}$/.test(accountId || '')) throw new Error('A Cloudflare account ID is required.');
   const a = `/accounts/${accountId}`;
   const route = (name, rest = '') => `${a}/workers/scripts/${encodeURIComponent(name)}${rest}`;
@@ -160,6 +166,82 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     if (!latest) return '';
     const top = [...(latest.versions || [])].sort((x, y) => y.percentage - x.percentage)[0];
     return top?.version_id || '';
+  }
+
+  // Which versions are Studio's for this tour (README 3.6). Cloudflare's API reference documents no annotations
+  // in List Versions or Get Version Detail of /workers/scripts/{name}/versions (only id, number, metadata and,
+  // for the detail, resources); the annotations Studio sets on upload are documented in the newer
+  // /workers/workers/{name}/versions list. So: the annotation where a list gives it; else that newer list; else
+  // the detail (in case it has them); and beside all of these, the version IDs this project recorded as it made
+  // them (`known`). A version is this tour's if any of this evidence says so; never by the Worker's name alone
+  // (its tags are checked separately, assertOurs).
+  const messageIn = (v) => {
+    const a = v?.annotations || v?.metadata?.annotations || v?.resources?.annotations;
+    const text = a && typeof a === 'object' ? a['workers/message'] : undefined;
+    return typeof text === 'string' ? text : undefined;
+  };
+  async function listVersions(name) {
+    const list = await client.request('GET', route(name, '/versions'));
+    return Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
+  }
+  async function messagesOf(name, items) {
+    const messages = new Map();
+    for (const v of items) { const m = messageIn(v); if (v?.id && m !== undefined) messages.set(v.id, m); }
+    let missing = items.filter((v) => v?.id && !messages.has(v.id));
+    if (missing.length) {
+      try {
+        for (let page = 1; page <= 10 && missing.length; page += 1) {
+          const found = await client.request('GET', `${a}/workers/workers/${encodeURIComponent(name)}/versions?per_page=100&page=${page}`);
+          const list = Array.isArray(found) ? found : Array.isArray(found?.items) ? found.items : [];
+          for (const v of list) { const m = messageIn(v); if (v?.id && m !== undefined) messages.set(v.id, m); }
+          missing = missing.filter((v) => !messages.has(v.id));
+          if (list.length < 100) break;
+        }
+      } catch (error) {
+        if (error?.code === 'sign-in-needed' || error?.code === 'stopped') throw error;
+        log(`the newer versions list did not answer: ${error?.technical || error?.message || error}`);
+      }
+    }
+    for (const v of missing.slice(0, 20)) {
+      try {
+        const m = messageIn(await client.request('GET', route(name, `/versions/${encodeURIComponent(v.id)}`)));
+        if (m !== undefined) messages.set(v.id, m);
+      } catch (error) {
+        if (error?.code === 'sign-in-needed' || error?.code === 'stopped') throw error;
+      }
+    }
+    return messages;
+  }
+  const evidence = (messages, known, siteId) => (v) => {
+    const meta = parseMessage(messages.get(v?.id));
+    // A message cut short before its source (Studio used to cut it at 100 bytes) is still Studio's.
+    if (meta) return meta.siteId === siteId ? { ...meta, source: meta.source || 'recorded' } : null;
+    // Known from the record only: Studio made it for this tour, which fingerprint is not known ('recorded').
+    return known.has(v?.id) ? { siteId, revision: '', source: 'recorded' } : null;
+  };
+
+  // The shape of one version entry as Cloudflare returned it, for Technical details when this guess about the
+  // real API is wrong: keys and value types only, Studio's own message, the version ID; nothing else (the
+  // metadata holds the author's e-mail address, which is never copied).
+  function shapeOf(v, newer) {
+    const types = (o, depth = 0) => o === null ? 'null' : Array.isArray(o) ? `array(${o.length})` : typeof o !== 'object' ? typeof o
+      : depth > 1 ? 'object' : Object.fromEntries(Object.keys(o).sort().map((k) => [k, types(o[k], depth + 1)]));
+    return { id: typeof v?.id === 'string' ? v.id : '', keys: types(v || {}), message: messageIn(v) ?? null, newerListMessage: newer ?? null };
+  }
+  async function versionShape(name, siteId) {
+    await assertOurs(name, siteId);
+    const items = await listVersions(name);
+    const first = items[0];
+    if (!first) return { list: [], note: 'no versions' };
+    let detail = null;
+    try { detail = await client.request('GET', route(name, `/versions/${encodeURIComponent(first.id)}`)); } catch (error) { detail = { error: error?.code || 'failed' }; }
+    let newer = null;
+    try {
+      const found = await client.request('GET', `${a}/workers/workers/${encodeURIComponent(name)}/versions?per_page=10`);
+      const list = Array.isArray(found) ? found : Array.isArray(found?.items) ? found.items : [];
+      newer = list.find((v) => v?.id === first.id) ?? null;
+    } catch (error) { newer = { error: error?.code || 'failed' }; }
+    return { listEntry: shapeOf(first), detail: detail?.error ? detail : shapeOf(detail), newerList: newer?.error ? newer : newer ? shapeOf(newer) : 'not listed', count: items.length };
   }
 
   // Everything that would stop a publish, all at once, before anything is sent.
@@ -257,8 +339,27 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
       progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
       const queue = [...buckets];
       let expired = false;
+      // When one bucket fails for good, the others stop too: nothing keeps sending after Studio has
+      // reported the failure (a Continue would otherwise race with uploads still running).
+      const halt = new AbortController();
+      const onOuterAbort = () => halt.abort(signal.reason);
+      signal?.addEventListener('abort', onOuterAbort, { once: true });
+      let failure = null;
+      let rate = BUCKETS_PER_SECOND;
+      let nextSlot = 0;
+      const paced = async () => {
+        const t = now();
+        const slot = Math.max(t, nextSlot);
+        nextSlot = slot + 1000 / rate;
+        if (slot > t) await sleep(slot - t);
+      };
+      const slower = (w) => {
+        if (w?.reason !== 'rate-limited' || rate <= BUCKETS_PER_SECOND_MIN) return;
+        rate = Math.max(BUCKETS_PER_SECOND_MIN, rate / 2);
+        log(`Cloudflare asked Studio to wait; sending ${rate} bucket calls a second from now on`);
+      };
       const worker = async () => {
-        while (queue.length && !expired) {
+        while (queue.length && !expired && !failure) {
           signal?.throwIfAborted();
           if (now() - started > SESSION_RENEW_MS) {
             expired = true;
@@ -277,14 +378,38 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
           }
           await proveNow();
           signal?.throwIfAborted();
-          const answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal });
+          let answer;
+          try {
+            await paced();
+            answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal: halt.signal, onWait: slower });
+          } catch (error) {
+            // The upload session's token is short-lived: refused (401) means it ran out, perhaps
+            // while Studio waited for Cloudflare. A new session asks only for what is still missing.
+            if (error?.status === 401) {
+              queue.unshift(bucket);
+              expired = true;
+              log('the upload session was refused (expired); starting a new one');
+              return;
+            }
+            throw error;
+          }
           sent.files += bucket.length;
           sent.bytes += bytes;
           if (answer?.jwt) completion = answer.jwt;
           progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
         }
       };
-      await Promise.all(Array.from({ length: Math.min(BUCKETS_AT_ONCE, queue.length) }, worker));
+      const guarded = async () => {
+        try {
+          await worker();
+        } catch (error) {
+          if (!failure) failure = error;
+          halt.abort(error);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(BUCKETS_AT_ONCE, queue.length) }, guarded));
+      signal?.removeEventListener('abort', onOuterAbort);
+      if (failure) throw signal?.aborted ? signal.reason ?? failure : failure;
       if (!completion && !expired && !queue.length) {
         // Every bucket went and no completion token came: ask again with the same manifest.
         log('no completion token after the last bucket; asking Cloudflare again');
@@ -292,7 +417,7 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     }
     signal?.throwIfAborted();
     digest = digestOf();
-    const annotations = { 'workers/message': `3dgs-studio site=${siteId} revision=${listing.revision || ''} source=${listing.source || ''}`.slice(0, 100) };
+    const annotations = { 'workers/message': `3dgs-studio site=${siteId} revision=${listing.revision || ''} source=${listing.source || ''}`.slice(0, 1000) };
     const metadata = { assets: { jwt: completion, config }, compatibility_date: COMPATIBILITY_DATE, annotations };
     if (worker) Object.assign(metadata, { main_module: worker.module.name, bindings: worker.bindings });
     const form = new FormData();
@@ -334,9 +459,12 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     const replaced = () => hostError('holds-something-else', `A Worker named ${name} appeared in Cloudflare while Studio was creating this tour there. Cloudflare may have replaced it with this tour. Studio switched nothing on; check ${name} in Cloudflare's dashboard.`, { replaced: true, problemValues: { name, replaced: true } });
     const found = await inspect(name, siteId);
     if (found.state !== 'this-tour') throw replaced();
-    const list = await client.request('GET', route(name, '/versions'));
-    const items = Array.isArray(list?.items) ? list.items : [];
-    if (items.length !== 1 || parseMessage(items[0]?.annotations?.['workers/message'])?.siteId !== siteId) throw replaced();
+    const items = await listVersions(name);
+    if (items.length !== 1) throw replaced();
+    // The one version must be this tour's: its message where Cloudflare shows one (another tool's message means
+    // something else was there). Without any message, the tags (checked above) and the single version stand.
+    const message = (await messagesOf(name, items)).get(items[0]?.id);
+    if (message !== undefined && parseMessage(message)?.siteId !== siteId) throw replaced();
     const live = await liveVersionId(name);
     if (live && live !== items[0].id) throw replaced();
     return items[0].id;
@@ -366,14 +494,14 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
   }
 
   // Studio's versions of this tour, newest first (README 3.6).
-  async function versions(name, siteId) {
+  async function versions(name, siteId, { known = [] } = {}) {
     await assertOurs(name, siteId);
-    const [list, live] = await Promise.all([client.request('GET', route(name, '/versions')), liveVersionId(name)]);
-    const items = Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
+    const [items, live] = await Promise.all([listVersions(name), liveVersionId(name)]);
+    const ours = evidence(await messagesOf(name, items), new Set(known), siteId);
     const out = [];
     for (const v of items) {
-      const meta = parseMessage(v?.annotations?.['workers/message']);
-      if (!meta || meta.siteId !== siteId) continue;
+      const meta = ours(v);
+      if (!meta) continue;
       out.push({ id: v.id, number: v.number, createdOn: v.metadata?.created_on || '', revision: meta.revision, source: meta.source, live: v.id === live });
     }
     out.sort((x, y) => (y.number ?? 0) - (x.number ?? 0));
@@ -389,30 +517,31 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
   }
 
   // Put back: deploys an earlier Studio version of this tour at 100 per cent. Nothing is uploaded.
-  async function rollback(name, siteId, versionId, { signal } = {}) {
-    const { versions: list } = await versions(name, siteId);
-    if (!list.some((v) => v.id === versionId)) throw hostError('place-gone', 'That version is not one of this tour\'s versions on Cloudflare.');
+  async function rollback(name, siteId, versionId, { signal, known = [] } = {}) {
+    const { versions: list } = await versions(name, siteId, { known });
+    const chosen = list.find((v) => v.id === versionId);
+    if (!chosen) throw hostError('place-gone', 'That version is not one of this tour\'s versions on Cloudflare.');
     await assertOurs(name, siteId);
     await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: versionId, percentage: 100 }] }, signal });
-    return { versionId };
+    return { versionId, createdOn: chosen.createdOn };
   }
 
   // Deletes every version Studio made for this tour except the live one (README 5.6, K53). A version
   // without Studio's message for this tour (made with another tool) is not Studio's and stays; it is
   // returned in `skipped`, so storage keeps what it may use. Safe to run again after an
   // interruption: it starts from what Cloudflare still lists. The tags are checked before each one.
-  async function deleteVersions(name, siteId, { signal, onDeleted = () => {} } = {}) {
+  async function deleteVersions(name, siteId, { signal, onDeleted = () => {}, known = [] } = {}) {
     await assertOurs(name, siteId);
     const live = await liveVersionId(name);
     if (!live) throw hostError('unexpected', 'Cloudflare shows no live version; nothing was deleted.');
-    const list = await client.request('GET', route(name, '/versions'));
-    const items = Array.isArray(list?.items) ? list.items : [];
+    const items = await listVersions(name);
+    const ours = evidence(await messagesOf(name, items), new Set(known), siteId);
     const deleted = [];
     const skipped = [];
     for (const v of items) {
       signal?.throwIfAborted();
       if (!v?.id || v.id === live) continue;
-      if (parseMessage(v?.annotations?.['workers/message'])?.siteId !== siteId) {
+      if (!ours(v)) {
         skipped.push(v.id);
         continue;
       }
@@ -438,7 +567,8 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     throw new Error('Unknown removal.');
   }
 
-  return { bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
+  const versionMessages = async (name) => { const items = await listVersions(name); return { items, messages: await messagesOf(name, items) }; };
+  return { versionMessages, versionShape, bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
 }
 
 // The asset manifest Cloudflare receives: '/' + the published path. A path that is not a clean '/'-separated

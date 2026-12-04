@@ -288,13 +288,16 @@ test('multipart upload: parts with Content-MD5, completion that never overwrites
   assert.match(stored.etag, /-6"$/, 'six parts');
   assert.deepEqual(partNumbers(partPuts(before)), [1, 2, 3, 4, 5, 6]);
   assert.ok(standIn.signaturesChecked > 0);
-  assert.deepEqual(progress.at(-1), { sentFiles: 1, totalFiles: 1, sentBytes: file.size, totalBytes: file.size });
+  assert.deepEqual(progress.at(-1), { sentFiles: 1, totalFiles: 1, sentBytes: file.size, totalBytes: file.size, presentFiles: 0, presentBytes: 0 });
   const index = await storage.readIndex(bucket, who);
   assert.ok(index.objects[file.key].lastUsed > 0, 'marked as in use before sending');
   assert.deepEqual(JSON.parse(await fs.readFile(stateFile, 'utf8')).uploads, {}, 'nothing left unfinished');
 
   const again = standIn.requests.length;
-  assert.deepEqual(await storage.upload(bucket, { ...who, files: [file] }), { sent: { files: 0, bytes: 0 }, present: 1 });
+  const progressAgain = [];
+  assert.deepEqual(await storage.upload(bucket, { ...who, files: [file], progress: (p) => progressAgain.push(p) }), { sent: { files: 0, bytes: 0 }, present: 1 });
+  // R4: what storage already has is not counted as to be sent; it is said separately.
+  assert.deepEqual(progressAgain.at(-1), { sentFiles: 0, totalFiles: 0, sentBytes: 0, totalBytes: 0, presentFiles: 1, presentBytes: file.size });
   const r2Writes = standIn.requests.slice(again).filter((r) => R2.test(r.host) && WRITES.has(r.method));
   assert.deepEqual(r2Writes.map((r) => r.path), [`/${bucket}/studio/index.json`], 'HEAD found it: only the index is written');
 
@@ -310,8 +313,8 @@ test('multipart upload: parts with Content-MD5, completion that never overwrites
 });
 
 for (const [label, inject] of [
-  ['at a part boundary (the part arrived, its answer was lost)', (key) => standIn.switches.dropAnswer({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 6)],
-  ['mid-part (the connection was cut while the part was sent)', (key) => standIn.switches.cut({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 6, 0)],
+  ['at a part boundary (the part arrived, its answer was lost)', (key) => standIn.switches.dropAnswer({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 20)],
+  ['mid-part (the connection was cut while the part was sent)', (key) => standIn.switches.cut({ method: 'PUT', host: R2, query: /partNumber=3&/ }, 20, 0)],
 ]) {
   test(`an interrupted multipart upload resumes from the parts already in storage: cut ${label}`, async () => {
     const s = storageSetup({ partsAtOnce: 1 });
@@ -373,6 +376,7 @@ async function destination({ t, r2Enabled = true, connection, clockOffset = { ms
       cache: path.join(t.userData, 'site-staging'), dist: t.dist, sleep: async () => {}, apiSleep: async () => {},
       verifyTimeoutMs: 50, verifyEveryMs: 1, hasher: createHasher({ threads: 0 }), log: (line) => logs.push(line),
       bigFileBytes: 100_000, partBytes: PART, clock: () => Date.now() + clockOffset.ms,
+      storageReadyMs: 0, // these tests make a write fail for good; tests/cloudflare-real-upload.test.mjs covers the patience
     },
   });
   const run = createPublishRun({ methods: new Map([['cloudflare', method]]) });
@@ -519,7 +523,7 @@ test('a bucket of that name that Studio did not make for this tour is refused, a
 const scriptCreate = { method: 'PUT', path: /\/workers\/scripts\/harbour-tour$/ };
 const markerPut = { method: 'PUT', host: R2, path: /\/harbour-tour-files\/studio\/marker\.json$/ };
 async function failing(d, match, title) {
-  standIn.switches.serverError(match, 10, 500);
+  standIn.switches.serverError(match, 20, 500);
   try {
     const result = await d.publish(title);
     assert.equal(result.state, 'failed', JSON.stringify(result));
@@ -659,7 +663,7 @@ test('delete earlier versions: the live version and its files stay byte for byte
   standIn.switches.forbidden({ method: 'DELETE', path: /\/versions\// }, 1);
   await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   assert.ok(d.bucket().objects.has(v1Sog), 'no file is deleted while versions remain');
-  standIn.switches.answer(500, { method: 'POST', host: R2, query: /delete/ }, 6, '<Error><Code>InternalError</Code><Message>boom</Message></Error>');
+  standIn.switches.answer(500, { method: 'POST', host: R2, query: /delete/ }, 20, '<Error><Code>InternalError</Code><Message>boom</Message></Error>');
   await assert.rejects(d.method.deleteVersions({ root: d.t.root }));
   standIn.switches.clear();
   assert.ok(d.index().deleting.length >= 2, 'the deletion was written down before it started');

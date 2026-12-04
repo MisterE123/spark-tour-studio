@@ -7,7 +7,7 @@ import type {PublishDestinationId, PublishFolderCheck, PublishFolderCheckState, 
 export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'waiting' | 'finished';
 // The run controller's event: a step, a line of text for logs, and, from Cloudflare, a structured part:
 // stage ('storage' | 'site' | 'online'), files sent of total, and the seconds Cloudflare asked Studio to wait.
-export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; waitSeconds?: number}
+export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; sentBytes?: number; totalBytes?: number; files?: number; present?: number; presentBytes?: number; waitSeconds?: number; paced?: boolean; waitReason?: 'rate' | 'retry' | 'storage'; waitWhy?: string}
 export interface DesktopProblem {code: string; values?: Record<string, unknown>; technical?: string}
 export interface DesktopSetupProblem {code: string; refusal?: string; technical?: string; values?: Record<string, unknown>}
 export interface DesktopSetupCheck {
@@ -44,7 +44,8 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   const progress: PublishProgress = {step, index: list.indexOf(step) + 1, of: list.length};
   if (typeof event.canStop === 'boolean') progress.canStop = event.canStop;
   if (Number.isFinite(event.sent) && Number.isFinite(event.total)) { progress.sentFiles = event.sent; progress.totalFiles = event.total; }
-  if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) progress.waitSeconds = event.waitSeconds;
+  if (Number.isFinite(event.present) && event.present! > 0) progress.presentFiles = event.present;
+  if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) { progress.waitSeconds = event.waitSeconds; progress.waitReason = event.waitReason === 'retry' || event.waitReason === 'storage' ? event.waitReason : 'rate'; }
   return progress;
 }
 

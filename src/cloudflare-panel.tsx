@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {Hosting, Project} from './model';
 import type {
+  CloudflareLeftover,
   CloudflareConnectionState, CloudflareDashboardPage, CloudflareTokenHelp, CloudflareTour, CloudflareTours, PublishBridge, PublishConfirmation,
   PublishNameCheck, PublishStatus, PublishedVersion,
 } from './publish-model';
@@ -53,6 +54,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const [accountAddress, setAccountAddress] = useState('');
   const [check, setCheck] = useState<PublishNameCheck | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [shapeCopied, setShapeCopied] = useState(false);
+  const [deleted, setDeleted] = useState<{text: string; failed: boolean} | null>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
   const headline = useRef<HTMLHeadingElement>(null);
 
@@ -69,6 +72,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     try { const result = await bridge.listCloudflareTours(); setTours(result.state === 'tours' ? result : null); } catch { setTours(null); }
   }, [bridge]);
   useEffect(() => { if (connected && status.state === 'never') void loadTours(); }, [!!connected, status.state, loadTours]);
+  // K53's size: what the earlier versions alone keep in storage, from the list of tours.
+  useEffect(() => { if (connected && confirm?.kind === 'delete-versions' && !tours) void loadTours(); }, [!!connected, confirm?.kind, tours, loadTours]);
   // Empties the paste field if the panel closes with something in it.
   useEffect(() => () => { if (tokenRef.current) tokenRef.current.value = ''; }, []);
 
@@ -111,7 +116,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
 
   // ---- Your tours on Cloudflare (CF10) ----
   if (view === 'tours' || view === 'tours-pay') return <CloudflareTours bridge={bridge} page={view} setPage={setView} thisAddress={webAddress} openExternal={openExternal} copy={copy} copied={copied}
-    onBack={() => { setView('state'); void load(); }} onConnect={() => setView('connect')} dashboard={dashboard} />;
+    onBack={() => { setView('state'); void load(); }} onConnect={() => setView('connect')} dashboard={dashboard} unfinished={status.unfinished ?? []} />;
 
   // ---- Connect (K1, K7 to K14 and the connect.cjs states) ----
   if (showConnect) {
@@ -175,8 +180,18 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     let c: {title: string; body: string; note?: React.ReactNode; yes: string; no: string; danger?: boolean; go: () => void};
     if (confirm.kind === 'put-back') { const v = confirm.version, p = cf.putBack(v.publishedAt); c = {...p, go: () => done(() => bridge.putBack(v.id))}; }
     else if (confirm.kind === 'delete-versions') {
-      const p = cf.deleteVersions(Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '');
-      c = {...p, danger: true, go: () => done(async () => { await bridge.deleteEarlierVersions?.(); props.reloadVersions(); })};
+      // K53 names what it frees in storage when the list of tours knows it (earlier versions' own large files).
+      const freed = tours?.tours.find(tour => tour.address === webAddress || tour.name === nameOfAddress(webAddress))?.earlierStorageBytes;
+      const p = cf.deleteVersions(Math.max(0, (versions?.length ?? 1) - 1), project.title ?? '', freed);
+      // Not through run(): the panel's busy view would replace this one and lose the outcome line (R2).
+      c = {...p, danger: true, go: () => { setConfirm(null); void (async () => {
+        setDeleted({text: cf.tours.loading, failed: false});
+        try {
+          const result = await bridge.deleteEarlierVersions?.() as {deleted?: unknown[]; skipped?: unknown[]} | undefined;
+          setDeleted({text: cf.deleteOutcome(result?.deleted?.length ?? 0, result?.skipped?.length ?? 0), failed: !(result?.deleted?.length)});
+        } catch { setDeleted({text: cf.deleteOutcome(0, 0) + ' ' + cf.tours.notDone, failed: true}); }
+        props.reloadVersions(); void loadTours();
+      })(); }};
     } else if (confirm.kind === 'disconnect') {
       const p = cf.disconnect;
       c = {title: p.title, body: p.body, yes: p.yes, no: p.no, note: <button className="publish-link" onClick={() => dashboard('api-tokens')}>{p.deleteNote}</button>,
@@ -193,11 +208,14 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   }
 
   const details = <CloudflareDetails status={status} conn={connected} name={nameOfAddress(webAddress) || name} address={webAddress} onDisconnect={() => setConfirm({kind: 'disconnect'})}
-    onAbout={() => setView('notice')} onTours={() => setView('tours')} onElsewhere={chooseElsewhere} onForget={() => setConfirm({kind: 'forget'})} dashboard={dashboard} />;
+    onAbout={() => setView('notice')} onTours={() => setView('tours')} onElsewhere={chooseElsewhere} onForget={() => setConfirm({kind: 'forget'})} dashboard={dashboard}
+    shape={bridge.getCloudflareVersionShape && connected ? async () => { try { await copy(await bridge.getCloudflareVersionShape!()); setShapeCopied(true); } catch { setShapeCopied(false); } } : undefined} shapeCopied={shapeCopied} />;
   const linkRow = webAddress ? <div className="publish-links"><div className="publish-link-row"><div className="publish-address"><Icon name="link" /><span>{webAddress}</span>
     <button className="publish-copy-button" onClick={() => { void copy(webAddress); }}><Icon name={copied === webAddress ? 'check_circle' : 'content_copy'} />{cf.synced.copy}</button></div></div></div> : null;
   const versionList = versions && versions.length > 0 ? <CloudflareVersions versions={versions} onPutBack={version => setConfirm({kind: 'put-back', version})} onDelete={() => setConfirm({kind: 'delete-versions'})} busy={busy} /> : null;
-  const extras = <>{versionList}{details}</>;
+  const leftoverBox = connected && status.unfinished?.length ? <CloudflareLeftovers bridge={bridge} notes={status.unfinished} name={name} load={load} dashboard={dashboard} /> : null;
+  const deleteLine = deleted ? <p className={deleted.failed ? 'publish-problem-line' : 'publish-muted'} role={deleted.failed ? 'alert' : 'status'} data-cf-delete-outcome="">{deleted.text}</p> : null;
+  const extras = <>{deleteLine}{leftoverBox}{versionList}{details}</>;
   const s = status;
 
   // ---- Problems (README 5.4; cloudflareProblems and K31) ----
@@ -291,6 +309,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     const large = facts.largeFiles ?? 0;
     return <div className="cf-view" data-cf-view="setup">{head(text.chooser.title)}{noExpiry}
       {connected && <p className="publish-muted cf-connected"><Icon name="check_circle" size={16} /> {cf.connect.connected(connected.account.name ?? connected.account.id)} · <button className="publish-link" onClick={() => setConfirm({kind: 'disconnect'})}>{cf.connect.otherAccount}</button></p>}
+      {leftoverBox}
       <label className="field"><span>{cf.setup.nameLabel}</span><input value={name} aria-invalid={!!line} spellCheck={false} onChange={event => setName(event.target.value.toLowerCase())} /></label>
       {nameOk && address && <p className="publish-muted">{cf.setup.link(address)}</p>}
       {line ? <p className="publish-problem-line" role="alert">{line}{problemCode === 'storage-holds-something-else' && <> <button className="publish-link" onClick={() => dashboard('r2')}>{cf.openStorage}</button></>}</p>
@@ -327,9 +346,10 @@ function CloudflareVersions({versions, onPutBack, onDelete, busy}: {versions: Pu
     {versions.length > 1 && <div className="publish-actions cf-versions-delete"><Button disabled={busy} onClick={onDelete}>{cf.tours.deleteVersions}</Button></div>}</details>;
 }
 
-function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard}: {
+function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard, shape, shapeCopied}: {
   status: PublishStatus; conn: Extract<CloudflareConnectionState, {state: 'connected'}> | null; name: string; address: string;
   onDisconnect: () => void; onAbout: () => void; onTours: () => void; onElsewhere: () => void; onForget: () => void; dashboard: (page: CloudflareDashboardPage, worker?: string) => void;
+  shape?: () => Promise<void>; shapeCopied?: boolean;
 }) {
   const d = cf.details;
   const row = (label: string, value: React.ReactNode) => <div className="publish-detail-row" key={label}><dt>{label}</dt><dd>{value}</dd></div>;
@@ -345,14 +365,52 @@ function CloudflareDetails({status, conn, name, address, onDisconnect, onAbout, 
       {row(d.worker(name).split(': ')[0], <code>{name}</code>)}
       {conn && row(d.accountId, <code>{conn.account.id}</code>)}
       {status.last?.id && row(d.versionId, <code>{status.last.id}</code>)}
+      {shape && <div className="publish-detail-row"><dd><button className="publish-link" data-cf-version-shape="" onClick={() => { void shape(); }}>{shapeCopied ? cf.versionShape.copied : cf.versionShape.copy}</button></dd></div>}
       <div className="publish-detail-row"><dd>{link(d.openInCloudflare, () => dashboard('worker', name))}</dd></div></dl></details></details>;
+}
+
+// ---- Leftovers of an unfinished publish from this project (desktop/cloudflare/leftovers.cjs) ----
+// The names come from the project's record only. Studio removes one only on all of its evidence; the rest stay,
+// named, with a dashboard link. Each row can be forgotten.
+function CloudflareLeftovers({bridge, notes, name, load, dashboard}: {
+  bridge: PublishBridge; notes: {name: string; bucket?: string}[]; name: string; load: () => Promise<void>; dashboard: (page: CloudflareDashboardPage, worker?: string) => void;
+}) {
+  const [items, setItems] = useState<CloudflareLeftover[] | null>(null);
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const l = cf.leftovers;
+  if (!bridge.checkCloudflareLeftovers) return null;
+  const go = async (how: 'check' | 'remove') => {
+    setWorking(true); setFailed(false);
+    try {
+      const result = how === 'check' ? await bridge.checkCloudflareLeftovers!({name}) : await bridge.removeCloudflareLeftovers!({name});
+      setItems(result.items);
+      if (how === 'remove') await load();
+    } catch { setFailed(true); } finally { setWorking(false); }
+  };
+  const forget = async (item: CloudflareLeftover) => {
+    setWorking(true); setFailed(false);
+    try { await bridge.dismissCloudflareLeftover?.(item.name); setItems(items?.filter(i => i !== item) ?? null); await load(); } catch { setFailed(true); } finally { setWorking(false); }
+  };
+  const names = notes.flatMap(u => [u.name, ...(u.bucket ? [u.bucket] : [])]);
+  return <div className="publish-note cf-leftovers" data-cf-leftovers="">
+    <p>{l.note(names)}</p>
+    {items && <ul className="cf-leftover-list">{items.map(item => <li key={item.kind + item.name} data-cf-leftover-state={item.state}>{l.line(item)}
+      {item.state === 'kept' && <> <button className="publish-link" onClick={() => item.kind === 'bucket' ? dashboard('r2') : dashboard('worker', item.name)}>{item.kind === 'bucket' ? cf.openStorage : cf.dashboardLabel('worker')}</button>
+        {' '}<button className="publish-link" disabled={working} onClick={() => { void forget(item); }}>{l.dismiss}</button></>}</li>)}</ul>}
+    {failed && <p className="publish-problem-line" role="alert">{l.notDone}</p>}
+    <div className="publish-actions">
+      {!items && <Button disabled={working} onClick={() => { void go('check'); }}>{working ? l.checking : l.check}</Button>}
+      {items?.some(item => item.state === 'removable') && <button className="danger" disabled={working} onClick={() => { void go('remove'); }}>{l.remove}</button>}
+    </div></div>;
 }
 
 // ---- Your tours on Cloudflare (CF10; README 5.6, K49 and K51 to K56) ----
 type TourConfirm = null | {kind: 'take-down' | 'delete-versions' | 'delete'; tour: CloudflareTour};
-function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy, copied, onBack, onConnect, dashboard}: {
+function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy, copied, onBack, onConnect, dashboard, unfinished = []}: {
   bridge: PublishBridge; page: 'tours' | 'tours-pay'; setPage: (page: View) => void; thisAddress: string; openExternal: (address: string) => void;
   copy: (value: string) => Promise<void>; copied: string; onBack: () => void; onConnect: () => void; dashboard: (page: CloudflareDashboardPage, worker?: string) => void;
+  unfinished?: {name: string; bucket?: string}[];
 }) {
   const [list, setList] = useState<CloudflareTours | CloudflareConnectionState | null>(null);
   const [confirm, setConfirm] = useState<TourConfirm>(null);
@@ -398,12 +456,19 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
     <div className="publish-card cf-account"><dl className="publish-details">
       <div className="publish-detail-row"><dt>{rows[0]}</dt><dd>{list.account.name ?? list.account.id}</dd></div>
       <div className="publish-detail-row"><dt>{rows[1]}</dt><dd>{t.workers(list.workers.count, list.workers.limit, list.workers.mine)}</dd></div>
-      {list.storage && <div className="publish-detail-row"><dt>{rows[2]}</dt><dd>{t.storageUsed(list.storage.bytes)}</dd></div>}
+      {list.storage && (() => {
+        // Never a smaller account figure than the tours' own storage beside it (R5): Cloudflare's metric lags.
+        const tourBytes = list.tours.reduce((sum, tour) => sum + (tour.storageBytes ?? 0), 0);
+        const lags = list.storage.bytes < tourBytes;
+        return <div className="publish-detail-row"><dt>{rows[2]}</dt><dd>{t.storageUsed(Math.max(list.storage.bytes, tourBytes))}{lags && <span className="publish-muted" data-cf-storage-lags=""><br />{t.storageLags(list.storage.bytes)}</span>}</dd></div>;
+      })()}
       <div className="publish-detail-row"><dt>{rows[3]}</dt><dd>{t.paid(costs!.needsPaid.length)}</dd></div>
       </dl><p><strong>{t.estimated(costs!.total)}</strong></p>
       <p className="publish-muted">{t.assumptions}</p>
       <div className="publish-actions"><Button onClick={() => dashboard('billable-usage')}>{t.charges}</Button><Button onClick={() => setPage('tours-pay')}>{t.stopPaying}</Button></div></div>
     {failed && <p className="publish-problem-line" role="alert">{t.notDone}</p>}
+    {unfinished.flatMap(u => [u.name, ...(u.bucket ? [u.bucket] : [])]).filter(n => !list.tours.some(tour => tour.name === n)).map(n => <div className="cf-tour cf-leftover" key={'left-' + n}>
+      <div className="cf-tour-head"><strong>{n}</strong><span className="cf-tag" data-cf-leftover={n}>{cf.leftovers.tag}</span></div></div>)}
     {list.tours.map(tour => {
       const open = confirm?.tour.name === tour.name ? confirm : null;
       const cost = costs!.perTour[tour.name] ?? 0;
@@ -418,7 +483,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
             <Button onClick={() => { setConfirm(null); setTyped(''); }}>{c.no}</Button></div></div>;
       }
       return <div className="cf-tour" key={tour.name}>
-        <div className="cf-tour-head"><strong>{tour.title}</strong>{tour.address === thisAddress && <span className="cf-tag">{t.thisProject}</span>}{!tour.online && <span className="cf-tag">{t.takenDown}</span>}<span className="cf-cost">{t.cost(cost)}</span></div>
+        <div className="cf-tour-head"><strong>{tour.title}</strong>{tour.address === thisAddress && <span className="cf-tag">{t.thisProject}</span>}{unfinished.some(u => u.name === tour.name) && <span className="cf-tag" data-cf-leftover={tour.name}>{cf.leftovers.tag}</span>}{!tour.online && <span className="cf-tag">{t.takenDown}</span>}<span className="cf-cost">{t.cost(cost)}</span></div>
         <div className="publish-address cf-tour-address"><Icon name="link" size={16} /><span>{tour.address}</span>
           <button className="publish-copy-button" onClick={() => { void copy(tour.address); }}><Icon name={copied === tour.address ? 'check_circle' : 'content_copy'} size={15} />{t.copy}</button>
           <button className="publish-copy-button" disabled={!tour.online} onClick={() => openExternal(tour.address)}>{t.open}</button></div>

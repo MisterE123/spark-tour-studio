@@ -38,7 +38,7 @@ async function status(options){
    if(place.webPage&&place.webAddress)out.links.push({kind:'web',address:place.webAddress,button:'copy-link'});
   }
   if(name==='local'&&place.folder)out.links.push({kind:'folder',address:found.folder||place.folder,button:'open-folder'});
-  if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(place.accountName)out.account=place.accountName;}
+  if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(Array.isArray(place.unfinished)&&place.unfinished.length)out.unfinished=place.unfinished.map(u=>({name:u.name,...(u.bucket?{bucket:u.bucket}:{})}));if(place.pending?.name&&place.pending.name!==place.name)out.pendingName=place.pending.name;}
   const last=place.last;
   // Cloudflare: the size and file count of the last published version, from the listing it was sent from.
   // Records from before storageBytes counted storage in bytes; they show no storage part.
@@ -66,6 +66,7 @@ async function status(options){
   if(name==='cloudflare'&&state!=='never'&&localStatus){
    const local=await localStatus({destination:name,place}).catch(()=>null);
    if(local&&!local.connected)state=local.publishedHere?'sign-in-needed':'not-set-up-here';
+   if(local?.accountName)out.account=local.accountName;
   }
   if(name==='cloudflare'&&state==='in-sync'&&place.live&&place.last.versionId&&place.live!==place.last.versionId)state='earlier-published';
   // Only when asked, and only through the destination's own interface.
@@ -78,7 +79,7 @@ async function status(options){
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}
      // Cloudflare: the live version against the one this computer last put online (published or put back).
      if(name==='cloudflare'&&state!=='problem'){
-      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name}};state='problem';}
+      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';}
       else if(remote?.versionId&&place.live&&remote.versionId!==place.live)state='updated-elsewhere';
       else if(remote?.versionId&&place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';
      }
@@ -89,6 +90,8 @@ async function status(options){
     }
    }catch{out.checked=false;}
   }
+  // An earlier version is online (put back): its own time, not the newest publish's.
+  if(name==='cloudflare'&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};
   out.state=state;return out;
  }catch(error){
   // Never throws: the last known state with a generic problem.

@@ -150,6 +150,8 @@ function createS3(options = {}) {
   const now = options.now || Date.now;
   const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
   const agent = new https.Agent({ keepAlive: true, maxSockets: 8 });
+  // Shared with the API client of the same call (connect.cjs): a 429 anywhere pauses both.
+  const pacer = options.pacer || { until: 0 };
 
   async function call(method, bucket, key, { query = {}, body, headers = {}, signal, label } = {}) {
     if (!BUCKET_NAME.test(bucket || '')) throw new Error('Studio refused a storage bucket name it does not accept.');
@@ -158,7 +160,8 @@ function createS3(options = {}) {
     const url = checkUrl(`https://${host}${path}${search ? '?' + search : ''}`, hosts, secrets);
     const payload = body && body.length ? body : undefined;
     const payloadHash = payload ? sha256hex(payload) : EMPTY_SHA256;
-    const what = label || `${method} ${bucket}${key ? '/' + key : ''}`;
+    // For logs and diagnosis: the request's kind, never the bucket, the key or a signed value.
+    const what = label || `${method} storage:${key ? (key.startsWith('big/') ? 'big/:hash/:name' : key.startsWith('studio/') ? key : ':key') : ':bucket'}${Object.keys(query).length ? '?' + Object.keys(query).join('&') : ''}`;
     const response = await withRetries(() => {
       // Signed again on every try, so the date is current.
       const amzDate = amzDateOf(now());
@@ -168,7 +171,7 @@ function createS3(options = {}) {
       const { authorization } = signV4({ method, path, query, headers: signed, payloadHash, accessKeyId, secretAccessKey, amzDate });
       const sendHeaders = { ...signed, authorization };
       return send(url, { method, headers: sendHeaders, body: payload, signal, timeoutMs, network: options.network, agent, maxBytes: DEFAULT_MAX_BYTES, secrets });
-    }, { sleep, now, signal, onWait: options.onWait, log, label: what, secrets });
+    }, { sleep, now, signal, onWait: options.onWait, log, label: what, secrets, pacer });
     log(`${what} -> ${response.status}`);
     if (response.status >= 300 && response.status < 400 && response.status !== 304) throw redirectError(secrets, what, response);
     return { ...response, what };
@@ -260,7 +263,7 @@ function createS3(options = {}) {
       body,
       headers: { 'content-md5': md5base64(body) },
       signal,
-      label: `PUT ${bucket}/${key} part ${partNumber}`,
+      label: `PUT storage:big/:hash/:name?partNumber=${partNumber}`,
     });
     if (r.status !== 200) throw s3Error(r);
     return { partNumber, etag: r.headers.etag };
@@ -314,7 +317,7 @@ function createS3(options = {}) {
     if (continuationToken) query['continuation-token'] = continuationToken;
     if (startAfter) query['start-after'] = startAfter;
     if (maxKeys) query['max-keys'] = String(maxKeys);
-    const r = await call('GET', bucket, '', { query, signal, label: `LIST ${bucket}/${prefix || ''}` });
+    const r = await call('GET', bucket, '', { query, signal, label: 'GET storage:?list-type' });
     if (r.status !== 200) throw s3Error(r);
     const xml = r.body.toString('utf8');
     return {
@@ -340,7 +343,7 @@ function createS3(options = {}) {
       body,
       headers: { 'content-md5': md5base64(body), 'content-type': 'application/xml' },
       signal,
-      label: `DELETE ${keys.length} from ${bucket}`,
+      label: `POST storage:?delete (${keys.length} keys)`,
     });
     if (r.status !== 200) throw s3Error(r);
     const answer = r.body.toString('utf8');

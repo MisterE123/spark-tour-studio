@@ -6,6 +6,7 @@ import { startStandIn } from './stand-in/cloudflare.mjs';
 
 const require = createRequire(import.meta.url);
 const { createClient, CloudflareError, RETRY_WAITS } = require('../desktop/cloudflare/api.cjs');
+const TRIES = RETRY_WAITS.length + 1;
 
 const standIn = await startStandIn();
 // No guardForeignWrites here: these tests drive the API client itself against Workers they make
@@ -135,7 +136,7 @@ test('any other refusal maps to unexpected with Cloudflare\'s message as service
   assert.equal(error.code, 'unexpected');
   assert.equal(error.status, 400);
   assert.equal(error.serviceSays, 'The specified bucket name is not valid.');
-  assert.match(error.technical, /POST \/accounts\/[0-9a-f]+\/r2\/buckets -> 400 \[10005\]/);
+  assert.match(error.technical, /POST \/accounts\/:account\/r2\/buckets -> 400 \[10005\]/);
 });
 
 test('success: false in a 200 answer is an error too', async () => {
@@ -204,28 +205,31 @@ test('exactly five minutes is waited; waits adding up to more are rate-limited',
   assert.deepEqual(sleeps, [120_000, 120_000]);
 });
 
-test('5xx is tried again after 1, 2, 4, 8 and 16 seconds and then succeeds', async () => {
+test('5xx is tried again after 1, 2, 4, 8, 16 and then 30 seconds, and succeeds when Cloudflare answers', async () => {
   const { api, a, sleeps } = setup();
   const path = `/client/v4${a}/workers/scripts`;
-  standIn.switches.serverError({ path }, 5, 503);
+  standIn.switches.serverError({ path }, 7, 503);
   const before = countRequests((r) => r.path === path);
   await api.request('GET', `${a}/workers/scripts`);
-  assert.deepEqual(RETRY_WAITS, [1, 2, 4, 8, 16]);
-  assert.deepEqual(sleeps, [1000, 2000, 4000, 8000, 16000]);
-  assert.equal(countRequests((r) => r.path === path) - before, 6);
+  // About three minutes of waiting in all before giving up (README 2.2 had 31 s: too short for a home connection).
+  assert.deepEqual(RETRY_WAITS, [1, 2, 4, 8, 16, 30, 30, 30, 30, 30]);
+  assert.equal(RETRY_WAITS.reduce((t, w) => t + w, 0), 181);
+  assert.deepEqual(sleeps, [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+  assert.equal(countRequests((r) => r.path === path) - before, 8);
 });
 
-test('repeated 5xx gives no-answer after the fifth wait', async () => {
+test('repeated 5xx gives no-answer after the last wait, with a diagnosis', async () => {
   const { api, a, sleeps } = setup();
   const path = `/client/v4${a}/workers/scripts`;
-  standIn.switches.serverError({ path }, 10, 502);
+  standIn.switches.serverError({ path }, TRIES + 2, 502);
   const before = countRequests((r) => r.path === path);
   const error = await rejection(api.request('GET', `${a}/workers/scripts`));
   assert.equal(error.code, 'no-answer');
   assert.equal(error.reason, 'server');
   assert.equal(error.status, 502);
-  assert.deepEqual(sleeps, [1000, 2000, 4000, 8000, 16000]);
-  assert.equal(countRequests((r) => r.path === path) - before, 6);
+  assert.deepEqual(sleeps, RETRY_WAITS.map((w) => w * 1000));
+  assert.equal(countRequests((r) => r.path === path) - before, TRIES);
+  assert.match(error.technical, new RegExp(`^GET /accounts/:account/workers/scripts: ${TRIES} attempts in \\d+ s, 181 s of it waiting; last: HTTP 502`));
   standIn.switches.clear();
 });
 
@@ -250,11 +254,11 @@ test('a slow answer times out, is tried again, and gives no-answer when it stays
   assert.deepEqual(sleeps, [1000]);
 
   const second = setup({ client: { timeoutMs: 150 } });
-  standIn.switches.slow(1000, { path: `/client/v4${second.a}/workers/scripts` }, 6);
+  standIn.switches.slow(1000, { path: `/client/v4${second.a}/workers/scripts` }, TRIES);
   const error = await rejection(second.api.request('GET', `${second.a}/workers/scripts`));
   assert.equal(error.code, 'no-answer');
   assert.equal(error.reason, 'timeout');
-  assert.equal(second.sleeps.length, 5);
+  assert.equal(second.sleeps.length, RETRY_WAITS.length);
 });
 
 test('a connection cut mid-body is tried again, and gives no-answer when it keeps happening', async () => {
@@ -264,11 +268,11 @@ test('a connection cut mid-body is tried again, and gives no-answer when it keep
   assert.deepEqual(sleeps, [1000]);
 
   const second = setup();
-  standIn.switches.cut({ path: `/client/v4${second.a}/workers/scripts` }, 6);
+  standIn.switches.cut({ path: `/client/v4${second.a}/workers/scripts` }, TRIES);
   const error = await rejection(second.api.request('GET', `${second.a}/workers/scripts`));
   assert.equal(error.code, 'no-answer');
   assert.equal(error.reason, 'network');
-  assert.equal(second.sleeps.length, 5);
+  assert.equal(second.sleeps.length, RETRY_WAITS.length);
 });
 
 test('Stop during a wait ends the call at once with stopped', async () => {
@@ -402,10 +406,10 @@ for (const [label, value] of [
     await attempt(() => { standIn.switches.echo(403, { path }); return api.request('GET', route); });
     await attempt(() => { standIn.switches.echo(404, { path }); return api.request('GET', route); });
     await attempt(() => { standIn.switches.echo(400, { path }); return api.request('POST', route, { body: { token: tok.value } }); });
-    await attempt(() => { standIn.switches.echo(500, { path }, 6); return api.request('GET', route); });
+    await attempt(() => { standIn.switches.echo(500, { path }, TRIES); return api.request('GET', route); });
     await attempt(() => { standIn.switches.rateLimit(900, { path }); return api.request('GET', route); });
-    await attempt(() => { standIn.switches.slow(1000, { path }, 6); return api.request('GET', route); });
-    await attempt(() => { standIn.switches.cut({ path }, 6); return api.request('GET', route); });
+    await attempt(() => { standIn.switches.slow(1000, { path }, TRIES); return api.request('GET', route); });
+    await attempt(() => { standIn.switches.cut({ path }, TRIES); return api.request('GET', route); });
     await attempt(() => { standIn.switches.redirect(`https://elsewhere.example/?t=${tok.value}`, { path }); return api.request('GET', route); });
     await attempt(() => { standIn.inject({ path }, { status: 200, body: `not json ${tok.value}` }); return api.request('GET', route); });
     await attempt(() => { standIn.inject({ path }, { status: 418, body: `teapot ${tok.value} Authorization: Bearer ${tok.value}` }); return api.request('GET', route); });

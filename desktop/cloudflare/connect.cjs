@@ -322,7 +322,9 @@ function createConnection({ store, network, createClient = api.createClient, now
     if (!saved) return status({ expectedAccountId });
     const keys = typeof saved.tokenId === 'string' && saved.tokenId ? s3.keysFromToken(saved.token, saved.tokenId) : null;
     const secrets = [saved.token, saved.tokenId, keys?.secretAccessKey, ...(clientOptions.secrets || [])].filter((s) => typeof s === 'string' && s);
-    const client = open(saved.token, { ...clientOptions, secrets });
+    // One pause for the API and storage requests of this call: a 429 on one slows both (api.cjs).
+    const pacer = { until: 0 };
+    const client = open(saved.token, { ...clientOptions, secrets, pacer });
     let storage = null;
     const storageClient = () => {
       if (!keys) {
@@ -331,7 +333,7 @@ function createConnection({ store, network, createClient = api.createClient, now
       if (!storage) {
         storage = s3.createS3({
           accountId: saved.accountId, ...keys, secrets, network, now,
-          sleep: clientOptions.sleep, onWait: clientOptions.onWait, timeoutMs: clientOptions.timeoutMs,
+          sleep: clientOptions.sleep, onWait: clientOptions.onWait, timeoutMs: clientOptions.timeoutMs, pacer,
           log: log ? (line) => say(line, secrets) : undefined,
         });
       }

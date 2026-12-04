@@ -3,7 +3,7 @@
 // problem table. Like publish-panel-text.ts it never writes a sentence of its own; tests/cloudflare-panel-text.test.mjs
 // checks that every static string here is found in those tables.
 import {
-  cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareWording as k, fill, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
+  cloudflareDashboardPages, cloudflareLines as l, cloudflareProblem, cloudflareProblemKey, cloudflareWording as k, fill, fillProblem, formatPublishDate, formatPublishSize, publishProblems, publishWording as w,
 } from './publish-wording';
 import type {CloudflareDashboardPage, CloudflarePermission, PublishProgress, PublishValue} from './publish-model';
 
@@ -89,13 +89,39 @@ export function stepLabel(progress: PublishProgress): string {
   const of = (label: string) => progress.sentFiles !== undefined && progress.totalFiles ? label + ' · ' + fill(k4[3], {sent: count(progress.sentFiles), total: count(progress.totalFiles)}) : label;
   if (step === 'checking') return steps.checking;
   if (step === 'building') return steps.building;
-  if (step === 'sending-scene-files') return of(steps.storage);
+  if (step === 'sending-scene-files') {
+    const present = progress.presentFiles ?? 0;
+    if (!present) return of(steps.storage);
+    if (!progress.totalFiles) return steps.storage + ' · ' + fill(l.allStored, {n: count(present)});
+    return of(steps.storage) + ' · ' + fill(l.alreadyStored, {n: count(present)});
+  }
   if (step === 'sending' || step === 'writing') return of(steps.sending);
   if (step === 'waiting-for-web-page') return steps.online;
   return steps.verifying;
 }
 export const stopNote = k.K18;
-export const slowDown = (seconds: number) => fill(k.K19, {n: seconds});
+// "1 second", not "1 seconds" (K19's {n} seconds).
+const inSeconds = (text: string, n: number) => fill(n === 1 ? text.replace('{n} seconds', '{n} second') : text, {n});
+export const slowDown = (seconds: number) => inSeconds(k.K19, seconds);
+// Not Cloudflare asking to slow down: a request got no answer and is tried again by itself.
+export const retryWait = (seconds: number) => inSeconds(l.retryWait, seconds);
+// Storage was only just switched on: Cloudflare is not ready to take files yet.
+export const storageReady = (seconds: number) => inSeconds(l.storageReady, seconds);
+// Leftovers of an unfinished publish from this project (desktop/cloudflare/leftovers.cjs).
+const leftoverReasons: Record<string, string> = {older: l.leftoversOlder, 'holds-files': l.leftoversHoldsFiles, 'not-ours': l.leftoversNotOurs, 'other-versions': l.leftoversOtherVersions};
+export const versionShape = {copy: l.copyVersionShape, copied: l.versionShapeCopied};
+export const deleteOutcome = (deleted: number, skipped: number) => [
+  deleted === 1 ? l.deletedVersion : deleted > 1 ? fill(l.deletedVersions, {n: deleted}) : l.nothingDeleted,
+  skipped === 1 ? l.skippedVersion : skipped > 1 ? fill(l.skippedVersions, {n: skipped}) : '',
+].filter(Boolean).join(' ');
+export const leftovers = {
+  note: (names: string[]) => fill(l.leftoversNote, {names: names.join(', ')}),
+  check: l.leftoversCheck, checking: l.leftoversChecking, remove: l.leftoversRemove, dismiss: l.leftoversDismiss, notDone: l.leftoversNotDone, tag: l.leftoverTag,
+  line: (item: {name: string; state: string; reason?: string}) => item.state === 'removable' ? fill(l.leftoversRemovable, {name: item.name})
+    : item.state === 'removed' ? fill(l.leftoversRemoved, {name: item.name})
+      : item.state === 'gone' ? fill(l.leftoversGone, {name: item.name})
+        : fill(l.leftoversKept, {name: item.name, reason: leftoverReasons[item.reason ?? ''] ?? l.leftoversNoAnswer}),
+};
 
 // After publishing (K5, K20 to K24, K37)
 const k5 = dash(k.K5), k22 = dash(k.K22), k23 = dash(k.K23), k24 = dash(k.K24), k21 = dash(k.K21);
@@ -133,9 +159,14 @@ export function problem(code: string, values: Record<string, PublishValue>) {
   const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? count(value) : key === 'date' && typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? when(value) : value]));
   const filled = {'place unchanged': l.placeUnchanged, ...shown} as Record<string, PublishValue>;
   const entry = code === 'storage-off' ? {headline: k31[0], sentence: k31[1] + ' ' + k31[3], buttons: dot(k31[2])} : cloudflareProblem(code, values);
-  const text = (value: string) => fill(value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0])), filled);
+  const allows = (value: string) => value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0]));
+  // A value the desktop did not give never shows as a placeholder (publish-wording fillProblem).
+  const words = fillProblem(cloudflareProblemKey(code, values), {headline: allows(entry.headline), sentence: allows(entry.sentence)}, filled);
   // "(The files, scene name first, with sizes)" marks where the panel lists them (README main 6.5); it is not read out.
-  return {headline: text(entry.headline), sentence: text(entry.sentence).replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
+  if (code === 'place-gone' && values.taken === 'yes' && typeof values.name === 'string' && values.name) {
+    return {headline: fill(l.placeTakenHeadline, {name: values.name}), sentence: fill(l.placeTaken, {name: values.name}), buttons: [...entry.buttons] as string[]};
+  }
+  return {headline: words.headline, sentence: words.sentence.replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
 }
 
 // Your tours on Cloudflare (K49, K51 to K56)
@@ -153,6 +184,7 @@ export const tours = {
   // K49's storage part and K51's storage row: only when the list says what the tour, or the account, keeps in storage.
   inStorage: (bytes: number) => fill(dot(k49[2])[1], {size: formatPublishSize(bytes)}),
   storageUsed: (bytes: number) => fill(k51rows[1], {size: formatPublishSize(bytes)}),
+  storageLags: (bytes: number) => fill(l.storageLags, {size: formatPublishSize(bytes)}),
   versions: (n: number, date: string) => fill(k49[3], {n, date: when(date)}),
   cost: (cost: number) => fill(k49[4], {cost}),
   takeDown: dot(k49actions[0])[0], deleteVersions: dot(k49actions[0])[1], deleteAll: dot(k49actions[0])[2],

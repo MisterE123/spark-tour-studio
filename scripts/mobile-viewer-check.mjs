@@ -93,6 +93,10 @@ try{
   const padBox=await pad.boundingBox(),upBox=await page.getByRole('button',{name:'Fly up',exact:true}).boundingBox();
   assert.ok(padBox.y+padBox.height<=size.height&&padBox.y>=size.height-180);
   assert.ok(upBox.y>=size.height-200&&upBox.x>size.width/2);
+  // README 5.1/5.2: the pad and the actions sit 14 px above the bottom row's line in portrait, 16 px up beside it in landscape.
+  const padLine=name==='landscape'?size.height-16:(await handle.boundingBox()).y-14,actionsBox=await page.locator('.touch-actions').boundingBox();
+  assert.ok(Math.abs(padBox.y+padBox.height-padLine)<=1,'pad bottom '+(padBox.y+padBox.height)+' expected '+padLine);
+  assert.ok(Math.abs(actionsBox.y+actionsBox.height-padLine)<=1,'actions bottom '+(actionsBox.y+actionsBox.height)+' expected '+padLine);
   const before=await page.evaluate(()=>window.tourRuntime.rig.position.toArray());
   const touch=await context.newCDPSession(page);await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:padBox.x+padBox.width*.5,y:padBox.y+padBox.height*.2,radiusX:2,radiusY:2}]});
   await page.waitForTimeout(350);assert.equal(await pad.getAttribute('data-active'),'true');const heldKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(heldKnob.y+heldKnob.height/2<padBox.y+padBox.height/2-6);await page.screenshot({path:path.join(output,name+'-joystick-held.png')});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();await page.waitForTimeout(50);assert.equal(await pad.getAttribute('data-active'),'false');const restingKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(Math.abs(restingKnob.x+restingKnob.width/2-padBox.x-padBox.width/2)<.5&&Math.abs(restingKnob.y+restingKnob.height/2-padBox.y-padBox.height/2)<.5);assert.equal(await page.evaluate(()=>window.tourRuntime.touch.length()),0);

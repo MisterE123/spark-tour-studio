@@ -6,6 +6,7 @@ import {blankProject,newScene} from '../shared/project.mjs';
 import {defaultPerformance,presetFile} from '../shared/performance.mjs';
 import {plainTextDocument,richTextReferences,richTextPlainText} from '../shared/rich-text.mjs';
 import {radFixture,floorGlb} from '../tests/fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 
 // Delays below live only in this isolated native fixture. Real IPC handlers,
 // file reads/copies, project writes and export are exercised without product
@@ -86,7 +87,7 @@ try{
  // Existing native collider import intentionally commits through the busy lock.
  await selectScene('Original scene');await inspector('Mesh');await choose([collider],true);await page.getByRole('button',{name:'Import / relink collider',exact:true}).click();await heldDialog();await locked();await preview();await releaseDialog();await expect.poll(async()=>(await state()).scenes[0].collider).toMatch(/floor\.glb$/);await preview();await save();
  const latest=await state();await choose([copy]);await menu('File','Save as');await expect.poll(async()=>{try{return JSON.parse(await fs.readFile(path.join(copy,'config/tour.json'),'utf8'));}catch{return null;}}).toEqual(latest);await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();assert.equal(await dirty(),false);
- await choose([output]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await expect.poll(async()=>{try{return JSON.parse(await fs.readFile(path.join(output,'config/tour.json'),'utf8'));}catch{return null;}},{timeout:120000}).toEqual(latest);await expect(page.getByRole('button',{name:'Choose folder & export',exact:true})).toHaveCount(0);
+ await choose([output]);await exportTourPortable(page);await expect.poll(async()=>{try{return JSON.parse(await fs.readFile(path.join(output,'config/tour.json'),'utf8'));}catch{return null;}},{timeout:120000}).toEqual(latest);
  // Save As preserves the working project's existing referenced-source model;
  // it copies owned media and .sources bindings, not every external file. The
  // portable export must materialize them all into its own folder.

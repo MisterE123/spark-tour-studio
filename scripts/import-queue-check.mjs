@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {radFixture,plyFixture} from '../tests/fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 
 const root=path.resolve('test-output','import-queue-'+Date.now()),project=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(project,{recursive:true});await fs.mkdir(out);
@@ -41,7 +42,7 @@ try{
  await fs.writeFile(path.join(root,'missing.radc'),bad.chunk);await job('Missing chunk').getByRole('button',{name:'Retry',exact:true}).click();await waitQueue(state=>state.jobs.length===4&&state.jobs.every(item=>item.state==='completed'&&item.acknowledged));
  assert.equal(await sceneCount(),4);await page.screenshot({path:path.join(root,'queue.png')});await closeQueue();await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();
  const saved=JSON.parse(await fs.readFile(path.join(project,'config/tour.json'),'utf8'));assert.deepEqual(new Set(saved.scenes.map(scene=>scene.name)),new Set(['Aerial','Missing chunk','Interior one','Interior two']));assert.equal(new Set(saved.scenes.map(scene=>scene.id)).size,4);assert.deepEqual(await fs.readFile(ply1),plyFixture());assert.deepEqual(await fs.readFile(ply2),plyFixture());
- await choose([out]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});
+ await choose([out]);await exportTourPortable(page);
  const exported=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.equal(exported.scenes.length,4);for(const scene of exported.scenes)await fs.access(path.join(out,scene.source));
  await choose([project]);await menu('File','Open project');await page.waitForFunction(()=>window.tourRuntime?.project.scenes.length===4);await menu('Tools','Import queue');await expect(page.locator('.import-job')).toHaveCount(0);assert.deepEqual(errors,[]);
  console.log('PASS: native canceled-entry Retry + Dismiss, targeted removal preserving queued jobs and source assets, RAD/PLY batches, cancel/retry, missing chunk recovery, Save while pending, exactly-once scenes, export/reopen. '+root);

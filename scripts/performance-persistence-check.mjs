@@ -1,6 +1,7 @@
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {defaultPerformance,tourPerformanceSettings,PerformancePresetSchema} from '../shared/performance.mjs';import {radFixture} from '../tests/fixtures.mjs';
+import {exportTourPortable,exportTourToFolder} from './export-tour-portable.mjs';
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs');
 const root=path.resolve('test-output','performance-persistence-'+Date.now()),folder=path.join(root,'project'),other=path.join(root,'other'),copy=path.join(root,'saved-as'),exports=[path.join(root,'portable'),path.join(root,'referenced')];
 const center=1024.125,settings={adaptiveDetail:true,adaptiveTargetFps:45,pagedExtSplats:true,pixelRatio:1.2,lodSplatCount:100000,lodSplatScale:.8,lodRenderScale:1.5,maxSh:2,minSortIntervalMs:25,sortRadial:false,minPixelRadius:.1,maxPixelRadius:384,maxStdDev:2.6,minAlpha:.003,coneFov0:85,coneFov:135,coneFoveate:.6,behindFoveate:.3,xrFoveation:.4};
@@ -47,7 +48,7 @@ try{
  await name.fill('Renamed precision');await page.getByRole('button',{name:'Save preset',exact:true}).click();await expect(name).toHaveValue('Renamed precision');await page.getByLabel('Resolution cap',{exact:true}).fill('1.3');await page.getByLabel('Resolution cap',{exact:true}).fill('1.2');await close();
  await choose(copy);await menu('File','Save as');await expect.poll(async()=>{const saved=await readWhenPresent(path.join(copy,'config/tour.json'));return saved&&tourPerformanceSettings(saved.performance);},{timeout:30000}).toEqual(settings);await streamed(page,true);
  for(const [i,out] of exports.entries()){
-  await choose(out);await page.getByRole('button',{name:'Export tour',exact:true}).click();if(i)await page.getByLabel('Asset delivery',{exact:true}).selectOption('referenced');await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.locator('.modal-shade .dialog').waitFor({state:'hidden',timeout:120000});
+  await choose(out);await exportTourToFolder(page,{portable:!i,omitSplats:false});
   assert.deepEqual(tourPerformanceSettings((await read(path.join(out,'config/tour.json'))).performance),settings);assert.deepEqual(PerformancePresetSchema.parse(await read(path.join(out,'performance/active/preset.performance.json'))).settings,settings);for(const file of ['scene.rad','scene.radc'])await fs.access(path.join(out,file));
  }
  await open(other);await streamed(page,false);await menu('Tools','Performance presets');await expect(preset).toHaveValue('light');await assertControls(defaultPerformance().presets[1].settings);await expect(name).toHaveValue('Lightweight');await page.screenshot({path:path.join(root,'editor.png')});assert.deepEqual(errors,[]);

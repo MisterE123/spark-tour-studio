@@ -2,6 +2,7 @@ import {singleSogFixture} from '../tests/sog-fixtures.mjs';
 import {chromium,_electron as electron} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {floorVoxels,identity,writeCollider} from './voxel-runtime-harness.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 const root=path.resolve('test-output','scene-navigation-'+Date.now()),project=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(path.join(project,'config'),{recursive:true});await fs.mkdir(out);
 const p=blankProject(),a=newScene('a','First','main.sog');a.collider=await writeCollider(project,'floor',floorVoxels(),identity());a.walkStart=a.entry;a.modes.push('explore');
@@ -23,7 +24,7 @@ try{
  await page.getByRole('tab',{name:'Views',exact:true}).click();await page.locator('.object-row').filter({hasText:'Private entry'}).click();
  await page.getByLabel('Listed viewpoint').check();await page.getByLabel('Listed viewpoint').uncheck();
  await page.getByRole('button',{name:'Save',exact:true}).click();await page.locator('.statusbar [role=status]').filter({hasText:'Project saved.'}).waitFor();
- await choose(out);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export'}).click();await page.locator('.modal-shade').waitFor({state:'hidden',timeout:120000});
+ await choose(out);await exportTourPortable(page);
  await choose(project);await openProject();
  assert.equal(await page.evaluate(()=>window.tourRuntime.active.viewpoints.find(v=>v.id==='hidden').listed),false);
  assert.equal(JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8')).scenes[0].viewpoints.find(v=>v.id==='hidden').listed,false);

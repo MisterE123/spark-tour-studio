@@ -1,6 +1,7 @@
 import {_electron as electron,chromium,expect} from '@playwright/test';
 import fs from 'node:fs/promises';import path from 'node:path';import assert from 'node:assert/strict';import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';import {radFixture} from '../tests/fixtures.mjs';
+import {exportTourPortable} from './export-tour-portable.mjs';
 const root=path.resolve('test-output','hemisphere-background-'+Date.now()),folder=path.join(root,'project'),out=path.join(root,'export');
 await fs.mkdir(path.join(folder,'config'),{recursive:true});await fs.mkdir(out);
 const p=blankProject();p.scenes=[newScene('a','Sky garden','main.rad'),newScene('b','Legacy color','main.rad')];p.startScene='a';
@@ -21,7 +22,7 @@ try{
  await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('menuitem',{name:'Undo',exact:true}).click();await expect(page.getByLabel('Bottom hemisphere color',{exact:true})).toHaveValue('#224466');await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('menuitem',{name:'Redo',exact:true}).click();await expect(page.getByLabel('Bottom hemisphere color',{exact:true})).toHaveValue('#243241');assert.ok(await page.getByLabel('Top hemisphere color',{exact:true}).evaluate(e=>e.getBoundingClientRect().height)>=36,'color swatches stay visible');await page.screenshot({path:path.join(root,'editor-colors.png')});await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByText('Project saved.',{exact:true}).waitFor();await open();
  if(await page.getByRole('button',{name:'Use saved version',exact:true}).count())await page.getByRole('button',{name:'Use saved version',exact:true}).click();
  await page.waitForFunction(()=>window.tourRuntime.backgroundLayer.hemisphere?.material.uniforms.topColor.value.getHexString()==='9ac3e0');
- await choose([out]);await page.getByRole('button',{name:'Export tour',exact:true}).click();await page.getByRole('button',{name:'Choose folder & export',exact:true}).click();await page.getByText(/^Export complete:/).waitFor({timeout:120000});
+ await choose([out]);await exportTourPortable(page);
  const saved=JSON.parse(await fs.readFile(path.join(out,'config/tour.json'),'utf8'));assert.deepEqual(saved.scenes[0].background,{type:'solid',color:'#9ac3e0',topColor:'#9ac3e0',bottomColor:'#243241'});assert.deepEqual(saved.scenes[1].background,{type:'solid',color:'#224466'});assert.deepEqual(errors,[]);console.log('PASS hemisphere pickers, legacy values, mesh preservation, save/reopen and portable export. '+root);
 }finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>{});await app.close();}
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),{server,url}=await startServer({root:out}),browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});

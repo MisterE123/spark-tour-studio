@@ -40,8 +40,8 @@ const aimAt=(label)=>page.evaluate(async label=>{
 },label);
 const press=()=>page.evaluate(async()=>{xr.trigger(1,true);await xr.frames(2);xr.trigger(1,false);await xr.frames(3);});
 /** Both halves of the headset's framebuffer as a PNG file, for the record: read straight after the next draw, while it still holds it. */
-async function eyes(name){
- const data=await page.evaluate(async()=>{
+async function eyes(name,target=page,folder=root){
+ const data=await target.evaluate(async()=>{
   const r=window.tourRuntime,gl=r.renderer.backend?.gl;
   if(!gl)return null;
   const draw=r.renderer.render.bind(r.renderer);
@@ -60,7 +60,7 @@ async function eyes(name){
   ctx.putImageData(image,0,0);return canvas.toDataURL('image/png');
  });
  if(!data)return false;
- await fs.writeFile(path.join(root,name+'.png'),Buffer.from(data.split(',')[1],'base64'));return true;
+ await fs.writeFile(path.join(folder,name+'.png'),Buffer.from(data.split(',')[1],'base64'));return true;
 }
 const homeState=()=>page.evaluate(async()=>{
  await xr.frames(4);
@@ -111,10 +111,10 @@ try{
  assert.equal(home.active,null,'no scene');assert.equal(home.presenting,true);assert.equal(home.atHome,true);assert.equal(home.project,true,'the tour is known without loading a scene');
  assert.equal(home.grid,false,'the empty grid is hidden');assert.equal(home.shell,true,'the shell is shown');
  assert.ok(home.shellOrder<0&&home.shellChildren.every(c=>c.order<0&&c.depthTest===false),'the shell draws before every panel, ignoring depth');
- assert.equal(home.panelVisible,true);assert.deepEqual(home.labels.sort(),['Enter tour','Exit VR']);
+ assert.equal(home.panelVisible,true);assert.deepEqual(home.labels.sort(),['Enter tour','Exit VR','Start']);
  near(home.horizontal,1.6,.01,'the panel is 1.6 m ahead of the head');near(home.drop,.225,.01,'the panel\u2019s centre is 0.225 m below the eyes');
  assert.equal(home.sample,true,'the legibility sample is there with ?diagnostics');
- assert.ok(home.calls<=14,`draw calls at home: ${home.calls}`);
+ assert.ok(home.calls<=22,`draw calls at home: ${home.calls}`);
  assert.equal(home.dock,false,'no wrist dock at home');assert.equal(home.hud,false);assert.equal(home.loading,null);assert.equal(home.titleScreen,true);
  report.eyesHome=await eyes('vr-home-eyes');
 
@@ -428,3 +428,132 @@ async function waitingPlaceAndLoadingCard(){
  }finally{await viewer.close();}
 }
 await waitingPlaceAndLoadingCard();
+
+// ---------------------------------------------------------------------------------------
+// The scene cards (plan T5, README section 5): a tour of seven scenes, two with thumbnails.
+// Card counts and labels, the pager, a stick push on a card against one off the panel, card widths,
+// image requests only for thumbnails, hover that moves cards without replacing them, choosing the fifth
+// card, the room anchor (a turned head does not move the panel; grip and a step bring it back), the parts of
+// the 2D title screen, and the floor without a ring. Asserted from the scene graph, materials, rays and state;
+// the framebuffer is read only to keep a picture.
+async function sceneCards(){
+ const root=await checkFolder('XR home cards');
+ const ids=['a','b','c','d','e','f','g'],scenes=ids.map((id,i)=>tourScene(id,'Scene '+id.toUpperCase(),{modes:['jumps']}));
+ await writeTour(root,scenes,project=>{
+  project.title='Saltmarsh Light';project.description='A walk around the lighthouse station.';
+  project.branding={name:'Example Heritage Trust',footer:'Photographs by the Trust\nsecond line'};
+  project.cover='scan/cover.png';
+ });
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+ for(const name of ['cover.png','one.png','two.png'])await fs.writeFile(path.join(root,'scan',name),png);
+ const project=JSON.parse(await fs.readFile(path.join(root,'config/tour.json'),'utf8'));
+ project.scenes[1].thumbnail='scan/one.png';project.scenes[1].thumbnailMode='custom';project.scenes[2].thumbnail='scan/two.png';project.scenes[2].thumbnailMode='custom';
+ await fs.writeFile(path.join(root,'config/tour.json'),JSON.stringify(project));
+ const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${label}: ${actual} should be within ${tolerance} of ${expected}`);
+ const viewer=await openViewer(root,{xr:true,enter:false}),{page}=viewer,report={};
+ const images=[];page.on('request',request=>{if(/\.png(\?|$)/.test(request.url()))images.push(request.url().split('/').pop());});
+ const shot=name=>page.screenshot({path:path.join(root,name+'.png')});
+ try{
+  await page.waitForFunction(()=>!!window.tourRuntime&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Enter tour'&&!b.disabled));
+  await startHeadset(page,[0,1.6,0]);
+  const settle=n=>page.evaluate(n=>window.xr.frames(n),n);
+  await settle(20);
+  const labels=()=>page.evaluate(()=>window.tourRuntime.xrHome.group.children.filter(c=>c.userData.action).map(c=>c.userData.label).sort());
+  const aim=label=>page.evaluate(async label=>{
+   const r=window.tourRuntime,mesh=r.xrHome.group.children.find(child=>child.userData.label===label);
+   r.overlay.updateMatrixWorld(true);
+   const V=r.rig.position.constructor,target=mesh.getWorldPosition(new V()),head=r.trackedHeadPosition();
+   const origin=[head.x+.25,head.y-.35,head.z-.15],direction=[target.x-origin[0],target.y-origin[1],target.z-origin[2]];
+   window.xr.point(1,origin,direction);await window.xr.frames(3);
+   return r.hovered===mesh;
+  },label);
+  const away=()=>page.evaluate(async()=>{window.xr.point(1,[0,-50,0],[0,-1,0]);await window.xr.frames(3);});
+  const press=()=>page.evaluate(async()=>{window.xr.trigger(1,true);await window.xr.frames(2);window.xr.trigger(1,false);await window.xr.frames(3);});
+
+  // page one: six cards, the pager, "1 / 2", the heading
+  assert.deepEqual(await labels(),['Enter tour','Exit VR','Next page','Scene A','Scene B','Scene C','Scene D','Scene E','Scene F'].sort(),'six cards, a pager with only Next, Enter tour and Exit VR');
+  const geometry=await page.evaluate(()=>{
+   const r=window.tourRuntime,V=r.rig.position.constructor,cards=r.xrHome.group.children.filter(c=>c.userData.card);
+   r.overlay.updateMatrixWorld(true);
+   return {unit:r.xrUnit,cards:cards.map(c=>{const p=c.getWorldPosition(new V()),s=c.getWorldScale(new V());return {id:c.userData.sceneId,width:c.geometry.parameters.width*s.x,height:c.geometry.parameters.height*s.y,local:c.position.toArray(),world:p.toArray()};}),
+    model:{page:r.xrHome.model.page,pages:r.xrHome.model.pageCount,height:r.xrHome.model.height},shown:r.xrHome.shown,meshes:r.xrHome.group.children.length,calls:r.renderer.info.render.calls};
+  });
+  report.geometry=geometry;
+  assert.equal(geometry.cards.length,6);assert.ok(geometry.cards.every(c=>Math.abs(c.width-.385)<.001),'each card mesh is 0.385 m wide: '+geometry.cards.map(c=>c.width));
+  for(let i=0;i<geometry.cards.length;i++)for(let j=i+1;j<geometry.cards.length;j++){
+   const a=geometry.cards[i].local,b=geometry.cards[j].local,w=.385,h=.29;
+   assert.ok(Math.abs(a[0]-b[0])>=w-1e-4||Math.abs(a[1]-b[1])>=h-1e-4,`cards ${i} and ${j} overlap`);
+  }
+  assert.equal(geometry.model.pages,2);assert.ok(Math.abs(geometry.model.height-1.22)<.011,'two rows: 1.22 m');
+  assert.deepEqual(geometry.shown,{brand:'Example Heritage Trust',title:'Saltmarsh Light',description:'A walk around the lighthouse station.',footer:'Photographs by the Trust',studio:true,heading:{left:'Choose a scene',right:'7 scenes'},pager:'1 / 2'},'brand, title, description, heading, pager and credit are on the panel');
+  assert.ok(geometry.calls<=26,'draw calls with a full page: '+geometry.calls);
+  // only the two thumbnails (and the start scene's cover: its own preview is absent) are requested
+  assert.deepEqual([...new Set(images)].sort(),['cover.png','one.png','two.png'],'image requests: thumbnails of the shown scenes, and the cover for the starting scene');
+  report.eyesPage1=await eyes('vr-home-cards-page1',page,root);await shot('page-after-cards');
+
+  // the floor has no ring: the disc's texture only ever fades outward
+  const floor=await page.evaluate(()=>{
+   const map=window.tourRuntime.xrShell.disc.material.map,canvas=map.image,ctx=canvas.getContext('2d'),size=canvas.width,c=size/2,alpha=[];
+   for(let step=0;step<=40;step++){const x=Math.min(size-1,Math.round(c+(c-2)*step/40));alpha.push(ctx.getImageData(x,Math.round(c),1,1).data[3]);}
+   return {alpha,ring:window.tourRuntime.xrShell.group.children.map(child=>child.name)};
+  });
+  report.floor=floor;
+  for(let i=1;i<floor.alpha.length;i++)assert.ok(floor.alpha[i]<=floor.alpha[i-1]+1,`no ring on the floor: alpha rises from ${floor.alpha[i-1]} to ${floor.alpha[i]} at step ${i}`);
+
+  // hover: the card under the ray comes 3 cm forward; nothing is replaced
+  const identity=()=>page.evaluate(()=>window.tourRuntime.xrHome.group.children.map(c=>c.uuid).join());
+  const before=await identity();
+  for(const id of ['Scene A','Scene B','Scene C','Scene D','Scene E','Scene F']){
+   assert.equal(await aim(id),true,id+' is hit');await settle(25);
+   const state=await page.evaluate(()=>{const cards=window.tourRuntime.xrHome.group.children.filter(c=>c.userData.card);return cards.map(c=>({label:c.userData.label,z:c.position.z,scale:c.scale.x,hovered:window.tourRuntime.hovered===c}));});
+   const hovered=state.filter(s=>s.hovered);assert.equal(hovered.length,1);assert.equal(hovered[0].label,id);
+   near(hovered[0].z,.03,.0005,id+' comes 3 cm forward');near(hovered[0].scale,1.05,.002,id+' grows 5 %');
+   assert.ok(state.filter(s=>!s.hovered).every(s=>Math.abs(s.z)<1e-4&&Math.abs(s.scale-1)<1e-3),'the others stay where they are');
+   assert.equal(await identity(),before,'no mesh was replaced by hovering '+id);
+  }
+  await shot('hover-card');await away();await settle(25);
+
+  // pager buttons
+  assert.equal(await aim('Next page'),true);await press();await settle(3);
+  assert.deepEqual(await labels(),['Enter tour','Exit VR','Previous page','Scene G'].sort(),'page two has the seventh scene and Previous');
+  assert.equal(await page.evaluate(()=>window.tourRuntime.xrHome.shown.pager),'2 / 2');
+  assert.equal(await aim('Previous page'),true);await press();await settle(3);
+  assert.equal(await page.evaluate(()=>window.tourRuntime.xrHome.pageNumber),0);
+
+  // a stick pushed with the ray on the cards pages and does not turn; off the panel it turns and does not page
+  const stick=(hand,x)=>page.evaluate(async([hand,x])=>{window.xr.stick(hand,x,0);await window.xr.frames(8);window.xr.stick(hand,0,0);await window.xr.frames(4);},[hand,x]);
+  const yaw=()=>page.evaluate(()=>window.tourRuntime.rig.rotation.y);
+  const pageNow=()=>page.evaluate(()=>window.tourRuntime.xrHome.pageNumber);
+  const yaw0=await yaw();
+  assert.equal(await aim('Scene B'),true);await stick(1,1);
+  assert.equal(await pageNow(),1,'a push to the right with the ray on a card turns the page');near(await yaw(),yaw0,1e-6,'and does not turn the view');
+  assert.equal(await aim('Scene G'),true,'the one card of page two is under the ray');await stick(1,-1);assert.equal(await pageNow(),0,'a push to the left goes back');near(await yaw(),yaw0,1e-6,'still no turn');
+  await away();await stick(1,1);
+  assert.equal(await pageNow(),0,'the same push with the ray off the panel does not page');near(Math.abs(await yaw()-yaw0),Math.PI/6,.01,'it turns the view by 30 degrees');
+  report.sticks={yaw0,yawAfter:await yaw()};
+
+  // the anchor: a turned head does not move the panel; grip brings it in front; a step of more than 0.6 m re-places it
+  const panel=()=>page.evaluate(async()=>{await window.xr.frames(2);const r=window.tourRuntime,V=r.rig.position.constructor,p=r.xrHome.group.getWorldPosition(new V()),head=r.trackedHeadPosition(),f=r.camera.getWorldDirection(new V());f.y=0;f.normalize();const to=p.clone().sub(head);to.y=0;return {p:p.toArray(),horizontal:to.length(),angle:f.angleTo(to.normalize())*180/Math.PI,visible:r.xrHome.group.visible};});
+  const first=await panel();
+  await page.evaluate(async()=>{window.xr.orientation.setFromAxisAngle(new window.xr.head.constructor(0,1,0),120*Math.PI/180);await window.xr.frames(40);});
+  const turned=await panel();
+  near(Math.hypot(turned.p[0]-first.p[0],turned.p[1]-first.p[1],turned.p[2]-first.p[2]),0,.005,'head turned 120 degrees: the panel has not moved');assert.ok(turned.angle>100,'and is behind the visitor: '+turned.angle);
+  await page.evaluate(async()=>{const r=window.tourRuntime;r.controllers[0].dispatchEvent({type:'squeezestart'});await window.xr.frames(3);});
+  const gripped=await panel();assert.ok(gripped.angle<3,'grip: the panel is in front again within a frame or two: '+gripped.angle);near(gripped.horizontal,1.6,.02,'1.6 m ahead');
+  report.anchor={first,turned,gripped};
+  await page.evaluate(async()=>{window.xr.head.x+=.7;await window.xr.frames(150);});
+  const stepped=await panel();near(stepped.horizontal,1.6,.05,'head moved 0.7 m: the panel has re-placed itself 1.6 m ahead');report.anchor.stepped=stepped;
+  await page.evaluate(async()=>{window.xr.orientation.setFromAxisAngle(new window.xr.head.constructor(0,1,0),0);window.tourRuntime.controllers[0].dispatchEvent({type:'squeezestart'});await window.xr.frames(5);});
+
+  // choosing the fifth card starts that scene
+  assert.equal(await aim('Scene E'),true);await press();
+  await page.waitForFunction(()=>window.tourRuntime.loading||window.tourRuntime.active,undefined,{timeout:60000});
+  assert.equal(await page.evaluate(()=>window.tourRuntime.loading?.sceneId??window.tourRuntime.active?.id),'e','the fifth card loads its scene');
+
+  assert.deepEqual(viewer.errors,[],'no page errors');
+  await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,1));
+  console.log('XR home scene cards check passed:',root);
+ }catch(error){await fs.writeFile(path.join(root,'report.json'),JSON.stringify({report,errors:viewer.errors,error:String(error?.stack||error)},null,2)).catch(()=>{});await shot('failure').catch(()=>{});throw error;}
+ finally{await viewer.close();}
+}
+await sceneCards();

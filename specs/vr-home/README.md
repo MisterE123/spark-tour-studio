@@ -163,9 +163,11 @@ detail tuner and the refresh-rate controller work inside scenes.
    teleport. Panels move; the world does not. The one moment the tour must
    put the visitor somewhere else, the start of a scene, happens while they
    can see only a gradient that looks the same from every place and heading.
-2. **Read without effort.** Text that must be read is at least 24 mrad
-   (1.4°, about 34 Quest 3 pixels of em height); secondary text at least
-   20 mrad; nothing smaller. Titles 34 to 44 mrad.
+2. **Read without effort.** Text that must be read, body text included, is at
+   least 20 mrad (1.15°, about 29 Quest 3 pixels of em height). Tried on a
+   Quest 3 on 2026-12-03, 20 mrad was legible, so 20 mrad is the floor, not
+   24; nothing smaller. Titles 34 to 44 mrad. Button labels and card names
+   stay at 24 to 26 mrad where the layout has the room.
 3. **Reach with a ray or a pinch.** Every control is at least 60 mrad (3.4°)
    in its smaller dimension, with 15 mrad between neighbours. Nothing needs a
    grip button, a thumbstick or two hands; those are shortcuts.
@@ -244,7 +246,7 @@ In words:
 
 | Kind | What the visitor stands in | Download | Drawn as | Cost in the headset |
 | --- | --- | --- | --- | --- |
-| **Gradient** (default) | Two colours blending at the horizon, and on the floor a soft disc 6 m across with a thin ring where the panel stands | nothing | the hemisphere blend of `BackgroundLayer.solid` on one inside-out sphere, and one textured disc | two draw calls, one 256 px texture. Holds any refresh rate |
+| **Gradient** (default) | Two colours blending at the horizon, and on the floor a soft glow 6 m across that only fades outward, with no drawn line or ring (a ring on the floor was tried and removed after the Quest 3 check on 2026-12-03: "a weird circle on the ground") | nothing | the hemisphere blend of `BackgroundLayer.solid` on one inside-out sphere, and one textured disc | two draw calls, one 256 px texture. Holds any refresh rate |
 | **Photosphere** | The author's 360° image all around, at any distance | one image: about 1 to 3 MB at 4096 × 2048, 4 to 12 MB at 8192 × 4096 | `scene.background` with equirectangular mapping, as scene panoramas are | one draw call; about 43 MB of texture memory at 4096 wide, about 170 MB at 8192. Same image for both eyes: it has no depth, which is correct for something far away and makes near things in the photo look large and flat |
 | **Small splat** | A small captured place around the visitor | one `.sog` file, all of it before anything shows | a splat asset through `backend.createAsset`, as scene backgrounds are | **not known to hold frame rate**, see below |
 
@@ -413,14 +415,14 @@ setting), and the panel, being anchored to the room, stays in front of them.
 | Credit line | 20 mrad, muted | the first line of `branding.footer`, then the Studio credit unless the tour turned it off. Absent when both are |
 
 Canvases are drawn at 900 pixels per metre (one canvas pixel is 0.7 mrad at
-1.6 m, about one headset pixel), so 24 mrad text is 35 px on the canvas.
+1.6 m, about one headset pixel), so 20 mrad text is 29 px on the canvas.
 
 What the 2D welcome screen has, and where it is in VR:
 
 | 2D | VR home |
 | --- | --- |
 | Brand, title, description | panel header |
-| Cover image | not on the panel: the environment is the backdrop. It is the preview of a starting scene that has none (as `fallbackCover` is for loading today) |
+| Cover image | T5a: the preview of a starting scene that has none (as `fallbackCover` is for loading today). The owner wants the panel to reach parity with the 2D title screen, so the cover treated as the 2D page treats it (a tinted backdrop behind a glass panel) is T5b, with the brand logo image |
 | "Start exploring" menu and Enter tour | Enter tour and the cards |
 | Directory: scenes | the cards |
 | Directory: search box | left out, see below |
@@ -1005,7 +1007,8 @@ Not verified:
    Does the session start cleanly with no scene? Is the frame rate the
    display's?
 2. Legibility at 1.6 m of 20, 22, 24 and 26 mrad text, standing and seated.
-   If 24 mrad is not comfortable, every size in section 5 scales with it.
+   Answered on a Quest 3, 2026-12-03: 20 mrad is legible; the floor is 20 mrad
+   (section 5 sizes were corrected in T5a). Seated is still to be tried.
 3. The panel's size and height: is 46° × 42° too much; is the footer too low?
 4. Pointing: controllers and hands on 0.10 m controls at 1.6 m.
 5. Then, with T3 (which needs only a scene, not the home): the loading

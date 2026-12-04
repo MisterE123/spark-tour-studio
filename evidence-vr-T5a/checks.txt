@@ -1,0 +1,40 @@
+﻿=== tsc
+EXIT 0
+=== vite build
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+✓ built in 1.41s
+EXIT 0
+=== xr-home-check
+XR home check passed: Enter VR offered, refused and busy states, session at the welcome screen (no scene, shell, panel 1.6 m ahead and 0.225 m below, 8 draw calls), controller aim and tint, no teleport, sticks turn but do not move, Exit VR, Enter tour, session inside a scene without shell or panel. D:\Gaussian Splatting Projects\software\SparkJS_Tour-grok-vr-T5\test-output\XR home 1796338663827
+{"waiting":{"shell":true,"card":true,"hitCard":6,"hitShell":394,"misses":0,"atHome":false},"eyes":{"w":1000,"h":750,"samples":{"leftEye":[[34,50,61],[11,21,29],[34,50,61]],"rightEye":[[34,50,61],[34,50,61],[11,21,29]]}},"drawn":{"inOverlay":true,"overlayInScene":false,"sceneMeshInOverlay":false,"sceneMeshInContent":true,"contentOrder":0,"shellGroupOrder":-1,"shellVisible":true,"depthTest":[false,false],"depthWrite":[false,false],"inside":0,"cardInside":true,"radius":10,"sphereSide":1,"cardOrder":1},"first":{"frames":7,"horizontal":1.5,"dy":-0.264,"distance":1.5230548250145166,"angle":9.981829287733165},"turn":{"at02":89.99999999999999,"at18":0.4964637863351412},"step":1.5089000001429265,"lowered":{"dy":-0.2550980107313974,"wasDy":-0.264},"updates":{"same":true,"geometries":{"before":11,"after":11},"coverRequests":2},"done":{"panelVisible":false,"hud":false,"loading":false,"ready":true,"shell":false,"card":false,"scene":"b","head":[30,1.1,3]},"scale":{"unit":0.5,"apparentWidth":1.04},"cancel1":{"active":null,"loading":null,"presenting":true,"atHome":true,"panel":true,"shell":true,"card":false,"titleScreen":true},"cancel0":{"active":null,"loading":null,"presenting":true,"atHome":true,"panel":true,"shell":true,"card":false,"titleScreen":true},"failure404":{"shown":true,"visible":true,"menuOpen":false,"hud":false,"loading":false,"shell":true,"labels":["Back to home","Try again"],"failure":{"title":"This scene did not load","body":"Missing Light could not be loaded. Check your connection and try again.","unsupported":false},"horizontal":1.4999999999999998,"restarts":1,"status":"Missing Light: http://127.0.0.1:64135/scan/missing/lod-meta.json: HTTP 404","issue":{"unsupported":false,"message":"http://127.0.0.1:64135/scan/missing/lod-meta.json: HTTP 404","sceneId":"gone"}},"failureUnsupported":{"shown":true,"visible":true,"menuOpen":false,"hud":false,"loading":false,"shell":true,"labels":["Back to home"],"failure":{"title":"This scene did not load","body":"Old Harbour cannot be shown in this viewer.","unsupported":true},"horizontal":1.4999999999999993,"restarts":1,"status":"Old Harbour: RAD rendering is unavailable in the Radix viewer. Your scene and authoring are retained. Replace its splat with SOGS or convert the original PLY.","issue":{"unsupported":true,"message":"RAD rendering is unavailable in the Radix viewer. Your scene and authoring are retained. Replace its splat with SOGS or convert the original PLY.","sceneId":"old"}}}
+XR waiting place and loading card check passed: D:\Gaussian Splatting Projects\software\SparkJS_Tour-grok-vr-T5\test-output\XR waiting place 1796338679505
+XR home scene cards check passed: D:\Gaussian Splatting Projects\software\SparkJS_Tour-grok-vr-T5\test-output\XR home cards 1796338706644
+EXIT 0
+=== xr-wrist-menu-check
+PASS separate wrist controls and photo pagination, embedded/custom photo pixels, tracked-hand fallbacks, actual Walk transition, reader context and XR session continuity.
+EXIT 0
+=== voxel-xr-teleport-check
+Voxel XR teleport check passed: arc onto floor aimed down and up, wall top and open air refused, release, step, sticks, scaled reach, Viewpoints to Walk, Free fly teleport, head fade, leaving the headset. {"reachAimedUp":7.14}
+EXIT 0
+=== radix-xr-check
+Recovering a failed destination inside the same session
+Retaining Walk during transformed scene and VR-scale changes
+Checking next-session scale and failed-session cleanup
+PASS real Three XRManager: configured eye buffers, physical stereo/shared sort head, scene/mode/failure continuity and failed-session cleanup. D:\Gaussian Splatting Projects\software\SparkJS_Tour-grok-vr-T5\test-output\radix XR 1796338763503
+EXIT 0
+=== radix-xr-layers-check
+PASS actual projection-layer textures: binocular wrist menus, pitched content and reading shade, focused photo, right-stick and single-controller scrolling, scene retry, and retained renderer/session. D:\Gaussian Splatting Projects\software\SparkJS_Tour-grok-vr-T5\test-output\radix XR layers 1796338771134
+EXIT 0
+=== radix-invalid-scenes-check
+The unavailable-scene action queues normal SOGS replacement and preserves all annotations, authored views, transforms and hosting while restoring rendering.
+A genuinely missing supported SOGS source offers Retry and recovers in the existing runtime once its files become available.
+Editing a blocking hosting override restores its SOGS scene; subsequent Save/reopen/unsupported selection retain all data and process/render-loop identity without graphics errors.
+{"root":"D:\\Gaussian Splatting Projects\\software\\SparkJS_Tour-grok-vr-T5\\test-output\\radix-invalid-scenes-1796338780476","pass":true,"checks":["A retained RAD project opens with an editable unavailable-scene state, no unsupported source/background/collider/media requests and a live native renderer.","RAD, unknown, empty and RAD-overridden scenes stay editable; Walk-only height changes cannot move the camera; supported SOGS and SOGS hosting overrides render with the same renderer, runtime and canvas.","Scene numeric controls and viewpoint story authoring remain available; Preview, Save and reopen preserve all metadata, links, collider alignment and hosting without rendering an invalid source.","The unavailable-scene action queues normal SOGS replacement and preserves all annotations, authored views, transforms and hosting while restoring rendering.","A genuinely missing supported SOGS source offers Retry and recovers in the existing runtime once its files become available.","Editing a blocking hosting override restores its SOGS scene; subsequent Save/reopen/unsupported selection retain all data and process/render-loop identity without graphics errors."]}
+EXIT 0
+=== xr-reader-card-check
+PASS neutral wrist glass and adjustable shade, larger portrait and landscape pixels, controller hit regions, scroll recovery and failed media
+EXIT 0
+=== check-xr-comfort-shield
+EXIT 0

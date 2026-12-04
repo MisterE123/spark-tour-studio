@@ -59,7 +59,7 @@ function createPublishRun(options){
    const saved=await record.readRecord(root);
    return adapter.rollback({place:saved.places[destination],id,tour,progress});
   },
-  async now(tour,{destination,setup,confirm=[],progress=()=>{}}){
+  async now(tour,{destination,setup,confirm=[],remoteHead,progress=()=>{}}){
    const adapter=method(destination);
    if(!adapter)return {state:'failed',problems:[problem('service-says','This destination is not ready.')]};
    if(active)return {state:'failed',problems:[problem('service-says','A publish is already in progress.')]};
@@ -74,7 +74,7 @@ function createPublishRun(options){
     const preflight=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems};
-    const context={tour:snapshot,setup,place,config:preflight.config,signal,progress:text=>report('building',text)};
+    const context={tour:snapshot,setup,place,config:preflight.config,confirm,remoteHead,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
     report('uploading',destination==='local'?'Writing the folder.':'Sending the saved version.');
@@ -100,7 +100,8 @@ function createPublishRun(options){
     return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
-    return {state:'failed',problems:[problem(code(error),error)]};
+    if(error.publishCode==='updated-elsewhere')return {state:'updated-elsewhere',remoteHead:error.remoteHead,updatedAt:error.updatedAt};
+    return {state:'failed',problems:[problem(code(error),error,error.files?{values:{files:error.files.join(', ')}}:{})]};
    }finally{
     if(site)try{await adapter.discard(site);}catch{}
     active=null;

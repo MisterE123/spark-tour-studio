@@ -9,7 +9,7 @@ import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishS
 
 type ActiveDestination='local'|'github';
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
-type DesktopResult={state:'in-sync'|'failed'|'stopped';problems?:PublishProblem[];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
+type DesktopResult={state:'in-sync'|'failed'|'stopped'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:PublishProblem[];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
 type DesktopProgress={step:'checking'|'building'|'uploading'|'confirming'|'waiting'|'finished';canStop:boolean};
 type DesktopCheck={availability?:'free'|'empty'|'this-tour';private?:boolean;git?:PublishStatus['tracked'];problems?:PublishProblem[]};
 type PublishDesktop=EditorBridge & {
@@ -122,6 +122,9 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
        }
        const result=await desktop.publishNow(p,h,keepCopyDestination.current?{...input,confirm:[...input.confirm,'keep-copy-destination']}:input);
        if(result.state==='in-sync'){keepCopyDestination.current=false;const status=await load(p,h,false);onStatus(status);return dest==='github'?withWebResult(status,result):status;}
+       if(result.state==='updated-elsewhere'){
+        const status={...before,state:'updated-elsewhere' as const,remoteHead:result.remoteHead,updatedAt:result.updatedAt};last.current=status;return status;
+       }
        return {...before,state:'problem',problem:issue(result.problems?.[0])};
       }catch{return {...before,state:'problem',problem:generic()};}
     },

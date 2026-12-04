@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {blankProject,newScene} from '../shared/project.mjs';
-import {radFixture} from '../tests/fixtures.mjs';
+import {singleSogFixture} from '../tests/sog-fixtures.mjs';
 
 // Held reads and copies exist only in this disposable native fixture. Close
 // uses the real main handler, actual renderer transaction and on-disk project.
@@ -13,12 +13,12 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 async function run(name,check){
  const folder=path.join(root,name,'project'),prompts=path.join(root,name,'prompts.json'),image=path.join(root,name,'Chosen photo.png'),second=path.join(root,name,'Another photo.png');
  await fs.mkdir(path.join(folder,'config'),{recursive:true});await fs.writeFile(image,png);await fs.writeFile(second,png);await fs.writeFile(prompts,'[]');
- const project=blankProject(),scene=newScene('a','Close fixture','main.rad');scene.viewpoints[0].thumbnail='data:image/png;base64,'+png.toString('base64');scene.hotspots=[{id:'photo',label:'Photo',position:[0,1.7,0],kind:'page',target:'photo'}];project.scenes=[scene];project.startScene='a';project.pages=[{id:'photo',title:'Photo',html:'',blocks:[{type:'image',text:'A photograph',url:''}]}];
- await fs.writeFile(path.join(folder,'config/tour.json'),JSON.stringify(project));await fs.writeFile(path.join(folder,'config/hosting.json'),'{}');await fs.writeFile(path.join(folder,'main.rad'),radFixture().rad);
- const args=['--disable-background-timer-throttling','--disable-renderer-backgrounding'],app=await electron.launch({...process.env.SPARK_PACKAGED?{executablePath:path.resolve('release/win-unpacked/3DGS Perspectives Studio.exe'),args}:{args:['.',...args]},env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,name,'profile')},timeout:60000});
+ const project=blankProject(),scene=newScene('a','Close fixture','main.sog');scene.viewpoints[0].thumbnail='data:image/png;base64,'+png.toString('base64');scene.hotspots=[{id:'photo',label:'Photo',position:[0,1.7,0],kind:'page',target:'photo'}];project.scenes=[scene];project.startScene='a';project.pages=[{id:'photo',title:'Photo',html:'',blocks:[{type:'image',text:'A photograph',url:''}]}];
+ await fs.writeFile(path.join(folder,'config/tour.json'),JSON.stringify(project));await fs.writeFile(path.join(folder,'config/hosting.json'),'{}');await fs.writeFile(path.join(folder,'main.sog'),Buffer.from(singleSogFixture()));
+ const args=['--disable-background-timer-throttling','--disable-renderer-backgrounding'],app=await electron.launch({...process.env.SPARK_PACKAGED?{executablePath:path.resolve('release/win-unpacked/3DGS Perspectives Studio.exe'),args}:{args:['.',...args]},env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:process.env.SPARK_TEST_PROFILE||path.join(root,name,'profile')},timeout:60000});
  let appClosed=false;app.on('close',()=>{appClosed=true;});
  try{
-  const page=await app.firstWindow();page.setDefaultTimeout(30000);await page.waitForSelector('.studio');await page.goto(page.url()+'?diagnostics=1');
+  const page=await app.firstWindow();page.setDefaultTimeout(30000);await page.waitForSelector('.studio');await page.goto(page.url()+'?diagnostics=1');await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].showInactive());
   await app.evaluate(({dialog},input)=>{
    const nativeFs=process.getBuiltinModule('fs/promises'),sync=process.getBuiltinModule('fs'),copy=nativeFs.copyFile;
    globalThis.__closeCheck={responses:[],prompts:input.prompts,nextFiles:[input.folder],gate:null,chooser:null};

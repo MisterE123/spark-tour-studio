@@ -98,6 +98,48 @@ for (const id of Object.keys(names)) {
   await shot(other, 'chooser-cloudflare-chosen');
   await other.close();
 }
+// Issue #45: what a "Find it" refusal is, said as it is. A tour published by an earlier Studio is said so, without Sign in;
+// another kind of refusal is not a sign-in either; signed out offers Sign in, and after signing in Studio finds the tour by itself.
+{
+  const findWith = async (attachErrors, name) => {
+    const page = await open({current: null, attachErrors});
+    await page.getByRole('button', {name: 'Already published from another computer? Connect this project to it.'}).click();
+    await dialog(page).locator('.publish-card input').fill('https://github.com/tour-author/harbour-tour');
+    await dialog(page).getByRole('button', {name: 'Find it', exact: true}).click();
+    await page.waitForSelector('.publish-card [role=alert]');
+    await inspect(page, name);
+    return page;
+  };
+  const earlier = await findWith([{code: 'published-by-earlier', message: 'tour-author/harbour-tour was published by an earlier version of Studio, and this version can\'t connect to it. Open the tour\'s project, publish it again from there, then connect to it here.', technical: 'config/site-publication.json has no publishing ID.'}], 'connect-published-by-earlier');
+  assert.match(await dialog(earlier).innerText(), /earlier version of Studio/);
+  assert.equal(await dialog(earlier).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'an older tour is not a sign-in problem');
+  assert.equal(await earlier.locator('.publish-card summary', {hasText: 'Technical details'}).count(), 1);
+  await earlier.close();
+  const other = await findWith([{code: 'not-a-tour', message: 'Studio did not find a tour published from Studio at that address, or this account can\'t open it.'}], 'connect-not-a-tour');
+  assert.equal(await dialog(other).getByRole('button', {name: 'Sign in to GitHub', exact: true}).count(), 0, 'something else at the address is not a sign-in problem');
+  await other.close();
+  const out = await findWith([{code: 'sign-in-needed', message: 'Sign in to GitHub to publish. Studio is not signed in to GitHub on this computer.'}], 'connect-sign-in-needed');
+  await dialog(out).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
+  await out.waitForSelector('.publish-card [role=status]');
+  assert.match(await dialog(out).innerText(), /Found "Harbour tour"/, 'after signing in, Studio finds the tour again by itself');
+  assert.equal(await out.evaluate(() => window.harness.signedIn), 1);
+  assert.equal(await out.evaluate(() => window.harness.calls.filter(c => c.call === 'attachPublished').length), 2);
+  await shot(out, 'connect-found-after-sign-in');
+  await out.close();
+}
+// Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
+{
+  const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'sign-in-needed'}}, afterSignIn: {state: 'in-sync'}});
+  await dialog(page).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
+  await page.waitForSelector('.publish-done');
+  await inspect(page, 'github-signed-in-moves-on');
+  await page.close();
+  const setup = await open({current: 'github', statuses: {github: {account: ''}}, afterSignIn: {account: 'tour-author'}});
+  await dialog(setup).getByRole('button', {name: 'Sign in to GitHub', exact: true}).click();
+  await setup.waitForFunction(() => document.querySelector('.publish-panel')?.textContent?.includes('tour-author'));
+  await inspect(setup, 'github-setup-after-sign-in');
+  await setup.close();
+}
 // Local folder: plain folder shows nothing about Git; tracked shows its line and versions; publish flows to up to date.
 {
   const page = await open({current: 'local', folderCheck: {state: 'empty', tracked: 'plain'}});

@@ -84,7 +84,10 @@ async function status(options){
   if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'&&!(name==='cloudflare'&&state==='sign-in-needed')){
    try{
     const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);out.checked=true;
-    if(remote?.signedIn===false)state='sign-in-needed';
+    // Issue #45: only a real "signed out" asks to sign in; a sign-in Studio cannot use, or an account that cannot
+    // open the tour, is its own problem with the tool's message as Technical details.
+    if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';if(remote.account)out.account=remote.account;}
+    else if(remote?.signedIn===false)state='sign-in-needed';
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}

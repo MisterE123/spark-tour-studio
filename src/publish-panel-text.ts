@@ -164,3 +164,7 @@ export const readiness = {headline: w.W1, sentence: w.W2, buttons: dot(w.W3), sh
 export const checkingTour = 'Checking this tour and where it is published. A large tour can take a minute.';
 /** Shown with a turning ring while Studio reads its saved Cloudflare connection. */
 export const checkingConnection = 'Checking the Cloudflare connection.';
+
+/** The publishing view before its first stage reports. */
+export const gettingReady = 'Getting ready to publish';
+export const gettingReadyNote = 'Checking the tour and the place it goes to. Nothing has been sent yet.';

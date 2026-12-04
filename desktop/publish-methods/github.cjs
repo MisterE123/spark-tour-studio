@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const { githubRepository, redact } = require('../github.cjs');
+const { githubRepository, redact, signedIn } = require('../github.cjs');
 const { networkRunner } = require('../git-network.cjs');
 const { siteManifest } = require('../site-publish.cjs');
 const { chooseWebsiteFolder } = require('../publish-folders.cjs');
@@ -37,13 +37,17 @@ function attachRepository(address){
 function readAttachPlan({git,client,refs}){
  return async function inspectAttach({address,place={},signal}){
   if(!git)throw blocked('git-missing','Install Git before reconnecting a website.');
-  if(!client||(await client.authState({signal})).authenticated!==true)throw blocked('no-permission','Sign in to GitHub before reconnecting the tour.');
+  const auth=await signedIn(client,{signal});
   const repository=attachRepository(address||place.repository);
+  const cannot=name=>blocked('no-permission',auth.login+' cannot open or publish to '+name+' on GitHub.',{values:{account:auth.login,place:name}});
   let info;
   try{info=await client.repository(repository,{signal});}
-  catch(error){if([403,404].includes(error.status))throw blocked('no-permission','This GitHub account cannot open '+repository+'.');throw error;}
-  if(!info.canPush)throw blocked('no-permission','This GitHub account cannot publish to '+repository+'.');
+  catch(error){if([403,404].includes(error.status))throw cannot(repository);throw error;}
+  if(!info.canPush)throw cannot(info.name);
   const pages=await client.pages(info.name), heads=await refs(info.name,signal);
+  // Issue #45: what is there, said as it is, never as "sign in": nothing yet, something else, or a tour from an earlier Studio.
+  if(!heads.length)throw blocked('not-a-tour','Nothing is published at '+info.name+' yet.',{values:{place:info.name}});
+  let earlier=false;
   const sameRepo=place.repository?.toLowerCase()===info.name.toLowerCase();
   const branches=[sameRepo?place.branch:undefined,pages?.source?.branch,info.defaultBranch,'main','gh-pages'].filter(Boolean);
   let selected;
@@ -60,14 +64,18 @@ function readAttachPlan({git,client,refs}){
    };
    const marker=await read('config/site-publication.json');
    if(!marker)continue;
-   try{siteManifest(marker);}catch{continue;}
-   if(!/^[a-z0-9][a-z0-9_-]{7,79}$/i.test(marker.siteId||''))continue;
+   // A version file Studio wrote, but without what this Studio needs to connect (an identity, files it accepts):
+   // published by an earlier version. Old tours are not converted; publishing again from the project makes a new one.
+   if(marker.format!=='spark-tour-site'){continue;}
+   try{siteManifest(marker);}catch{earlier=true;continue;}
+   if(!/^[a-z0-9][a-z0-9_-]{7,79}$/i.test(marker.siteId||'')){earlier=true;continue;}
    const manifest=await read('config/tour.json');
    const metadata=await client.api('repos/'+info.name+'/commits/'+sha,{signal});
    selected={branch,revision:sha,marker,title:String(manifest?.title||marker.title||info.name).slice(0,120),publishedAt:metadata?.commit?.committer?.date||''};
    break;
   }
-  if(!selected)throw blocked('file-in-the-way','GitHub repository '+info.name+' has something else in it, not a Studio published tour.');
+  if(!selected&&earlier)throw blocked('published-by-earlier',info.name+' was published by an earlier version of Studio and cannot be connected. Publish the tour again from its project.',{values:{place:info.name}});
+  if(!selected)throw blocked('not-a-tour','GitHub repository '+info.name+' has something else in it, not a Studio published tour.',{values:{place:info.name}});
   const {branch,revision,marker,title,publishedAt}=selected;
   const bytes=Number((await client.api('repos/'+info.name,{signal}))?.size)*1024;
   const sameTour=!!place.siteId&&place.siteId===marker.siteId;
@@ -83,10 +91,8 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
  function wantWebPage(setup={},place={}){return setup.webPage===true||(setup.webPage==null&&place.webPage===true);}
  async function resolveName({setup={},place={},signal}={}){
   if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
-  if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
   signal?.throwIfAborted();
-  const auth=await client.authState({signal});
-  if(!auth.authenticated)throw blocked('no-permission','Sign in to GitHub before publishing.');
+  const auth=await signedIn(client,{signal});
   const name=String(setup.name||place.repository||'').trim();
   const repository=githubRepository(name.includes('/')?name:auth.login+'/'+name);
   return {auth,repository,same:place.repository?.toLowerCase()===repository.toLowerCase(),branch:(place.repository?.toLowerCase()===repository.toLowerCase())?place.branch||'main':'main'};
@@ -190,10 +196,20 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   return {available:true,reason:'',note:info.private?G16:'',bytes,repository:info.name,address:webPageAddress(info.name),private:info.private};
  }
  async function status({place,signal}){
-  if(!client)return {signedIn:false};
-  const auth=await client.authState({signal});if(!auth.authenticated)return {signedIn:false};
+  // Signed out is "sign in"; any other sign-in answer (no permission, another server, no answer, a failed check)
+  // is its own problem with the tool's message, never shown as signed out (issue #45).
+  let auth;
+  try{auth=await signedIn(client,{signal});}
+  catch(error){if(!error.signIn)throw error;return {signedIn:false,...(error.signIn==='signed-out'?{}:{problem:{code:error.publishCode,values:error.values||{},...(error.technical?{technical:error.technical}:{})}})};}
   if(!place?.repository)return {signedIn:true,account:auth.login};
-  const info=await client.repository(place.repository,{signal});
+  let info;
+  try{info=await client.repository(place.repository,{signal});}
+  catch(error){
+   if(![403,404].includes(error.status))throw error;
+   // Signed in, but this account cannot see the tour: another account's tour, or the tour is gone.
+   const owner=String(place.repository).split('/')[0].toLowerCase();
+   return {signedIn:true,account:auth.login,problem:owner!==String(auth.login).toLowerCase()?{code:'no-permission',values:{account:auth.login,place:place.repository}}:{code:'place-gone',values:{place:place.repository}}};
+  }
   let commit,updatedAt;try{const branch=await client.api('repos/'+info.name+'/branches/'+encodeURIComponent(place.branch||'main'),{signal});commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
   return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{}};
  }
@@ -304,7 +320,7 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
  async function setWebPage(on,{place={},root,confirm=[],signal,progress,onPagesWait}={}){
   if(!place.repository)throw blocked('place-gone','Studio can\'t find the tour on GitHub any more.');
   const address='https://github.com/'+place.repository;
-  if(!client)throw blocked('no-permission','Sign in to GitHub to change the web page.');
+  await signedIn(client,{signal});
   if(!on){
    if(place.webPage){
     const site=await client.pages(place.repository);

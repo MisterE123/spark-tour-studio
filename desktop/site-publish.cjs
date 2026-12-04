@@ -81,7 +81,7 @@ function publisher({git,gh,cache,dist,launcher,client=github.client(gh),run=gitT
    const target=await destinationState({root,destination,git,branch,keepHandEdits,run:preRun});let info={name:'',url:'',private:false};
    if(pushToGithub){
     repository=github.githubRepository(repository);if(mode==='github'&&repository.toLowerCase()===repository.split('/')[0].toLowerCase()+'/'+repository.split('/')[0].toLowerCase()+'.github.io')throw Error('Use a project repository rather than an account homepage repository.');
-    if(!(await client.authState()).authenticated)throw Error('Sign in to GitHub first.');info=await client.repository(repository);if(!info.canPush)throw Error('You need permission to push to this GitHub repository.');repository=github.githubRepository(info.name);
+    await github.signedIn(client);info=await client.repository(repository);if(!info.canPush)throw Error('You need permission to push to this GitHub repository.');repository=github.githubRepository(info.name);
     if(mode==='github'){if(!info.canManagePages)throw Error('You need permission to manage GitHub Pages in this repository.');sourceCompatible(await client.pages(repository),branch);}
    }
    const estimateResult=await estimate({projectRoot:root,project,hosting,sources,dist,signal});if(estimateResult.missing.length)throw Error('Relink missing assets before publishing:\n'+estimateResult.missing.slice(0,8).join('\n'));if(mode==='github'&&estimateResult.overPagesLimit)throw Error('This tour is too large for GitHub Pages (1 GB). Choose local publishing or use a separate asset host.');

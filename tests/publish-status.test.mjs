@@ -167,6 +167,12 @@ test('status: online, GitHub states from its own answer; the web address is read
  let s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async arg=>{calls.push(arg.destination);return {signedIn:true,account:'tour-author',private:true};}}));
  assert.equal(s.state,'in-sync');assert.equal(s.checked,true);assert.equal(s.private,true);assert.equal(s.account,'tour-author');assert.deepEqual(web,[]);assert.deepEqual(calls,['github']);
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false})}));assert.equal(s.state,'sign-in-needed');
+ // Issue #45: a sign-in Studio cannot use, or an account that cannot open the tour, is a problem with its reason, not "sign in".
+ for(const problem of [{code:'sign-in-unreachable',values:{},technical:'dial tcp: no such host'},{code:'sign-in-permission',values:{account:'tour-author',permission:'repo'}}]){
+  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false,problem})}));assert.equal(s.state,'problem');assert.deepEqual(s.problem,problem);
+ }
+ s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'other-person',problem:{code:'no-permission',values:{account:'other-person',place:'tour-author/demo'}}})}));
+ assert.equal(s.state,'problem');assert.equal(s.problem.code,'no-permission');assert.equal(s.account,'other-person');
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'b'.repeat(40)})}));assert.equal(s.state,'updated-elsewhere');
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'a'.repeat(40)})}));assert.equal(s.state,'in-sync');
  f=await setup('github',{place:{webPage:true,webAddress:address}});

@@ -24,4 +24,4 @@ if (options.sceneCheck) {
     onApply={value => { (state as unknown as {applied: unknown}).applied = value; }} onClose={() => { state.closed++; }} />);
 } else createRoot(document.getElementById('root')!).render(<PublishPanel bridge={bridge} project={project} hosting={{assetBaseUrl: './', sceneUrls: {}}} {...editor}
   onShowScene={options.readiness ? (id: string) => { (state as unknown as {shown: string[]}).shown = [...((state as unknown as {shown?: string[]}).shown ?? []), id]; } : undefined}
-  onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; }} signOut={async () => { state.signedOut++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);
+  onClose={() => { state.closed++; }} signIn={async () => { state.signedIn++; (bridge as unknown as {signedIn(): void}).signedIn(); }} signOut={async () => { state.signedOut++; }} openExternal={address => { state.opened.push(address); }} copyText={async value => { state.copied.push(value); }} />);

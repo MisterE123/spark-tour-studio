@@ -9,6 +9,8 @@ import {createPublishLog,scrub,took} from './publish-log';
 import {progressFrom,setupCheckFrom,sizeFrom,versionsFrom,type DesktopCheck,type DesktopProgress,type DesktopProblem,type DesktopStorage,type DesktopVersions} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
+import type {GithubState} from './git-model';
+import {attachError,noEmail,signInLine,signInProblem} from './github-sign-in';
 import type {SceneReadinessLine,CloudflareBridge,PublishBridge,PublishProblem,PublishStatus,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
 
 type ActiveDestination=PublishDestinationId;
@@ -30,7 +32,7 @@ type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudf
   detachPublishCopy():Promise<void>;
   findPublishFolder(destination:ActiveDestination):Promise<FindPublishFolderResult>;
   usePublishFolder(destination:ActiveDestination,folder:string):Promise<void>;
-  attachPublished(address:string,connect:boolean,destination?:'cloudflare'):Promise<{ok:boolean;code?:string;message?:string;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
+  attachPublished(address:string,connect:boolean,destination?:'cloudflare'):Promise<{ok:boolean;code?:string;message?:string;technical?:string;values?:Record<string,string>;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
   planMovePublishFolder():Promise<PublishMovePlan|null>;
   movePublishFolder(target:string):Promise<{from:string;to:string}>;
   openGithubPublishFolder():Promise<void>;
@@ -58,7 +60,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
- const oldFolder=useRef(''),signInMissing=useRef(false);
+ const oldFolder=useRef(''),signInMissing=useRef(false),finishedSignIn=useRef<GithubState|null>(null),loggedSignIn=useRef('');
  const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
@@ -85,7 +87,12 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),...(raw.sceneFiles?{sceneFiles:raw.sceneFiles}:{}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
-     if(account?.authenticated)result.account=account.login;
+     if(account?.authenticated){result.account=account.login;finishedSignIn.current=null;loggedSignIn.current='';}
+     // Issue #45: one clear state for a sign-in Studio cannot use (and the reason in the editor log, once per change).
+     const unusable=selected==='github'&&(result.state==='never'||result.state==='sign-in-needed')?signInProblem(account,finishedSignIn.current):null;
+     if(unusable){result.state='problem';result.problem=unusable;}
+     const reported=selected==='github'&&result.state==='problem'&&result.problem&&/^sign-in-|^no-permission$/.test(result.problem.code)?result.problem:null;
+     if(reported){const line=signInLine(reported);if(line!==loggedSignIn.current){loggedSignIn.current=line;logTo.current?.(line);}}
      // A build without the GitHub sign-in tool can't sign in: say so (as Tour history does) instead of offering a sign-in that fails.
      if(selected==='github'&&signInMissing.current&&!result.account&&(result.state==='never'||result.state==='sign-in-needed')){result.state='problem';result.problem=generic('no-github-support');}
      if(selected==='cloudflare'){const size=await sizeOf(p,h,hasRecord?raw.size:undefined,result.state==='never');if(size)result.size=size;}
@@ -152,7 +159,13 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      const status=await load(project,hosting,true);onStatus(status);return status;
     }
     const r=await desktop.attachPublished(options.address,options.confirm==='connect');
-    if(!r.ok)throw Error(r.message||'Studio could not connect that website.');
+    if(!r.ok){
+     const refusal=attachError(r);
+     // The reason goes to the editor log too (issue #45), without token or e-mail.
+     const line=r.code?.startsWith('sign-in-')?signInLine({code:r.code as PublishProblem['code'],values:r.values??{},technical:r.technical}):scrub(fill(publishLogLines.connect,{destination:'GitHub',headline:refusal.message,technical:noEmail(r.technical??'')}).trim());
+     logTo.current?.(line);
+     throw refusal;
+    }
     if(options.confirm){current.current='github';const status=await load(project,hosting,false);onStatus(status);return status;}
     return {found:{title:r.title||options.address,publishedAt:r.publishedAt||'',versions:r.versions??0,sameTour:r.sameTour===true,hasProjectIdentity:r.hasProjectIdentity,private:r.private===true,webPage:r.webPage?{state:'on',address:r.webAddress}:{state:'off'},bytes:r.estimateBytes??0}};
    };
@@ -267,7 +280,8 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
   const state=await desktop.getGithubState().catch(()=>null);
   if(state&&state.available===false){signInMissing.current=true;return;}
   setSigning(true);setSignInError(false);
-  try{setSignInError(!(await desktop.loginGithub()).authenticated);}
+  // A sign-in that finished is followed by the panel's own check, which says why if Studio still cannot use it.
+  try{const result=await desktop.loginGithub();finishedSignIn.current=result.authenticated?null:{...result,signInFinished:true};}
   catch{setSignInError(true);}
   finally{setDevice(null);setSigning(false);}
  };

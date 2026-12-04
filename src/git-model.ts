@@ -5,7 +5,9 @@ export interface WebsiteEstimate {bytes:number;limit:number;overPagesLimit:boole
 export interface GitResult {snapshot:Snapshot;state:GitState;created:boolean}
 export type PublicationMode='folder'|'local'|'github';
 export interface PublicationResult {mode?:PublicationMode;destination?:string;repository:string;branch:string;url:string;commit?:string;status:string;error?:string;batches?:number}
-export interface GithubState {available:boolean;authenticated:boolean;login:string;version?:string;error?:string;publication?:PublicationSettings&{last?:PublicationResult}}
+/** How Studio stands with GitHub (issue #45): one state per real situation; `technical` is the tool's own message, redacted. */
+export type GithubSignIn='signed-in'|'signed-out'|'missing-scope'|'other-host'|'unreachable'|'check-failed'|'tool-missing';
+export interface GithubState {available:boolean;authenticated:boolean;login:string;version?:string;error?:string;state?:GithubSignIn;technical?:string;missing?:string;host?:string;signInFinished?:boolean;publication?:PublicationSettings&{last?:PublicationResult}}
 export interface PublicationSettings {mode:PublicationMode;destination:string;repository:string;branch:string;pushToGithub:boolean;portable:boolean;omitSplats:boolean}
 export interface PublicationReview extends PublicationSettings {id:string;repositoryUrl:string;private:boolean;url:string;bytes:number;files:number;remoteAssets:number;title:string;commit:string;sourceCommit?:string|null;sourceModified?:boolean;currentBranch:string;createsBranch:boolean}
 export interface PublicationFolderState {branch:string;branches:string[];repository:string}

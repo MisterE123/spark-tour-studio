@@ -3,7 +3,7 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
-const {githubRepository}=require('../github.cjs');
+const {githubRepository,signedIn}=require('../github.cjs');
 const {parseIdentity,marker}=require('../site-version.cjs');
 const {readRecord,readFolders,findFolder,writePlace}=require('../publish-record.cjs');
 const {siteManifest}=require('../site-publish.cjs');
@@ -20,7 +20,7 @@ const readError='Studio could not find that published version.';
 function githubHistory({git,client,network,run,userData,now=()=>new Date(),revision=randomUUID}){
  async function destination(place,signal,write=false){
   if(!git||!network)throw stop('git-missing','Install Git before opening earlier versions.');
-  if(!client||(await client.authState({signal})).authenticated!==true)throw stop('no-permission','Sign in to GitHub to open earlier versions.');
+  await signedIn(client,{signal});
   const repository=githubRepository(place?.repository);
   const info=await client.repository(repository,{signal});
   if(write&&!info.canPush)throw stop('no-permission','This GitHub account cannot publish to '+repository+'.');

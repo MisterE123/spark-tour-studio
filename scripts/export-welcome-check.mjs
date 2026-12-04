@@ -34,7 +34,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}/`;
-const browser=await chromium.launch({...(process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?{}:{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge'}),headless:true});
+const browser=await chromium.launch({...(process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?{}:{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge'}),headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 const placeholder=/A new perspective\.|Explore places as if you were there\./;
 try{
  const blocked=await browser.newContext({javaScriptEnabled:false,viewport:{width:1200,height:850}});
@@ -63,5 +63,28 @@ try{
  assert.equal(await delayed.locator('#root').innerText(),'');
  await delayed.screenshot({path:path.join(root,'slow-network.png')});
  await slow.close();
- console.log('PASS exported welcome is visible with scripts blocked and on a slow network, without the product placeholder. '+root);
+
+ const viewerDist=path.resolve(process.env.RADIX_VIEWER_DIST||'dist');
+ try{await fs.access(path.join(viewerDist,'index.html'));}catch{throw Error('Build the viewer (npm run build) before the welcome takeover check.');}
+ const takeoverOut=path.join(root,'takeover');
+ await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:takeoverOut,dist:viewerDist,portable:true,omitSplats:false,websiteOnly:true});
+ const {startServer}=require('../desktop/server.cjs');
+ const live=await startServer({root:takeoverOut});
+ try{
+  const page=await browser.newPage({viewport:{width:1200,height:850}});
+  await page.goto(live.url,{waitUntil:'domcontentloaded'});
+  await expect(page.getByRole('button',{name:'Enter tour',exact:true})).toBeEnabled({timeout:30000});
+  const hit=()=>page.evaluate(()=>{const node=document.elementFromPoint(innerWidth/2,innerHeight/2),shell=document.getElementById('tour-welcome');return {overShell:!!node?.closest('#tour-welcome'),present:!!shell,hidden:shell?.hidden??null,pointerEvents:shell?getComputedStyle(shell).pointerEvents:null};});
+  const ready=await hit();
+  assert.equal(ready.present,false,'static #tour-welcome is removed when the viewer welcome takes over');
+  assert.equal(ready.overShell,false,'static welcome is not hit-testable at the canvas centre after takeover');
+  await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.title-screen')===null);
+  const entered=await hit();
+  assert.equal(entered.present,false,'static #tour-welcome stays gone after Enter tour');
+  assert.equal(entered.overShell,false);
+  await page.close();
+ }finally{live.server.closeAllConnections();await new Promise(resolve=>live.server.close(resolve));}
+
+ console.log('PASS exported welcome is visible with scripts blocked and on a slow network, without the product placeholder, and the static shell is gone after the viewer takes over. '+root);
 }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

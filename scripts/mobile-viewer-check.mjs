@@ -113,6 +113,7 @@ try{
   const sceneDialog=page.getByRole('dialog',{name:'Scenes',exact:true});await expect(sceneDialog.getByRole('button',{name:/you are here$/})).toBeFocused();
   assert.equal(await sceneDialog.locator('ul').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),name==='landscape'?3:2);
   const lastCard=sceneDialog.locator('li button').last();await lastCard.focus();await lastCard.press('Tab');await expect(sceneDialog.getByRole('button',{name:'Close scenes'})).toBeFocused();
+  await page.keyboard.press('Escape');await expect(sceneDialog).toBeHidden();await expect(pick).toBeFocused();await pick.click();await expect(sceneDialog.getByRole('button',{name:/you are here$/})).toBeFocused();
   await sceneDialog.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
   await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready&&!window.tourRuntime.loading);
   await expect(page.locator('.mode-only')).toHaveText('Free fly');await expect(page.getByRole('group',{name:'Views',exact:true})).toHaveCount(0);

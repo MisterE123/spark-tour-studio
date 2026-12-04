@@ -10,6 +10,7 @@ import {Euler,Quaternion} from 'three';
 import {colliderUrl} from './project.mjs';
 import {isVoxelCollision,voxelBinReference,parseVoxelMetadata,MAX_VOXEL_JSON_BYTES} from './voxel-collision-files.mjs';
 import {parseVoxelCollision} from './voxel/collision.mjs';
+import {fetchWithRetry,HttpError} from './resilient-fetch.mjs';
 
 /**
  * The URLs of a scene's collision pair. Both go through `colliderUrl`, so the
@@ -44,7 +45,7 @@ export const STALE_COLLISION_MESSAGE='This scene has been moved, turned or scale
 /** What the author is told about a collider reference from before voxel collision. */
 export const OLD_COLLISION_MESSAGE='This scene’s collision was made by an earlier version and is not used. Generate collision again.';
 
-async function readBody(response,limit,what,progress){
+async function readBody(response,limit,what,progress,signal){
  const total=Number(response.headers.get('content-length'))||0;
  if(total>limit)throw Error(`${what} is larger than expected.`);
  if(!response.body?.getReader){
@@ -53,12 +54,16 @@ async function readBody(response,limit,what,progress){
   return bytes;
  }
  const reader=response.body.getReader(),chunks=[];let received=0;
- for(;;){
+ // A stalled or canceled download stops here (the fetch's own signal also ends the body).
+ const stop=()=>{void reader.cancel(signal?.reason).catch(()=>{});};
+ signal?.addEventListener('abort',stop,{once:true});
+ try{for(;;){
   const {done,value}=await reader.read();if(done)break;
   received+=value.byteLength;
   if(received>limit){await reader.cancel().catch(()=>{});throw Error(`${what} is larger than expected.`);}
   chunks.push(value);progress?.(received,total||limit);
- }
+ }}finally{signal?.removeEventListener('abort',stop);}
+ signal?.throwIfAborted();
  if(chunks.length===1)return chunks[0];
  const bytes=new Uint8Array(received);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.byteLength;}
  return bytes;
@@ -72,18 +77,23 @@ async function readBody(response,limit,what,progress){
  * AbortError.
  *
  * @param {{json:string,bin:string}} urls From `voxelCollisionUrls`.
- * @param {{signal?:AbortSignal,progress?:(fraction:number)=>void,fetch?:typeof fetch}} [options]
+ * A download that fails on the way (network error, body cut off or stalled,
+ * HTTP 408, 429 or 5xx) is fetched again, as the scene's own files are
+ * (`fetchWithRetry`); a canceled one is not.
+ *
+ * @param {{signal?:AbortSignal,progress?:(fraction:number)=>void,fetch?:typeof fetch,retry?:{attempts?:number,delay?:(attempt:number)=>number}}} [options]
  */
-export async function loadVoxelCollision(urls,{signal,progress,fetch:request=globalThis.fetch}={}){
- const jsonResponse=await request(urls.json,{signal});
- if(!jsonResponse.ok)throw Error(`Collision request failed (${jsonResponse.status}).`);
- const jsonBytes=await readBody(jsonResponse,MAX_VOXEL_JSON_BYTES,'The collision description');
+export async function loadVoxelCollision(urls,{signal,progress,fetch:request=globalThis.fetch,retry}={}){
+ // Collision has its own line: the scene's detail gives way to it while a visitor waits (`holdDetailLoads`).
+ const download=(url,what,read)=>fetchWithRetry(url,read,{signal,limiter:null,fetch:request,...retry}).catch(error=>{
+  if(error instanceof HttpError)throw Error(`${what} request failed (${error.status}).`,{cause:error});
+  throw error;
+ });
+ const jsonBytes=await download(urls.json,'Collision',(response,active)=>readBody(response,MAX_VOXEL_JSON_BYTES,'The collision description',undefined,active));
  let described;try{described=JSON.parse(new TextDecoder().decode(jsonBytes));}catch{throw Error('The collision description is not valid JSON.');}
  const expected=(Number(described?.nodeCount)+Number(described?.leafDataCount))*4;
  if(!Number.isSafeInteger(expected)||expected<4)throw Error('The collision description has no voxel data.');
- const binResponse=await request(urls.bin,{signal});
- if(!binResponse.ok)throw Error(`Collision data request failed (${binResponse.status}).`);
- const bin=await readBody(binResponse,expected,'The collision data',(received,total)=>progress?.(Math.min(1,received/total)));
+ const bin=await download(urls.bin,'Collision data',(response,active)=>readBody(response,expected,'The collision data',(received,total)=>progress?.(Math.min(1,received/total)),active));
  // The saved-file check (shared with saving and export), then the reader's own, which walks the tree.
  const metadata=parseVoxelMetadata(jsonBytes,bin.byteLength);
  const collision=parseVoxelCollision(metadata,bin);

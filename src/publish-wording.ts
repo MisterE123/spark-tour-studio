@@ -175,7 +175,11 @@ export const publishWording = {
   "K5": "Online and up to date — Published {when}. Cloudflare is showing the same tour you have here. — {address} · Copy link · Open tour",
   "K6": "Published with: Cloudflare · {name} — Scene files: In Cloudflare's storage · {size} · this version and the {n} before it — The tour: {size} at {address} — Website folder on this computer",
   "gitMissingLinks": "Already installed somewhere unusual? Choose git.exe… · A folder on this computer needs nothing installed. Choose that instead",
-  "problemDetails": "What went wrong"
+  "problemDetails": "What went wrong",
+  "W1": "Some scenes are not ready for visitors",
+  "W2": "You can publish anyway. Your settings stay as they are, and the published tour leaves out what cannot be shown.",
+  "W3": "Publish anyway · Back",
+  "W4": "Show scene"
 } as const;
 
 export const publishProblems = {
@@ -808,3 +812,25 @@ export const publishLogLines = {
   deleteStart: 'Deleting the earlier versions on {destination}.',
   deleteDone: '{destination}: {outcome}',
 };
+
+// Before publishing (issue #44): scenes whose card picture or Walk visitors will not get. A warning, never a refusal:
+// "Publish anyway" publishes with the same settings and leaves out only what cannot be shown.
+export const sceneReadinessWording = {
+  // The panel's own strings are W1 to W4 in publishWording; these lines are filled per scene.
+  picture: {
+    missing: 'Its picture file {reference} is missing.',
+    moved: 'Its picture points to {reference}, an old place that no longer exists.',
+    unreadable: 'Its picture cannot be read as an image.',
+    none: 'It has no picture yet.',
+  },
+  fallback: {
+    other: 'Visitors see another picture of the scene instead.',
+    none: 'Visitors see a plain card. Open the scene and choose Refresh starting screenshot, or choose a picture.',
+  },
+  collision: {
+    none: 'No collision is set up, so Walk is not available there.',
+    missing: 'Its collision file {reference} is missing, so Walk is not available there.',
+    unreadable: 'Its collision file {reference} cannot be read, so Walk is not available there.',
+    'old-kind': 'Its collision was made by an older Studio, so Walk is not available there. Generate collision again.',
+  },
+} as const;

@@ -1042,6 +1042,18 @@ Each problem has a code, so the same wording is used whichever destination repor
 
 ---
 
+
+### Scenes not ready for visitors (issue #44)
+
+Shown when Publish is pressed, for every destination, before anything is sent: one line per scene whose card picture or Walk visitors will not get (the lines are in `sceneReadinessWording`, src/publish-wording.ts). A warning only: Publish anyway sends the same request with the same settings, and the published copy leaves out what cannot be shown. Each line has Show scene.
+
+| ID | Where | Text |
+|---|---|---|
+| W1 | Headline | Some scenes are not ready for visitors |
+| W2 | Sentence | You can publish anyway. Your settings stay as they are, and the published tour leaves out what cannot be shown. |
+| W3 | Buttons | Publish anyway · Back |
+| W4 | Each line | Show scene |
+
 ## 7. What is stored where
 
 ### 7.1 The rule

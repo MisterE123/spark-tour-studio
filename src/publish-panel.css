@@ -55,7 +55,8 @@
 table.cf-compare{width:100%;border-collapse:collapse;font-size:11.5px;margin:6px 0 10px}
 table.cf-compare th{text-align:left;font-weight:500;color:var(--muted);padding:6px;border-bottom:1px solid #ffffff30}
 table.cf-compare td{vertical-align:top;padding:8px 6px;border-bottom:1px solid #ffffff18;line-height:1.45;overflow-wrap:anywhere}
-table.cf-compare tr.on td{background:#ffffff10}table.cf-compare button{padding:4px 9px;font-size:11px}
+table.cf-compare tr.on td{background:#ffffff10}table.cf-compare button{padding:4px 9px;font-size:11px;white-space:nowrap}
+table.cf-compare th:nth-child(1){width:26%}table.cf-compare th:nth-child(2){width:24%}table.cf-compare th:nth-child(3){width:13%}table.cf-compare th:last-child{width:1%}
 .cf-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .cf-account .publish-details{margin:0}
 .cf-tour{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid #ffffff2a;background:#ffffff08}

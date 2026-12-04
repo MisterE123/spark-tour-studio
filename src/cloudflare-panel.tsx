@@ -153,6 +153,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
         {a?.state === 'lacks' && <p className="publish-muted">{cf.connect.missing(a.lacks)}</p>}
         <p className="publish-muted">{cf.connect.noAccount} <button className="publish-link" onClick={() => openExternal(cloudflareSignUp)}>{cf.connect.createFree}</button>, {cf.connect.afterCreate}</p>
       </div>
+      {view === 'connect' && status.state !== 'never' && <div className="publish-actions"><Button onClick={() => { setAnswer(null); setView('state'); }}>{cf.notice.cancel}</Button></div>}
     </div>;
   }
 
@@ -225,6 +226,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       .filter((item): item is {label: string; run: () => void | Promise<void>; primary: boolean} => !!item && !!item.label);
     return <div className="cf-view publish-problem" data-cf-view="problem">{head(p.headline || text.details.whatWent, p.sentence)}
       {code === 'too-many-files' && values.plan !== 'any' && <p className="publish-muted">{cf.guide.paidPath}</p>}
+      {Array.isArray((values as Record<string, unknown>).files) && <ul className="cf-instructions">{((values as Record<string, unknown>).files as {path?: string; bytes?: number}[]).slice(0, 20).map(file =>
+        <li key={String(file.path)}>{String(file.path)}{typeof file.bytes === 'number' ? ' · ' + cf.formatPublishSize(file.bytes) : ''}</li>)}</ul>}
       {s.problem.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{s.problem.technical}</pre></details>}
       {actions(list)}{linkRow}{extras}</div>;
   }
@@ -237,7 +240,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       const todo = card === 'paid' ? 'paid' : card === 'storage' ? 'storage' : 'nothing';
       const setup = c ? c.setup + (rec.ownAddress ? cf.cards.own.suffix : '') : '';
       const where = cf.guide.whereAnswers, paid = cf.guide.paidAnswers;
-      const example = check?.address || cf.setup.accountNote.slice(cf.setup.accountNote.indexOf('https://'), cf.setup.accountNote.indexOf('.workers.dev') + 12).replace('{this name}', '…');
+      const example = check?.address || 'https://' + (NAME.test(name) ? name : 'tour') + '.…workers.dev/';
       const choice = (on: boolean, label: string, note: string, pick: () => void) => <button key={label} type="button" role="radio" aria-checked={on} className="cf-choice" onClick={pick}>
         <span className="cf-radio" aria-hidden="true" /><span><strong>{label}</strong>{note && <small>{note}</small>}</span></button>;
       const rowsShown = forced ? rec.compareRows : rec.compareRows;
@@ -275,7 +278,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     const nameOk = NAME.test(name), state = check?.state;
     const address = check?.address || (nameOk ? 'https://' + name + '.…workers.dev/' : '');
     const problemCode: string = nameProblem ? s.problem!.code : '';
-    const line = !nameOk ? cf.setup.rule : state === 'not-allowed' ? cf.setup.rule : state === 'holds-something-else' ? cf.setup.somethingElse : problemCode === 'holds-something-else' ? cf.setup.somethingElse : '';
+    const line = !nameOk ? cf.setup.rule : state === 'not-allowed' ? cf.setup.rule : state === 'holds-something-else' ? cf.setup.somethingElse
+      : problemCode && problemCode !== 'account-address-needed' && !state ? cf.problem(problemCode, s.problem!.values).sentence : '';
     const needsAccount = !!check?.needsAccountAddress || problemCode === 'account-address-needed';
     const accountOk = !needsAccount || NAME.test(accountAddress);
     const large = facts.largeFiles ?? 0;
@@ -389,7 +393,7 @@ function CloudflareTours({bridge, page, setPage, thisAddress, openExternal, copy
       <div className="publish-detail-row"><dt>{rows[0]}</dt><dd>{list.account.name ?? list.account.id}</dd></div>
       <div className="publish-detail-row"><dt>{rows[1]}</dt><dd>{t.workers(list.workers.count, list.workers.limit, list.workers.mine)}</dd></div>
       <div className="publish-detail-row"><dt>{rows[3]}</dt><dd>{t.paid(costs!.needsPaid.length)}</dd></div>
-      <div className="publish-detail-row"><dt>{rows[4]}</dt><dd><strong>{t.estimated(costs!.total)}</strong></dd></div></dl>
+      </dl><p><strong>{t.estimated(costs!.total)}</strong></p>
       <p className="publish-muted">{t.assumptions}</p>
       <div className="publish-actions"><Button onClick={() => dashboard('billable-usage')}>{t.charges}</Button><Button onClick={() => setPage('tours-pay')}>{t.stopPaying}</Button></div></div>
     {failed && <p className="publish-problem-line" role="alert">{t.notDone}</p>}

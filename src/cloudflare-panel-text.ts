@@ -39,7 +39,7 @@ export const notice = {title: k50[0], body: k50[1], licence: k50[2], accept: dot
 
 // Guided setup (K41 to K48)
 const k41 = slash(k.K41), k42 = dash(k.K42), k43 = dash(k.K43), k46 = dash(k.K46), k48 = dash(k.K48);
-const answer = (part: string) => {const [label, note] = dot(part); return {label: label.trim(), note: (note ?? '').trim()};};
+const answer = (part: string) => {const [label, note] = dot(part.replace(/ ·$/, '')); return {label: label.trim(), note: (note ?? '').trim()};};
 export const guide = {
   facts: (bytes: number, files: number | undefined) => fill(files === undefined ? k41[0].replace(', {files} files', '') : k41[0], {size: formatPublishSize(bytes), files: files === undefined ? '' : count(files)}),
   noneLarge: k41[1], large: (n: number, bytes: number) => fill(k41[2], {n, size: formatPublishSize(bytes)}),
@@ -130,10 +130,12 @@ export const disconnect = {title: k38[0], body: k38[1].slice(0, k38cut).trim(), 
 // Problems: Cloudflare's wording, the shared table otherwise, with {place unchanged} filled in. K31 for storage-off.
 const k31 = dash(k.K31);
 export function problem(code: string, values: Record<string, PublishValue>) {
-  const filled = {'place unchanged': l.placeUnchanged, ...values} as Record<string, PublishValue>;
+  const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? count(value) : key === 'date' && typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? when(value) : value]));
+  const filled = {'place unchanged': l.placeUnchanged, ...shown} as Record<string, PublishValue>;
   const entry = code === 'storage-off' ? {headline: k31[0], sentence: k31[1] + ' ' + k31[3], buttons: dot(k31[2])} : cloudflareProblem(code, values);
   const text = (value: string) => fill(value.replace('{publish websites / use storage}', String(values.allows ?? slash('publish websites / use storage')[0])), filled);
-  return {headline: text(entry.headline), sentence: text(entry.sentence), buttons: [...entry.buttons] as string[]};
+  // "(The files, scene name first, with sizes)" marks where the panel lists them (README main 6.5); it is not read out.
+  return {headline: text(entry.headline), sentence: text(entry.sentence).replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
 }
 
 // Your tours on Cloudflare (K49, K51 to K56)

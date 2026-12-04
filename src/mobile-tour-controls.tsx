@@ -14,7 +14,7 @@ export function useCompactViewer(){
  return compact;
 }
 
-export function MobileTourControls({project,scene,view,mode,open,onOpen,onClose,onScene,onView,onMode,onHome,onHelp,onSettings,onXR}:{project:Project;scene?:TourScene;view?:Viewpoint;mode:Mode;open:boolean;onOpen:()=>void;onClose:()=>void;onScene:(id:string)=>void;onView:(id:string)=>void;onMode:(mode:Mode)=>void;onHome:()=>void;onHelp:()=>void;onSettings:(opener:HTMLButtonElement)=>void;onXR?:()=>void}){
+export function MobileTourControls({project,scene,view,mode,open,onOpen,onClose,scenePicker,onView,onMode,onHome,onHelp,onSettings,onXR}:{project:Project;scene?:TourScene;view?:Viewpoint;mode:Mode;open:boolean;onOpen:()=>void;onClose:()=>void;scenePicker:React.ReactNode;onView:(id:string)=>void;onMode:(mode:Mode)=>void;onHome:()=>void;onHelp:()=>void;onSettings:(opener:HTMLButtonElement)=>void;onXR?:()=>void}){
  const trigger=useRef<HTMLButtonElement>(null),close=useRef<HTMLButtonElement>(null),wasOpen=useRef(false);
  useEffect(()=>{if(open)close.current?.focus({preventScroll:true});else if(wasOpen.current)trigger.current?.focus({preventScroll:true});wasOpen.current=open;},[open]);
  useEffect(()=>{if(!open)return;const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();onClose();}};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);},[open,onClose]);
@@ -23,7 +23,7 @@ export function MobileTourControls({project,scene,view,mode,open,onOpen,onClose,
  const act=(fn:()=>void)=>{onClose();fn();};
  return <>
   <nav className="compact-viewer-header" aria-label="Tour navigation">
-   <button className="compact-scene-name" aria-label={tourSections.scenes+': '+(scene?.name||project.title)} aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>{logo?<img className="compact-brand-logo" src={logo} alt={branding.name?branding.name+' logo':'Tour logo'}/>:<Icon name="image_arrow_up"/>}<span>{scene?.name||project.title}</span><Icon name="expand_more" size={16}/></button>
+   {scenePicker}
    <button ref={trigger} className="compact-menu-button" aria-label="Tour controls" aria-expanded={open} aria-controls="mobile-tour-controls" onClick={()=>open?onClose():onOpen()}><Icon name="menu"/></button>
   </nav>
   {!open&&mode==='jumps'&&scene?.modes.includes('jumps')&&!!views.length&&<div className="compact-viewer-bottom">
@@ -38,7 +38,6 @@ export function MobileTourControls({project,scene,view,mode,open,onOpen,onClose,
    <section id="mobile-tour-controls" className="mobile-tour-menu floating" role="dialog" aria-modal="true" aria-label="Tour controls" onKeyDown={event=>{if(event.key!=='Tab')return;const items=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),select:not(:disabled)'));if(!items.length)return;const first=items[0],last=items[items.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}>
     <header><div>{branding.name||logo?<TourIdentity project={project} base={base} compact/>:<small>{project.title}</small>}<h2>Tour controls</h2></div><div className="mobile-tour-menu-header-actions"><IconButton icon="home" label="Home" onClick={()=>act(onHome)}/><button ref={close} aria-label="Close tour controls" onClick={onClose}><Icon name="close"/></button></div></header>
     <div className="mobile-tour-menu-scroll">
-     <label className="field"><span>{tourSections.scenes}</span><select aria-label={tourSections.scenes} value={scene?.id||''} onChange={event=>act(()=>onScene(event.target.value))}>{project.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
      <h3 className="mobile-menu-label">{tourSections.move}</h3>
      <div className="mobile-mode-choice" role="group" aria-label="Movement mode" data-guide="modes">{orderedModes(scene?.modes).map(m=><button key={m} aria-pressed={mode===m} className={mode===m?'active':''} onClick={()=>act(()=>onMode(m))}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>
      <nav className="mobile-tour-actions" aria-label="Tour tools">

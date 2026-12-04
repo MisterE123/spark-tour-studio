@@ -1,0 +1,70 @@
+.scene-picker-nav { display: contents; }
+.viewer .scene-trigger, .viewer .scene-panel {
+ color: #f5f5f5; border: 1px solid var(--border); background: var(--glass-strong);
+ backdrop-filter: var(--blur); box-shadow: var(--shine); pointer-events: auto;
+}
+.viewer .scene-trigger {
+ position: relative; z-index: 2; display: flex; align-items: center; gap: 9px;
+ min-height: 54px; max-width: min(52%,380px); min-width: 0; padding: 6px 10px 6px 9px; border-radius: 14px; text-align: left;
+}
+.scene-trigger .material-icon, .scene-panel .material-icon { flex: none; margin: 0; }
+.scene-brand { max-width: 56px; max-height: 32px; object-fit: contain; }
+.scene-identity { min-width: 0; display: grid; gap: 2px; }
+.scene-identity small, .scene-panel header small { font-size: 10px; color: var(--muted); }
+.scene-identity strong { font-size: 13px; font-weight: 550; }
+.scene-identity > *, .scene-panel header small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scene-trigger > svg:last-child { transition: transform .15s; }
+.scene-trigger[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.viewer-compact .scene-trigger { min-height: 44px; max-width: calc(100% - 54px); border-radius: 22px; padding: 4px 12px 4px 10px; }
+.viewer-compact .scene-brand { max-width: 28px; max-height: 24px; }
+.scene-dismiss { position: fixed; inset: 0; pointer-events: auto; z-index: 1; }
+.viewer .scene-panel { z-index: 3; position: fixed; margin: 0; padding: 0; flex-direction: column; overflow: hidden; border-radius: 17px; box-shadow: 0 18px 60px #0005,var(--shine); }
+.scene-panel[open] { display: flex; }
+.scene-popover { inset: 78px auto auto 18px; width: calc(var(--scene-columns)*210px + 18px); max-height: calc(100dvh - 96px); animation: scene-pop .14s ease-out; }
+.scene-panel > header { display: flex; flex: none; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-bottom: 1px solid #ffffff28; }
+.scene-panel header > div { min-width: 0; flex: 1; }
+.scene-panel h2 { margin: 1px 0 0; font-size: 15px; font-weight: 550; letter-spacing: 0; }
+.scene-panel h2 span { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+.viewer button.scene-close { width: 32px; height: 32px; min-height: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.scene-filter { display: flex; align-items: center; gap: 6px; width: 150px; padding: 0 8px; border: 1px solid var(--border); background: var(--control); border-radius: 9px; }
+.scene-filter input { all: unset; width: 100%; min-width: 0; font: inherit; font-size: 12px; padding: 6px 0; }
+.scene-filter:focus-within, .scene-panel button:focus-visible, .scene-trigger:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.scene-cards { display: grid; grid-template-columns: repeat(var(--scene-columns),minmax(0,1fr)); align-content: start; gap: 10px; margin: 0; padding: 14px 13px; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; list-style: none; }
+.scene-popover .scene-cards { grid-template-columns: repeat(var(--scene-columns),200px); }
+.scene-cards li { min-width: 0; }
+.scene-empty { grid-column: 1/-1; color: var(--muted); font-size: 12px; }
+.viewer button.scene-card { position: relative; display: block; width: 100%; aspect-ratio: 16/9; padding: 0; overflow: hidden; text-align: left; border-radius: 12px; border: 1px solid var(--border); background: var(--control); box-shadow: 0 2px 10px #0003; }
+.scene-picture { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(145deg,#ffffff1c,#ffffff05),var(--glass-strong); transition: transform .2s; }
+.scene-picture img { width: 100%; height: 100%; object-fit: cover; }
+.scene-scrim { position: absolute; inset: auto 0 0; padding: 22px 10px 8px; background: linear-gradient(transparent,rgba(0,0,0,.42) 38%,rgba(0,0,0,.78)); }
+.scene-scrim strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.25; font-weight: 550; text-shadow: 0 1px 3px #000c; }
+.scene-number, .scene-current { position: absolute; z-index: 1; top: 7px; height: 20px; display: grid; place-items: center; border-radius: 10px; font-size: 10.5px; text-shadow: none; }
+.scene-number { left: 7px; min-width: 20px; padding: 0 6px; background: #0008; }
+.scene-current { right: 7px; padding: 0 8px; background: white; color: #1c1c1c; font-weight: 600; }
+.viewer .scene-card[aria-current=true] { border-color: white; box-shadow: 0 0 0 2px white; }
+@media (hover:hover) { .scene-card:hover .scene-picture { transform: scale(1.04); } }
+.viewer .scene-sheet {
+ inset: auto max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+ width: auto; max-width: none; max-height: calc(100dvh - max(10px,env(safe-area-inset-top)) - 58px - max(8px,env(safe-area-inset-bottom))); border-radius: 22px; animation: scene-rise .22s cubic-bezier(.2,.8,.2,1);
+}
+.scene-sheet::backdrop { background: #0003; }
+.scene-sheet > header { flex-wrap: wrap; }
+.viewer .scene-sheet .scene-close { width: 44px; height: 44px; }
+.scene-sheet .scene-filter { width: 100%; order: 1; min-height: 44px; }
+.scene-sheet .scene-filter input { font-size: 16px; }
+.scene-sheet .scene-cards { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 12px; }
+@media (min-width:560px) { .scene-sheet .scene-cards { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (orientation:landscape) {
+ .viewer .scene-sheet { top: max(8px,env(safe-area-inset-top)); right: auto; width: min(440px,58%); max-height: none; animation-name: scene-side; }
+ .scene-sheet .scene-cards { grid-template-columns: repeat(3,minmax(0,1fr)); }
+ .scene-sheet .scene-filter { width: min(150px,38%); order: 0; }
+}
+@keyframes scene-pop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes scene-rise { from { transform: translateY(100%); } }
+@keyframes scene-side { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion:reduce) {
+ .viewer .scene-panel, .scene-trigger > svg:last-child, .scene-picture { animation: none; transition: none; }
+ .scene-card:hover .scene-picture { transform: none; }
+}
+@media (prefers-reduced-transparency:reduce) { .viewer .scene-trigger, .viewer .scene-panel { background: #333; backdrop-filter: none; } }
+.viewer.cursor-captured .scene-trigger { pointer-events: none; }

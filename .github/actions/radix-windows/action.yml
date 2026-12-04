@@ -45,6 +45,16 @@ runs:
         $env:SPARK_INSPECTOR_CYCLES = '0'
         node scripts/single-sog-inspection-check.mjs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - name: Show a still picture of the tour behind the object inspector and release it on WebGPU and WebGL2
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: |
+        node scripts/inspector-backdrop-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_SOG_INSPECTION_BACKEND = 'webgpu-gl'
+        node scripts/inspector-backdrop-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Inspect a standalone object in stereo on native WebGPU
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

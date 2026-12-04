@@ -89,8 +89,10 @@ Bubbles, results that call `visit`. The tour's own look is `project.title`,
   tracked (hands, one controller).
 - Its text is 21 to 34 mrad on the hand and 18 to 29 mrad in the far
   placement (table in `current/code-map.md`).
-- **Home** in the wrist menu asks "Return home? Leave VR and open the tour
-  home screen." and then ends the session.
+- **Home** in the wrist menu goes to the VR home at once, asks nothing and keeps
+  the session (issue #29; it used to ask "Return home?" and end the session).
+  The scene is unloaded, so the home has none of its collision, bubbles or
+  teleport.
 
 ### Loading in VR (#22)
 
@@ -406,7 +408,7 @@ setting), and the panel, being anchored to the room, stays in front of them.
 | Panel | 1.36 × 1.22 m, padding 0.06 m | glass as the wrist menu: `rgba(0,0,0,.66)` under `--glass-strong` from `appearance.glassShade`, 1 px light edge |
 | Brand line | 20 mrad (32 mm) | `branding.name`; the logo before it, at most 0.20 × 0.08 m. Absent when the tour has neither |
 | Title | 44 mrad (70 mm), one line, cut with "…" | `project.title` |
-| Description | 22 mrad (35 mm), at most two lines, cut with "…" | `project.description` as plain text. Links in it are not active in VR. Absent when empty |
+| Description | 20 mrad (32 mm), across the panel under the title; the panel grows with it up to five lines | `project.description` as plain text, **all of it**. Links in it are plain text. Longer than five lines it is paged, five lines at a time, in a narrower block with Back and More buttons and "n / m"; the thumbstick up or down with the ray on it pages too. It is never cut with an ellipsis (issue #29: the owner saw a few lines and then "…"). Absent when empty |
 | Enter tour | 0.38 × 0.11 m (13.5° × 3.9°), label 26 mrad | the tour's starting scene. Reads **Back to {scene}** while the scene the visitor came from is still ready |
 | Heading row | 22 mrad | "Choose a scene" and, right, "{n} scenes". Absent for a one-scene tour |
 | Cards | 0.385 × 0.29 m each (13.7° × 10.3°), 0.0425 m apart, rows 0.04 m apart | see below |

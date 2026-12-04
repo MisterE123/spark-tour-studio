@@ -21,7 +21,7 @@ function linkedHtml(value){return linkifyDescription(value).map(part=>part.type=
 const welcomeCss=[
  'html{color-scheme:dark}html,body{margin:0;background:linear-gradient(145deg,#aaa,#656565);color:#f5f5f5;font-family:Inter,"Segoe UI",system-ui,sans-serif}',
  '#tour-welcome{position:fixed;inset:0;z-index:2;height:100dvh;overflow:hidden;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-synthesis:none;font-size:13px;color-scheme:dark;color:#f5f5f5;background:#7b7b7b;--glass:rgba(0,0,0,.12);--glass-strong:rgba(0,0,0,.26);--panel:rgba(0,0,0,.24);--control:rgba(255,255,255,.08);--border:rgba(255,255,255,.28);--muted:#dedede;--accent:#f0f0f0;--shine:inset 0 1px 0 rgba(255,255,255,.28);--blur:blur(20px) saturate(1.1)}',
- '#tour-welcome[hidden]{display:none!important}',
+ '#tour-welcome[hidden]{display:none!important;pointer-events:none!important}',
  '#tour-welcome *{box-sizing:border-box}',
  '#tour-welcome a{color:inherit;text-decoration:underline;text-underline-offset:3px}',
  '#tour-welcome h1,#tour-welcome p{margin-top:0}',

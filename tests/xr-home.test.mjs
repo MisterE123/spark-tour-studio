@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {homeModel,pageOf,creditLine,CARD,HERO,HOME_WIDTH,PAGE_SIZE} from '../shared/xr-home.mjs';
+import {homeModel,pageOf,creditLine,wrapLines,describe,maxScroll,clampScroll,scrollThumb,headerBottom,DESCRIPTION_MAX_LINES,DESCRIPTION_LINE,DESCRIPTION_TOP,CARD,HERO,HOME_WIDTH,PAGE_SIZE} from '../shared/xr-home.mjs';
 
 const scenes=n=>Array.from({length:n},(_,i)=>({id:'s'+i,name:'Scene '+(i+1)}));
 const overlap=(a,b)=>a.x<b.x+b.w-1e-6&&b.x<a.x+a.w-1e-6&&a.y<b.y+b.h-1e-6&&b.y<a.y+a.h-1e-6;
@@ -10,7 +10,7 @@ test('one scene is one hero card, no heading, no pager, a panel 1.02 m high',()=
  const m=homeModel({scenes:scenes(1)});
  assert.equal(m.layout,'single');assert.equal(m.cards.length,1);assert.equal(m.heading,false);assert.equal(m.pager,false);
  assert.equal(m.cards[0].w,HERO.width);assert.ok(Math.abs(m.cards[0].x-(HOME_WIDTH-HERO.width)/2)<1e-6,'centred');
- assert.ok(Math.abs(m.height-1.02)<.011,'height '+m.height);
+ assert.ok(Math.abs(m.height-(headerBottom(0)+.02+HERO.imageHeight+HERO.strip+.05+.10+.06))<.011,'height '+m.height);
 });
 test('two and three scenes: one row, centred, 0.33 m shorter than two rows',()=>{
  const full=homeModel({scenes:scenes(6)}).height;
@@ -25,7 +25,7 @@ test('four to six scenes: two rows, the last row centred, 1.22 m for two full ro
  for(const n of [4,6]){
   const m=homeModel({scenes:scenes(n)});
   assert.equal(m.layout,'grid');assert.equal(m.cards.length,n);assert.equal(rows(m),2);assert.equal(m.pager,false);
-  assert.ok(Math.abs(m.height-1.22)<.011,'height '+m.height);
+  assert.ok(Math.abs(m.height-(headerBottom(0)+.09+2*CARD.height+CARD.rowGap+.05+.10+.06))<.011,'height '+m.height);
   const last=m.cards.filter(c=>c.y===m.cards.at(-1).y);
   const left=last[0].x,right=HOME_WIDTH-(last.at(-1).x+last.at(-1).w);assert.ok(Math.abs(left-right)<1e-3,'last row centred');
  }
@@ -71,4 +71,46 @@ test('no scenes: no cards, no crash',()=>{const m=homeModel({scenes:[]});assert.
 test('credit line: first non-empty footer line, studio credit unless turned off',()=>{
  assert.deepEqual(creditLine({footer:'\n  Photos by A\nsecond',showStudioCredit:true}),{footer:'Photos by A',studio:true});
  assert.deepEqual(creditLine({footer:'',showStudioCredit:false}),{footer:'',studio:false});assert.deepEqual(creditLine(undefined),{footer:'',studio:false});
+});
+// The description block (issue #29): a measure of ten units per character stands in for the canvas.
+const measure=text=>text.length*10;
+const LONG='The Saltmarsh Light stands at the end of a mile-long causeway that floods twice a day. Keepers lived here from 1843 until the lamp was automated in 1971. This tour walks from the tidal causeway through the keeper\u2019s cottage and the boat shed, then climbs the 112 steps to the lamp room. Allow about twenty minutes. Wear boots if you visit in person: the causeway is wet even at low tide, and the wind on the gallery is strong.';
+const words=text=>text.split(/\s+/).filter(Boolean);
+test('wrapLines: every word kept, in order, each line fits, no ellipsis anywhere',()=>{
+ const lines=wrapLines(LONG,measure,400);
+ assert.ok(lines.length>3);assert.ok(lines.every(line=>measure(line)<=400));
+ assert.deepEqual(words(lines.join(' ')),words(LONG));assert.ok(!lines.join('').includes('\u2026'));
+});
+test('wrapLines: empty text has no lines; new lines are spaces; a word wider than a line is broken, not lost',()=>{
+ assert.deepEqual(wrapLines('',measure,500),[]);assert.deepEqual(wrapLines('  \n ',measure,500),[]);assert.deepEqual(wrapLines(undefined,measure,500),[]);
+ assert.deepEqual(wrapLines('one\ntwo\n\nthree',measure,500),['one two three']);
+ const out=wrapLines('x'.repeat(60),measure,200);assert.ok(out.length>=3&&out.every(line=>measure(line)<=200));assert.equal(out.join(''),'x'.repeat(60));
+});
+test('describe: a description that fits the panel is shown whole, no scroll, at the full width',()=>{
+ const text='The Saltmarsh Light, an old lighthouse. Allow twenty minutes.';
+ const out=describe(text,measure,1000,700);
+ assert.equal(out.scrolls,false);assert.equal(out.width,1000);assert.deepEqual(words(out.lines.join(' ')),words(text));assert.ok(out.lines.length<=DESCRIPTION_MAX_LINES);
+ assert.deepEqual(describe('',measure,1000,700),{lines:[],scrolls:false,width:1000});
+});
+test('describe: a long description scrolls: all of it, narrower, never cut',()=>{
+ const text=(LONG+' ').repeat(3);
+ const out=describe(text,measure,400,300);
+ assert.equal(out.scrolls,true);assert.equal(out.width,300);assert.ok(out.lines.length>DESCRIPTION_MAX_LINES);
+ assert.deepEqual(words(out.lines.join(' ')),words(text));assert.ok(!out.lines.join('').includes('\u2026'));assert.ok(out.lines.every(line=>measure(line)<=300));
+});
+test('the scroll range and thumb: clamped, proportional, and a short text has none',()=>{
+ assert.equal(maxScroll(30),30-DESCRIPTION_MAX_LINES);assert.equal(maxScroll(3),0);
+ assert.equal(clampScroll(-4,30),0);assert.equal(clampScroll(99,30),maxScroll(30));assert.equal(clampScroll(NaN,30),0);assert.equal(clampScroll(5,30),5);
+ assert.deepEqual(scrollThumb(0,DESCRIPTION_MAX_LINES),{start:0,size:1});
+ const top=scrollThumb(0,30),end=scrollThumb(99,30),mid=scrollThumb(maxScroll(30)/2,30);
+ assert.equal(top.start,0);assert.ok(Math.abs(top.size-DESCRIPTION_MAX_LINES/30)<1e-3);assert.ok(Math.abs(end.start+end.size-1)<1e-3,'the thumb reaches the end of the track');
+ assert.ok(mid.start>0&&mid.start<end.start);assert.ok(scrollThumb(0,5000).size>=.12,'never thinner than a tenth of the track');
+});test('the header grows with the description, up to the most lines, and the panel with it',()=>{
+ let before=0;
+ for(let lines=0;lines<=DESCRIPTION_MAX_LINES;lines++){const header=headerBottom(lines);assert.ok(header>before,'grows at '+lines);before=header;}
+ assert.ok(headerBottom(3)>=DESCRIPTION_TOP+3*DESCRIPTION_LINE);
+ const base=homeModel({scenes:scenes(6)}),tall=homeModel({scenes:scenes(6),descriptionLines:DESCRIPTION_MAX_LINES}),capped=homeModel({scenes:scenes(6),descriptionLines:50});
+ assert.ok(Math.abs(tall.height-base.height-(headerBottom(DESCRIPTION_MAX_LINES)-headerBottom(0)))<1e-3);assert.equal(capped.height,tall.height,'capped at the most lines');
+ assert.equal(tall.headerBottom,headerBottom(DESCRIPTION_MAX_LINES));
+ for(const c of tall.cards)assert.ok(c.y>=tall.headerBottom+.07,'cards stay under the heading row');
 });

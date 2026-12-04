@@ -47,6 +47,8 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   // GitHub's sending stage counts bytes (issue #47): the panel shows "{sent} of {total}" from these.
   if (destination === 'github' && step === 'sending' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.present) && event.present! > 0) progress.presentFiles = event.present;
+  // A folder on this computer, and GitHub: bytes written or sent of the whole, so a long write is seen to move (issue #46).
+  if (destination !== 'cloudflare' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) { progress.waitSeconds = event.waitSeconds; progress.waitReason = event.waitReason === 'retry' || event.waitReason === 'storage' ? event.waitReason : 'rate'; }
   return progress;
 }
@@ -64,7 +66,7 @@ export function versionsFrom(found: DesktopVersions | null | undefined): Publish
 }
 
 // The local method's refusal codes (desktop/publish-methods/local.cjs), each with its own L2 sentence in the panel.
-export const localRefusals = ['other-files', 'inside-project', 'not-writable'] as const satisfies readonly PublishFolderCheckState[];
+export const localRefusals = ['other-files', 'inside-project', 'not-writable', 'unfinished-other', 'different-tour'] as const satisfies readonly PublishFolderCheckState[];
 const isRefusal = (value: unknown): value is typeof localRefusals[number] => (localRefusals as readonly unknown[]).includes(value);
 
 export function localFolderState(checked: DesktopSetupCheck): PublishFolderCheckState {

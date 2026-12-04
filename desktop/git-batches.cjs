@@ -2,7 +2,8 @@ const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('n
 const {runGit}=require('./git.cjs'),{atomicJson}=require('./export.cjs'),{redact}=require('./github.cjs');
 const batchBytes=256*1024*1024,sha=/^[a-f0-9]{40,64}$/;
 function batches(blobs,limit=batchBytes){const result=[];let group=[],bytes=0;for(const blob of blobs){if(group.length&&bytes+blob.bytes>limit){result.push({blobs:group,bytes});group=[];bytes=0;}group.push(blob);bytes+=blob.bytes;}if(group.length)result.push({blobs:group,bytes});return result;}
-async function pushCommit({git,root,remote,reference,revision,audit,net,run=runGit,progress=()=>{},limit=batchBytes,signal,onFinal=()=>{},countBytes=false}){
+// onBytes(sent, total): the same count for a caller that wants it apart from the text (issue #46).
+async function pushCommit({git,root,remote,reference,revision,audit,net,run=runGit,progress=()=>{},limit=batchBytes,signal,onFinal=()=>{},countBytes=false,onBytes}){
  signal?.throwIfAborted();
  const before=(exe,dir,args,options={})=>{signal?.throwIfAborted();return run(exe,dir,args,{...options,signal});};
  const network=(root,args,options={})=>{signal?.throwIfAborted();return net(root,args,{...options,signal});};
@@ -24,7 +25,7 @@ async function pushCommit({git,root,remote,reference,revision,audit,net,run=runG
  // Issue #47: "{sent} of {total}" for Sending to GitHub, in bytes of the files to send (the audit's count), for small
  // publishes too: batches as they finish, then the final push by Git's own "Writing objects" percentage.
  const totalBytes=Math.max(0,Number(audit?.pendingBytes)||0);let sentBytes=0;
- const counted=(text,sent)=>countBytes&&totalBytes>0?{text,sentBytes:Math.min(totalBytes,Math.round(sent)),totalBytes}:text;
+ const counted=(text,sent)=>{if(onBytes&&totalBytes>0)onBytes(Math.min(totalBytes,Math.round(sent)),totalBytes);return countBytes&&totalBytes>0?{text,sentBytes:Math.min(totalBytes,Math.round(sent)),totalBytes}:text;};
  try{
   if(state){const remoteHead=(await network(root,['ls-remote','--heads',remote,state.ref])).output.trim().split(/\s/)[0],done=remoteHead?state.batches.findIndex(batch=>batch.commit===remoteHead):-1;if(remoteHead&&done<0)throw Error('The temporary upload branch changed remotely. It was left untouched.');
    for(let i=0;i<=done;i++)sentBytes+=state.batches[i].bytes;for(let i=done+1;i<state.batches.length;i++){progress(counted('Uploading batch '+(i+1)+' of '+state.batches.length+' · '+(state.batches[i].bytes/1048576).toFixed(0)+' MiB…',sentBytes));await network(root,['push','--porcelain','--progress',remote,state.batches[i].commit+':'+state.ref]);sentBytes+=state.batches[i].bytes;}count=state.batches.length;
@@ -32,7 +33,7 @@ async function pushCommit({git,root,remote,reference,revision,audit,net,run=runG
   // Bitmap subtraction omits uploaded blobs across independent root histories.
   // Ordinary revision traversal would resend the large original root snapshot.
   if(state){progress('Indexing uploaded assets…');await before(git.executable,root,['-c','pack.threads=2','-c','pack.window=0','repack','-adb']);}
-  const already=sentBytes,rest=Math.max(0,totalBytes-already);progress(counted('Publishing saved history…',already));signal?.throwIfAborted();onFinal();finalStarted=true;let last=-1;await net(root,[...state?['-c','push.useBitmaps=true']:[],'push','--porcelain','--progress',remote,revision+':'+reference],{onOutput:text=>{const found=[...text.matchAll(/Writing objects:\s*(\d+)%/g)].at(-1)?.[1];if(found&&+found!==last){last=+found;progress(counted('Publishing saved history · '+found+'%',already+rest*last/100));}}});sentBytes=totalBytes;if(countBytes&&totalBytes>0)progress(counted('Publishing saved history · 100%',totalBytes));
+  const already=sentBytes,rest=Math.max(0,totalBytes-already);progress(counted('Publishing saved history…',already));signal?.throwIfAborted();onFinal();finalStarted=true;let last=-1;await net(root,[...state?['-c','push.useBitmaps=true']:[],'push','--porcelain','--progress',remote,revision+':'+reference],{onOutput:text=>{const found=[...text.matchAll(/Writing objects:\s*(\d+)%/g)].at(-1)?.[1];if(found&&+found!==last){last=+found;progress(counted('Publishing saved history · '+found+'%',already+rest*last/100));}}});sentBytes=totalBytes;if(totalBytes>0){const done=counted('Publishing saved history · 100%',totalBytes);if(countBytes)progress(done);}
  }catch(error){
   if(signal?.aborted&&!finalStarted)throw signal.reason;
   // A network error can occur after Git already moved the destination ref.

@@ -73,7 +73,11 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       return plainBridge.publishNow(p, h, request);
     }};
   }, [plainBridge]);
-  const [recoveryMessage,setRecoveryMessage]=useState('');
+  // A refusal of a folder Studio was asked to find or use, with the folder it is about (issue #46). It belongs to the
+  // destination and the view it was given in: it goes when either changes, so it never stands over a folder it is not about.
+  const [recovery,setRecovery]=useState<{text:string;folder?:string;destination?:string}|null>(null);
+  const recoveryMessage=recovery?.text??'';
+  const setRecoveryMessage=(text:string,folder?:string)=>setRecovery(text?{text,folder,destination:statusRef.current?.current??undefined}:null);
   const [movedFrom,setMovedFrom]=useState('');
   const [rewriteLocal,setRewriteLocal]=useState(false);
   const [status, setStatus] = useState<PublishStatus | null>(null);
@@ -111,6 +115,9 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   useEffect(() => bridge.onPublishProgress(setProgress), [bridge]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busyRef.current) onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
+  useEffect(() => { setRecovery(value => value && value.destination !== (status?.current ?? undefined) ? null : value); }, [status?.current]);
+  // A folder chosen for the setup, or another view, replaces the refusal: the field then names the folder in question.
+  useEffect(() => { setRecovery(null); }, [draft.folder, rewriteLocal, status?.state]);
   useEffect(() => { if (status?.current === 'local') setDraft(value => ({...value, folder: status.folder ?? '', includeHosted: status.includeHosted ?? false})); }, [status?.current, status?.folder, status?.includeHosted]);
   useEffect(() => {
     if (!versionsWired || !status?.current || status.state !== 'in-sync' && status.state !== 'changes' && status.state !== 'earlier-published') { setVersions(null); return; }
@@ -155,7 +162,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     lastRequest.current = next;
     return run(async () => { const result = await bridge.publishNow(project, hosting, next); if (result.state === 'in-sync') setRewriteLocal(false); return result; });
   };
-  const choose = (id: Destination) => run(async () => { setChoosing(false); setCard(null); setCheck(null); setRewriteLocal(false); return bridge.showDestination(id); });
+  const choose = (id: Destination) => run(async () => { setChoosing(false); setCard(null); setCheck(null); setRewriteLocal(false); setRecovery(null); return bridge.showDestination(id); });
   // L19 and L22 "Use a different folder…": pick the folder, then the setup checks it and publishes there. Without a picker (the fixture) it finds one.
   const otherLocalFolder = async () => { if (!chooseLocalFolder) return findFolder(); const picked = await chooseLocalFolder(); if (picked) { setCheck(null); setDraft(value => ({...value, folder: picked})); setRewriteLocal(true); } };
   const copy = async (value: string) => { try { await copyText(value); setCopied(value); window.setTimeout(() => setCopied(current => current === value ? '' : current), 2000); } catch { /* nothing to confirm */ } };
@@ -163,7 +170,10 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     setRecoveryMessage('');
     try {const result = await bridge.findPublishFolder();
       if (result.ok) setCard({kind: 'found', folder: result.folder, title: result.title, versions: result.versions});
-      else if(result.reason!=='cancelled')setRecoveryMessage(result.message||'Studio could not open that website folder.');
+      // A folder on this computer that is empty, or holds this tour's unfinished publish, is the folder to publish to:
+      // it goes into the folder field and the setup checks it there (issue #46).
+      else if (statusRef.current?.current === 'local' && result.folder && (result.why === 'empty' || result.why === 'unfinished-this-tour')) { setCheck(null); setDraft(value => ({...value, folder: result.folder!})); setRewriteLocal(true); }
+      else if(result.reason!=='cancelled')setRecoveryMessage(result.message||'Studio could not open that website folder.', result.folder);
     }catch{setRecoveryMessage('Studio could not open that website folder.');}
   });
   const planMove=()=>run(async()=>{
@@ -181,7 +191,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   const current = status.current;
 
   // ---- the chooser ----
-  const showChoices=()=>{setChoosing(true);if(readStandings)void readStandings().then(destinations=>setStatus(value=>value?{...value,destinations}:value),()=>{});};
+  const showChoices=()=>{setRecovery(null);setChoosing(true);if(readStandings)void readStandings().then(destinations=>setStatus(value=>value?{...value,destinations}:value),()=>{});};
   const tiles = <Tiles status={status} onChoose={choose} />;
   const showTiles = choosing || !current;
   const place = current ? status.destinations[current] : null;
@@ -205,7 +215,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     return <>
       <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" disabled={!!onCopyDecision && !!copyBanner} onClick={showChoices}>{text.folded('').change}</button></div>
       {copyBanner}
-      {recoveryMessage&&<p className="publish-problem-line" role="alert">{recoveryMessage}</p>}
+      {recoveryMessage&&<div className="publish-recovery"><p className="publish-problem-line" role="alert">{recoveryMessage}</p>{recovery?.folder&&<p className="publish-muted publish-recovery-folder">{recovery.folder}</p>}</div>}
       {notice&&<p className="publish-muted" role="status">{notice}</p>}
       {movedFrom&&<p className="publish-muted" role="status">The original is still at {movedFrom}. <button className="publish-link" onClick={()=>void bridge.openPublishFolder('old')}>Show old folder</button></p>}
       {onCopyDecision && copyBanner ? null : current === 'cloudflare' ? <CloudflareBody bridge={bridge} status={status} project={project} hosting={hosting} busy={busy} versions={versions} reloadVersions={() => setVersionsKey(n => n + 1)}
@@ -396,7 +406,7 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
   })}</div>;
 }
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {
-  const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes) : '';
+  const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes, {done: progress.sentFiles, total: progress.totalFiles}) : '';
   // Before the first stage reports, say that work has begun; never a panel with only Stop in it.
   if (!progress) return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{text.gettingReady}</h2><PublishLoading label={text.gettingReadyNote}/><div className="publish-actions"><Button onClick={onStop}>{text.stopLabel}</Button></div></div>;
   return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{label}</h2>

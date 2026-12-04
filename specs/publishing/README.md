@@ -684,7 +684,7 @@ A folder found by rule 2 is adopted silently and remembered. A path recorded on 
 | --- | --- |
 | The folder exists and can be read | "Studio can't open that folder." |
 | It is not inside the project folder, and the project is not inside it | "The website folder can't be inside the project folder, or the other way round. Choose a different place." |
-| It is a website folder made by Studio (its own Git folder at its top level, with a tour publishing record) | "That folder has other files in it. Choose the folder Studio made for this tour, or an empty folder." |
+| It is a website folder made by Studio (its own Git folder at its top level, with a tour publishing record) | "That folder has other files in it. Choose an empty folder, or the folder this tour was published to before." |
 | Its publishing ID is this tour's | "That folder is the website for a different tour ('Museum')." |
 | It is not a linked Git worktree | "That folder is a linked Git worktree, which Studio can't publish into. Choose a different place." |
 
@@ -832,14 +832,14 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | ID | Where | Text |
 | --- | --- | --- |
 | L1 | Field | Folder · **Change…** |
-| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. |
+| L2 | Folder not usable | That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / The folder can't be inside the project folder, or the other way round. Choose a different place. / Studio can't write to that folder. / That folder holds an unfinished publish that this project did not start. Choose an empty folder, or the folder this tour was published to before. / That folder holds a tour website this project did not publish. Choose an empty folder, or the folder this tour was published to before. |
 | L3 | Folder tracked by Git | This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back. |
 | L4 | Folder inside a larger Git repository | This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you. |
 | L5 | Tracked, but Git not installed | This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files. |
 | L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) |
 | L7 | Main button | Publish · About {size} |
 | L8 | Under it | The folder gets the whole tour and Launch Tour.exe, which runs it on a Windows PC without internet. |
-| L9 | Steps | Checking the tour · Building the website · Writing the folder |
+| L9 | Steps | Checking the tour · Building the website · Writing the folder · Checking the folder · {done} of {total} files · {sent} of {total} |
 | L10 | Beside Stop | Stopping is safe. Studio finishes or undoes the file it is writing. |
 | L11 | Finished, headline | The folder is up to date |
 | L12 | Its sentence | Written {when}. It has the same tour you have here. |
@@ -975,7 +975,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | M8 | Found, sentence | This is the website folder for "{title}", last published {date}. |
 | M9 | Found, facts | New place · Earlier versions: {count}, all present |
 | M10 | Found, buttons | Use this folder · Back |
-| M11 | Refusals | Studio can't open that folder. / The website folder can't be inside the project folder, or the other way round. Choose a different place. / That folder has other files in it. Choose the folder Studio made for this tour, or an empty folder. / That folder is the website for a different tour ("{title}"). / That folder is inside another folder that Git already tracks. Choose a different place. / That folder is a linked Git worktree, which Studio can't publish into. Choose a different place. |
+| M11 | Refusals | Studio can't open that folder. / The website folder can't be inside the project folder, or the other way round. Choose a different place. / That folder has other files in it. Choose an empty folder, or the folder this tour was published to before. / That folder is the website for a different tour ("{title}"). / That folder is inside another folder that Git already tracks. Choose a different place. / That folder is a linked Git worktree, which Studio can't publish into. Choose a different place. / That folder is empty. Choose the folder this tour was published to before. |
 | M12 | New computer, headline | On GitHub, but not set up on this computer |
 | M13 | Sentence | This tour was published from another computer. To publish from here, Studio signs in to GitHub and makes a website folder on this computer. |
 | M14 | Buttons | Set up this computer · Publish somewhere else… |
@@ -1083,6 +1083,8 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | Project | `config/hosting.json` | Unchanged: where scene and collision files load from | It is tour data |
 | This computer | `<userData>/git-settings.json`, `<userData>/site-staging/` | Unchanged | — |
 | This Windows user | GitHub CLI credential store | Unchanged | — |
+
+**An unfinished first publish (issue #46).** Before a first publish writes to a folder, or makes or sends to a GitHub repository, the project records what it is about to write: `local.pending` {`siteId`, `folder`, `at`} and `github.pending` {`siteId`, `repository`, `at`} (Cloudflare's `pending` is in 3.x). The entry goes when a publish of that place finishes. Publishing again from the same project to the same place accepts a folder whose version file carries that ID, with or without `PUBLISH_INCOMPLETE.txt` (or with only that note, before the version file was written), and a repository whose version file carries it, so L21's "Publish again to finish it" is always true there. A folder with an unfinished publish that the project's record does not name (another tour's, or one whose record is gone) is refused with L2's fourth sentence; a folder with other files keeps the first. A folder update writes its version file first, listing the old version's files and the new one's, so an interrupted update is finished the same way and nothing Studio did not write is ever taken. The folder write reports the bytes written (L9), inside large files too; it has no deadline.
 
 The added fields in `config/site-publication.json` are part of the published website, as the file is today. They hold a random ID, a random revision, a time, the tour title (already in `config/tour.json`) and a hash. No folder path, computer name or account name. Whether the repository is private or public is not stored as a setting: it is read from GitHub, and `private` in the record is only the last answer, for showing while offline.
 

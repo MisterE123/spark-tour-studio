@@ -85,7 +85,7 @@ export type PublishRequest = {
     remoteHead?: string;
   };
 }[PublishDestinationId];
-export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable';
+export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable' | 'unfinished-other' | 'different-tour';
 export interface PublishFolderCheck { state: PublishFolderCheckState; tracked: PublishGitDetection }
 export interface PublishNameCheck {
   state: 'free' | 'holds-this-tour' | 'holds-something-else' | 'not-allowed';
@@ -117,7 +117,10 @@ export interface PublishedVersion {
   live?: boolean;
 }
 export type FindPublishFolderResult = {ok: true; folder: string; title: string; versions: number}
-  | {ok: false; reason: 'cancelled' | 'unreadable' | 'inside-project' | 'other-files' | 'different-tour' | 'inside-larger-repository' | 'linked-worktree'; message?: string};
+  | {ok: false; reason: 'cancelled' | 'unreadable' | 'inside-project' | 'other-files' | 'different-tour' | 'inside-larger-repository' | 'linked-worktree'; message?: string;
+    /** Issue #46: the folder the refusal is about, and what Studio found there. `empty` and `unfinished-this-tour` are not
+     * refusals for a folder on this computer: the panel takes the folder as the one to publish to. */
+    folder?: string; why?: 'empty' | 'unfinished-this-tour' | 'unfinished-other' | 'other-files' | 'different-tour'};
 export interface FoundPublishedTour {
   title: string;
   publishedAt: string;

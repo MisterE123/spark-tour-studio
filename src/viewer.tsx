@@ -73,7 +73,17 @@ function Viewer(){
    fetch(new URL('config/hosting.json',base)).then(r=>r.ok?r.json():{})
   ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(String(e)));
  },[]);
- useEffect(()=>{if(!rt)return;rt.onStatus=(s,e)=>{setStatus(s);setError(!!e);};rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onMode=setMode;rt.onPendingMode=(mode,fraction)=>setPending(mode?{mode,fraction}:null);rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{rt.onPointerCapture=()=>{};};},[rt]);
+ const [noticeKind,setNoticeKind]=useState<'scene'|'refusal'|undefined>(undefined);
+ useEffect(()=>{
+  if(!rt)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const clearRefusal=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;setStatus('');setNoticeKind(undefined);}};
+  rt.onStatus=(text,error,notice)=>{
+   clearRefusal();setStatus(notice?.text??text);setError(!!error);setNoticeKind(notice?.kind);
+   if(notice?.kind==='refusal')timer=setTimeout(clearRefusal,6000);
+  };
+  rt.onMode=next=>{clearRefusal();setMode(next);};
+  rt.onScene=id=>{setSceneId(id);setRequested(value=>value?.sceneId===id?value:null);};rt.onViewpoint=setViewpointId;rt.onSpeed=setSpeed;rt.onPendingMode=(mode,fraction)=>setPending(mode?{mode,fraction}:null);rt.onPage=setPage;rt.onPointerCapture=setCaptured;setCaptured(rt.pointerCaptured);return()=>{clearTimeout(timer);rt.onPointerCapture=()=>{};rt.onStatus=()=>{};};},[rt]);
  useEffect(()=>{
   if(!rt){setXRIssue(null);return;}
   const resumed=()=>setResumeVR(false);
@@ -168,7 +178,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
   {started&&!loading&&(xrIssue&&!(error&&status)?<div role="alert" className="status error"><Icon name="error"/><span>{xrIssue.message}</span>
    <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
    <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>
-  </div>:status?<div role="status" className={'status '+(error?'error':'')}><Icon name={error?'error':'schedule'}/>{status}{mode==='explore'&&!error&&<Button onClick={()=>{rt?.routes.cancel();setStatus('');}}><Icon name="close"/>Stop walking</Button>}{error&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Retry</Button>}</div>:pending&&<div role="status" className="status"><Icon name="schedule"/>{'Getting '+modeName[pending.mode]+' ready · '+Math.round(pending.fraction*100)+'%'}</div>)}
+  </div>:status?<div role={noticeKind==='scene'?'alert':'status'} className={'status '+(error||noticeKind==='refusal'?'error':'')} data-scene-failure={noticeKind==='scene'||undefined}><Icon name={error||noticeKind==='refusal'?'error':'schedule'}/><span>{status}</span>{noticeKind==='scene'&&<Button onClick={()=>requested?void rt?.visit(requested):void rt?.selectScene(sceneId)}><Icon name="refresh"/>Try again</Button>}</div>:pending&&<div role="status" className="status"><Icon name="schedule"/>{'Getting '+modeName[pending.mode]+' ready · '+Math.round(pending.fraction*100)+'%'}</div>)}
   {settings&&<dialog ref={settingsDialog} className="viewer-settings-dialog" aria-labelledby="viewer-settings-heading"
    onCancel={event=>{event.preventDefault();setSettings(false);}}
    onPointerDown={event=>{pressedOutside.current=event.button===0&&event.target===event.currentTarget;}}

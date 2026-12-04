@@ -19,11 +19,23 @@ export const notNowLabel = publishProblems['upload-interrupted'].buttons[1];
 
 export const placeName: Record<PublishDestinationId, string> = {local: 'A folder on this computer', github: 'GitHub', cloudflare: 'Cloudflare'};
 
+// Issue #48: before Studio has read what GitHub or Cloudflare has now and found the version this project last sent, it
+// says when it last sent it, never "up to date": while it checks (a turning ring), or that it could not check (Try again).
+const w9 = dash(w.W9);
+export const unchecked = {
+  headline: (date?: string) => fill(w9[0], {when: date ? formatPublishDate(date) : ''}).trim(),
+  checking: (destination: string) => fill(slash(w9[1])[0], {destination}),
+  failed: (destination: string) => fill(slash(w9[1])[1], {destination}),
+  again: w9[2],
+};
+
 // Tiles
 export const chooser = {title: w.C1, intro: w.C2, comingLater: w.C6, eachOwnSetup: w.C8, connect: w.C10};
 export const folded = (name: string) => {const [line, change] = dot(w.C9); return {line: fill(line, {destination: name}), change};};
-export function standing(state: PublishState, id: PublishDestinationId, date?: string): string {
+export function standing(state: PublishState, id: PublishDestinationId, date?: string, checked = id === 'local'): string {
   const [upToDate, notSent, notWritten, attention] = slash(w.C7);
+  // Issue #48: GitHub and Cloudflare are "up to date" only when their own version was read and matched.
+  if (state === 'in-sync' && !checked) return unchecked.headline(date);
   if (state === 'in-sync') return fill(dot(upToDate)[0] + ' · ' + dot(upToDate)[1], {date: date ? formatPublishDate(date) : ''}).replace(/ · $/, '');
   if (state === 'changes') return id === 'local' ? notWritten : notSent;
   return attention;

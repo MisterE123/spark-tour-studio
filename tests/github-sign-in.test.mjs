@@ -166,6 +166,18 @@ test('the online status asks GitHub whether it serves the web page now (issue #4
   assert.deepEqual((await githubMethod({git: {executable: 'git'}, client: {...client, pages: async () => null}}).status({place})).webPage, {on: false, address: ''});
 });
 
+test('the online status: GitHub\'s newest version, or that it is missing where Studio sent it; never "the same" without one (issue #48)', async () => {
+  const notFound = () => Object.assign(Error('HTTP 404: Branch not found'), {status: 404});
+  const base = {authState: async () => ({authenticated: true, login: 'tour-author'}), repository: async () => ({name: 'tour-author/demo', private: false}), pages: async () => null};
+  const place = {repository: 'tour-author/demo', branch: 'main', siteId: 'site-0001', last: {commit: 'a'.repeat(40)}};
+  let status = await githubMethod({git: {executable: 'git'}, client: {...base, api: async () => ({commit: {sha: 'a'.repeat(40)}})}}).status({place});
+  assert.equal(status.commit, 'a'.repeat(40)); assert.equal(status.missing, undefined);
+  status = await githubMethod({git: {executable: 'git'}, client: {...base, api: async () => { throw notFound(); }}}).status({place});
+  assert.equal(status.commit, undefined); assert.equal(status.missing, true); assert.equal(status.signedIn, true);
+  // Any other failure is not an answer: the check fails (publish-status says "could not check").
+  await assert.rejects(githubMethod({git: {executable: 'git'}, client: {...base, api: async () => { throw Object.assign(Error('HTTP 502'), {status: 502}); }}}).status({place}));
+});
+
 test('turning the web page off reaches GitHub even when Studio\'s record says it is off (switched on outside Studio, issue #48)', async () => {
   const calls = [];
   const client = {authState: async () => ({authenticated: true, login: 'tour-author'}), pages: async () => ({html_url: 'https://tour-author.github.io/demo/', source: {branch: 'main', path: '/'}}), disablePages: async name => { calls.push(name); return {enabled: false}; }};

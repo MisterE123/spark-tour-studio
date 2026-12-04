@@ -218,10 +218,11 @@ async function checkSetup({setup={},place={},fingerprint,signal}={}) {
    const owner=String(place.repository).split('/')[0].toLowerCase();
    return {signedIn:true,account:auth.login,problem:owner!==String(auth.login).toLowerCase()?{code:'no-permission',values:{account:auth.login,place:place.repository}}:{code:'place-gone',values:{place:place.repository}}};
   }
-  let commit,updatedAt;try{const branch=head.status==='fulfilled'&&info.name.toLowerCase()===place.repository.toLowerCase()?head.value:await branchOf(info.name);commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;}
+  // Issue #48: no published version where Studio sent it (the branch was deleted) is its own answer, never "the same".
+  let commit,updatedAt,missing=false;try{const branch=head.status==='fulfilled'&&info.name.toLowerCase()===place.repository.toLowerCase()?head.value:await branchOf(info.name);commit=branch?.commit?.sha;updatedAt=branch?.commit?.commit?.committer?.date;}catch(error){if(error.status!==404)throw error;missing=true;}
   const outside=commit&&place.last?.commit&&commit!==place.last.commit?await outsideChange({name:info.name,place,head:commit,signal}).catch(()=>null):null;
   const webPage=site.status==='fulfilled'&&client.pages?{on:!!site.value&&site.value.build_type!=='workflow',address:site.value?.html_url||''}:null;
-  return {signedIn:true,account:auth.login,private:info.private,commit,...updatedAt?{updatedAt}:{},...(outside?{outside}:{}),...(webPage?{webPage}:{})};
+  return {signedIn:true,account:auth.login,private:info.private,commit,...(missing?{missing:true}:{}),...updatedAt?{updatedAt}:{},...(outside?{outside}:{}),...(webPage?{webPage}:{})};
  }
  // Issue #48: GitHub's newest commit is not the one Studio last published. Published by Studio elsewhere (its version
  // file has a new revision of this tour), or changed outside Studio (the version file is as Studio left it, or gone):

@@ -72,6 +72,12 @@ async function status(options){
   }else if(found.folder){
    const identity=await record.readIdentity(found.folder);
    if(identity?.siteId&&place.siteId&&identity.siteId!==place.siteId)state='folder-missing';
+   // A folder on this computer is read every time (issue #48): up to date only when it holds the version this project
+   // last wrote; another version of the tour there (written from another copy of the project) is not this project's.
+   else if(name==='local'&&last.revision){
+    if(identity?.revision===last.revision)out.checked=true;
+    else if(identity?.revision&&state==='in-sync'){state='changes';if(identity.publishedAt)out.last={...out.last,publishedAt:identity.publishedAt};out.checked=true;}
+   }
   }
   // Cloudflare has no folder: whether this computer is connected, and whether it published this tour (no request).
   if(name==='cloudflare'&&state!=='never'&&localStatus){
@@ -85,21 +91,29 @@ async function status(options){
   // Only when asked, and only through the destination's own interface.
   if(online&&(name==='github'||name==='cloudflare')&&destinationStatus&&state!=='folder-missing'&&state!=='not-set-up-here'&&!(name==='cloudflare'&&state==='sign-in-needed')){
    try{
-    const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);out.checked=true;
+    const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);
     // Issue #45: only a real "signed out" asks to sign in; a sign-in Studio cannot use, or an account that cannot
     // open the tour, is its own problem with the tool's message as Technical details.
-    if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';if(remote.account)out.account=remote.account;}
-    else if(remote?.signedIn===false)state='sign-in-needed';
+    if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';out.checked=true;if(remote.account)out.account=remote.account;}
+    else if(remote?.signedIn===false){state='sign-in-needed';out.checked=true;}
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
+     // Issue #48: "the same tour you have here" only once GitHub's newest version is the one this project last sent.
+     // Nothing there where Studio sent it is its own problem; a different one is "updated elsewhere"; no answer is not checked.
+     if(name==='github'&&state!=='problem'&&last.commit){
+      if(remote?.missing){out.problem={code:'published-missing',values:{place:place.repository||''}};state='problem';out.checked=true;}
+      else if(remote?.commit)out.checked=true;
+     }
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;
       // Issue #48: changed outside Studio (a file added or edited on GitHub), with the files GitHub names.
       if(remote.outside)out.outside={files:Array.isArray(remote.outside.files)?remote.outside.files.slice(0,20):[],count:Number(remote.outside.count)||0};}
      // Cloudflare: the live version against the one this computer last put online (published or put back).
      if(name==='cloudflare'&&state!=='problem'){
-      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';}
-      else if(remote?.versionId&&place.live&&remote.versionId!==place.live)state='updated-elsewhere';
-      else if(remote?.versionId&&place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';
+      // The version Cloudflare shows against the one this computer last put online; none to compare is not checked.
+      const mine=place.live||last.versionId;
+      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';out.checked=true;}
+      else if(remote?.versionId&&mine&&remote.versionId!==mine){state='updated-elsewhere';out.checked=true;}
+      else if(remote?.versionId&&mine){out.checked=true;if(place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';}
      }
     }
     // Issue #48: the web page as GitHub serves it now, which can differ from Studio's record (switched outside Studio).
@@ -114,7 +128,9 @@ async function status(options){
      const read=await readVersion(place.webAddress,{siteId:place.siteId,revision:last.revision},{account:remote?.account||(place.repository||'').split('/')[0],timeoutMs,transport});
      out.webPage={state:read.shows||!last.revision?'on':read.reason==='unreachable'||read.reason==='timeout'?'failed':'behind',address:place.webAddress};
     }
-   }catch{out.checked=false;}
+   }catch{/* checked only if the version was already compared */}
+   // Asked and not answered (no answer in time, no network, an answer without the version): Studio could not check.
+   if(!out.checked)out.checkFailed=true;
   }
   // An earlier version is online (put back): its own time, not the newest publish's.
   if((name==='cloudflare'||name==='github')&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};

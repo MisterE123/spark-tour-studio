@@ -191,7 +191,8 @@ export const publishWording = {
   "W5": "Checking this tour and where it is published. A large tour can take a minute.",
   "W6": "Checking the Cloudflare connection.",
   "W7": "Getting ready to publish",
-  "W8": "Checking the tour and the place it goes to. Nothing has been sent yet."
+  "W8": "Checking the tour and the place it goes to. Nothing has been sent yet.",
+  "W9": "Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again"
 } as const;
 
 export const publishProblems = {
@@ -269,6 +270,14 @@ export const publishProblems = {
     "buttons": [
       "Connect to it at its new address",
       "Publish somewhere else…"
+    ]
+  },
+  "published-missing": {
+    "headline": "The tour is no longer on GitHub",
+    "sentence": "{place} is still there, but the tour Studio sent is not in it. It may have been deleted on GitHub. Publishing puts this project's tour there again.",
+    "buttons": [
+      "Publish my project",
+      "Check again"
     ]
   },
   "folder-changed": {
@@ -820,6 +829,7 @@ export const problemsWithoutValues: Readonly<Record<string, {headline?: string; 
   'web-page-failed': {sentence: 'GitHub has the new version, but reported a problem building the web page, which still shows an earlier version.'},
   'no-permission': {sentence: 'This account is not allowed to open or upload to the tour. Sign in with the account that owns it, or ask its owner to add you.'},
   'place-gone': {sentence: 'The tour was deleted or renamed, or this account can no longer open it.'},
+  'published-missing': {sentence: 'The tour Studio sent is no longer on GitHub. It may have been deleted there. Publishing puts this project\'s tour there again.'},
   'file-in-the-way': {sentence: 'The website folder has a file Studio did not put there, in a spot the tour needs. Move or rename it, then publish again.'},
   'looks-private': {sentence: 'A file in the tour looks like it contains a password or key. Nothing was uploaded. Take it out of the tour, then publish again.'},
   'private-in-history': {sentence: 'Some private files are in the website folder\'s earlier versions. Nothing was uploaded. Removing them needs a separate tool; see Technical details.'},

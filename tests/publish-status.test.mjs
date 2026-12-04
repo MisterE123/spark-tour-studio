@@ -164,7 +164,7 @@ test('status: offline touches no network and returns the last known state; a han
 test('status: online, GitHub states from its own answer; the web address is read only when the switch is on',async()=>{
  const web=[];const readVersion=async(target,exp,options)=>{web.push({target,exp,options});return {shows:true,reason:'shows-it'};};
  let f=await setup('github');let calls=[];
- let s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async arg=>{calls.push(arg.destination);return {signedIn:true,account:'tour-author',private:true};}}));
+ let s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async arg=>{calls.push(arg.destination);return {signedIn:true,account:'tour-author',private:true,commit:'a'.repeat(40)};}}));
  assert.equal(s.state,'in-sync');assert.equal(s.checked,true);assert.equal(s.private,true);assert.equal(s.account,'tour-author');assert.deepEqual(web,[]);assert.deepEqual(calls,['github']);
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false})}));assert.equal(s.state,'sign-in-needed');
  // Issue #45: a sign-in Studio cannot use, or an account that cannot open the tour, is a problem with its reason, not "sign in".
@@ -215,4 +215,32 @@ test('status: the web page state is read from GitHub, also when it was switched 
  assert.deepEqual(s.webPage,{state:'off'});assert.ok(!s.links.some(link=>link.kind==='web'));
  // Offline, the record is all there is.
  assert.equal((await publishStatus.status(f.args())).webPage.state,'on');
+});
+
+test('status: up to date only after the place\'s own version was read and matched; otherwise not checked, missing, or changed (issue #48)',async()=>{
+ const A='a'.repeat(40),B='b'.repeat(40);let f=await setup('github');
+ const ask=answer=>publishStatus.status(f.args({online:true,timeoutMs:200,readVersion:async()=>({shows:true}),destinationStatus:typeof answer==='function'?answer:async()=>answer}));
+ // The first look, from the record only: in-sync as far as the project goes, but nothing was checked.
+ let s=await publishStatus.status(f.args());assert.equal(s.state,'in-sync');assert.equal(s.checked,false);assert.equal(s.checkFailed,undefined);
+ // GitHub's newest version is the one this project last sent: checked.
+ s=await ask({signedIn:true,account:'tour-author',commit:A});assert.equal(s.state,'in-sync');assert.equal(s.checked,true);assert.equal(s.checkFailed,undefined);
+ // No answer in time, an error, or an answer without the version: could not check (never "up to date").
+ s=await ask(()=>new Promise(()=>{}));assert.equal(s.checked,false);assert.equal(s.checkFailed,true);
+ s=await ask(async()=>{throw Error('connectex: No connection could be made because the target machine actively refused it.');});assert.equal(s.checkFailed,true);
+ s=await ask({signedIn:true,account:'tour-author'});assert.equal(s.checked,false);assert.equal(s.checkFailed,true);
+ // Signed in, the repository is there but the published version is not (the branch is gone): its own problem.
+ s=await ask({signedIn:true,account:'tour-author',missing:true});assert.equal(s.state,'problem');assert.deepEqual(s.problem,{code:'published-missing',values:{place:'tour-author/my-tour'}});assert.equal(s.checked,true);
+ // Another version: updated elsewhere, from Studio elsewhere or by a commit that only adds an unrelated file.
+ s=await ask({signedIn:true,account:'tour-author',commit:B});assert.equal(s.state,'updated-elsewhere');assert.equal(s.remoteHead,B);assert.equal(s.outside,undefined);
+ s=await ask({signedIn:true,account:'tour-author',commit:B,outside:{files:['notes.txt'],count:1}});assert.equal(s.state,'updated-elsewhere');assert.deepEqual(s.outside,{files:['notes.txt'],count:1});
+ // Cloudflare: the version it shows against the one this computer last put online.
+ f=await setup('cloudflare',{place:{name:'my-tour',live:'v1'},last:{versionId:'v1'}});
+ s=await ask({signedIn:true,versionId:'v1'});assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
+ s=await ask({signedIn:true,versionId:'v2'});assert.equal(s.state,'updated-elsewhere');
+ s=await ask({signedIn:true});assert.equal(s.state,'in-sync');assert.equal(s.checkFailed,true);
+ s=await ask(()=>new Promise(()=>{}));assert.equal(s.checkFailed,true);
+ // A folder on this computer is read every time: up to date only with the version this project last wrote there.
+ f=await setup('local');s=await publishStatus.status(f.args());assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
+ await website(f.site,SITE,{revision:'revision-9999',publishedAt:'2026-11-02T09:00:00.000Z'});
+ s=await publishStatus.status(f.args());assert.equal(s.state,'changes');assert.equal(s.last.publishedAt,'2026-11-02T09:00:00.000Z');
 });

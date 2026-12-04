@@ -939,6 +939,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 | `web-page-failed` | On GitHub, but GitHub could not build the web page | GitHub has the new version, but reported a problem building the web page, which still shows the version from {date}. | Publish again · Turn the web page off |
 | `no-permission` | This GitHub account can't change the tour | {account} is not allowed to open or upload to {place}. Sign in with the account that owns it, or ask its owner to add you. | Sign in with a different account · Publish somewhere else… |
 | `place-gone` | Studio can't find the tour on GitHub any more | {place} was deleted or renamed, or this account can no longer open it. | Connect to it at its new address · Publish somewhere else… |
+| `published-missing` | The tour is no longer on GitHub | {place} is still there, but the tour Studio sent is not in it. It may have been deleted on GitHub. Publishing puts this project's tour there again. | Publish my project · Check again |
 | `folder-changed` | The website folder was changed outside Studio | Publishing replaces the changed files. Studio first keeps them as an earlier version, so you can get them back. | Keep a copy and publish · Open website folder · Cancel |
 | `file-in-the-way` | A file is in the way | The website folder has a file Studio did not put there, in a spot the tour needs: {file}. Move or rename it, then publish again. | Open website folder · Try again |
 | `folder-moved-during` | The website folder changed while Studio was publishing | Nothing was uploaded. Publish again. | Publish again |
@@ -1072,6 +1073,7 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W6 | While Studio reads its saved Cloudflare connection (a turning ring beside it) | Checking the Cloudflare connection. |
 | W7 | Headline of the publishing view before its first stage reports | Getting ready to publish |
 | W8 | Beside a turning ring under W7 | Checking the tour and the place it goes to. Nothing has been sent yet. |
+| W9 | Instead of "up to date" until Studio has read what is there now and found the version this project last sent (GitHub, Cloudflare; issue #48): while it checks, with a turning ring / when it could not check | Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again |
 
 ## 7. What is stored where
 

@@ -169,6 +169,30 @@ for (const id of Object.keys(names)) {
   await page.waitForSelector('.publish-confirm');
   await page.close();
 }
+// Issue #48: "up to date" only once the place's own version was read and matched. From the record alone: when it was last
+// sent, with a turning ring, and the panel asks at once; could not check: said so, with Try again; then the place's answer.
+for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
+  const upToDate = /up to date|the same tour you have here/i;
+  const checking = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}});
+  let info = await inspect(checking, id + '-checking');
+  assert.match(info.headline, /^Last sent /); assert.ok(info.text.includes('Checking what ' + name + ' has now.'), info.text); assert.doesNotMatch(info.text, upToDate);
+  assert.ok(await dialog(checking).locator('.publish-spinner').count() >= 1, 'a turning ring while it checks');
+  await checking.close();
+  const failed = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'failed'}}});
+  info = await inspect(failed, id + '-could-not-check');
+  assert.match(info.headline, /^Last sent /); assert.ok(info.text.includes('Studio could not check ' + name + ' just now.'), info.text); assert.doesNotMatch(info.text, upToDate);
+  await dialog(failed).getByRole('button', {name: 'Try again', exact: true}).waitFor();
+  await failed.close();
+  // Opened from the record, then the place's own answer: up to date, or updated somewhere else.
+  const verified = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}, afterCheck: {state: 'in-sync'}});
+  await verified.waitForSelector('.publish-done');
+  assert.match(await dialog(verified).innerText(), upToDate);
+  await verified.close();
+  const elsewhere = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}, afterCheck: {state: 'updated-elsewhere', remoteHead: 'f'.repeat(40), updatedAt: date}});
+  await elsewhere.waitForFunction(() => /somewhere else|changed outside|updated/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
+  await inspect(elsewhere, id + '-checked-updated-elsewhere');
+  await elsewhere.close();
+}
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {
   const page = await open({current: 'github', statuses: {github: {...published('github'), state: 'sign-in-needed'}}, afterSignIn: {state: 'in-sync'}});

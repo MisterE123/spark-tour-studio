@@ -112,6 +112,8 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     const timer=window.setTimeout(()=>void load(),8000);
     return ()=>window.clearTimeout(timer);
   }, [githubPages,status,busy,load]);
+  // Shown from Studio's record only (issue #48): ask the place what it has now, at once.
+  useEffect(() => { if (status?.check === 'checking' && !busy) void load(); }, [status?.check, busy, load]);
   useEffect(() => bridge.onPublishProgress(setProgress), [bridge]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busyRef.current) onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
@@ -295,7 +297,8 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer',remoteHead:s.remoteHead})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
     if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}<SceneFilesLines status={s} everything={isLocal && !!s.includeHosted} />{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
-    // in-sync
+    // in-sync: said only once GitHub's own newest version was read and is the one this project last sent (issue #48).
+    if (!isLocal && s.check) return <>{head(text.unchecked.headline(asDate(s)), s.check === 'failed' ? text.unchecked.failed(name) : undefined)}{s.check === 'checking' && <PublishLoading label={text.unchecked.checking(name)}/>}{linkRows()}{buttons(s.check === 'failed' ? [{id: 'check', label: text.unchecked.again, primary: true, run: () => load()}] : [])}{extras()}</>;
     const pagesState = s.webPage?.state;
     if (id === 'github' && pagesState === 'behind') return <>{problemView({code: 'web-page-behind', values: {}}, head, buttons)}{linkRows()}{extras()}</>;
     if (id === 'github' && pagesState === 'refused') return <>{problemView({code: 'web-page-refused', values: {}}, head, buttons)}{extras()}</>;
@@ -316,7 +319,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     };
     const map: Partial<Record<string, string[]>> = {
       'upload-interrupted': ['again', 'dismiss'], 'upload-stopped': ['again', 'dismiss'], 'files-missing': ['check'], 'file-too-large': ['host', 'elsewhere'], 'web-page-behind': ['check', 'openTour'],
-      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'sign-in-needed': ['signInOther'], 'sign-in-permission': ['signInOther', 'elsewhere'], 'sign-in-other-host': ['signInOther'], 'sign-in-unreachable': ['check'], 'sign-in-check-failed': ['check', 'signInOther'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'],
+      'web-page-refused': ['webOff', 'makePublic'], 'web-page-failed': ['again', 'webOff'], 'no-permission': ['signInOther', 'elsewhere'], 'sign-in-needed': ['signInOther'], 'sign-in-permission': ['signInOther', 'elsewhere'], 'sign-in-other-host': ['signInOther'], 'sign-in-unreachable': ['check'], 'sign-in-check-failed': ['check', 'signInOther'], 'storage-off': ['storage', 'check'], 'storage-keys-refused': ['signInOther', 'elsewhere'], 'place-gone': ['connect', 'elsewhere'], 'published-missing': ['again', 'check'],
       'folder-changed': ['keepCopy', 'openFolder', 'dismiss'], 'file-in-the-way': ['openFolder', 'again'], 'folder-moved-during': ['again'], 'looks-private': ['check'], 'private-in-history': ['openFolder'],
       'no-space': ['move', 'again'], 'git-missing': ['git', 'check'], 'website-inside-git': ['again'], 'git-old': ['git', 'check'], 'no-answer': ['again'], 'took-too-long': ['again'], unexpected: ['again'],
     };
@@ -402,7 +405,7 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
     const d = status.destinations[id];
     return <button key={id} role="listitem" className={'publish-tile' + (d.available ? '' : ' publish-tile-off')} disabled={!d.available} onClick={() => onChoose(id)}>
       <strong>{d.name}</strong><span>{id === 'cloudflare' ? cfText.tile.sentence : d.sentence}</span>
-      {!d.available ? <em>{text.chooser.comingLater}</em> : <>{id === 'cloudflare' && <em className="publish-tag">{cfText.tile.experimental}</em>}{d.standing ? <em>{text.standing(d.standing.state, id, d.standing.date)}</em> : null}</>}</button>;
+      {!d.available ? <em>{text.chooser.comingLater}</em> : <>{id === 'cloudflare' && <em className="publish-tag">{cfText.tile.experimental}</em>}{d.standing ? <em>{text.standing(d.standing.state, id, d.standing.date, id === 'local' || d.standing.checked)}</em> : null}</>}</button>;
   })}</div>;
 }
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {

@@ -221,7 +221,8 @@ async function readIdentity(folder){
  const data=await readText(path.join(folder,marker));if(!data)return null;
  let value;try{value=JSON.parse(data);}catch{return null;}
  if(!isObject(value)||value.format!=='spark-tour-site')return null;
- return {siteId:safeId(value.siteId)};
+ // The version the folder holds (issue #48): status says a folder is up to date only when it is the one last written.
+ return {siteId:safeId(value.siteId),revision:typeof value.revision==='string'?value.revision.slice(0,200):'',publishedAt:safeTime(value.publishedAt)};
 }
 const sameFolder=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const sameRepository=(a,b)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();

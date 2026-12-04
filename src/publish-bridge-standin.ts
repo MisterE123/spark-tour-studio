@@ -41,6 +41,8 @@ export interface PublishStandInOptions {
   attachErrors?: {code: string; message: string; technical?: string}[];
   /** The GitHub status once signIn() has run (issue #45: the panel moves on by itself after a sign-in). */
   afterSignIn?: Partial<Omit<PublishStatus, 'current' | 'destinations'>>;
+  /** Issue #48: what the place answers when the panel asks after a status shown from the record only (check: 'checking'). */
+  afterCheck?: Partial<Omit<PublishStatus, 'current' | 'destinations'>>;
   movePlan?: PublishMovePlan;
   sceneFiles?: SceneFilesHostCheck;
   versions?: Partial<Record<PublishDestinationId, PublishedVersion[]>>;
@@ -102,7 +104,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
         available: id !== 'cloudflare' || config.cloudflareAvailable === true,
         needs: [],
         limits: id === 'github' ? {maxFileBytes: 100e6, maxWebPageBytes: 1e9} : {},
-        ...(state === 'never' ? {} : {standing: {state, date: last?.publishedAt}}),
+        ...(state === 'never' ? {} : {standing: {state, date: last?.publishedAt, checked: !statuses[id].check}}),
       };
     };
     const destinations = {local: describe('local'), github: describe('github'), cloudflare: describe('cloudflare')};
@@ -149,7 +151,12 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     calls,
     releasePublish() { release?.(); release = null; },
     signedIn() { if (config.afterSignIn) Object.assign(statuses.github, structuredClone(config.afterSignIn)); },
-    async getPublishStatus() { return snapshot(); },
+    async getPublishStatus() {
+      const shown = snapshot();
+      // The first answer is from the record only; the next one is the place's own (issue #48).
+      if (current && shown.check === 'checking' && config.afterCheck) { const now = statuses[current]; delete now.check; Object.assign(now, structuredClone(config.afterCheck)); }
+      return shown;
+    },
     async checkPublishSetup<D extends PublishDestinationId>(id: D, values: PublishSetupByDestination[D]) {
       const name = id === 'cloudflare' ? (values as PublishSetupByDestination['cloudflare']).name : '';
       const match: PublishSetupCheckByDestination = {

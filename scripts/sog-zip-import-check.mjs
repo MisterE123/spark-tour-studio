@@ -13,7 +13,7 @@ import path from 'node:path';
 import {zipSync,strToU8} from 'fflate';
 import {sogV3LodFixture,sogV3OffOriginFixture} from '../tests/sog-fixtures.mjs';
 
-const executable=process.env.SPARK_EDITOR_EXE&&path.resolve(process.env.SPARK_EDITOR_EXE);
+const editorExe=process.env.SPARK_EDITOR_EXE||process.env.SPARK_RADIX_EDITOR_EXE,executable=editorExe&&path.resolve(editorExe);
 const root=path.resolve('test-output','sog-zip-import-'+Date.now()),projectRoot=path.join(root,'project');
 await fs.mkdir(projectRoot,{recursive:true});
 const license='Title: Fixture Hall\nAuthor: Test Author\nSource: https://superspl.at/view?id=fixture\nLicense: CC-BY 4.0\nLicense URL: https://creativecommons.org/licenses/by/4.0/\nRequirements: Credit the author.\n';
@@ -48,7 +48,7 @@ try{
  const queue=()=>page.evaluate(()=>window.studio.getImportQueue());
  const settled=async name=>{let job;await expect.poll(async()=>{job=(await queue()).jobs.findLast(job=>job.name===name);return ['completed','failed'].includes(job?.state)&&(job.state==='failed'||job.acknowledged);},{timeout:120000}).toBe(true);return job;};
 
- await choose([projectRoot]);await menu('File','New project');await page.getByText('Saved project',{exact:true}).waitFor();
+ await choose([projectRoot]);await menu('File','New project');await expect(page.locator('.project-name span')).toHaveText('Saved project',{timeout:60000});
  await choose([download]);await newScene(/^A SOGS folder on this computer/);
  assert.ok((await lastPicker()).filters[0].extensions.includes('zip'),'the SOGS picker offers .zip');
  const job=await settled('Fixture Hall');

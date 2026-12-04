@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import reuse from '../desktop/publish-file-reuse.cjs';
 
 async function pair(t) {
@@ -16,12 +17,21 @@ async function pair(t) {
 
 test('establishes equal contents once; an unchanged verified pair skips content reads', async t => {
   const { source, destination } = await pair(t);
+  await wait(2100);
   const first = await reuse.compare(source, destination);
   assert.equal(first.unchanged, true);
   assert.equal(first.read, true);
   const second = await reuse.compare(source, destination, first.record);
   assert.equal(second.unchanged, true);
   assert.equal(second.read, false);
+});
+
+test('a recently verified pair is reread even when its stats match', async t => {
+  const { source, destination } = await pair(t);
+  const first = await reuse.compare(source, destination);
+  const second = await reuse.compare(source, destination, first.record);
+  assert.equal(second.unchanged, true);
+  assert.equal(second.read, true);
 });
 
 test('same-length source edit with restored mtime requires content comparison', async t => {

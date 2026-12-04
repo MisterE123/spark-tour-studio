@@ -6,7 +6,7 @@ import path from 'node:path';
 import folders from '../desktop/publish-folders.cjs';
 
 async function fixture(t) {
- const base=await fs.mkdtemp(path.join(os.tmpdir(),'studio website folders ')), root=path.join(base,'Working');
+ const base=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'studio website folders '))), root=path.join(base,'Working');
  t.after(()=>fs.rm(base,{recursive:true,force:true}));await fs.mkdir(root);
  return {base,root};
 }

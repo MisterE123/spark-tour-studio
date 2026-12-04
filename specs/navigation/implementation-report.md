@@ -1,5 +1,7 @@
 # Visitor navigation implementation report
 
+> Integration note (Claude): the eight task branches are merged on `claude/nav-integration`, with fixes on top. `after/` now holds the captures from that branch, made on Linux with software rendering. The Windows integration and GPU captures described below were never published.
+
 The Windows clone completed the combined viewer run. Its local integration commit starts with `fefd636`. The workstation disconnected after the captures finished. This T8 checkpoint publishes the documentation, capture script and results on T4. The tested integration of T6 and T7 and its 151 capture files are still in the Windows clone.
 
 ## Branches for Claude

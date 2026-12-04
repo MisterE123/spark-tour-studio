@@ -718,7 +718,7 @@ Decisions 1 to 5 of the first review are settled as recommended (section
 
 ## 13. Verification
 
-The built viewer ran in Chrome on Windows with an invented tour. Desktop and emulated phone checks exercised scene and view selection, focus, pointer lock, collision waiting, refusal and retry. The Windows hardware run identified the NVIDIA GeForce RTX 3090 and captured the viewer at 1280 × 800 and 1920 × 1080. The task branches carry before and after pictures. The combined after-captures completed in the Windows clone before its connection dropped. See [the implementation report](implementation-report.md).
+The built viewer ran in headless Chrome under software rendering with invented tours: `scripts/mobile-viewer-check.mjs`, `scripts/slow-host-check.mjs` and `scripts/voxel-collision-runtime-check.mjs` exercise scene and view selection, focus, pointer lock, collision waiting, refusal and retry, and the phone row with emulated touch and simulated safe-area insets. `after/` holds the captures of the states in section 6, made with `current/capture.mjs` from the integrated branch `claude/nav-integration` on Linux (software rendering, emulated phones). The outside agent reports a run on Windows with an NVIDIA GPU at 1280 × 800 and 1920 × 1080; those captures were not published and that run is not repeated here. See [the implementation report](implementation-report.md).
 
 ### Not verified on hardware or with visitors
 

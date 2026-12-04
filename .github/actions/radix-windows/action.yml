@@ -225,6 +225,11 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/asset-manager-check.mjs
+    - name: Check what the editor shows while work runs, when a scene cannot be shown and before the first import progress
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/editor-states-check.mjs
     - name: Check the asset field that replaced every file picker
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

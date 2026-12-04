@@ -24,6 +24,10 @@ const L5='This folder is tracked by Git, but Git is not installed on this comput
 
 const describe=()=>({id:'local',name:'A folder on this computer',needs:[],setup:['folder'],options:['includeHosted'],link:'folder'});
 const blocked=(code,message,details={})=>Object.assign(Error(message),{publishCode:code,...details});
+// Each refusal of a folder carries its own reason, so the panel picks the L2 sentence by code and never by reading the message.
+const REFUSAL={[L2_OTHER]:'other-files',[L2_CONTAINED]:'inside-project',[L2_WRITE]:'not-writable'};
+const refuse=message=>blocked('folder-not-usable',message,{refusal:REFUSAL[message]});
+const refusal=message=>problem('folder-not-usable',message,{refusal:REFUSAL[message]});
 const gitNote=kind=>kind==='tracked'?L3:kind==='inside-larger-repository'?L4:kind==='tracked-no-git'?L5:'';
 
 function defaultPaths(options={}){
@@ -85,20 +89,20 @@ async function writable(folder){
 }
 
 async function inspectFolder(folder,{projectRoot,siteId}){
- if(typeof folder!=='string'||!path.isAbsolute(folder))throw blocked('folder-not-usable',L2_WRITE);
+ if(typeof folder!=='string'||!path.isAbsolute(folder))throw refuse(L2_WRITE);
  let realFolder,realProject;
  try{realFolder=await fs.realpath(folder);}
- catch(error){if(error.code==='ENOENT')throw blocked('folder-not-usable',L2_WRITE);throw error;}
+ catch(error){if(error.code==='ENOENT')throw refuse(L2_WRITE);throw error;}
  try{realProject=await fs.realpath(projectRoot);}catch{realProject=path.resolve(projectRoot);}
- if(contained(realProject,realFolder)||contained(realFolder,realProject))throw blocked('folder-not-usable',L2_CONTAINED);
- if(!(await writable(realFolder)))throw blocked('folder-not-usable',L2_WRITE);
+ if(contained(realProject,realFolder)||contained(realFolder,realProject))throw refuse(L2_CONTAINED);
+ if(!(await writable(realFolder)))throw refuse(L2_WRITE);
  const names=await fs.readdir(realFolder);
  const visible=names.filter(name=>name!=='.git'&&name!==INCOMPLETE);
  const marker=await readMarker(realFolder);
  const ours=!!(marker&&siteId&&marker.siteId===siteId);
  const incomplete=names.includes(INCOMPLETE);
  const incompleteOurs=incomplete&&(!marker||!marker.siteId||marker.siteId===siteId);
- if(visible.length&&!ours&&!incompleteOurs)throw blocked('folder-not-usable',L2_OTHER);
+ if(visible.length&&!ours&&!incompleteOurs)throw refuse(L2_OTHER);
  return {path:realFolder,marker,ours,previousFiles:Array.isArray(marker?.files)?marker.files:[]};
 }
 
@@ -185,13 +189,13 @@ function localMethod(options={}){
  async function checkSetup({setup={},place={},signal}={}){
   signal?.throwIfAborted();
   const folder=setup.folder||place.folder;
-  if(!folder)return {problems:[problem('folder-not-usable',L2_WRITE)]};
+  if(!folder)return {problems:[refusal(L2_WRITE)]};
   try{
    const info=await inspectFolder(folder,{projectRoot:setup.projectRoot||place.projectRoot,siteId:place.siteId});
    const kind=await detectGit(info.path,opts.git,run);
-   if(kind==='worktree')return {problems:[problem('folder-not-usable',L2_OTHER)]};
+   if(kind==='worktree')return {problems:[refusal(L2_OTHER)]};
    return {folder:info.path,git:kind,availability:info.ours?'this-tour':'empty',note:gitNote(kind),siteId:info.marker?.siteId||place.siteId||'',versionsKept:kind==='tracked'};
-  }catch(error){return {problems:[problem(error.publishCode||'service-says',error)]};}
+  }catch(error){return {problems:[problem(error.publishCode||'service-says',error,error.refusal?{refusal:error.refusal}:{})]};}
  }
 
  async function preflight(tour,{setup,place,signal}={}){
@@ -205,12 +209,12 @@ function localMethod(options={}){
    const folder=setup?.folder||place?.folder;
    const info=await inspectFolder(folder,{projectRoot:tour.root,siteId:place?.siteId});
    const kind=await detectGit(info.path,opts.git,run);
-   if(kind==='worktree')throw blocked('folder-not-usable',L2_OTHER);
+   if(kind==='worktree')throw refuse(L2_OTHER);
    const print=await tourFiles.fingerprint({projectRoot:tour.root,...tour,signal}).catch(()=>null);
    config={folder:info.path,git:kind,siteId:info.marker?.siteId||place?.siteId||'',previousFiles:info.previousFiles,marker:info.marker,fingerprint:print?.fingerprint,head:info.marker?.revision||'',versionsKept:kind==='tracked',note:gitNote(kind)};
   }catch(error){
    if(signal?.aborted)throw signal.reason;
-   problems.push(problem(error.publishCode||'service-says',error));
+   problems.push(problem(error.publishCode||'service-says',error,error.refusal?{refusal:error.refusal}:{}));
   }
   return {problems,config};
  }

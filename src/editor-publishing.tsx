@@ -3,6 +3,7 @@ import {PublishPanel} from './publish-panel';
 import {EditorSceneHosting} from './editor-scene-hosting';
 import {Button} from './ui';
 import {publishProblems} from './publish-wording';
+import {localFolderCheck,githubNameState,type DesktopSetupCheck} from './editor-publish-map';
 import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
 import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishStep,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
@@ -11,7 +12,7 @@ type ActiveDestination='local'|'github';
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:PublishProblem[];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
 type DesktopProgress={step:'checking'|'building'|'uploading'|'confirming'|'waiting'|'finished';canStop:boolean};
-type DesktopCheck={availability?:'free'|'empty'|'this-tour';private?:boolean;git?:PublishStatus['tracked'];problems?:PublishProblem[]};
+type DesktopCheck=DesktopSetupCheck;
 type PublishDesktop=EditorBridge & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
@@ -49,7 +50,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
- const oldFolder=useRef('');
+ const oldFolder=useRef(''),signInMissing=useRef(false);
  const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
@@ -61,11 +62,14 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
      if(!current.current&&isActive(raw.current))current.current=raw.current;
      const selected=current.current??null;
      const hasRecord=!!selected&&raw.current===selected;
-     const account=selected==='github'&&online&&!raw.account?await desktop.getGithubState().catch(()=>null):null;
+     const account=selected==='github'&&online&&!raw.account&&!signInMissing.current?await desktop.getGithubState().catch(()=>null):null;
+     if(account&&account.available===false)signInMissing.current=true;
      const stamp=hasRecord?{state:raw.state,date:raw.last?.publishedAt}:undefined;
      const places=selected&&stamp?{...destinations,[selected]:{...destinations[selected],standing:stamp}}:destinations;
      const result:PublishStatus={...(hasRecord?raw:{links:[]}),current:selected,state:hasRecord?raw.state:'never',destinations:places};
      if(account?.authenticated)result.account=account.login;
+     // A build without the GitHub sign-in tool can't sign in: say so (as Tour history does) instead of offering a sign-in that fails.
+     if(selected==='github'&&signInMissing.current&&!result.account&&(result.state==='never'||result.state==='sign-in-needed')){result.state='problem';result.problem=generic('no-github-support');}
      if(selected&&result.state==='never'){
        if(estimate.current?.project!==p||estimate.current.hosting!==h)estimate.current={project:p,hosting:h,promise:desktop.estimateWebsite(p,h,false)};
        const value=await estimate.current.promise.catch(()=>null);
@@ -99,12 +103,8 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
     checkPublishSetup:async <D extends PublishDestinationId>(id:D,values:PublishSetupByDestination[D]):Promise<PublishSetupCheckByDestination[D]>=>{
       if(!isActive(id))return unsupported();
       const checked=await desktop.checkPublishSetup({destination:id,setup:values as PublishSetupByDestination[ActiveDestination]});
-      const fail=checked.problems?.[0];
-      if(id==='local'){
-        const state=checked.availability==='this-tour'?'this-tour':checked.availability==='empty'?'empty':fail?.code==='file-in-the-way'?'other-files':/inside the project/i.test(fail?.technical??'')?'inside-project':'not-writable';
-        return {state,tracked:checked.git??'plain'} as PublishSetupCheckByDestination[D];
-      }
-      const state=checked.availability==='this-tour'?'holds-this-tour':checked.availability?'free':fail?.code==='file-in-the-way'?'holds-something-else':'not-allowed';
+      if(id==='local')return localFolderCheck(checked) as PublishSetupCheckByDestination[D];
+      const state=githubNameState(checked);
       const webPage=state==='free'||state==='holds-this-tour'?await desktop.publishWebPageAvailable(project,hosting,values as PublishSetupByDestination['github']).catch(()=>null):null;
       return {state,private:checked.private,webPage:webPage??undefined} as PublishSetupCheckByDestination[D];
     },
@@ -152,6 +152,8 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
    };
  },[desktop,project,hosting,onStatus]);
  const signIn=async()=>{
+  const state=await desktop.getGithubState().catch(()=>null);
+  if(state&&state.available===false){signInMissing.current=true;return;}
   setSigning(true);setSignInError(false);
   try{setSignInError(!(await desktop.loginGithub()).authenticated);}
   catch{setSignInError(true);}

@@ -36,23 +36,23 @@ export function Stage({onReady,onError,retryKey=0}:{onReady:(r:TourRuntime|null)
  return <div className="stage" data-guide="scene" ref={host}>{!onError&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:'Preparing 3D viewer…'}</div>}</div>;
 }
 function ControlHint({icon,title,keys,children}:{icon:IconName;title:string;keys?:string;children:React.ReactNode}){return <div className="control-hint"><Icon name={icon} size={22}/><div><strong>{title}</strong>{keys&&<kbd>{keys}</kbd>}<span>{children}</span></div></div>;}
-function MovementHints({mode,touch=false}:{mode:'explore'|'fly';touch?:boolean}){
+function MovementHints({mode}:{mode:'explore'|'fly'}){
  const walking=mode==='explore';
  return <>
-  <ControlHint icon={walking?'directions_walk':'drone'} title={walking?'Walk':'Fly'} keys={touch?'Movement pad':'W A S D / ↑ ← ↓ →'}>
-   {walking?(touch?'Tap the ground to walk there.':'Click the ground to walk there.'):'Let go to stop.'}
+  <ControlHint icon={walking?'directions_walk':'drone'} title={walking?'Walk':'Fly'} keys="W A S D / ↑ ← ↓ →">
+   {walking?'Click the ground to walk there.':'Let go to stop.'}
   </ControlHint>
-  <ControlHint icon="swap_vert" title={walking?'Jump and crouch':'Up and down'} keys={touch?undefined:'Space · Shift'}>
-   {touch?'Use the two buttons on the right.':walking?'Space or E jumps. Hold Shift or Q to crouch.':'Space or E rises. Shift or Q descends.'}
+  <ControlHint icon="swap_vert" title={walking?'Jump and crouch':'Up and down'} keys="Space · Shift">
+   {walking?'Space or E jumps. Hold Shift or Q to crouch.':'Space or E rises. Shift or Q descends.'}
   </ControlHint>
  </>;
 }
-export function ControlHints({mode,touch=false}:{mode:Mode;touch?:boolean}){return <div className="control-hints">
+export function ControlHints({mode}:{mode:Mode}){return <div className="control-hints">
  <ControlHint icon="visibility" title="Look around" keys="Drag">Drag the scene to look.</ControlHint>
- {!touch&&mode!=='jumps'&&<ControlHint icon="center_focus_strong" title="Mouse look" keys="Esc">Mouse look lets the mouse turn your view. Esc frees the cursor.</ControlHint>}
- {mode==='jumps'?<ControlHint icon="photo" title="Change your view">Use the arrows beside the view’s name, or open Views to see them all.</ControlHint>:<MovementHints mode={mode} touch={touch}/>}
- {!touch&&mode!=='jumps'&&<ControlHint icon="open_with" title="Pan" keys="Right drag">Slide the view sideways or up and down.</ControlHint>}
- <ControlHint icon="chat_info" title="Open a story">{touch?'Tap':'Click'} a bubble.</ControlHint>
+ {mode!=='jumps'&&<ControlHint icon="center_focus_strong" title="Mouse look" keys="Esc">Mouse look lets the mouse turn your view. Esc frees the cursor.</ControlHint>}
+ {mode==='jumps'?<ControlHint icon="photo" title="Change your view">Use the arrows beside the view’s name, or open Views to see them all.</ControlHint>:<MovementHints mode={mode}/>}
+ {mode!=='jumps'&&<ControlHint icon="open_with" title="Pan" keys="Right drag">Slide the view sideways or up and down.</ControlHint>}
+ <ControlHint icon="chat_info" title="Open a story">Click a bubble.</ControlHint>
  </div>;}
 export function ControlsHelp(){return <div className="controls-reference"><h3><Icon name="visibility"/>Look & select</h3><ControlHints mode="fly"/><h3><Icon name="directions_walk"/>Walking</h3><div className="control-hints"><MovementHints mode="explore"/></div><h3><Icon name="head_mounted_device"/>Headsets & touch</h3><div className="control-hints"><ControlHint icon="open_with" title="Touch">Drag the scene to look; use the movement pad and height buttons.</ControlHint><ControlHint icon="head_mounted_device" title="VR trigger">Hold to aim; release to teleport or select a bubble.</ControlHint><ControlHint icon="menu" title="VR grip">Open the menu on your left hand. Aim at an open page with your right controller and use its thumbstick to scroll.</ControlHint><ControlHint icon="drone" title="VR drone">One thumbstick moves; the other lifts and turns.</ControlHint></div></div>;}
 export function useMobileControls(){const [choice,setChoice]=useState(()=>{try{return localStorage.getItem('spark-mobile-controls')||'auto';}catch{return 'auto';}}),[detected,setDetected]=useState(()=>matchMedia('(any-pointer: coarse)').matches||navigator.maxTouchPoints>0);useEffect(()=>{const query=matchMedia('(any-pointer: coarse)'),update=()=>setDetected(query.matches||navigator.maxTouchPoints>0);query.addEventListener('change',update);return()=>query.removeEventListener('change',update);},[]);return {choice,enabled:choice==='on'||choice==='auto'&&detected,setChoice:(value:string)=>{setChoice(value);try{localStorage.setItem('spark-mobile-controls',value);}catch{}}};}

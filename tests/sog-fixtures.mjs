@@ -36,10 +36,10 @@ async function buildV3Fixture(antialiased){
  const out=new MemoryFileSystem();
  await writeLodSource({filename:'lod-meta.json',mainSource:stackLods(levels),envSource:null,iterations:2,chunkCount:128,chunkExtent:8,chunkMin:8},out);
  const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
- return {files,points,writer:version,alpha:1/(1+Math.exp(-4))};
+ const bundle=new MemoryFileSystem();await writeSource({filename:'scene.sog',source:await open('source.ply'),pool,outputFormat:'sog-bundle',options:{iterations:2}},bundle);
+ return {files,sog:[...bundle.results.values()][0],points,writer:version,alpha:1/(1+Math.exp(-4))};
 }
-// The finest level of the version 3 fixture as a single-file .sog archive.
+// The same 256 splats as a single-file .sog archive, as splat-transform bundles it.
 export async function singleSogV3Fixture(options){
- const {files}=await sogV3LodFixture(options);
- return zipSync(Object.fromEntries(Object.entries(files).filter(([name])=>name.startsWith('0_0/')).map(([name,data])=>[name.slice(4),data])),{level:0});
+ return (await sogV3LodFixture(options)).sog;
 }

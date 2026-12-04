@@ -115,6 +115,12 @@ test('the Radix decoder reads version 3 as splat-transform\'s own reader does',a
  }
 });
 
+test('a .sog archive bundled by splat-transform opens in the Radix loader',async()=>{
+ const input=await radix.openSogInput(new Uint8Array(await singleSogV3Fixture()),{name:'scene.sog',requireArchive:true});
+ assert.equal(input.kind,'sog');assert.equal(input.source.meta.version,3);assert.equal(input.source.meta.model,'antialiased');assert.equal(input.source.meta.count,256);
+ const decoded=await radix.decodeSog(input.source,{layout:'extSplats'});assert.equal(decoded.degree,1);assert.equal(decoded.data.count,256);
+});
+
 test('a version 3 streamed folder and .sog archive pass the importer checks',async t=>{
  const dir=await temporary(t),{files}=await sogV3LodFixture();await writeFiles(dir,files);
  const graph=await sogFiles(path.join(dir,'lod-meta.json'));

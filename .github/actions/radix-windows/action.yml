@@ -174,7 +174,7 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/voxel-xr-teleport-check.mjs
-    - name: Check the VR home: entry, scene cards, loading place and no scene left behind
+    - name: Check the VR home entry, scene cards, loading place and that no scene is left behind
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh

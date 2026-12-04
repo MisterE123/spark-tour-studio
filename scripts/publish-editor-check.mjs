@@ -33,7 +33,9 @@ try{
   app.getPath=key=>key==='documents'?root:documents(key);
   dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
   shell.openExternal=async()=>{throw Error('Unexpected external link in fixture');};
-  let exists=false,privateRepo=true;
+  let exists=false,privateRepo=true,pagesBranch='',visibilityChanges=0;
+  const pagesUrl='https://tour-author.github.io/publishing-test/';
+  globalThis.fixturePages=()=>({pagesBranch,privateRepo,visibilityChanges});
   const account={available:true,authenticated:true,login:'tour-author',version:'fixture'};
   const info=()=>({name:repo,url,private:privateRepo,canPush:true,canManagePages:true,defaultBranch:'main'});
   const realRun=git.runGit;
@@ -54,12 +56,15 @@ try{
     if(endpoint==='repos/'+repo)return {size:400};
     throw Error('Unexpected API call: '+endpoint);
    },
-   pages:async()=>null,
+   pages:async()=>pagesBranch?{html_url:pagesUrl,source:{branch:pagesBranch,path:'/'}}:null,
+   enablePages:async(name,branch)=>{if(name!==repo)throw Error('Unexpected Pages repository');if(privateRepo)throw Object.assign(Error('Plan does not allow private Pages'),{publishCode:'web-page-refused'});pagesBranch=branch;return {html_url:pagesUrl};},
+   disablePages:async name=>{if(name!==repo)throw Error('Unexpected Pages repository');pagesBranch='';},
+   setVisibility:async(name,value)=>{if(name!==repo||value!=='public')throw Error('Unexpected visibility');privateRepo=false;visibilityChanges++;return info();},
   };
   gh.findGh=async()=>({executable:process.execPath,version:'fixture'});
   gh.client=()=>client;
   const adapter=get('publish-methods/github.cjs'),actualMethod=adapter.githubMethod;
-  adapter.githubMethod=options=>actualMethod({...options,run,network:options.git?async(where,args,opts)=>{
+  adapter.githubMethod=options=>actualMethod({...options,run,readVersion:async()=>({shows:!!pagesBranch}),network:options.git?async(where,args,opts)=>{
    if(args[2]==='clone'){const target=args.at(-1);const cloned=await realRun(options.git.executable,where,['clone','--no-local',...args.slice(3,-2),bare,target],opts);await realRun(options.git.executable,target,['remote','set-url','origin',url+'.git']);return cloned;}
    return run(options.git.executable,where,args,opts);
   }:undefined});
@@ -68,7 +73,7 @@ try{
   const createPublisher=site.publisher;
   site.publisher=options=>createPublisher({...options,gh:undefined,launcher:undefined,client,run});
   const createPublishRun=publish.createPublishRun;
-  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run,launcher});
+  publish.createPublishRun=options=>createPublishRun({...options,gh:undefined,client,run,launcher,readVersion:async()=>({shows:!!pagesBranch})});
  },{root,folder,bare,launcher});
  const page=await app.firstWindow();page.setDefaultTimeout(15000);
  const button=name=>page.getByRole('button',{name,exact:true});
@@ -80,11 +85,35 @@ try{
  await expect(page.locator('.publish-tile:disabled')).toHaveCount(1);
  await enter();
  const start=page.locator('.publish-panel').getByRole('button',{name:'Publish',exact:true});
+ const webSwitch=page.locator('.publish-panel').getByRole('checkbox',{name:/web page/i});
+ await expect(webSwitch).toBeEnabled();
+ await webSwitch.check();
+ await expect(page.getByRole('radio',{name:/Anyone/})).toBeChecked();
+ await page.getByRole('radio',{name:/Only you/}).check();
+ await expect(webSwitch).toBeChecked();
  await expect(start).toBeEnabled();await start.click();
  await expect(page.getByText('https://github.com/tour-author/publishing-test',{exact:true})).toBeVisible({timeout:120000});
  const marker=async()=>JSON.parse((await gitTools.runGit(git.executable,bare,['show','main:config/site-publication.json'])).output);
  assert.equal((await marker()).title,project.title);
  assert.match((await marker()).revision,/^[0-9a-f-]{36}$/);
+ const getPages=()=>app.evaluate(()=>globalThis.fixturePages());
+ const publishCount=async()=>(await gitTools.runGit(git.executable,bare,['rev-list','--count','main'])).output.trim();
+ assert.deepEqual(await getPages(),{pagesBranch:'',privateRepo:true,visibilityChanges:0});
+ assert.equal(await publishCount(),'1');
+ await page.getByRole('button',{name:/make.*public/i}).click();
+ await page.getByRole('button',{name:/^keep private|cancel|back$/i}).first().click();
+ assert.deepEqual(await getPages(),{pagesBranch:'',privateRepo:true,visibilityChanges:0});
+ await page.getByRole('button',{name:/make.*public/i}).click();
+ await page.locator('.publish-confirm').getByRole('button',{name:/make.*public/i}).click();
+ await expect(page.getByText('https://tour-author.github.io/publishing-test/',{exact:true})).toBeVisible();
+ assert.deepEqual(await getPages(),{pagesBranch:'main',privateRepo:false,visibilityChanges:1});
+ assert.equal(await publishCount(),'1','turning Pages on must not republish');
+ await page.locator('.publish-panel details').filter({has:page.locator('summary',{hasText:'Details'})}).locator('summary').click();
+ await page.getByRole('button',{name:/turn.*off/i}).click();
+ await page.locator('.publish-confirm').getByRole('button',{name:/turn.*off/i}).click();
+ await expect(page.getByText('https://tour-author.github.io/publishing-test/',{exact:true})).toHaveCount(0);
+ assert.deepEqual(await getPages(),{pagesBranch:'',privateRepo:false,visibilityChanges:1});
+ assert.equal(await publishCount(),'1','turning Pages off must not republish');
  await page.keyboard.press('Escape');await expect(page.locator('.publish-panel')).toHaveCount(0);
  await expect(button('Publish')).toBeFocused();
  await expect(button('Export tour')).toBeVisible();

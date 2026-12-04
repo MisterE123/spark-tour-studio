@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { startStandIn, guardForeignWrites } from './stand-in/cloudflare.mjs';
 import { fakeSafeStorage } from './stand-in/safe-storage.mjs';
 import { makeTour } from './cloudflare-tour-fixture.mjs';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { createConnection } = require('../desktop/cloudflare/connect.cjs');
@@ -60,7 +61,7 @@ async function studio() {
   const handlers = cloudflareHandlers({
     connection,
     openExternal: async (url) => opened.push(url),
-    licence: { source: new URL('../LICENSE', import.meta.url).pathname, folder: t.userData, openPath: async (file) => { opened.push(file); return ''; } },
+    licence: { source: fileURLToPath(new URL('../LICENSE', import.meta.url)), folder: t.userData, openPath: async (file) => { opened.push(file); return ''; } },
     checkLive: () => method.checkLive(t.root),
   });
   // Every value that crosses to the renderer, as Electron would serialise it.

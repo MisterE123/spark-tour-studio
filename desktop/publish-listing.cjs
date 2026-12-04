@@ -30,7 +30,7 @@ const RETAINABLE = /\.(?:radc|webp|jpe?g|png|avif|gif|mp4|webm|mp3|ogg|wav|glb)$
 const NEVER_LINK = /^(?:index\.html|config\/.*|README\.txt|EXPORT_INCOMPLETE\.txt)$/i;
 
 const contentType = (name) => types[path.posix.extname(name).toLowerCase()] || 'application/octet-stream';
-const toName = (site, file) => path.relative(site, file).split(path.sep).join('/');
+const { toName, validSitePath } = require('./site-paths.cjs');
 
 function excluded(name) {
   if (name === 'Launch Tour.exe' || name === 'EXPORT_INCOMPLETE.txt') return 'launcher';
@@ -96,6 +96,7 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
     signal?.throwIfAborted();
     const seen = new Set();
     const push = (name, source, stat, generated) => {
+      if (!validSitePath(name)) throw new Error(`Studio refused a website file name: ${JSON.stringify(name)}`);
       if (seen.has(name)) return;
       seen.add(name);
       const reason = excluded(name);
@@ -153,4 +154,4 @@ async function buildListing({ tour, cache, dist, exporter = exportTour, signal, 
   }
 }
 
-module.exports = { buildListing, contentType };
+module.exports = { buildListing, contentType, toName, validSitePath };

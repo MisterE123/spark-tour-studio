@@ -54,6 +54,8 @@ function headersText(extra = []) {
   return [...extra, ...BASE_HEADERS].join('\n') + '\n';
 }
 
+const { validSitePath } = require('../site-paths.cjs');
+
 function hostError(code, message, fields = {}) {
   return Object.assign(new Error(message), { publishCode: code, code, ...fields });
 }
@@ -187,14 +189,6 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     return { problems, availability: found.state };
   }
 
-  function manifestOf(files) {
-    const manifest = {};
-    for (const f of files) {
-      if (!/^[0-9a-f]{32}$/.test(f.hash || '')) throw hostError('unexpected', `No hash for ${f.path}.`);
-      manifest[`/${f.path}`] = { hash: f.hash, size: f.size };
-    }
-    return manifest;
-  }
 
   // Reads one file for a bucket and proves it is still the bytes the manifest names.
   async function readChecked(file) {
@@ -447,4 +441,16 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
   return { bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
 }
 
-module.exports = { createWorkersHost, headersText, parseMessage, TAG, siteTag, MAX_FILE_BYTES, FILE_LIMITS, WORKER_LIMITS, SESSION_RENEW_MS };
+// The asset manifest Cloudflare receives: '/' + the published path. A path that is not a clean '/'-separated
+// relative path (a back-slash or drive letter from Windows, '..', an empty segment) stops the publish here.
+function manifestOf(files) {
+  const manifest = {};
+  for (const f of files) {
+    if (!validSitePath(f.path)) throw hostError('unexpected', `Studio refused a website file name: ${JSON.stringify(f.path)}.`);
+    if (!/^[0-9a-f]{32}$/.test(f.hash || '')) throw hostError('unexpected', `No hash for ${f.path}.`);
+    manifest[`/${f.path}`] = { hash: f.hash, size: f.size };
+  }
+  return manifest;
+}
+
+module.exports = { manifestOf, createWorkersHost, headersText, parseMessage, TAG, siteTag, MAX_FILE_BYTES, FILE_LIMITS, WORKER_LIMITS, SESSION_RENEW_MS };

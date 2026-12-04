@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -15,7 +16,7 @@ const { listing: runListing } = require('../desktop/publish-run.cjs');
 const { exportTour } = require('../desktop/export.cjs');
 const { assetHash, createHasher, createHashCache, cacheFile } = require('../desktop/cloudflare/hash-cache.cjs');
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const SITE_ID = 'site-test-0001';
 
 const tourOf = (t) => ({ root: t.root, project: t.project, hosting: t.hosting, sources: t.sources });

@@ -417,6 +417,17 @@ async function cloudflareChecks() {
     await check(page, 'cf-16-progress', {has: ['Sending to Cloudflare · 1,240 of 6,480', 'Stopping is safe. The tour online does not change until everything has been sent.', 'Cloudflare asked Studio to slow down. Continuing in 30 seconds.']});
     await page.evaluate(() => window.harness.release());
     await page.waitForSelector('[data-cf-view=synced]');
+    await page.close(); }
+  // R13: "Putting it online" on Cloudflare says Cloudflare's stop sentence, never GitHub's.
+  { const page = await openCf(base({cloudflare: {connection: connected(), tours: {...tours, tours: tours.tours.slice(1)}, pauseAt: 'waiting-for-web-page'}}));
+    await page.waitForSelector('[data-cf-view=setup]');
+    await page.waitForTimeout(450);
+    await page.locator('.publish-panel button.primary').click();
+    await page.waitForSelector('.publish-running');
+    await page.waitForFunction(() => document.querySelector('.publish-running')?.textContent.includes('Putting it online'));
+    await check(page, 'cf-16b-putting-online', {has: ['Putting it online'], not: ['GitHub']});
+    await page.evaluate(() => window.harness.release());
+    await page.waitForSelector('[data-cf-view=synced]');
     await check(page, 'cf-17-synced', {view: 'synced', has: ['Online and up to date', 'Cloudflare is showing the same tour you have here.', addr('harbour-tour'), 'Copy link', 'Open tour']});
     await button(page, 'Copy link').click();
     assert.deepEqual(await page.evaluate(() => window.harness.copied), [addr('harbour-tour')]);

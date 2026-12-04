@@ -79,7 +79,7 @@ async function status(options){
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}
      // Cloudflare: the live version against the one this computer last put online (published or put back).
      if(name==='cloudflare'&&state!=='problem'){
-      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name}};state='problem';}
+      if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';}
       else if(remote?.versionId&&place.live&&remote.versionId!==place.live)state='updated-elsewhere';
       else if(remote?.versionId&&place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';
      }

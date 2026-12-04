@@ -222,3 +222,18 @@ test('the version shape for Technical details: keys and types, Studio\'s message
   assert.ok(!text.includes('example.invalid') && !text.includes(s.acct.id), text);
   assert.match(text, /3dgs-studio site=/);
 });
+
+test('R12: the tour was deleted and another tour now uses its name: the original project is not shown as online', async () => {
+  const s = await setup();
+  await s.publish('Tour one');
+  s.acct.scripts.delete('harbour-tour');
+  const { TAG } = require('../desktop/cloudflare/workers-host.cjs');
+  standIn.addWorker(s.acct.id, 'harbour-tour', { tags: [TAG, 'site-anothertour0001'] });
+  const shown = await s.status(true);
+  assert.equal(shown.state, 'problem');
+  assert.deepEqual(shown.problem, { code: 'place-gone', values: { name: 'harbour-tour', taken: 'yes' } });
+  // Simply deleted: the plain place-gone, without "taken".
+  s.acct.scripts.delete('harbour-tour');
+  const gone = await s.status(true);
+  assert.deepEqual(gone.problem, { code: 'place-gone', values: { name: 'harbour-tour' } });
+});

@@ -259,7 +259,8 @@ function cloudflareMethod(options = {}) {
         if (!place?.name || !place.siteId) return { signedIn: true, account: c.accountName };
         if (place.accountId && place.accountId !== c.accountId) return { signedIn: false, otherAccount: true };
         const found = await host.status(place.name, place.siteId);
-        if (!found.ours) return { signedIn: true, account: c.accountName, gone: true };
+        // Gone, or the name now holds another tour or site (R12): this project no longer has a tour there.
+        if (!found.ours) return { signedIn: true, account: c.accountName, gone: true, ...(found.availability && found.availability !== 'free' ? { taken: true } : {}) };
         return { signedIn: true, account: c.accountName, versionId: found.liveVersionId };
       });
     } catch (error) {

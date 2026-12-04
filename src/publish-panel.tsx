@@ -161,7 +161,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, githubP
   };
 
   const body = (() => {
-    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={progress.step==='waiting-for-web-page'?'The files are already on GitHub. Stopping only stops waiting for the web page.':current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
+    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'github' && progress.step==='waiting-for-web-page'?'The files are already on GitHub. Stopping only stops waiting for the web page.':current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
     if (busy && current && !progress) return <Running destination={current} progress={null} onStop={() => { void bridge.stopPublish(); }} note="" headlineRef={headline} />;
     if (showTiles) return <>
       <h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.chooser.title}</h2><p className="publish-muted">{text.chooser.intro}</p>{tiles}<p className="publish-muted">{text.chooser.eachOwnSetup}</p>

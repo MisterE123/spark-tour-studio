@@ -167,7 +167,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const steps: PublishProgress['step'][] = id === 'local'
         ? ['checking', 'building', 'writing']
         : id === 'cloudflare'
-          ? ['checking', 'building', 'sending', 'verifying']
+          ? ['checking', 'building', 'sending', 'waiting-for-web-page', 'verifying']
           : ['checking', 'building', 'sending', 'verifying', ...(request.destination === 'github' && request.setup.webPage ? ['waiting-for-web-page' as const] : [])];
       running = true;
       stopped = false;

@@ -165,7 +165,14 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
    };
    return {
     ...cloudflare,
-    getPublishStatus:(p,h,{online})=>{const start=firstLoad.current;firstLoad.current=false;return load(p,h,online&&!start);},
+    getPublishStatus:async(p,h,{online})=>{
+      const start=firstLoad.current;firstLoad.current=false;
+      const first=await load(p,h,online&&!start);
+      // Cloudflare: the first look is from this computer only; then Cloudflare is asked at once, so a tour deleted
+      // there (and its name reused) is not shown as online and up to date (R12).
+      if(start&&online&&current.current==='cloudflare'&&first.state!=='never')return load(p,h,true);
+      return first;
+    },
     showDestination:async id=>{if(!isActive(id))return unsupported();current.current=id;return load(project,hosting,id!=='local');},
     checkPublishSetup:async <D extends PublishDestinationId>(id:D,values:PublishSetupByDestination[D]):Promise<PublishSetupCheckByDestination[D]>=>{
       if(!isActive(id))return unsupported();

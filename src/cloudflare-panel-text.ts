@@ -163,6 +163,9 @@ export function problem(code: string, values: Record<string, PublishValue>) {
   // A value the desktop did not give never shows as a placeholder (publish-wording fillProblem).
   const words = fillProblem(cloudflareProblemKey(code, values), {headline: allows(entry.headline), sentence: allows(entry.sentence)}, filled);
   // "(The files, scene name first, with sizes)" marks where the panel lists them (README main 6.5); it is not read out.
+  if (code === 'place-gone' && values.taken === 'yes' && typeof values.name === 'string' && values.name) {
+    return {headline: fill(l.placeTakenHeadline, {name: values.name}), sentence: fill(l.placeTaken, {name: values.name}), buttons: [...entry.buttons] as string[]};
+  }
   return {headline: words.headline, sentence: words.sentence.replace(/ \(The files, scene name first, with sizes\)$/, ''), buttons: [...entry.buttons] as string[]};
 }
 

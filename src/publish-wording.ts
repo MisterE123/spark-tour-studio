@@ -703,6 +703,9 @@ export const cloudflareLines = {
   nothingDeleted: 'Nothing was deleted.',
   // K4, large files: what storage already has is not sent and not counted in {sent} of {total}.
   alreadyStored: '{n} already stored',
+  // K36 when the name now holds another tour or something else (R12): this project's tour was deleted there.
+  placeTakenHeadline: 'This tour is no longer online at {name}',
+  placeTaken: 'It was deleted from Cloudflare, and the name {name} is now used by another tour or site. Nothing of it belongs to this project any more.',
   // K51, Storage row: Cloudflare's account figure lags behind (the owner saw 0 MB beside a tour holding 98.2 MB).
   storageLags: "At least this much: Cloudflare's own figure for the account ({size}) can take a while to catch up.",
   allStored: 'all {n} already stored',

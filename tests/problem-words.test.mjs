@@ -61,3 +61,9 @@ test('upload-interrupted: with the counts, the design\'s sentence; without them,
   assert.equal(cf.problem('rate-limited', {}).sentence, 'Cloudflare limits how fast files can be sent. The tour online has not changed.');
   assert.equal(panel.problemText('files-missing', {}, 'github').headline, 'Files this tour needs are missing');
 });
+
+test('R12: place-gone when the name now holds another tour says so plainly', () => {
+  const words = cf.problem('place-gone', {name: 'harbour-tour', taken: 'yes'});
+  assert.equal(words.headline, 'This tour is no longer online at harbour-tour');
+  assert.match(words.sentence, /deleted from Cloudflare, and the name harbour-tour is now used by another tour or site/);
+});

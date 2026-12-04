@@ -1,4 +1,5 @@
-// Drives actual authoring Electron IPC and the publishing backend, with a disposable GitHub stand-in.
+// Drives actual authoring Electron IPC and the publishing backend, with a disposable GitHub stand-in and the
+// Cloudflare stand-in (tests/stand-in/cloudflare.mjs, on 127.0.0.1 only; SPARK_TEST_CLOUDFLARE points Studio at it).
 import {_electron as electron,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -7,6 +8,7 @@ import os from 'node:os';
 import {createRequire} from 'node:module';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {radFixture} from '../tests/fixtures.mjs';
+import {startStandIn} from '../tests/stand-in/cloudflare.mjs';
 
 const require=createRequire(import.meta.url),gitTools=require('../desktop/git.cjs'),git=await gitTools.findGit();
 assert.ok(git);
@@ -21,11 +23,21 @@ await fs.writeFile(path.join(folder,'scene.radc'),chunk);
 await fs.writeFile(path.join(folder,'config/tour.json'),JSON.stringify(project));
 await fs.writeFile(path.join(folder,'config/hosting.json'),JSON.stringify({assetBaseUrl:'./',sceneUrls:{}}));
 await gitTools.runGit(git.executable,null,['init','--bare','-b','main',bare]);
+// A fake Cloudflare account and token; nothing leaves this computer.
+const standIn=await startStandIn(),cfAccount=standIn.addAccount({name:'Tern Studio',subdomain:'tern-studio'}),cfToken=standIn.addToken({value:'cfat_'+'FAKEFAKE'.repeat(5),accounts:[cfAccount.id]});
+const cloudflareNetwork=JSON.stringify({ca:standIn.network.ca,port:standIn.network.resolve('api.cloudflare.com').port});
 const app=await electron.launch({
  args:['.','--disable-background-timer-throttling','--enable-unsafe-swiftshader','--use-webgpu-adapter=swiftshader'],
- env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile')},timeout:60000,
+ env:{...process.env,SPARK_TEST:'1',SPARK_TEST_PROFILE:path.join(root,'profile'),SPARK_TEST_CLOUDFLARE:cloudflareNetwork},timeout:60000,
 });
 try{
+ // Linux without a keyring has only Electron's fixed-password store, which Studio refuses for the token. There, and only
+ // there, this check gives safeStorage a test-only cipher so the Cloudflare flow can run; Windows uses its real store.
+ await app.evaluate(({safeStorage})=>{
+  if(process.platform!=='linux'||safeStorage.getSelectedStorageBackend?.()!=='basic_text')return;
+  const flip=buffer=>Buffer.from(buffer).map(byte=>byte^0x5a);
+  Object.assign(safeStorage,{isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=>'test',encryptString:text=>flip(Buffer.from(text,'utf8')),decryptString:buffer=>flip(buffer).toString('utf8')});
+ });
  await app.evaluate(({app,dialog,shell},{root,folder,bare,launcher})=>{
   const get=name=>process.mainModule.require(app.getAppPath()+'/desktop/'+name);
   const git=get('git.cjs'),gh=get('github.cjs'),site=get('site-publish.cjs'),publish=get('publish-run.cjs');
@@ -69,7 +81,8 @@ try{
  await button('File').click();await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
  await expect(button('Publish')).toBeEnabled();await button('Publish').click();
  await expect(page.locator('.publish-panel')).toBeVisible();
- await expect(page.locator('.publish-tile:disabled')).toHaveCount(1);
+ await expect(page.locator('.publish-tile:disabled')).toHaveCount(0);
+ await expect(page.locator('.publish-tile').filter({hasText:/^Cloudflare/})).toContainText('Experimental');
  await enter();
  const start=page.locator('.publish-panel').getByRole('button',{name:'Publish',exact:true});
  await expect(start).toBeEnabled();await start.click();
@@ -145,9 +158,62 @@ try{
  await page.keyboard.press('Control+z');
  await button('Save').click();
  await expect.poll(async()=>(await getHosting()).assetBaseUrl).toBe('./');
- console.log('PASS editor one-step GitHub and local publish, saved destination, scene hosting checks, persisted setting, and Ctrl+Z restoration');
+ // ---- Cloudflare (experimental), against the stand-in: connect with a fake token, publish, republish a change, put back, the management view.
+ const script=()=>standIn.accounts.get(cfAccount.id).scripts.get('changed-local-only');
+ const liveId=()=>script()?.deployments.at(-1)?.versions[0]?.version_id;
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Change',exact:true}).click();
+ const cfTile=pane.locator('.publish-tile').filter({hasText:/^Cloudflare/});
+ await expect(cfTile).toContainText('Experimental');
+ await cfTile.click();
+ const tokenField=pane.locator('[data-cf-view=connect] input[type=password]');
+ await tokenField.fill(cfToken.value);
+ await pane.getByRole('button',{name:'Connect',exact:true}).click();
+ await expect(tokenField).toHaveCount(0,{timeout:30000}).catch(async error=>{throw Error('Cloudflare connect did not finish: '+(await pane.getAttribute('[data-cf-view]','data-cf-answer').catch(()=>''))+' / '+(await pane.innerText()),{cause:error});});
+ await pane.getByRole('button',{name:'I understand',exact:true}).click();
+ await pane.getByRole('button',{name:'Use this setup',exact:true}).click();
+ await expect(pane.getByRole('textbox',{name:'Name in the web address',exact:true})).toHaveValue('changed-local-only');
+ await expect(pane.getByText(/is free\. Studio will create it\./)).toBeVisible({timeout:30000});
+ await pane.getByRole('button',{name:'Publish',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'Online and up to date',exact:true})).toBeVisible({timeout:180000});
+ await expect(pane.getByText(standIn.tourHost?`https://${standIn.tourHost(cfAccount.id,'changed-local-only')}/`:'https://changed-local-only.tern-studio.workers.dev/',{exact:true}).first()).toBeVisible();
+ assert.equal(script().versions.length,1,'one version on Cloudflare');
+ const firstVersion=liveId();
+ // The token went in once and is kept nowhere in the clear: not in the page, not in Studio's profile.
+ assert.ok(!(await page.content()).includes('FAKEFAKE'),'the token is not in the page');
+ const profileFiles=async dir=>(await fs.readdir(dir,{withFileTypes:true,recursive:true})).filter(e=>e.isFile()).map(e=>path.join(e.parentPath??e.path,e.name));
+ for(const file of await profileFiles(path.join(root,'profile')))assert.ok(!(await fs.readFile(file)).includes('FAKEFAKE'),'the token is not stored in the clear: '+file);
+ await page.keyboard.press('Escape');
+ await button('Tools').click();
+ await page.getByRole('menuitem',{name:'Tour settings',exact:true}).click();
+ await page.getByLabel('Title',{exact:true}).fill('Changed for Cloudflare');
+ await button('Close settings').click();
+ await button('Save').click();
+ await expect(page.getByText('Project saved.',{exact:true})).toBeVisible();
+ await button('Publish').click();
+ await pane.getByRole('button',{name:'Publish changes',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'Online and up to date',exact:true})).toBeVisible({timeout:180000});
+ assert.equal(script().versions.length,2,'the change made a second version');
+ assert.notEqual(liveId(),firstVersion);
+ // Put back the first version: nothing is uploaded, the first version is live again.
+ await pane.locator('summary',{hasText:'Earlier versions'}).click();
+ await pane.locator('.publish-versions').getByRole('button',{name:'Put back',exact:true}).first().click();
+ await pane.getByRole('button',{name:'Put it back',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'An earlier version is online',exact:true})).toBeVisible({timeout:60000});
+ assert.equal(liveId(),firstVersion,'the first version is live again');
+ assert.equal(script().versions.length,2,'a put back adds no version');
+ // Your tours on Cloudflare.
+ await pane.locator('summary',{hasText:/^Details$/}).click();
+ await pane.getByRole('button',{name:'Your tours on Cloudflare…',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'Your tours on Cloudflare',exact:true})).toBeVisible({timeout:30000});
+ await expect(pane.locator('.cf-tour').filter({hasText:'This project'})).toHaveCount(1);
+ await pane.getByRole('button',{name:'← Back',exact:true}).click();
+ await expect(pane.getByRole('heading',{name:'An earlier version is online',exact:true})).toBeVisible();
+ assert.ok(standIn.requests.every(r=>r.host),'every Cloudflare call went to the stand-in');
+ console.log('PASS editor one-step GitHub and local publish, saved destination, scene hosting checks, persisted setting, Ctrl+Z restoration, and Cloudflare (stand-in): connect, publish, republish, put back, your tours');
 } finally {
  // The app and its authoring project are disposable. Never leave a hidden close prompt in a CI failure.
  await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));}).catch(()=>{});
  await app.close().catch(()=>{});
+ await standIn.close().catch(()=>{});
 }

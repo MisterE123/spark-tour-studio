@@ -24,29 +24,31 @@
 - On Quest 3/3S, read a long multi-block popup. Scroll continuously with the left stick and held Up/Down buttons, select wide/tall photos to enlarge, return to the same position, and close. Check clipping, both eyes, captions, missing/slow images, content replacement, repeated scene switches and stable XR session identity. Inspect text size and panel distance on hardware.
 - Move/rotate/resize many add/remove collision shapes on a large streamed capture. Compare dragging responsiveness and check tint accuracy after selecting, reordering, removing, undoing and switching scenes. Generate voxel collision and verify it respects the authored areas.
 
-## v1.14 publishing destinations and large uploads
+## Publishing destinations and large uploads
 
-- In Tools → Publish tour, test untracked export with Git unavailable; verify the folder includes its launcher and has no `.git`. Test local Git publishing while signed out and offline, then update the same folder. Confirm normal history, removed obsolete runtime files, and preserved unrelated files.
-- Publish that local website to GitHub and confirm its local and remote commits match. Reopen the original project and confirm the destination/asset choices persist. The authoring branch must remain unchanged. Commit or undo manual published-folder edits before another publication.
-- Try a multi-gigabyte first project backup whose individual files are all below 100 MiB. Interrupt after a completed upload batch, retry, and verify the final original commit matches GitHub. The temporary upload branch should disappear after success. Verify historical private files and oversized individual files fail before any upload.
+- In **Publish**, choose **A folder on this computer** on a machine without Git and without signing in. Confirm the folder includes Launch Tour.exe and has no `.git` unless you chose a folder that was already tracked. Publish again into the same folder after a change; a file added to the folder by hand is still there.
+- Choose a folder with `git init` already run: the panel says it is tracked; three publishes give three versions; Put back works; nothing was sent anywhere.
+- Publish the same project to GitHub as well. Each destination keeps its own state; **Change** shows both. Reopen the project and confirm the destinations persist. The authoring branch must remain unchanged.
+- If writing a folder stops part way through, publish again to finish it. On GitHub, stopping is safe: GitHub does not change until everything has been sent. A tour over 300 MB: disable the network during upload, then Continue upload completes without starting again.
+- Try a multi-gigabyte first **Online backup of the project** (Tools → Tour history) whose individual files are all below 100 MiB. Interrupt after a completed upload batch, retry, and verify the final original commit matches GitHub. The temporary upload branch should disappear after success. Historical private files and oversized individual files must fail before any upload.
 - Revisit a large collider, including after a browser restart on the same site origin, and compare route readiness with the first visit. Changing geometry/alignment must rebuild routes. Verify normal manual walking and pathfinding when browser storage is unavailable. First physics setup and route generation still require computation.
 - On Quest, repeat scene switching, collision, cached route loading, controller selection and session exit/re-entry. Check the glass sharing header at narrow window widths and when its body is scrolled.
 
-## v1.13 GitHub connection and Pages publishing
+## GitHub connection and the web page
 
-- Use a fresh editor profile and complete browser sign-in with the one-time code. Test copying/reopening the sign-in page, cancellation, expired codes, offline startup, sign-out and an existing GitHub CLI login. Verify that no token enters the project, export, renderer state or diagnostic logs.
-- Create a public or private test repository. Push saved tour versions, make an annotation change, save another version and push again. Verify the remote branch matches the saved commit. Test missing permissions, SSH/GitLab credentials, a newer remote branch, historical private files and large initial uploads.
-- Prepare and review a small multi-scene website, publish to Pages and check its status and HTTPS URL. Test desktop, mobile and Quest WebXR on the real site, including RAD companion requests and ranges. Update content and republish; earlier website commits and unrelated branch files must remain.
-- Publish without enabling local history. Check the ordinary project files are unchanged, preferences are ignored/private, staging is cleaned up, and no launcher/editor/recovery/authentication files are uploaded. Verify Save As and project reopening retain the chosen destination.
-- Reject another website already on the destination branch or Pages configured for another source. Simulate a change between review and publication and confirm no forced overwrite. Check a successful upload followed by a Pages plan/permission error is reported as setup-needed.
-- Test the 1 GB Pages and 100 MiB Git limits, missing assets and omitted splats without remote URLs. Publish a small viewer with separately hosted HTTPS splats, including backgrounds; verify CORS, range streaming and URLs. Keep CDN uploading manual for this release.
+- Use a fresh editor profile and complete browser sign-in with the one-time code, from Publish or from Tour history's online backup. Test copying/reopening the sign-in page, cancellation, expired codes, offline startup, sign-out and an existing GitHub CLI login. Verify that no token enters the project, a published folder, renderer state or diagnostic logs.
+- Create a private test repository (the default) and, separately, a public one. From Tour history, back up saved versions, make an annotation change, save another version and back up again. Verify the remote branch matches the saved commit. Test missing permissions, a newer remote branch, historical private files and large initial uploads.
+- Publish a small multi-scene tour to GitHub with **GitHub also serves it as a web page** turned on, then share its HTTPS address. Test desktop, mobile and Quest WebXR on the real site, including range requests. Update content and publish again; earlier versions remain. If GitHub refuses the page on a private repo, the files stay private.
+- Publish without enabling tour history. Check the ordinary project files are unchanged, preferences are ignored/private, and no launcher/editor/recovery/authentication files are uploaded. Verify Save As and project reopening retain the chosen destination. Save As to a new folder: the first publish asks where; choose somewhere new; the original repository is unchanged.
+- Connect a project to a tour already on GitHub. Reject a name that already has something else, or Pages already serving a different website. Check a successful upload followed by a web-page plan or permission error is reported, with the files still on GitHub.
+- Test the 1 GB web-page limit and the 100 MiB Git limit, and hosting scene files somewhere else with HTTPS, CORS and range streaming. Keep CDN uploading a manual step for the host.
 
-## v1.12 optional Git history
+## Tour history
 
-- Enable history for a tour with external RAD/chunk, image, collider and custom HTML references. Save a named version and confirm the local copy includes required files while the original assets remain intact. On a machine without Git, ordinary editing/export must remain available; install or choose Git to enable history.
+- Enable history for a tour with external RAD/chunk, image, collider and custom HTML references. Save a named version and confirm the local copy includes required files while the original assets remain intact. On a machine without Git, ordinary editing and publishing to a folder on this computer must remain available; install or choose Git to enable history.
 - Edit annotations, add a scene and save another version. Compare and restore the earlier version with additional unsaved changes. Confirm a checkpoint and restore commit are appended, later history remains recoverable, and historical scene bytes render after restore. Repeat after moving/cloning the project and deleting the original external asset locations.
-- Use an external Git client to stage an unrelated file, then save a tour version in the editor. Confirm that file remains staged and outside the tour commit. Set up GitHub/GitLab remotes, including SSH and subgroup URLs, and push manually with your own client. Existing remotes must not be silently replaced.
-- On a large real tour, inspect the GitHub Pages warning in Export and Hosting & delivery. Compare local portable, CDN-hosted and omitted-splat choices. Confirm missing/remote assets are marked unmeasured, the EXE is excluded from website size, and the warning does not block Windows/offline export.
+- Use an external Git client to stage an unrelated file, then save a tour version in the editor. Confirm that file remains staged and outside the tour commit. Existing remotes must not be silently replaced when you use **Online backup of the project**.
+- On a large real tour, inspect the size and the GitHub web-page limit in the Publish panel. Confirm missing/remote assets are marked unmeasured, Launch Tour.exe is excluded from the GitHub size, and the warning does not block publishing to a folder on this computer.
 
 ## v1.11.4 shared performance settings
 
@@ -107,8 +109,8 @@
 
 ## Export and other devices
 
-- Open the portable export on Windows without Node.js installed, with networking disabled. View scenes and local pages; stop through the launcher control tab.
-- Reopen the exported project in the Windows editor on another machine.
+- Open a folder published on this computer on Windows without Node.js installed, with networking disabled. View scenes and local pages; stop through the launcher control tab.
+- Reopen that published folder in the Windows editor on another machine.
 - Host beneath a URL subdirectory. Change only hosting JSON to serve splats from a separate CORS-enabled origin.
 - Try mobile touch controls and responsive panels in Android Chrome and iOS Safari; WebXR availability is browser-dependent.
 - Validate custom-page relative assets and scripting under the iframe sandbox. Check imported pages for dynamically constructed external requests before claiming offline operation.
@@ -213,6 +215,11 @@
 
 - Set Tour bubble fade 25m, leave a room inherited, and set an aerial scene to 40×. Verify effective 1000m, explicit distance, no-fade and reset; save/reopen/export. Old strength-based projects retain their original fades before editing. Check scene occlusion/translucency/size overrides.
 - Set tour walking height and step height. Inherit both on one scene, override them on another, then restore inheritance and export. Check that changing step height changes movement and route selection without rebuilding the collision files.
-- On phone portrait, landscape and a small screen, keep the central scene unobstructed; open/scroll/close Tour controls, change scene/view/mode, reopen About this view and use actual touch movement. Check safe-area edges and landscape Settings/content scrolling.
+- On desktop, open the scene name. Check pictures, the current card, arrow keys, Home/End, Escape and focus return. With nine or more scenes, filter and clear the results. Select a card and confirm the scene changes. A single scene has no opener.
+- Change movement modes and views in the bottom row. Open the view pictures, step through them and close the reel. During a collision download the previous mode stays selected. Switch back to cancel the pending choice.
+- In Walk and Free fly, use Mouse look and ? at the bottom left. Confirm capture, the center dot and the note at the bottom right. At 1024 and 1199 pixels the note should sit above the row. Escape releases the mouse. Open Help, start the guide and try Mouse look there.
+- On an iPhone and an Android phone, check both orientations. Tap the scene name to open the sheet. Check the filter stays at 16 px without zooming, the focus stays inside and the sheet clears the notch, home indicator and browser toolbars. Check portrait and landscape with the keyboard up.
+- Touch the scene or hold a pad. Check that the row goes down, its handle stays reachable and the pads stay in place. Tap the handle and repeat. Leave the row down during a pending mode change, then change scenes and confirm the new scene raises it. Check More, Home when available, Help, Settings and Enter VR when supported. Open a bubble page and scroll landscape Settings.
+- With VoiceOver and TalkBack, check the scene opener announces the current scene, the sheet returns focus, the selected card is announced, and the handle announces Movement and views and its expanded state. Swipe through the collapsed row and record any controls still reached. Repeat with reduced motion and enlarged text.
 - On Quest 3/3S, enter an auto-animated Orbit view: no automatic rig rotation or movement. Right-stick turning pivots at the tracked head without orbit snapping; left-stick movement stays constrained and keeps physical look direction. Triggers select bubbles in Viewpoints; Walk/Free fly teleport remains available.
 - Enter a scene with Viewpoints disabled and verify its raw entry does not attach an orbit navigator.

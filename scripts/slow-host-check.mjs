@@ -16,13 +16,16 @@
 //
 //   SPARK_TOUR_ROOT   an exported tour's folder (its config, colliders and scene
 //                     files are used; the viewer comes from `dist`, or from
-//                     SPARK_PACKAGE_DIR/resources/viewer). Required.
+//                     SPARK_PACKAGE_DIR/resources/viewer). Without it, use the generated fixture.
 //   SPARK_SLOW_KBPS   download speed in kB/s (default 500).
 //   SPARK_VOXEL_HARDWARE=1  use the machine's GPU instead of software rendering.
 //   SPARK_TEST_BROWSER_CHANNEL  msedge (default), chrome, or bundled.
 //
 // Run `npx vite build` first unless SPARK_PACKAGE_DIR is set. Private tour
 // names stay out of the report: scenes are numbered.
+import {blankProject,newScene} from '../shared/project.mjs';
+import {floorVoxels} from './voxel-runtime-harness.mjs';
+import {sogLodFixture} from '../tests/sog-fixtures.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -31,7 +34,41 @@ import {chromium} from '@playwright/test';
 
 const require=createRequire(import.meta.url),{startServer}=require('../desktop/server.cjs');
 const tour=process.env.SPARK_TOUR_ROOT&&path.resolve(process.env.SPARK_TOUR_ROOT);
-if(!tour||!fs.existsSync(path.join(tour,'config/tour.json')))throw Error('Set SPARK_TOUR_ROOT to an exported tour folder (the one that holds config/tour.json).');
+async function checkFixture() {
+ const floor=floorVoxels().octree(),{files}=sogLodFixture(),project=blankProject();
+ const scene=newScene('shore','Shore path','scan/lod-meta.json');
+ scene.collider='floor.voxel.json';scene.modes=['jumps','fly'];project.scenes=[scene];project.startScene=scene.id;
+ const {server,url}=await startServer({root:path.resolve('dist')});
+ const browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+ let release;
+ try {
+  for(const compact of [false,true]){
+   const page=await browser.newPage({viewport:compact?{width:390,height:844}:{width:1280,height:800},hasTouch:compact,isMobile:compact});
+   const held=new Promise(done=>{release=done;});
+   await page.route('**/config/tour.json',r=>r.fulfill({json:project}));
+   await page.route('**/config/hosting.json',r=>r.fulfill({json:{}}));
+   await page.route('**/scan/**',r=>{const file=new URL(r.request().url()).pathname.split('/scan/')[1],body=files[file];return body?r.fulfill({body:Buffer.from(body),contentType:file.endsWith('.json')?'application/json':'image/webp'}):r.fulfill({status:404});});
+   await page.route('**/floor.voxel.json',r=>r.fulfill({json:floor.metadata}));
+   await page.route('**/floor.voxel.bin',async r=>{await held;await r.fulfill({body:Buffer.from(floor.buffer),contentType:'application/octet-stream'});});
+   await page.goto(url+'?diagnostics=1&radixBackend=webgpu-gl');
+   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
+   const fly=page.getByRole('button',{name:'Free fly',exact:true}),handle=page.getByRole('button',{name:'Movement and views',exact:true});
+   await fly.click();await page.locator('.mode-tabs .pending[aria-busy=true]').waitFor();
+   await page.locator('.mode-tabs .pending .mode-progress').waitFor();
+   assert.match(await page.locator('.status').innerText(),/^Getting Free fly ready · \d+%$/);
+   assert.equal(await page.getByRole('button',{name:'Viewpoints',exact:true}).getAttribute('aria-pressed'),'true');
+   if(compact){await page.touchscreen.tap(190,360);await page.waitForFunction(()=>document.querySelector('.dock-handle')?.getAttribute('aria-busy')==='true');assert.equal(await handle.getAttribute('aria-expanded'),'false');}
+   release();await page.waitForFunction(()=>window.tourRuntime.mode==='fly'&&!window.tourRuntime.preparingMode);
+   if(compact){assert.equal(await handle.getAttribute('aria-expanded'),'false');await handle.tap();}
+   assert.equal(await fly.getAttribute('aria-pressed'),'true');assert.equal(await page.locator('.status').count(),0);
+   await page.close();
+  }
+  console.log('PASS delayed fixture collision, pending bar and mode retention on desktop, pending handle and completion with phone row down');
+ } finally {release?.();await browser.close();server.closeAllConnections();await new Promise(done=>server.close(done));}
+}
+
+if(!tour){await checkFixture();process.exit(0);}
+if(!fs.existsSync(path.join(tour,'config/tour.json')))throw Error('Set SPARK_TOUR_ROOT to an exported tour folder (the one that holds config/tour.json).');
 const viewer=process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve('dist');
 if(!fs.existsSync(path.join(viewer,'index.html')))throw Error('No viewer at '+viewer+'. Run `npx vite build`, or set SPARK_PACKAGE_DIR.');
 const kbps=Number(process.env.SPARK_SLOW_KBPS)||500,hardware=process.env.SPARK_VOXEL_HARDWARE==='1',channel=process.env.SPARK_TEST_BROWSER_CHANNEL;

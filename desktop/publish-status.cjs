@@ -65,7 +65,7 @@ async function status(options){
     if(remote?.signedIn===false)state='sign-in-needed';
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
-     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem')state='updated-elsewhere';
+     if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;}
     }
     if(name==='github'&&place.webPage&&place.webAddress&&remote?.signedIn!==false&&state!=='problem'){
      const read=await readVersion(place.webAddress,{siteId:place.siteId,revision:last.revision},{account:remote?.account||(place.repository||'').split('/')[0],timeoutMs,transport});

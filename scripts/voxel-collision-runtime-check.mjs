@@ -40,7 +40,7 @@ const near=(actual,expected,tolerance,label)=>assert.ok(Math.abs(actual-expected
 const state=()=>page.evaluate(()=>{const r=window.tourRuntime;return {scene:r.active?.id,mode:r.mode,state:r.collisionState,message:r.collisionMessage,collision:!!r.voxels,status:r.status,blocked:r.collisionMovementBlocked};});
 // A scene that opens in Viewpoints fetches its collision behind the first view; `settle` waits for that.
 const select=async(id,settle=true)=>{await page.evaluate(async id=>{const r=window.tourRuntime;r.renderer.setAnimationLoop((time,frame)=>r.frame(time,frame));await r.selectScene(id);},id);await page.waitForFunction(()=>window.tourRuntime.ready);if(settle)await page.evaluate(()=>window.tourRuntime.collisionLoad?.promise);await page.evaluate(()=>tourSteps.take());return state();};
-const statuses=()=>page.evaluate(()=>{const r=window.tourRuntime;if(!window.statusLog){window.statusLog=[];const prior=r.onStatus;r.onStatus=(text,error)=>{if(text)window.statusLog.push(text);prior(text,error);};}const seen=window.statusLog.slice();window.statusLog.length=0;return seen;});
+const statuses=()=>page.evaluate(()=>{const r=window.tourRuntime;if(!window.statusLog){window.statusLog=[];const prior=r.onStatus;r.onStatus=(text,error,notice)=>{if(text)window.statusLog.push(notice?.text??text);prior(text,error,notice);};}const seen=window.statusLog.slice();window.statusLog.length=0;return seen;});
 /** Fly from a place with keys held for some seconds of the tour's time. */
 async function fly({from,face,keys,seconds}){
  await page.evaluate(({from,face})=>{const r=window.tourRuntime;r.rig.position.set(...from);tourSteps.face(...face);tourSteps.run(.1);},{from,face});
@@ -80,8 +80,8 @@ try{
   return out;
  });
  assert.equal(clip.clipped.mode,'fly');near(clip.clipped.eye[0],.5+.2,.051,'a camera that clips the pillar is moved clear of it');
- assert.equal(clip.inside.mode,'jumps','deep inside geometry Free fly is refused');assert.match(clip.inside.said.join(' '),/Choose a view inside the navigable area/);
- assert.equal(clip.outside.mode,'jumps','and outside the collision area');assert.match(clip.outside.said.join(' '),/Choose a view inside the navigable area/);
+ assert.equal(clip.inside.mode,'jumps','deep inside geometry Free fly is refused');assert.match(clip.inside.said.join(' '),/^There’s no room to fly from here\. Choose a view, then try Free fly again\.$/);
+ assert.equal(clip.outside.mode,'jumps','and outside the collision area');assert.match(clip.outside.said.join(' '),/^There’s no room to fly from here\. Choose a view, then try Free fly again\.$/);
  report.clip=clip;
 
  // --- Mode switches ---
@@ -202,7 +202,7 @@ try{
   r.setMode('fly');await r.modeTransition;out.fly={mode:r.mode,state:r.collisionState,blocked:r.collisionMovementBlocked};
   return out;
  });
- assert.equal(stale.walk.state,'stale');assert.equal(stale.walk.collision,false,'stale collision is not used');assert.equal(stale.walk.mode,'jumps','Walk is unavailable');assert.match(stale.walk.message,/moved, turned or scaled since its collision was generated/);assert.match(stale.walk.said.join(' '),/Walk is unavailable in this scene/);assert.doesNotMatch(stale.walk.said.join(' '),/Generate collision/,'the reason is for the author: a visitor is not told to generate collision');
+ assert.equal(stale.walk.state,'stale');assert.equal(stale.walk.collision,false,'stale collision is not used');assert.equal(stale.walk.mode,'jumps','Walk is unavailable');assert.match(stale.walk.message,/moved, turned or scaled since its collision was generated/);assert.match(stale.walk.said.join(' '),/Walk isn’t available in this scene/);assert.doesNotMatch(stale.walk.said.join(' '),/Generate collision/,'the reason is for the author: a visitor is not told to generate collision');
  assert.equal(stale.fly.mode,'fly','Free fly is available, unconfined');assert.equal(stale.fly.blocked,false);
  const unconfined=await fly({from:[0,1.7,0],face:[0,-1],keys:['KeyW'],seconds:4});
  assert.ok(unconfined[2]<-6.5,`nothing stops the flight where the stale pillar and the grid's edge would be: z = ${unconfined[2]}`);
@@ -228,7 +228,7 @@ try{
   out.requests=performance.getEntriesByType('resource').filter(entry=>/collision\.json|\.glb/.test(entry.name)).length;
   return out;
  });
- assert.equal(ignored.walk.state,'none');assert.equal(ignored.walk.mode,'jumps');assert.match(ignored.walk.message,/earlier version/);assert.match(ignored.walk.said.join(' '),/Walk is unavailable/);
+ assert.equal(ignored.walk.state,'none');assert.equal(ignored.walk.mode,'jumps');assert.match(ignored.walk.message,/earlier version/);assert.match(ignored.walk.said.join(' '),/Walk isn’t available in this scene\./);
  assert.equal(ignored.fly.mode,'fly');assert.equal(ignored.fly.blocked,false);assert.equal(ignored.requests,0,'the old collider is not even requested');
  const flewOld=await fly({from:[0,1.7,0],face:[0,-1],keys:['KeyW'],seconds:4});assert.ok(flewOld[2]<-6.5,'unconfined');
  scenes.oldWarnings=viewer.warnings.filter(text=>/collision/i.test(text));assert.equal(scenes.oldWarnings.length,1,'exactly one warning: '+JSON.stringify(scenes.oldWarnings));
@@ -291,8 +291,8 @@ try{
   r.jump(r.active.entry,false);out.view=r.currentViewpoint;
   return out;
  });
- assert.equal(failed.fly.state,'failed');assert.equal(failed.fly.mode,'jumps');assert.match(failed.fly.message,/Collision data request failed \(404\)/);assert.match(failed.fly.said.join(' '),/Navigation area: Collision data request failed/);
- assert.equal(failed.walk.mode,'jumps');assert.match(failed.walk.said.join(' '),/Navigation area/);assert.ok(failed.view);
+ assert.equal(failed.fly.state,'failed');assert.equal(failed.fly.mode,'jumps');assert.match(failed.fly.message,/Collision data request failed \(404\)/);assert.match(failed.fly.said.join(' '),/Free fly isn’t available in this scene\./);assert.doesNotMatch(failed.fly.said.join(' '),/Navigation area|Collision data request failed/,'the technical reason is not the visitor sentence');
+ assert.equal(failed.walk.mode,'jumps');assert.match(failed.walk.said.join(' '),/Walk isn’t available in this scene\./);assert.doesNotMatch(failed.walk.said.join(' '),/Navigation area/);assert.ok(failed.view);
 
  // a scene that opens in Walk without collision to walk on falls back to the mode it has left
  scenes.walkOnly=await select('walk-only');assert.equal(scenes.walkOnly.mode,'jumps','Viewpoints, since Walk has nothing to stand on');assert.equal(scenes.walkOnly.status,'');

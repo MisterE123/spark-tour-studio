@@ -204,8 +204,23 @@ const running=await startServer({root:dist,resolve:name=>{if(name.startsWith('pr
   if(!Array.isArray(input?.confirm)||!input.confirm.includes('keep-copy-destination')){const records=require('./publish-record.cjs');if(await records.isCopy({projectRoot:root}))throw Error('Choose whether this copy should publish to the original tour’s destination first.');}
   const folder=input?.setup?.folder;if(folder){if(typeof folder!=='string'||!path.isAbsolute(folder))throw Error('Choose a website folder first.');const allowed=publicationFolders.has(path.resolve(folder));if(!allowed){const previous=input.destination==='local'&&await findRecordedLocal(root,git);if(!previous||path.relative(previous,folder)!=='')throw Error('Choose a website folder first.');}}
   const project=model.ProjectSchema.parse(p),hosting=model.HostingSchema.parse(h);
-  publishRun=await makePublishRun(git);try{return await publishRun.now({root,project,hosting,sources},{destination:input?.destination,setup:input?.setup,progress:update=>win.webContents.send('publish:progress',update)});}finally{publishRun=undefined;}
+  publishRun=await makePublishRun(git);try{return await publishRun.now({root,project,hosting,sources},{destination:input?.destination,setup:input?.setup,confirm:Array.isArray(input?.confirm)?input.confirm:[],remoteHead:typeof input?.remoteHead==='string'&&/^[a-f0-9]{40,64}$/.test(input.remoteHead)?input.remoteHead:undefined,progress:update=>win.webContents.send('publish:progress',update)});}finally{publishRun=undefined;}
  }));
+ handle('publish:set-web-page',(on,options)=>historyTask(async({root,git})=>{
+  if(typeof on!=='boolean')throw Error('Choose whether to serve a web page.');
+  const saved=await publishRecords.readRecord(root);
+  if(!saved.places.github?.repository||await publishRecords.isCopy({projectRoot:root,record:saved}))throw Error('Connect the original GitHub publication first.');
+  const confirm=on&&Array.isArray(options?.confirm)&&options.confirm.includes('make-public')?['make-public']:[];
+  publishRun=await makePublishRun(git);
+  try{return await publishRun.setWebPage(on,{root,confirm,progress:update=>win.webContents.send('publish:progress',update)});}
+  finally{publishRun=undefined;}
+ }));
+ handle('publish:web-page-available',async(p,h,setup)=>{
+  if(!projectRoot)throw Error('Open a tour project first.');
+  const root=projectRoot,git=await getGit().catch(()=>undefined);
+  const tour={project:model.ProjectSchema.parse(p),hosting:model.HostingSchema.parse(h),sources};
+  return (await makePublishRun(git)).webPageAvailable(root,{setup:{name:String(setup?.name||'').slice(0,200),private:setup?.private!==false},tour,signal:AbortSignal.timeout(9500)});
+ });
  handle('publish:stop',()=>publishRun?.stop()||false);
  handle('publish:detach-copy',()=>historyTask(async({root})=>{const store=require('./publish-record.cjs'),record=await store.readRecord(root);if(!await store.isCopy({projectRoot:root,record}))throw Error('Only a copy can start a new publication this way.');await store.writeRecord(root,{version:2,current:'',places:{},publishedFrom:''});}));
  handle('publish:check-scene-files',(p,h)=>{if(!projectRoot)throw Error('Open a tour project first.');return require('./publish-scene-host.cjs').checkSceneFiles({projectRoot,project:model.ProjectSchema.parse(p),hosting:model.HostingSchema.parse(h),sources});});

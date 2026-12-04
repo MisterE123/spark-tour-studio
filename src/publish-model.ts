@@ -49,6 +49,8 @@ export interface PublishStatus {
   private?: boolean;
   webPage?: {state: PublishWebPageState; address?: string};
   last?: {id: string; publishedAt: string};
+  remoteHead?: string;
+  updatedAt?: string;
   account?: string;
   problem?: PublishProblem;
   size?: {bytes: number; hostedFiles: number; hostedBytes: number};
@@ -67,6 +69,7 @@ export type PublishRequest = {
     destination: D;
     setup: PublishSetupByDestination[D];
     confirm: PublishConfirmation[];
+    remoteHead?: string;
   };
 }[PublishDestinationId];
 export type PublishFolderCheckState = 'empty' | 'this-tour' | 'other-files' | 'inside-project' | 'not-writable';
@@ -76,7 +79,7 @@ export interface PublishNameCheck {
   title?: string;
   date?: string;
   private?: boolean;
-  webPage?: {available: boolean; reason?: 'size' | 'permission' | 'different-site'};
+  webPage?: {available: boolean; reason?: string};
 }
 export interface PublishSetupCheckByDestination {
   local: PublishFolderCheck;

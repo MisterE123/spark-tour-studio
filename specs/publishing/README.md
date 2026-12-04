@@ -949,6 +949,12 @@ Each problem has a code, so the same wording is used whichever destination repor
 | `git-missing` links | | Already installed somewhere unusual? Choose git.exe… · A folder on this computer needs nothing installed. Choose that instead | |
 | `git-old` | Git on this computer is too old | Studio needs Git 2.30 or newer. Install the current Git for Windows, then come back here. | Get Git for Windows ↗ · Check again |
 | `no-github-support` | This copy of Studio can't sign in to GitHub | It was built without the GitHub sign-in tool. Install Studio from its release page. | |
+| `sign-in-needed` | Sign in to GitHub to publish | Studio is not signed in to GitHub on this computer. Your browser opens for this; Studio never sees your password. | Sign in to GitHub |
+| `sign-in-permission` | Signed in as {account}, but without permission to publish | This sign-in does not let Studio change files on GitHub. It needs the "{permission}" permission. Sign in again and allow it when GitHub asks. | Sign in again · Publish somewhere else… |
+| `sign-in-other-host` | Signed in to {host}, not to github.com | Studio publishes to github.com. Sign in to github.com; the sign-in to {host} stays as it is. | Sign in to github.com |
+| `sign-in-unreachable` | Studio can't reach GitHub | Studio could not check the GitHub sign-in. Check your internet connection, then check again. Nothing has changed. | Check again |
+| `sign-in-check-failed` | Studio could not check the GitHub sign-in | The GitHub sign-in tool gave an answer Studio did not expect. Its own message is in Technical details. | Check again · Sign in again |
+| `published-by-earlier` | Published by an earlier version of Studio | {place} was published by an earlier version of Studio, and this version can't connect to it. Open the tour's project, publish it again from there, then connect to it here. |  |
 | `no-answer` | GitHub did not answer | Check your internet connection, then try again. GitHub has not changed. | Try again |
 | `took-too-long` | That took too long and was stopped | Nothing was changed. Try again. | Try again |
 | `sign-in-cancelled` | (line) | Sign-in was cancelled. | |

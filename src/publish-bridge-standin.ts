@@ -37,6 +37,10 @@ export interface PublishStandInOptions {
   cloudflareName?: PublishNameCheck;
   findFolder?: FindPublishFolderResult;
   foundTour?: FoundPublishedTour;
+  /** What successive "Find it" calls refuse with before they find foundTour (issue #45), as the desktop's refusals: code, words, Technical details. */
+  attachErrors?: {code: string; message: string; technical?: string}[];
+  /** The GitHub status once signIn() has run (issue #45: the panel moves on by itself after a sign-in). */
+  afterSignIn?: Partial<Omit<PublishStatus, 'current' | 'destinations'>>;
   movePlan?: PublishMovePlan;
   sceneFiles?: SceneFilesHostCheck;
   versions?: Partial<Record<PublishDestinationId, PublishedVersion[]>>;
@@ -140,9 +144,11 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     }
   }
 
-  const bridge: PublishBridge & {calls: StandInCall[]; releasePublish(): void} = {
+  const attachErrors = [...(config.attachErrors ?? [])];
+  const bridge: PublishBridge & {calls: StandInCall[]; releasePublish(): void; signedIn(): void} = {
     calls,
     releasePublish() { release?.(); release = null; },
+    signedIn() { if (config.afterSignIn) Object.assign(statuses.github, structuredClone(config.afterSignIn)); },
     async getPublishStatus() { return snapshot(); },
     async checkPublishSetup<D extends PublishDestinationId>(id: D, values: PublishSetupByDestination[D]) {
       const name = id === 'cloudflare' ? (values as PublishSetupByDestination['cloudflare']).name : '';
@@ -241,7 +247,12 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     attachPublished: (async (values: {address: string; folder: string; confirm?: 'connect'}) => {
       const found = config.foundTour ?? {title: 'Harbour tour', publishedAt: sampleDate, versions: 3,
         sameTour: true, private: true, webPage: {state: 'off'}, bytes: 400e6} satisfies FoundPublishedTour;
-      if (values.confirm !== 'connect') return {found: structuredClone(found)};
+      if (values.confirm !== 'connect') {
+        log('attachPublished', values.address);
+        const refusal = attachErrors.shift();
+        if (refusal) throw Object.assign(Error(refusal.message), {code: refusal.code, technical: refusal.technical ?? ''});
+        return {found: structuredClone(found)};
+      }
       if (current === 'cloudflare') { statuses.cloudflare.links = [{kind: 'web', address: values.address, button: 'copy-link'}]; statuses.cloudflare.state = 'changes'; return snapshot(); }
       current = 'github';
       const entry = statuses.github;

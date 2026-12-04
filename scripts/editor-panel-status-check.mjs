@@ -24,6 +24,7 @@ try{
   const git={available:true,enabled:true,repository:true,version:'git version 2.47',branch:'main',author:{name:'Author',email:'a@example.invalid'},
    versions:[{id:'0123456789abcdef',author:'Author',date:'2026-12-03T10:00:00Z',message:'First'}],changes:[],remotes:[]};
   window.__calls={login:0,openRecent:[],forget:[],reveal:0};
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms||0));
   // Recent projects as the desktop reports them: most recent first, one whose folder is gone.
   let recent=[{path:'C:\\Tours\\Harbour walk',name:'Harbour walk',openedAt:3,missing:false},{path:'D:\\Old\\Gone tour',name:'Gone tour',openedAt:2,missing:true},{path:'C:\\Tours\\Museum',name:'',openedAt:1,missing:false}];
   const known={
@@ -32,11 +33,14 @@ try{
    listRecentProjects:async()=>recent,forgetRecentProject:async folder=>{window.__calls.forget.push(folder);recent=recent.filter(item=>item.path!==folder);return recent;},
    openRecentProject:async folder=>{window.__calls.openRecent.push(folder);return {project:{...project,title:'Harbour walk'},hosting,path:folder,base:location.href};},
    revealProjectFolder:async()=>{window.__calls.reveal++;},
-   getGitState:async()=>git,saveVersion:async(p,h)=>({snapshot:{project:p,hosting:h},state:git,created:false}),
+   getGitState:async()=>{await wait(window.__gitDelay);return git;},saveVersion:async(p,h)=>{await wait(window.__gitDelay);return {snapshot:{project:p,hosting:h},state:git,created:false};},
+   // State audit: slow and failing desktop answers, as Electron gives them.
+   validateAssets:async()=>{await wait(900);return [];},
+   save:async()=>{await wait(600);throw Error("Error invoking remote method 'project:save': Error: The folder is read-only.");},
    // A build without github-tools/gh.exe: the desktop answers available:false and login throws.
    getGithubState:async()=>({available:false,authenticated:false,login:''}),loginGithub:async()=>{window.__calls.login++;throw Error('GitHub support is missing from this build.');},
    onGithubDevice:()=>()=>{},onPublishProgress:()=>()=>{},
-   getPublishStatus:async()=>({current:null,state:'never',links:[]}),
+   getPublishStatus:async()=>window.__inSync?{current:'local',state:'in-sync',links:[]}:{current:null,state:'never',links:[]},
    estimateWebsite:async()=>({bytes:4e8,limit:1e9,overPagesLimit:false,files:10,remoteCount:0,missing:[],oversizedFiles:[]}),
   };
   window.studio=new Proxy(known,{get:(target,key)=>key in target?target[key]:typeof key==='string'&&/^on[A-Z]/.test(key)?()=>()=>{}:async()=>undefined});
@@ -80,11 +84,22 @@ try{
  await page.getByRole('menuitem',{name:'Open project folder',exact:true}).click();
  assert.equal((await calls()).reveal,1);
  // Tour history: nothing changed since the last version, so nothing is saved, and the status bar says so.
+ await page.evaluate(()=>{window.__gitDelay=800;});
  await page.getByRole('button',{name:'Tools',exact:true}).click();
  await page.getByRole('menuitem',{name:'Tour history',exact:true}).click();
  const history=page.getByRole('dialog',{name:'Tour history',exact:true});
+ // State audit: while Git is found and while a version saves, a ring and what runs, never "Finding Git…" or "Working…" alone.
+ await expect(history.locator('.loading-line')).toHaveText('Finding Git and reading the tour history…');
+ await expect(history.locator('.loading-line .loading-ring')).toBeVisible();
+ await history.screenshot({path:path.join(out,'history-finding-git.png')});
  await history.getByLabel('Name for this version',{exact:true}).fill('Nothing new');
  await history.getByRole('button',{name:'Save version',exact:true}).click();
+ await expect(history.locator('.git-notice.loading-line')).toHaveText('Saving a version of the tour…');
+ await history.screenshot({path:path.join(out,'history-saving.png')});
+ // A build with no GitHub support offers no sign-in or back-up buttons that could never work; the sentence says why.
+ await expect(history.getByText('GitHub support is missing from this build.',{exact:true})).toBeVisible();
+ await expect(history.getByRole('button',{name:'Sign in to GitHub',exact:true})).toHaveCount(0);
+ await expect(history.getByRole('button',{name:'Back up now',exact:true})).toHaveCount(0);
  await expect(history.getByRole('status')).toHaveText('No tour changes to save.');
  await expect(status).toHaveText('No tour changes to save.');
  assert.doesNotMatch(await status.innerText(),/Tour version saved/,'the status bar does not claim a saved version');
@@ -115,6 +130,33 @@ try{
  const tourTitle=page.getByRole('textbox',{name:'Title',exact:true}).first();
  await tourTitle.fill('Harbour at night');
  await expect(page).toHaveTitle('Harbour at night — C:\\Tours\\Harbour walk — 3DGS Perspectives Studio');
+ // State audit: the Publish button's check mark goes with an edit and comes back only after the tour is compared again.
+ const check=page.locator('header .publish-current-check');
+ await page.evaluate(()=>{window.__inSync=true;});
+ await tourTitle.fill('Harbour at night.');
+ await expect(check).toHaveCount(1,{timeout:5000});
+ await tourTitle.fill('Harbour at night');
+ await expect(check).toHaveCount(0);
+ await expect(check).toHaveCount(1,{timeout:5000});
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
+ // Validate project: a ring and what it checks while it runs; afterwards the earlier status is back.
+ const before=await status.innerText();
+ await page.getByRole('button',{name:'Tools',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Validate project',exact:true}).click();
+ await expect(status).toHaveText('Checking the project’s scenes, links and files…');
+ await expect(page.locator('.statusbar .loading-ring')).toBeVisible();
+ await page.locator('.statusbar').screenshot({path:path.join(out,'status-validating.png')});
+ await expect(page.getByRole('heading',{name:'Project validated',exact:true})).toBeVisible();
+ await expect(status).toHaveText(before);
+ await expect(page.locator('.statusbar .loading-ring')).toHaveCount(0);
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ // Save that fails: the sentence the desktop wrote, not "Error invoking remote method".
+ await page.getByRole('button',{name:'Save',exact:true}).click();
+ await expect(status).toHaveText('Saving the project…');
+ await expect(status).toHaveText('The folder is read-only.');
+ await page.locator('.statusbar').screenshot({path:path.join(out,'status-save-failed.png')});
+ // An empty Scenes list shows its sentence, with no "0 of 0 scenes".
+ await expect(page.locator('aside.scene-sidebar .browser-count')).toHaveCount(0);
  assert.deepEqual(errors,[],'no page errors');
  console.log('editor panel status check ok; pictures in '+out);
 }finally{await browser?.close();await server.close();}

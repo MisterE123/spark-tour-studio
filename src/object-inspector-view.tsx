@@ -1,3 +1,4 @@
+import {LoadingLine} from './loading-line';
 import {useCallback,useId,useLayoutEffect,useRef,useSyncExternalStore,type KeyboardEvent,type PointerEvent} from 'react';
 import {Icon,IconButton} from './icons';
 import type {Page} from './model';
@@ -88,7 +89,7 @@ export function ObjectInspectorView({page,runtime}:{page:Page;runtime:TourRuntim
  return <div className="object-inspector">
   <div ref={viewport} className="object-inspector-viewport" data-status={status} role="region" aria-label="3D object" aria-describedby={hint} tabIndex={ready?0:-1}
    onPointerDownCapture={start} onPointerMoveCapture={move} onPointerUpCapture={stop} onPointerCancelCapture={stop} onLostPointerCapture={stop} onKeyDown={key}>
-   {status==='loading'&&<div className="object-inspector-message" role="status"><Icon name="schedule"/>Loading 3D object…</div>}
+   {status==='loading'&&<div className="object-inspector-message"><LoadingLine label="Loading 3D object…"/></div>}
    {status==='error'&&<div className="object-inspector-message"><p role="alert"><Icon name="error"/>The 3D object could not load.</p>{runtime?.objectInspectionError&&<p className="muted">{runtime.objectInspectionError}</p>}<button type="button" onClick={()=>{viewport.current?.focus({preventScroll:true});runtime?.retryObjectInspection();}}>Retry loading object</button></div>}
   </div>
   <div className="object-inspector-tools">

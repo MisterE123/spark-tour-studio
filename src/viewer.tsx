@@ -1,3 +1,6 @@
+import {problemText} from './problem-text';
+import {watchUnfilledText} from './unfilled-text';
+import {LoadingLine} from './loading-line';
 import {ViewpointStory} from './viewpoint-story';
 import {LinkedDescription} from './linked-description';
 import {TourIdentity,TourFooter,useTourDocumentBranding} from './tour-branding';
@@ -71,7 +74,7 @@ function Viewer(){
   Promise.all([
    fetch(new URL('config/tour.json',base)).then(r=>{if(!r.ok)throw Error('No tour configuration found. Check that this website includes the tour files.');return r.json();}),
    fetch(new URL('config/hosting.json',base)).then(r=>r.ok?r.json():{})
-  ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(String(e)));
+  ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(tourLoadProblem(e)));
  },[]);
  const [noticeKind,setNoticeKind]=useState<'scene'|'refusal'|undefined>(undefined);
  useEffect(()=>{
@@ -151,7 +154,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     {loadError?<div className="notice error">{loadError}<p><button onClick={()=>location.reload()}>Retry loading tour</button></p></div>:<>
      <Field label="Start exploring"><select value={sceneId} onChange={e=>setSceneId(e.target.value)}>{project?.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
      <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton>{supportsVR&&<button disabled={!rt||!project||enteringXR} title="Open this tour in your headset" onClick={()=>{if(!rt)return;setEnteringXR(true);void rt.enterXR().finally(()=>setEnteringXR(false));}}><Icon name="head_mounted_device"/>{enteringXR?'Starting VR…':'Enter VR'}</button>}</div>
-     {!rt&&!startupError&&<p className="viewer-startup-status" role="status">Preparing 3D viewer…</p>}
+     {!rt&&!startupError&&<LoadingLine className="viewer-startup-status" label="Preparing 3D viewer…"/>}
      {startupError&&<div className="viewer-startup-error" id="viewer-startup-error" role="alert"><Icon name="error" size={18}/><span>{/webgl|graphics context/i.test(startupError)?'WebGL is unavailable. Open this tour on a device and browser that support WebGL 2.':runtimeAttempt>0?'The viewer still could not load. Reload this tour to try again.':'The 3D viewer could not load. Retry to load it again.'}</span><Button onClick={()=>{if(runtimeAttempt>0)location.reload();else{setStartupError('');setRuntimeAttempt(value=>value+1);}}}>{runtimeAttempt>0?'Reload tour':'Retry 3D viewer'}</Button></div>}
      {!guideSeen&&<div className="guide-invitation"><Icon name="help" size={26}/><div><strong>New to exploring in 3D?</strong><p>A short guide will help you find your way.</p><button disabled={!rt||!project} onClick={()=>begin(true)}>Show me around<Icon name="chevron_right" size={18}/></button></div></div>}
     </>}
@@ -218,4 +221,12 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  </main>;
 }
 
+/** Why the tour did not load, in words a visitor can act on: no raw "TypeError: Failed to fetch" or schema dump. */
+function tourLoadProblem(error:unknown){
+ if(error instanceof TypeError)return 'The tour could not load. Check your connection and try again.';
+ if((error as {name?:string})?.name==='ZodError'||error instanceof SyntaxError)return 'This tour’s settings could not be read. Ask the tour’s author to publish it again.';
+ return problemText(error,'The tour could not load. Check your connection and try again.');
+}
+// Development builds (and so every browser check) fail on a {placeholder}, undefined or NaN reaching the screen.
+if(import.meta.env.DEV)watchUnfilledText();
 createRoot(document.getElementById('root')!).render(<Viewer/>);

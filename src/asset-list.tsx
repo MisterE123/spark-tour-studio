@@ -5,6 +5,7 @@
 // Shift+F10, long press, "…"), F2 renames in place and Delete asks to remove or delete. One tab stop for the list.
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Icon} from './icons';
+import {LoadingRing} from './loading-line';
 import {useRowMenu,RowMoreButton,rowRoleProps,type RowMenuEntry} from './row-menu';
 import {assetText,assetGroups,formatSize,type AssetGroupId} from './asset-text';
 import {AssetGlyph,glyphFor} from './asset-icons';
@@ -128,7 +129,7 @@ export function AssetList({items,view,setView,selected,renaming,base,loaded,read
  return <div className="asset-browser">
   <label className="browser-search"><Icon name="search"/><input aria-label={assetText.search} type="search" placeholder={assetText.search} value={view.query} onChange={e=>{const query=e.target.value;setView(v=>({...v,query}));}}/></label>
   {!empty&&<div className="asset-chips">{chips.filter(([, ,n])=>n>0).map(([value,label])=><button key={value} type="button" className={filter===value?'active':''} aria-pressed={filter===value} disabled={!loaded&&value!=='all'} onClick={()=>setView(v=>({...v,filter:value}))}>{label}</button>)}</div>}
-  <p className="asset-reading" aria-live="polite">{reading?assetText.reading.line:''}{failed&&<>{assetText.reading.failed} <button type="button" className="link-button" onClick={retry}>{assetText.reading.retry}</button></>}</p>
+  <p className="asset-reading" aria-live="polite">{reading&&<><LoadingRing small/>{assetText.reading.line}</>}{failed&&<>{assetText.reading.failed} <button type="button" className="link-button" onClick={retry}>{assetText.reading.retry}</button></>}</p>
   <div className="object-list asset-list" role="listbox" aria-label={assetText.tab} aria-busy={reading||undefined} ref={list}>
    {groups.map(({group,rows})=>{const expanded=!view.collapsed[group];return <React.Fragment key={group}>
     <button type="button" className="asset-group-head" aria-expanded={expanded} aria-label={assetText.groupToggle(group,rows.length,expanded)} onClick={()=>setView(v=>({...v,collapsed:{...v.collapsed,[group]:expanded}}))}><Icon name="expand_more" size={14}/>{assetText.groups[group]}<span className="count">{rows.length}</span></button>
@@ -137,7 +138,8 @@ export function AssetList({items,view,setView,selected,renaming,base,loaded,read
    </React.Fragment>;})}
    {!groups.length&&<p className="list-empty">{empty?assetText.messages.empty:assetText.noMatch}</p>}
   </div>
-  <small className={'browser-count'+(reading?' reading':'')} aria-busy={reading||undefined}>{reading&&<Icon name="refresh" size={12} className="asset-busy"/>}{assetText.count(shown.length,counts.total)}</small>
+  {/* No count over an empty list: "0 of 0 assets" says nothing the empty sentence does not. */}
+  {!empty&&<small className={'browser-count'+(reading?' reading':'')} aria-busy={reading||undefined}>{assetText.count(shown.length,counts.total)}</small>}
  </div>;
 }
 

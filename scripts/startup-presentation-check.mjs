@@ -19,7 +19,7 @@ const image='<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><r
 for(const [name,bytes] of [['config/tour.json',JSON.stringify(project)],['config/hosting.json','{}'],['scene.rad',fixture.rad],['scene.radc',fixture.chunk],['cover.svg',image],['sky.svg',image]])await fs.writeFile(path.join(root,name),bytes);
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs');
 const {server,url}=await startServer({root:path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist'),resolve:name=>/^(config\/|scene\.rad|cover\.svg|sky\.svg)/.test(name)?{root,relative:name}:undefined});
-const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 let releaseChunk=()=>{},releaseSky=()=>{},page;const errors=[];
 try{
  page=await browser.newPage({viewport:{width:1280,height:850}});

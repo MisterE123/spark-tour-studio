@@ -3,3 +3,6 @@
 
 
 .dialog.git-dialog>header h2{margin:5px 0 0}.git-dialog .publication-folder input{font-size:12px}
+/* State audit: the card's rows of buttons and fields get room between them, as the publishing panel's do. */
+.git-online-card>.actions+.actions,.git-online-card>.actions+.git-author,.git-online-card>.git-author+.actions,.git-online-card>.field+.actions{margin-top:12px}
+.git-online-card>.git-author{margin-top:12px}

@@ -6,7 +6,11 @@ import {bubbleLabel,bubbleType,bubbleTypeLabel} from '../shared/bubbles.mjs';
 import {Icon,IconButton} from './icons';
 import {SceneList,type SceneActions,type SceneFileState} from './scene-list';
 import {assetText} from './asset-text';
+import {shownOf} from './count-words';
 type Scope='scenes'|'views'|'bubbles'|'assets';
+const singular:Record<string,string>={scenes:'scene',views:'view',bubbles:'bubble'};
+/** "3 of 5 views", "1 of 1 scene"; the browser shows no count over an empty list (its empty sentence says it). */
+const browserCount=(shown:number,total:number,scope:string)=>shownOf(shown,total,singular[scope]||scope,scope);
 import {AssetsTabContent} from './asset-list';
 export function ObjectBrowser({project,scene,base,runtime,scope,onScope,selected,onView,onBubble,sceneActions,sceneFiles={},sceneReplacing={},replaceDisabled=false,onClose,children,readOnly=false}:{project:Project;scene?:TourScene;base:string;runtime:TourRuntime|null;scope:Scope;onScope:(value:Scope)=>void;selected:string;onView:(id:string)=>void;onBubble:(id:string)=>void;sceneActions:SceneActions;sceneFiles?:Record<string,SceneFileState>;sceneReplacing?:Record<string,number|null>;replaceDisabled?:boolean;onClose:()=>void;children?:React.ReactNode;readOnly?:boolean}){
  const [query,setQuery]=useState(''),[prefs,setPrefs]=useState<{sort:string;descending:boolean;type:string}>(()=>{try{const value=JSON.parse(localStorage.getItem('spark-browser-prefs')||'{}');return {sort:['name','created','distance'].includes(value.sort)?value.sort:'name',descending:value.descending===true,type:['all','page','object','scene','viewpoint'].includes(value.type)?value.type:'all'};}catch{return {sort:'name',descending:false,type:'all'};}});
@@ -38,5 +42,5 @@ export function ObjectBrowser({project,scene,base,runtime,scope,onScope,selected
     {image?<img src={image} alt=""/>:<Icon name={icon}/>}
     <span><strong>{label||'Untitled'}</strong><small>{scope==='views'?(item.listed===false?'Unlisted':'Listed'):bubbleTypeLabel(item,project)}{prefs.sort==='distance'?` · ${metres.toFixed(1)} m`:''}</small></span></button>;})}
    {!rows.length&&<p className="muted">{query?'No matching objects.':`No ${scope} in this scene.`}</p>}
-  </div>}<small className="browser-count">{rows.length} of {items.length} {scope}</small>{children}</>;
+  </div>}{items.length>0&&<small className="browser-count">{browserCount(rows.length,items.length,scope)}</small>}{children}</>;
 }

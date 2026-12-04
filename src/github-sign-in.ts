@@ -23,7 +23,7 @@ export function signInProblem(account:GithubState|null|undefined,finished?:Githu
 export function attachError(r:{code?:string;message?:string;technical?:string;values?:Record<string,string>;unreachable?:boolean}){
  const code=r.code??'';let words=r.message||'Studio could not connect that website.';
  // Issue #48: GitHub could not be reached (offline, a proxy, a timeout): say so, with Try again (Find it), never Sign in.
- if(r.unreachable){const t=panelText.problemText('no-answer',{},'github');return Object.assign(Error([t.headline,t.sentence].filter(Boolean).join('. ')),{code:'no-answer',technical:r.technical||r.message||''});}
+ if(r.unreachable||code==='sign-in-unreachable'||code==='no-answer'){const t=panelText.problemText('no-answer',{},'github');return Object.assign(Error([t.headline,t.sentence].filter(Boolean).join('. ')),{code:'no-answer',technical:r.technical||r.message||''});}
  if(code==='not-a-tour')words=r.values?.place?panelText.connect.somethingElse(r.values.place):panelText.connect.notFound;
  else if(code==='nothing-published')words=panelText.connect.nothingYet(r.values?.place||'');
  else if(Object.hasOwn(publishProblems,code)&&(code.startsWith('sign-in-')||code==='no-permission'||code==='published-by-earlier'||code==='no-github-support')){const t=panelText.problemText(code as PublishProblem['code'],r.values??{},'github');words=code==='published-by-earlier'||code==='no-permission'?t.sentence:[t.headline,t.sentence].filter(Boolean).join('. ');}

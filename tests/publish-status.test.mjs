@@ -168,8 +168,13 @@ test('status: online, GitHub states from its own answer; the web address is read
  assert.equal(s.state,'in-sync');assert.equal(s.checked,true);assert.equal(s.private,true);assert.equal(s.account,'tour-author');assert.deepEqual(web,[]);assert.deepEqual(calls,['github']);
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false})}));assert.equal(s.state,'sign-in-needed');
  // Issue #45: a sign-in Studio cannot use, or an account that cannot open the tour, is a problem with its reason, not "sign in".
- for(const problem of [{code:'sign-in-unreachable',values:{},technical:'dial tcp: no such host'},{code:'sign-in-permission',values:{account:'tour-author',permission:'repo'}}]){
+ for(const problem of [{code:'sign-in-permission',values:{account:'tour-author',permission:'repo'}}]){
   s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false,problem})}));assert.equal(s.state,'problem');assert.deepEqual(s.problem,problem);
+ }
+ // GitHub not reached (offline) while the sign-in is checked: not a sign-in problem, Studio could not check (W9, Try again).
+ for(const code of ['sign-in-unreachable','no-answer']){
+  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false,problem:{code,values:{},technical:'dial tcp: no such host'}})}));
+  assert.equal(s.state,'in-sync',code);assert.equal(s.problem,undefined,code);assert.equal(s.checked,false,code);assert.equal(s.checkFailed,true,code);
  }
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'other-person',problem:{code:'no-permission',values:{account:'other-person',place:'tour-author/demo'}}})}));
  assert.equal(s.state,'problem');assert.equal(s.problem.code,'no-permission');assert.equal(s.account,'other-person');

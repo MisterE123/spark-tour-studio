@@ -94,7 +94,9 @@ async function status(options){
     const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);
     // Issue #45: only a real "signed out" asks to sign in; a sign-in Studio cannot use, or an account that cannot
     // open the tour, is its own problem with the tool's message as Technical details.
-    if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';out.checked=true;if(remote.account)out.account=remote.account;}
+    // GitHub not reached while checking the sign-in is not a sign-in problem: Studio could not check (W9, Try again).
+    if(remote?.problem&&name==='github'&&(remote.problem.code==='sign-in-unreachable'||remote.problem.code==='no-answer')){}
+    else if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';out.checked=true;if(remote.account)out.account=remote.account;}
     else if(remote?.signedIn===false){state='sign-in-needed';out.checked=true;}
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;

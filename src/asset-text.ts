@@ -9,7 +9,7 @@ export const assetWording = {
   "A2": "Asset",
   "A3": "Search assets",
   "A4": "All · Not used {n} · Missing {n}",
-  "A5": "Objects · Images · Sounds · Videos · Pages and documents · Background splats · Old scene files",
+  "A5": "Scene files · Objects · Images · Sounds · Videos · Pages and documents · Background splats · Old scene files",
   "A6": "{group}, {n}, collapse / expand",
   "A7": "{size} · {n} places / 1 place / Not used",
   "A8": "On the web · {n} places",
@@ -56,6 +56,15 @@ export const assetWording = {
   "A49": "Deleted {n} files ({size}) — they are in the Recycle Bin.",
   "A50": "No assets yet. Pictures, sounds, videos and objects you add to scenes, bubbles and branding appear here, with where each is used.",
   "A51": "{n} files are missing. · Show in Assets",
+  "A52": "Streamed SOG · {n} detail levels · Single-file SOG · SOG folder · Collision",
+  "A53": "{kind} · {size} · Used by {scene} / Used by {n} scenes",
+  "A54": "Reading file sizes…",
+  "A55": "Studio couldn't read the file sizes. · Try again",
+  "A56": "{scene} / {scene} collision",
+  "A57": "Go to scene",
+  "A58": "Scene files keep the name of their file or folder.",
+  "A59": "A scene needs its files. Use Replace scene files… to change them.",
+  "A60": "A scene uses these files. Delete the scene in the Scenes tab first.",
   "R1": "REMOVE FROM TOUR",
   "R2": "Remove “{name}” from the tour?",
   "R3": "It is used in {n} places. Each one loses it:",
@@ -128,6 +137,7 @@ export const assetMenuNotes = {
   "A37": "disabled for web: \"This file is on the web\"",
   "A38": "Delete; only when in use",
   "A39": "Delete; only when not used; disabled when Undo can bring it back: \"Undo can still bring this back. It can be deleted after you close the project.\"",
+  "A57": "scene files only, with Find scene files… (S8), Replace scene files… and Show in folder",
 } as const;
 
 type Id = keyof typeof assetWording;
@@ -177,7 +187,7 @@ export function formatSize(bytes: number | null | undefined): string {
 }
 
 /** The groups of the Assets tab, in their order (README 4.2). The same ids as `AssetGroup` in shared/assets.mjs. */
-export const assetGroups = ['objects', 'images', 'sounds', 'videos', 'docs', 'bgsplats', 'old'] as const;
+export const assetGroups = ['scenes', 'objects', 'images', 'sounds', 'videos', 'docs', 'bgsplats', 'old'] as const;
 export type AssetGroupId = typeof assetGroups[number];
 
 const groupLabels = Object.fromEntries(assetGroups.map((group, i) => [group, part('A5', i)])) as Record<AssetGroupId, string>;
@@ -188,7 +198,7 @@ const kinds = {
 /** The kind each group's assets have, as A16 names it. Pages and documents use "Document"; a custom HTML page is `kinds.page`. */
 const groupKinds: Record<AssetGroupId, string> = {
   objects: kinds.object, images: kinds.image, sounds: kinds.sound, videos: kinds.video,
-  docs: kinds.document, bgsplats: kinds.backgroundSplat, old: kinds.sceneFiles,
+  docs: kinds.document, bgsplats: kinds.backgroundSplat, old: kinds.sceneFiles, scenes: kinds.sceneFiles,
 };
 /** "an object", "a sound": the kind in a sentence (A42, A44, F2, F6, F8 put the kind in lower case, as the mockup does). */
 const lower = (kind: string) => kind.toLowerCase();
@@ -233,6 +243,29 @@ export const assetText = {
   webDetail: (n: number) => n > 0 ? part('A8', 0) + dot + assetText.uses(n) : part('A8', 0) + dot + slash('A7', 2),
   pills: {missing: part('A9', 0), tooLarge: part('A9', 1)},
   count: (shown: number, total: number) => fillAsset(w.A10, {shown, total}),
+  /** A54/A55: the first read of sizes and missing files for an open project; the chips show "…" meanwhile. */
+  reading: {
+    line: w.A54,
+    failed: part('A55', 0),
+    retry: part('A55', 1),
+    notUsed: fillAsset(part('A4', 1), {n: '…'}),
+    missing: fillAsset(part('A4', 2), {n: '…'}),
+  },
+  /** The Scene files group (A52, A53, A56, A57–A60). */
+  sceneFiles: {
+    streamed: (n: number) => part('A52', 0) + (n > 0 ? dot + count(part('A52', 1), n, 'detail levels', 'detail level') : ''),
+    single: part('A52', 2),
+    folder: part('A52', 3),
+    collision: part('A52', 4),
+    /** "Used by Harbour Gate", "Used by 2 scenes". */
+    usedBy: (scene: string, n: number) => n > 1 ? fillAsset(slash('A53', 1), {n}) : fillAsset(slash('A53', 0).split(dot)[2], {scene}),
+    /** A53: "{kind} · {size} · Used by {scene}"; without the size while it is unknown or on the web. */
+    detail: (kind: string, size: string, usedBy: string) => [kind, size, usedBy].filter(Boolean).join(dot),
+    name: (scene: string) => fillAsset(slash('A56', 0), {scene}),
+    collisionName: (scene: string) => fillAsset(slash('A56', 1), {scene}),
+    goTo: w.A57,
+    reasons: {rename: w.A58, remove: w.A59, delete: w.A60},
+  },
   add: w.A11,
   addTip: w.A12,
   deleteAllUnused: w.A13,

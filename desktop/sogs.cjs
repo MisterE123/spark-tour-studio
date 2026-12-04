@@ -22,18 +22,24 @@ function textureNames(meta){
  for(const name of files)if(!/\.webp$/i.test(localReference(name).path))throw Error('Invalid SOG texture: '+name);
  return {count,files};
 }
-async function companion(root,owner,reference){
+async function companion(root,owner,reference,virtualTextures){
  const parsed=localReference(reference);if(privateStateFile(parsed.path))throw Error('SOG references private editor files.');
  if(remote(owner))return {...parsed,source:new URL(parsed.reference,owner).href};
  const file=path.resolve(path.dirname(owner),parsed.path),sceneRoot=await fs.realpath(path.dirname(root));if(!contained(path.dirname(root),file))throw Error('SOG companion escapes its scene folder.');
  // A nested alias can change the URL-relative location of a chunk's textures.
  // Reject those aliases instead of exporting a graph with different paths.
- for(let current=file;current!==sceneRoot&&contained(sceneRoot,current);current=path.dirname(current))if((await fs.lstat(current)).isSymbolicLink())throw Error('SOG companions cannot be symbolic links.');
+ const virtual=virtualTextures?.get(file);
+ if(virtual!==undefined){
+  if(!/\.webp$/i.test(file)||!Number.isSafeInteger(virtual)||virtual<1)throw Error('Invalid retained SOG texture.');
+  try{await fs.lstat(file);throw Error('Retained SOG texture overlaps an exported file.');}catch(error){if(error.code!=='ENOENT')throw error;}
+ }
+ for(let current=virtual===undefined?file:path.dirname(file);current!==sceneRoot&&contained(sceneRoot,current);current=path.dirname(current))if((await fs.lstat(current)).isSymbolicLink())throw Error('SOG companions cannot be symbolic links.');
+ if(virtual!==undefined){if(!contained(sceneRoot,await fs.realpath(path.dirname(file))))throw Error('Retained SOG texture escapes its scene folder.');return {...parsed,source:file,virtual};}
  const real=await fs.realpath(file);if(!contained(sceneRoot,real)||privateStateFile(real))throw Error('SOG companion escapes its scene folder or references private files.');return {...parsed,source:real};
 }
 // Validate without decoding WebP or buffering the large splat files. The returned
 // graph is the single source of truth for imports, history and folder export.
-async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false}={}){
+async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false,virtualTextures}={}){
  checkAbort(signal);if(archiveOnly&&entryType(source)!=='archive')throw Error('Choose a single-file .sog archive.');
  if(!remote(source)){if((await fs.lstat(source)).isSymbolicLink())throw Error('SOG entry files cannot be symbolic links.');source=await fs.realpath(source);}const entry=entryType(source);if(!entry)throw Error('Choose .sog, meta.json or lod-meta.json.');
  if(entry==='archive'){
@@ -41,11 +47,11 @@ async function sogFiles(source,{signal,verifyRemote=false,archiveOnly=false}={})
   const info=await archiveInfo(source,signal);checkAbort(signal);return {format:'sog',...info,files:[{path:'',source}]};
  }
  const rootMeta=await json(source,signal),isLod=entry==='lod',lod=isLod?inspectSogLod(rootMeta):undefined,files=new Map([['',{path:'',source}]]),counts=new Map(),destinations=new Map();
- async function add(owner,reference){const item=await companion(source,owner,reference);let relative;
+ async function add(owner,reference){const item=await companion(source,owner,reference,virtualTextures);let relative;
   if(remote(source)){const rootUrl=new URL('.',source),url=new URL(item.source);if(url.origin!==rootUrl.origin||!url.pathname.startsWith(rootUrl.pathname))throw Error('SOG companion escapes its scene URL.');relative=localReference(url.pathname.slice(rootUrl.pathname.length)+url.search+url.hash);}
   else relative=localReference(require('./asset-paths.cjs').assetReference(path.relative(path.dirname(source),item.source).replaceAll('\\','/')));
   const key=process.platform==='win32'?relative.path.toLowerCase():relative.path,request=remote(item.source)?new URL(item.source):null;if(request)request.hash='';const identity=request?.href||item.source,previous=destinations.get(key);if(previous&&previous!==identity)throw Error('SOG companions resolve to the same exported file: '+relative.path);destinations.set(key,identity);
-  if(!files.has(relative.path)){if(files.size>=MAX_FILES)throw Error('Too many SOG companion files.');files.set(relative.path,{path:relative.path,source:item.source});if(!remote(item.source)){const stat=await fs.stat(item.source);if(!stat.isFile()||stat.size<1)throw Error('Missing or empty SOG companion: '+reference);}else if(verifyRemote&&!/\.json(?:[?#]|$)/i.test(reference)){const response=await fetch(item.source,{method:'HEAD',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});if(!response.ok)throw Error('SOG texture request failed: '+response.status);}}
+  if(!files.has(relative.path)){if(files.size>=MAX_FILES)throw Error('Too many SOG companion files.');files.set(relative.path,{path:relative.path,source:item.source});if(!remote(item.source)&&item.virtual===undefined){const stat=await fs.stat(item.source);if(!stat.isFile()||stat.size<1)throw Error('Missing or empty SOG companion: '+reference);}else if(remote(item.source)&&verifyRemote&&!/\.json(?:[?#]|$)/i.test(reference)){const response=await fetch(item.source,{method:'HEAD',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});if(!response.ok)throw Error('SOG texture request failed: '+response.status);}}
   checkAbort(signal);return item.source;
  }
  async function textures(owner,meta){const parsed=textureNames(meta);counts.set(owner,parsed.count);for(const reference of parsed.files)await add(owner,reference);return parsed.count;}

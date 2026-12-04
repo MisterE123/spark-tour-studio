@@ -1,4 +1,43 @@
 import {PagedSplats} from '@sparkjsdev/spark';
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';import {createRequire} from 'node:module';import {radFixture} from './fixtures.mjs';import {blankProject,newScene} from '../shared/project.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';import {createRequire} from 'node:module';import {radFixture,radPointsFixture} from './fixtures.mjs';import {blankProject,newScene} from '../shared/project.mjs';
 const require=createRequire(import.meta.url);const {radMeta,exportTour}=require('../desktop/export.cjs');const {startServer}=require('../desktop/server.cjs');
 test('Spark WASM reads RAD metadata; portable export collects remote companion chunks',async()=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'spark-rad-'));let server;try{const fixture=radFixture('part-0.radc');await fs.writeFile(path.join(root,'scene.rad'),fixture.rad);await fs.writeFile(path.join(root,'part-0.radc'),fixture.chunk);const parsed=await radMeta(path.join(root,'scene.rad'));const spark=new PagedSplats({fileBytes:new Uint8Array(fixture.rad)});try{const expected=(await spark.getRadMeta()).meta;assert.equal(parsed.count,expected.count);assert.equal(parsed.lodTree,expected.lodTree);assert.deepEqual(parsed.chunks,expected.chunks);}finally{spark.dispose();}assert.equal(parsed.count,1);assert.equal(parsed.chunks[0].filename,'part-0.radc');const running=await startServer({root});server=running.server;const p=blankProject();p.scenes=[newScene('one','One',running.url+'scene.rad')];p.startScene='one';const dist=path.join(root,'dist');await fs.mkdir(path.join(dist,'assets'),{recursive:true});await fs.mkdir(path.join(dist,'licenses'));await fs.writeFile(path.join(dist,'index.html'),'fixture');const launcher=path.join(root,'launcher.exe');await fs.writeFile(launcher,'fixture');const projectRoot=path.join(root,'project');await fs.mkdir(projectRoot);const out=path.join(root,'out');await exportTour({project:p,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,sources:{},destination:out,dist,launcher,portable:true,omitSplats:false});const saved=JSON.parse(await fs.readFile(path.join(out,'config','tour.json'),'utf8'));assert.ok(!saved.scenes[0].source.startsWith('http'));const local=path.join(out,saved.scenes[0].source);assert.deepEqual(await fs.readFile(local),fixture.rad);assert.deepEqual(await fs.readFile(path.join(path.dirname(local),'part-0.radc')),fixture.chunk);}finally{if(server)await new Promise(r=>server.close(r));await fs.rm(root,{recursive:true,force:true});}});
+test('repeat RAD publishing retains companion blobs and copies only the changed chunk',async t=>{
+ const {publisher}=require('../desktop/site-publish.cjs');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'spark-rad-publish-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const projectRoot=path.join(root,'project'),dist=path.join(root,'dist'),destination=path.join(root,'site');
+ await Promise.all([fs.mkdir(projectRoot),fs.mkdir(path.join(dist,'assets'),{recursive:true}),fs.mkdir(path.join(dist,'licenses'),{recursive:true}),fs.mkdir(destination)]);
+ const fixture=radPointsFixture([[0,1.7,0]],{chunkFilename:'part-0.radc'}),original=path.join(projectRoot,'part-0.radc');
+ await Promise.all([fs.writeFile(path.join(projectRoot,'scene.rad'),fixture.rad),fs.writeFile(original,fixture.chunk),fs.writeFile(path.join(dist,'index.html'),'fixture')]);
+ const project=blankProject();project.scenes=[newScene('one','One','scene.rad')];project.startScene='one';
+ const results=[],launcher=path.join(root,'fixture-launcher.exe'),launcherCopies=[];
+ project.cover='cover.jpg';await fs.writeFile(path.join(projectRoot,'cover.jpg'),'disposable test JPEG');
+ await fs.writeFile(launcher,'disposable local launcher');
+ const service=publisher({git:{executable:'git'},cache:path.join(root,'cache'),dist,launcher,client:{},estimate:async()=>({missing:[]}),exporter:async options=>{
+  await exportTour(options);
+  results.push([...options.publishTextures.retained.keys()].map(file=>path.basename(file)));
+  launcherCopies.push(options.includeLauncher);
+ }});
+ const publish=async()=>{
+  const prepared=await service.prepare({root:projectRoot,project,hosting:{assetBaseUrl:'./',sceneUrls:{}},sources:{},destination,mode:'local',incremental:true});
+  return service.publish(prepared.id);
+ };
+ const first=await publish();
+ assert.equal((await publish()).commit,first.commit);
+ project.title='Text edit';
+ const text=await publish();
+ assert.notEqual(text.commit,first.commit);
+ const before=await fs.stat(original);
+ const replacement=radPointsFixture([[.125,1.7,0]],{chunkFilename:'part-0.radc'}).chunk;
+ assert.equal(replacement.length,fixture.chunk.length);assert.notDeepEqual(replacement,fixture.chunk);
+ await fs.writeFile(original,replacement);await fs.utimes(original,before.atime,before.mtime);
+ const changed=await publish();
+ assert.notEqual(changed.commit,text.commit);
+ assert.deepEqual(await fs.readFile(path.join(destination,'part-0.radc')),replacement);
+ assert.deepEqual(results.map(list=>list.sort()),[[],['cover.jpg','part-0.radc'],['cover.jpg','part-0.radc'],['cover.jpg']]);
+ assert.deepEqual(launcherCopies,[true,false,false,false]);
+ assert.equal(await fs.readFile(path.join(destination,'Launch Tour.exe'),'utf8'),'disposable local launcher');
+ const {runGit}=require('../desktop/git.cjs');
+ assert.doesNotMatch((await runGit('git',destination,['ls-tree','-r','--name-only','HEAD'])).output,/Launch Tour\.exe/);
+});

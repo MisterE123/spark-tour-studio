@@ -109,22 +109,25 @@ function Viewer(){
  useEffect(()=>{if(!project)return;try{setGuideSeen(localStorage.getItem(guideKey)==='done');}catch{setGuideSeen(false);}},[guideKey,project?.title]);
  const current=project?.scenes.find(s=>s.id===sceneId);
  const selectedView=current?.viewpoints.find(v=>v.id===viewpointId);
+ const emptyState=!project&&!!loadError;
+ const showWelcome=!started&&(!!project||emptyState);
+ useLayoutEffect(()=>{const shell=document.getElementById('tour-welcome');if(shell)shell.hidden=showWelcome;},[showWelcome]);
  const titleImage=project?.cover||(current?sceneThumbnail(current):'');
  const begin=(guided=false)=>{if(rt&&project){setRequested(null);setStarted(true);setSettings(false);setGuide(guided);if(guided)setGuideStep(0);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId);}};
  const visit=(destination:TourDestination)=>{if(!rt||!project)return;setRequested(destination);setPage(null);setStarted(true);setSettings(false);rt.blocked=false;rt.project=project;rt.hosting=hosting;rt.base=base;if(rt.active?.id!==destination.sceneId)rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.visit(destination);};
  const goHome=useCallback(()=>{setResumeVR(false);setStarted(false);setSettings(false);setTourControls(false);setGuide(false);setPage(null);if(rt){rt.setHomeVisible(true);rt.blocked=true;rt.audio.setSuspended(true);}},[rt]);
  useEffect(()=>{if(!rt)return;rt.onWristHome=goHome;return()=>{rt.onWristHome=undefined;};},[rt,goHome]);
 useEffect(()=>{if(rt&&project)rt.setTour(project,hosting,base);},[rt,project,hosting,base]);
-useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=()=>{setRequested(null);setStarted(true);setSettings(false);setGuide(false);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,project.startScene);};return()=>{rt.onXRHomeEnter=undefined;};},[rt,project,hosting,base]);
+useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setRequested(null);setStarted(true);setSettings(false);setGuide(false);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId||project.startScene);};return()=>{rt.onXRHomeEnter=undefined;};},[rt,project,hosting,base]);
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
  const modes=<div className="mode-tabs" data-guide="modes" role="group" aria-label="Movement mode">{orderedModes(current?.modes).map(m=><button key={m} title={modeName[m]} aria-pressed={mode===m} aria-busy={pending?.mode===m||undefined} className={(mode===m?'active':'')+(pending?.mode===m?' pending':'')} onClick={()=>rt?.setMode(m)}><Icon name={modeIcon[m]}/>{modeName[m]}</button>)}</div>;
  const views=current?.modes.includes('jumps')?listedViewpoints(current):[];
  return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
-  {!started?<section className="title-screen">
+  {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
-   <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||'A new perspective.'}</h1><p className="lead"><LinkedDescription text={project?.description||'Explore places as if you were there.'}/></p>
+   <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||(emptyState?'A new perspective.':'')}</h1><p className="lead"><LinkedDescription text={project?.description||(emptyState?'Explore places as if you were there.':'')}/></p>
     {loadError?<div className="notice error">{loadError}<p><button onClick={()=>location.reload()}>Retry loading tour</button></p></div>:<>
      <Field label="Start exploring"><select value={sceneId} onChange={e=>setSceneId(e.target.value)}>{project?.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
      <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton>{supportsVR&&<button disabled={!rt||!project||enteringXR} title="Open this tour in your headset" onClick={()=>{if(!rt)return;setEnteringXR(true);void rt.enterXR().finally(()=>setEnteringXR(false));}}><Icon name="head_mounted_device"/>{enteringXR?'Starting VR…':'Enter VR'}</button>}</div>
@@ -135,7 +138,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=()=>{setRequested(null);
     <InspectorSection title="Controls help" icon="help"><ControlsHelp/></InspectorSection>{project&&<TourFooter project={project}/>}
    </div>
    <div className="title-side">{project&&!loadError&&<TourDirectory project={project} base={base} disabled={!rt} onVisit={visit}/>}</div>
-  </section>:<>
+  </section>:started?<>
    {resumeVR&&supportsVR&&!xrIssue&&<div className="xr-resume" role="group" aria-label="VR session ended">
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
@@ -165,7 +168,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=()=>{setRequested(null);
    <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls} mode={mode}/>
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
-  </>}
+  </>:null}
   {!started&&xrIssue&&<div role="alert" className="status error title-xr-alert"><Icon name="error"/><span>{xrIssue.message}</span>
    <Button onClick={()=>void rt?.retryXRSession()}><Icon name="refresh"/>{xrIssue.action==='exit'?'Retry exit VR':'Retry VR'}</Button>
    <IconButton icon="close" label="Dismiss VR message" onClick={()=>{setResumeVR(false);rt?.dismissXRSessionIssue();}}/>

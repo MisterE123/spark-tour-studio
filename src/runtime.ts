@@ -47,7 +47,7 @@ import {highlightWristDock} from './wrist-dock';
 import {loadLiveDetail,saveLiveDetail,loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield} from '../shared/visitor-preferences.mjs';
 import {XrComfortShield} from './xr-comfort-shield';
 import {XRShell} from './xr-shell';
-import {XRHome} from './xr-home';
+import {XRHome,HOME_PANEL} from './xr-home';
 
 export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
@@ -166,9 +166,9 @@ export class TourRuntime {
  private readingShade=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:THREE.DoubleSide}));
  private readonly comfortShield=new XrComfortShield();
  // The VR home (specs/vr-home): the gradient shell and the title panel shown to a session that starts at the welcome screen.
- private readonly xrShell=new XRShell();private readonly xrHome=new XRHome();private xrHomePlaceFrames=0;private xrHomePlaced=false;
+ private readonly xrShell=new XRShell();private readonly xrHome=new XRHome();private readonly xrHomeAttached=new XRAttached(this.xrHome.group,{distance:HOME_PANEL.distance,drop:HOME_PANEL.drop,followYaw:false,stepLimit:.6,heightLimit:.25,heightDelay:1});private xrHomeLeft?:string;private xrVisited=false;private readonly cardSticksReady=new WeakMap<XRInputSource,boolean>();
  /** Enter tour was chosen at the VR home. The viewer starts the tour as its own Enter tour button does; without it the start scene loads here. */
- onXRHomeEnter?:()=>void;
+ onXRHomeEnter?:(sceneId?:string)=>void;
  private readonly comfortPosition=new THREE.Vector3();
  private readonly comfortRotation=new THREE.Quaternion();
  private comfortShieldEnabled=loadXrComfortShield();
@@ -285,7 +285,7 @@ export class TourRuntime {
   on(window,'pointerup',((e:PointerEvent)=>{if(!down||e.pointerId!==dragPointer||e.button!==dragButton)return;if(dragButton===0&&!moved&&!this.gizmoDragged&&!this.gizmo.dragging&&e.target===this.renderer.domElement)this.click(e);endDrag();}) as EventListener);
   const wheel=(e:WheelEvent)=>{e.preventDefault();if(this.blocked||this.gizmo.dragging||this.renderer.xr.isPresenting)return;this.audio.unlock();this.navigator?.takeControl();if(this.mode==='jumps'&&!this.editing)return;const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?this.host.clientHeight:1);this.pointerMove.add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-THREE.MathUtils.clamp(pixels,-300,300)*this.speed*.002));};this.renderer.domElement.addEventListener('wheel',wheel,{passive:false});this.cleanup.push(()=>this.renderer.domElement.removeEventListener('wheel',wheel));
   for(let i=0;i<2;i++){const controller=this.renderer.xr.getController(i);this.rig.add(controller);this.controllers.push(controller);controller.addEventListener('disconnected',()=>{if(this.leftPinchTurn?.controller===controller)this.leftPinchTurn=undefined;});const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-12)]),new THREE.LineBasicMaterial({color:0xa8e6d4,transparent:true,opacity:.65,depthTest:false,depthWrite:false}));this.xrIndicators.add(line);line.visible=false;controller.userData.rayLine=line;const tip=new THREE.Mesh(new THREE.SphereGeometry(.008,12,8),new THREE.MeshBasicMaterial({color:0x669ab5,transparent:true,depthTest:false,depthWrite:false}));tip.renderOrder=200;tip.visible=false;controller.userData.tip=tip;this.xrIndicators.add(tip);controller.addEventListener('connected',event=>{controller.userData.handedness=event.data.handedness;controller.userData.inputSource=event.data;});controller.addEventListener('squeezestart',()=>this.gripMenu(controller));controller.addEventListener('selectstart',()=>this.triggerStart(controller));controller.addEventListener('selectend',()=>this.triggerEnd(controller));}
-  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.leftPinchTurn=undefined;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.uncrouch();/* The rig's origin is the headset's floor: the walker's feet when walking. */if(this.mode==='explore'&&this.voxels)this.rig.position.y=this.walker.position.y;else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.xrHomePlaceFrames=2;this.xrHomePlaced=false;this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
+  this.renderer.xr.addEventListener('sessionstart',()=>{this.stopObjectInspection();this.requestedXRExit=false;this.xrLocalYaw=undefined;this.xrArrivalOffset=0;this.pendingXRHeading=this.rig.rotation.y;this.leftPinchTurn=undefined;this.renderer.xr.setFoveation(this.performanceSettings.xrFoveation);this.navigator?.takeControl();this.viewXROffset.set(0,0,0);this.stopFlight();this.keys.clear();this.blocked=false;this.routes.cancel();this.watchHeadSafetyTracking();this.fadeUntil=0;this.camera.position.set(0,0,0);this.camera.rotation.set(0,0,0);this.syncXRScale();this.uncrouch();/* The rig's origin is the headset's floor: the walker's feet when walking. */if(this.mode==='explore'&&this.voxels)this.rig.position.y=this.walker.position.y;else this.rig.position.y-=this.xrEyeHeight;this.currentPage=null;this.menuOpen=false;this.menuRecenterFrames=2;this.xrHomeAttached.restart();this.resetWristNavigation();this.refreshHud(true);this.onMode(this.mode);});
   let enteredXR=false;
   // A partially initialized session can end before entering immersive mode.
   // Three restores rendering in that case, and the tour keeps its 2D pose.
@@ -370,7 +370,7 @@ export class TourRuntime {
  /** Cancel on the loading card: forget the load in flight, leave no scene, and go to the VR home. The session goes on. */
  cancelLoading(){
   this.unload();
-  this.xrHomePlaceFrames=2;this.xrHomePlaced=false;
+  this.xrHomeAttached.restart();
   this.setHomeVisible(true);
   this.onWristHome?.();
  }
@@ -406,7 +406,7 @@ export class TourRuntime {
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
+  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
   const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
   const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(sceneThumbnail(s)||'')||fallbackCover;
   let completed=0,priorPhase='',priorCompleted=-1;
@@ -515,12 +515,12 @@ export class TourRuntime {
   return point.multiplyScalar(1/views.length);
  }
  private get xrEyeHeight(){return 1.7*this.xrUnit;}
- private enterFromXRHome(){
+ private enterFromXRHome(sceneId?:string){
   const project=this.project;if(!project)return;
-  if(this.onXRHomeEnter)this.onXRHomeEnter();else void this.load(project,this.hosting,this.base,project.startScene);
+  if(this.onXRHomeEnter)this.onXRHomeEnter(sceneId);else void this.load(project,this.hosting,this.base,sceneId||project.startScene);
  }
  /** The shell and the title panel while a session is at the home; both are hidden otherwise. */
- private updateXRHome(){
+ private updateXRHome(dt:number){
   // The waiting place (T3b): while a scene loads in a session the shell is all there is, with the loading card. The arriving scene stays visible to the backend (an invisible Radix asset is neither composed nor presented, so `firstDisplay` could not be met); the shell is drawn over it.
   const home=this.atXRHome,waiting=!home&&this.renderer.xr.isPresenting&&(!!this.loading||this.loadingCard.shown);
   this.xrShell.group.visible=home||waiting;
@@ -532,16 +532,27 @@ export class TourRuntime {
   // The rays and their tips draw after the panel, as they do after the wrist menu.
   this.xrIndicators.renderOrder=2;
   if(!home)return;
-  const built=this.xrHome.sync(this.project,{enter:()=>this.enterFromXRHome(),exit:()=>{void this.exitXR();}},new URLSearchParams(location.search).has('diagnostics'));
+  const built=this.xrHome.sync(this.project,{enter:()=>this.enterFromXRHome(),exit:()=>{void this.exitXR();},scene:id=>this.enterFromXRHome(id)},{diagnostics:new URLSearchParams(location.search).has('diagnostics'),base:this.base,left:this.xrHomeLeft,visited:this.xrVisited});
   if(!built){this.xrHome.group.visible=false;return;}
-  // Placed once, two frames after the session starts; the room anchor (T5) replaces this.
-  if(this.xrHomePlaceFrames>0)--this.xrHomePlaceFrames;
-  if(this.xrHomePlaceFrames===0&&!this.xrHomePlaced){this.xrHome.place(head,this.camera.getWorldDirection(new THREE.Vector3()),unit);this.xrHomePlaced=true;}
-  this.xrHome.group.visible=this.xrHomePlaced;
+  // The panel stands on the room anchor (plan T5): it stays where it was put while the visitor turns or leans, and comes in front again on request, a step of 0.6 m, or a lasting change of eye height.
+  this.xrHomeAttached.place(this.rig,this.xrHead,dt,this.xrInputSuspended);
+  this.xrHome.tick(performance.now());
  }
  /** At the home the sticks do not move the visitor; the turning stick still turns. */
+ /** At the home the sticks do not move the visitor. A stick pushed sideways with its ray on the cards turns the page (once per push); any other turns the view. */
  private stepXRHome(dt:number,sticks:XRInputSource[]){
-  const {turn}=xrMotion(sticks,this.mode,this.swapSticks);
+  const turning:XRInputSource[]=[];
+  for(const source of sticks){
+   const controller=this.controllers.find(item=>item.userData.inputSource===source);
+   let onCards=false;
+   if(controller?.visible&&this.xrHome.group.visible){this.controllerRay(controller);onCards=XRHome.onCards(this.hitUI(controller));}
+   // a push that has paged stays a paging push until the stick is let go: the next page may have nothing under the ray
+   if(!onCards&&this.cardSticksReady.get(source)!==false){turning.push(source);continue;}
+   const x=source.gamepad?.axes[2]??0;
+   if(Math.abs(x)>.6&&this.cardSticksReady.get(source)!==false){this.xrHome.turnPage(x>0?1:-1);this.cardSticksReady.set(source,false);}
+   if(Math.abs(x)<.2)this.cardSticksReady.set(source,true);
+  }
+  const {turn}=xrMotion(turning,this.mode,this.swapSticks);
   if(this.snap){if(Math.abs(turn)>.6&&this.turnReady){this.turnXR(-Math.sign(turn)*Math.PI/6);this.turnReady=false;}if(Math.abs(turn)<.2)this.turnReady=true;}
   else this.turnXR(-turn*1.5*dt);
  }
@@ -1334,6 +1345,8 @@ export class TourRuntime {
   this.held.clear();this.suspendXRSticks();this.refreshHud();
  }
  toggleMenu(){
+  // At the home the grip and the menu button bring the panel in front of the visitor (plan T5).
+  if(this.atXRHome&&!this.xrInputSuspended&&!this.loading){this.xrHomeAttached.restart();return;}
   if(this.xrInputSuspended||this.loading||this.atXRHome)return;
   if(this.menuOpen&&!this.currentPage){this.dismissWristMenu();return;}
   this.openWristMenu();
@@ -1667,7 +1680,7 @@ export class TourRuntime {
   if(xr){
    const recenter=this.menuRecenterFrames>0&&--this.menuRecenterFrames===0;
    this.positionHud(recenter&&!this.currentPage);
-   this.updateXRHome();
+   this.updateXRHome(dt);
    if(!suspended)this.updateXRContentScroll(dt);
    this.updateLoadingCard(dt,suspended);
   }

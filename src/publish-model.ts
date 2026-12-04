@@ -54,7 +54,7 @@ export interface PublishStatus {
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
-export interface PublishCloudflareSetup { name: string }
+export interface PublishCloudflareSetup { name: string; accountAddress?: string }
 export interface PublishSetupByDestination {
   local: PublishLocalSetup;
   github: PublishGithubSetup;

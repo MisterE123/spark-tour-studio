@@ -31,22 +31,22 @@ function createPublishRun(options){
    try{return await adapter.checkSetup({setup,place:saved.places[destination]});}
    catch(error){return {problems:[problem(code(error),error)]};}
   },
-  async now(tour,{destination,setup,progress=()=>{}}){
+  async now(tour,{destination,setup,confirm=[],progress=()=>{}}){
    const adapter=method(destination);
    if(!adapter)return {state:'failed',problems:[problem('service-says','This destination is not ready.')]};
    if(active)return {state:'failed',problems:[problem('service-says','A publish is already in progress.')]};
    const snapshot=structuredClone(tour);
    const controller=new AbortController(), signal=controller.signal;
    active={controller,final:false};
-   let site;
+   let site,pre;
    const report=(step,text)=>progress({step,text,canStop:!active.final});
    try{
     const saved=await record.readRecord(snapshot.root),place=saved.places[destination];
     report('checking','Checking tour files and destination.');
-    const preflight=await adapter.preflight(snapshot,{setup,place,signal});
+    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems};
-    const context={tour:snapshot,setup,place,config:preflight.config,signal,progress:text=>report('building',text)};
+    const context={tour:snapshot,setup,place,confirm,config:preflight.config,signal,progress:text=>report('building',text)};
     site=await adapter.build(snapshot,context);
     signal.throwIfAborted();
     report('uploading','Sending the saved version.');
@@ -56,6 +56,8 @@ function createPublishRun(options){
     if(result.status==='upload-failed')return {state:'failed',problems:[problem('upload-interrupted',result.error)]};
     report('confirming','Checking the published version.');
     const confirmation=await adapter.verify(site,result);
+    // A destination without a website folder writes its own record entry and names its own links.
+    if(adapter.finish){const done=await adapter.finish(site,confirmation,{tour:snapshot});report('finished',done.unchanged?'Nothing had changed.':'The tour online is up to date.');return {state:done.state||'in-sync',unchanged:done.unchanged,links:done.links,...(done.problems?.length?{problems:done.problems}:{})};}
     if(options.userData)await record.rememberFolder(options.userData,site.review.siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
     if(destination==='github'&&updated.places.github)await record.writePlace(snapshot.root,destination,{...updated.places.github,private:site.config.private},{publishedFrom:snapshot.root});
@@ -64,12 +66,15 @@ function createPublishRun(options){
     return {state:'in-sync',commit:confirmation.head,unchanged,links:[{kind:'repository',address:confirmation.address,button:'copy-address'}],folder:site.destination};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error)]};
-    return {state:'failed',problems:[problem(code(error),error)]};
+    return {state:'failed',problems:[problem(code(error),error,error.problemValues?{values:error.problemValues}:{})]};
    }finally{
     if(site)try{await adapter.discard(site);}catch{}
+    else if(pre?.config&&adapter.discardConfig)try{await adapter.discardConfig(pre.config);}catch{}
     active=null;
    }
   },
  };
 }
-module.exports={createPublishRun};
+// The built site as a listing (path, source file, size, time, type) for destinations without a website folder.
+const listing=(...args)=>require('./publish-listing.cjs').buildListing(...args);
+module.exports={createPublishRun,listing};

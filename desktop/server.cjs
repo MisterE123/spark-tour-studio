@@ -41,4 +41,4 @@ function startServer({root,resolve,control,shutdown=false,onShutdown=()=>{}}){re
  if(!['GET','HEAD'].includes(req.method)){res.writeHead(405).end();return;}
  const target=resolve?.(name);if(target===false){res.writeHead(404).end();return;}await fileResponse(req,res,target?.root||root,target?.relative??name);
  });server.on('error',fail);server.listen(0,'127.0.0.1',()=>ok({server,url:`http://127.0.0.1:${server.address().port}/`}));});}
-module.exports={contained,privateStateFile,rangeFor,fileResponse,startServer};
+module.exports={contained,privateStateFile,rangeFor,fileResponse,startServer,types};

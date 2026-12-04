@@ -1,0 +1,360 @@
+'use strict';
+// The web address host: one Worker with static assets per tour (plan CF5; README 2.2, 2.10, 3.3, 3.6).
+//
+// The seam a second host (Pages, CF12b) would implement:
+//   host.inspect(name, siteId)                 what the name holds
+//   host.preflight({ files, name, siteId, … }) every problem found before anything is sent
+//   host.upload(listing, record, progress, signal) -> { versionId, created, unchanged, sent }
+//   host.deploy(result, { name, siteId })      makes that version the live one
+//   host.status(name, siteId), host.versions(name, siteId), host.rollback(…), host.deleteVersions(…), host.remove(…)
+//
+// Rules this file keeps:
+//   - Every remote call goes through the API client (api.cjs).
+//   - A Worker is written to, deployed, taken down or deleted only when it carries both of
+//     Studio's tags, `3dgs-studio` and `site-<siteId>` (README 2.10). A name that holds anything
+//     else is refused before any write; the check is made again before each write.
+//   - The manifest always lists every file; Cloudflare answers with what it lacks, and only that
+//     is sent (three buckets at a time). Uploaded bytes are hashed again as they are read and
+//     compared with the manifest: Cloudflare does not check (trial), so Studio does.
+//   - An upload session older than 55 minutes is replaced by a new one with the same manifest,
+//     which asks only for what is still missing.
+//   - Nothing a visitor sees changes until deploy().
+
+const fs = require('node:fs/promises');
+const crypto = require('node:crypto');
+const { assetHash, extensionOf } = require('./hash-cache.cjs');
+
+const TAG = '3dgs-studio';
+const siteTag = (siteId) => `site-${siteId}`;
+const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SITE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/;
+const MAX_FILE_BYTES = 25 * 1024 * 1024; // per website file, every plan [S2]; trial: no file over it was needed
+const FILE_LIMITS = { free: 20_000, paid: 100_000 }; // per version [S2]
+const WORKER_LIMITS = { free: 100, paid: 500 }; // per account [S2]
+const SESSION_RENEW_MS = 55 * 60 * 1000;
+const COMPATIBILITY_DATE = '2026-12-01';
+const BUCKETS_AT_ONCE = 3;
+const MESSAGE = /^3dgs-studio site=([A-Za-z0-9_-]+) revision=([A-Za-z0-9_-]*)(?: source=([A-Za-z0-9:_-]*))?/;
+
+// README 9.2. Scene paths that never change (`/_s/*`) are added by the destination (CF11).
+const BASE_HEADERS = ['/assets/*', '  Cache-Control: public, max-age=31536000, immutable', '/*', '  X-Content-Type-Options: nosniff'];
+function headersText(extra = []) {
+  return [...extra, ...BASE_HEADERS].join('\n') + '\n';
+}
+
+function hostError(code, message, fields = {}) {
+  return Object.assign(new Error(message), { publishCode: code, code, ...fields });
+}
+
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+
+function parseMessage(text) {
+  const m = MESSAGE.exec(typeof text === 'string' ? text : '');
+  return m ? { siteId: m[1], revision: m[2], source: m[3] || '' } : null;
+}
+
+/**
+ * createWorkersHost({ client, accountId, now, plan, log })
+ *   client     an api.cjs client for the connected token
+ *   plan       'free' (default) or 'paid': which limits preflight applies. Studio cannot see the
+ *              plan; 'paid' is used once Cloudflare has accepted a version over the free limit.
+ */
+function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', log = () => {} }) {
+  if (!/^[A-Za-z0-9]{8,64}$/.test(accountId || '')) throw new Error('A Cloudflare account ID is required.');
+  const a = `/accounts/${accountId}`;
+  const route = (name, rest = '') => `${a}/workers/scripts/${encodeURIComponent(name)}${rest}`;
+
+  async function inspect(name, siteId) {
+    if (!NAME.test(name || '')) return { state: 'not-allowed' };
+    let settings;
+    try {
+      settings = await client.request('GET', route(name, '/settings'));
+    } catch (error) {
+      if (error.code === 'place-gone') return { state: 'free' };
+      throw error;
+    }
+    const tags = Array.isArray(settings?.tags) ? settings.tags.filter((t) => typeof t === 'string') : [];
+    if (!tags.includes(TAG)) return { state: 'holds-something-else', tags };
+    const sites = tags.filter((t) => t.startsWith('site-')).map((t) => t.slice(5));
+    if (siteId && sites.includes(siteId)) return { state: 'this-tour', tags };
+    return { state: 'other-tour', tags, siteId: sites[0] || '' };
+  }
+
+  // Refuses unless the Worker carries this tour's two tags. Called before every write.
+  async function assertOurs(name, siteId) {
+    if (!SITE_ID.test(siteId || '')) throw hostError('unexpected', 'This tour has no publishing ID.');
+    const found = await inspect(name, siteId);
+    if (found.state === 'this-tour') return found;
+    if (found.state === 'free') throw hostError('place-gone', `Cloudflare has no Worker named ${name}.`);
+    throw hostError('holds-something-else', `${name} holds something Studio did not publish for this tour. Studio changes nothing there.`, { availability: found.state });
+  }
+
+  async function accountAddress() {
+    try {
+      const result = await client.request('GET', `${a}/workers/subdomain`);
+      return result?.subdomain || '';
+    } catch (error) {
+      if (error.code === 'place-gone') return '';
+      throw error;
+    }
+  }
+
+  async function setAccountAddress(subdomain) {
+    if (!NAME.test(subdomain || '')) throw hostError('not-allowed', 'That name cannot be used for Cloudflare addresses.');
+    if (await accountAddress()) throw hostError('unexpected', 'This account already has a Cloudflare address name; Studio never changes it.');
+    const result = await client.request('PUT', `${a}/workers/subdomain`, { body: { subdomain } });
+    return result?.subdomain || subdomain;
+  }
+
+  const addressOf = (name, subdomain) => `https://${name}.${subdomain}.workers.dev/`;
+
+  async function liveVersionId(name) {
+    const result = await client.request('GET', route(name, '/deployments'));
+    const latest = result?.deployments?.[0];
+    if (!latest) return '';
+    const top = [...(latest.versions || [])].sort((x, y) => y.percentage - x.percentage)[0];
+    return top?.version_id || '';
+  }
+
+  // Everything that would stop a publish, all at once, before anything is sent.
+  async function preflight({ files, name, siteId, firstPublish, confirm = [] }) {
+    const problems = [];
+    const tooLarge = files.filter((f) => f.size > MAX_FILE_BYTES).map((f) => ({ path: f.path, bytes: f.size }));
+    if (tooLarge.length) problems.push({ code: 'file-too-large', values: { count: tooLarge.length, files: tooLarge, limit: MAX_FILE_BYTES } });
+    const limit = FILE_LIMITS[plan] || FILE_LIMITS.free;
+    if (files.length > FILE_LIMITS.paid) problems.push({ code: 'too-many-files', values: { count: files.length, limit: FILE_LIMITS.paid, plan: 'any' } });
+    else if (files.length > limit) problems.push({ code: 'too-many-files', values: { count: files.length, limit, plan } });
+    const found = await inspect(name, siteId);
+    if (found.state === 'not-allowed') problems.push({ code: 'not-allowed', values: { name } });
+    else if (found.state === 'holds-something-else') problems.push({ code: 'holds-something-else', values: { name } });
+    else if (found.state === 'other-tour' && !confirm.includes('different-tour')) problems.push({ code: 'different-tour', values: { name } });
+    if (found.state === 'free' || firstPublish) {
+      const scripts = await client.request('GET', `${a}/workers/scripts`);
+      const count = Array.isArray(scripts) ? scripts.length : 0;
+      const workerLimit = WORKER_LIMITS[plan] || WORKER_LIMITS.free;
+      if (found.state === 'free' && count >= workerLimit) {
+        const mine = Array.isArray(scripts) ? scripts.filter((s) => Array.isArray(s.tags) && s.tags.includes(TAG)).length : 0;
+        problems.push({ code: 'too-many-workers', values: { count, limit: workerLimit, mine, plan } });
+      }
+    }
+    return { problems, availability: found.state };
+  }
+
+  function manifestOf(files) {
+    const manifest = {};
+    for (const f of files) {
+      if (!/^[0-9a-f]{32}$/.test(f.hash || '')) throw hostError('unexpected', `No hash for ${f.path}.`);
+      manifest[`/${f.path}`] = { hash: f.hash, size: f.size };
+    }
+    return manifest;
+  }
+
+  // Reads one file for a bucket and proves it is still the bytes the manifest names.
+  async function readChecked(file) {
+    const bytes = await fs.readFile(file.source);
+    if (bytes.length !== file.size || assetHash(bytes, extensionOf(file.path)) !== file.hash) {
+      throw hostError('files-missing', `A file changed while it was being sent: ${file.path}. Publish again.`, { reason: 'changed-while-sending' });
+    }
+    return bytes;
+  }
+
+  /**
+   * upload(listing, record, progress, signal)
+   *   listing: { files: [{ path, source, size, hash, contentType }], headers, message, revision, source }
+   *   record:  { name, siteId, confirm, last: { versionId, manifest } }
+   *   -> { versionId, created, unchanged, manifest (digest), sent: { files, bytes }, address? }
+   */
+  async function upload(listing, record, progress = () => {}, signal) {
+    const { name, siteId } = record;
+    const found = await inspect(name, siteId);
+    if (found.state === 'not-allowed') throw hostError('not-allowed', `${name} cannot be a name in a web address.`);
+    if (found.state === 'holds-something-else') throw hostError('holds-something-else', `${name} holds something Studio did not publish. Studio changes nothing there.`);
+    if (found.state === 'other-tour' && !(record.confirm || []).includes('different-tour')) throw hostError('different-tour', `${name} holds another tour published by Studio.`);
+    const config = { html_handling: 'auto-trailing-slash', not_found_handling: 'none', _headers: listing.headers ?? headersText() };
+    // Entries marked `carried` (the previous version's scene files, kept for visitors in the middle of
+    // a visit) are sent only if Cloudflare still has them; if it asks for one, they are left out.
+    let files = listing.files;
+    let manifest = manifestOf(files);
+    let digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
+    if (found.state === 'this-tour' && record.last?.manifest === digest && record.last?.versionId) {
+      const live = await liveVersionId(name);
+      if (live === record.last.versionId) return { versionId: live, created: false, unchanged: true, manifest: digest, sent: { files: 0, bytes: 0 } };
+    }
+    const byHash = new Map();
+    for (const f of files) if (!f.carried && !byHash.has(f.hash)) byHash.set(f.hash, f);
+    const total = { files: files.length, bytes: files.reduce((t, f) => t + f.size, 0) };
+    const sent = { files: 0, bytes: 0 };
+    let completion = '';
+    let askedFor = 0;
+    // Sessions: renewed silently when older than 55 minutes (the token lasts an hour).
+    for (let round = 0; !completion; round += 1) {
+      signal?.throwIfAborted();
+      if (round > 20) throw hostError('upload-interrupted', 'Cloudflare kept asking for files again.');
+      const started = now();
+      const session = await client.request('POST', route(name, '/assets-upload-session'), { body: { manifest }, signal });
+      const buckets = Array.isArray(session?.buckets) ? session.buckets : [];
+      const lacking = new Set(buckets.flat().filter((hash) => !byHash.has(hash)));
+      if (lacking.size && files.some((f) => f.carried && lacking.has(f.hash))) {
+        files = files.filter((f) => !(f.carried && lacking.has(f.hash)));
+        manifest = manifestOf(files);
+        log('Cloudflare no longer has some files of the previous version; they are left out');
+        continue;
+      }
+      if (!buckets.length) {
+        completion = session.jwt;
+        break;
+      }
+      if (!round) askedFor = buckets.reduce((t, b) => t + b.length, 0);
+      progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
+      const queue = [...buckets];
+      let expired = false;
+      const worker = async () => {
+        while (queue.length && !expired) {
+          signal?.throwIfAborted();
+          if (now() - started > SESSION_RENEW_MS) {
+            expired = true;
+            log('upload session older than 55 minutes; starting a new one');
+            return;
+          }
+          const bucket = queue.shift();
+          const form = new FormData();
+          let bytes = 0;
+          for (const hash of bucket) {
+            const file = byHash.get(hash);
+            if (!file) throw hostError('unexpected', 'Cloudflare asked for a file that is not in this tour.');
+            const content = await readChecked(file);
+            bytes += content.length;
+            form.append(hash, new Blob([content.toString('base64')], { type: file.contentType || 'application/octet-stream' }), hash);
+          }
+          const answer = await client.request('POST', `${a}/workers/assets/upload?base64=true`, { bearer: session.jwt, form, signal });
+          sent.files += bucket.length;
+          sent.bytes += bytes;
+          if (answer?.jwt) completion = answer.jwt;
+          progress({ step: 'uploading', sentFiles: sent.files, totalFiles: askedFor, sentBytes: sent.bytes, totalBytes: total.bytes });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(BUCKETS_AT_ONCE, queue.length) }, worker));
+      if (!completion && !expired && !queue.length) {
+        // Every bucket went and no completion token came: ask again with the same manifest.
+        log('no completion token after the last bucket; asking Cloudflare again');
+      }
+    }
+    signal?.throwIfAborted();
+    digest = crypto.createHash('sha256').update(stable({ manifest, config })).digest('hex');
+    const annotations = { 'workers/message': `3dgs-studio site=${siteId} revision=${listing.revision || ''} source=${listing.source || ''}`.slice(0, 100) };
+    const metadata = { assets: { jwt: completion, config }, compatibility_date: COMPATIBILITY_DATE, annotations };
+    const form = new FormData();
+    let versionId;
+    let created = false;
+    if (found.state === 'free') {
+      // First publish: one call creates the Worker with its tags and this version. Its address stays
+      // off until deploy() switches it on, so nothing is reachable yet.
+      form.append('metadata', new Blob([JSON.stringify({ ...metadata, tags: [TAG, siteTag(siteId)] })], { type: 'application/json' }));
+      await client.request('PUT', route(name), { form, signal });
+      versionId = await liveVersionId(name);
+      created = true;
+    } else {
+      await assertOursOrConfirmed(name, siteId, record.confirm);
+      form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+      const version = await client.request('POST', route(name, '/versions'), { form, signal });
+      versionId = version?.id;
+      if (found.state === 'other-tour') {
+        await client.request('PATCH', route(name, '/settings'), { body: { tags: [...found.tags.filter((t) => !t.startsWith('site-')), siteTag(siteId)] }, signal });
+      }
+    }
+    if (!versionId) throw hostError('unexpected', 'Cloudflare did not name the new version.');
+    return { versionId, created, unchanged: false, manifest: digest, sent };
+  }
+
+  async function assertOursOrConfirmed(name, siteId, confirm = []) {
+    const found = await inspect(name, siteId);
+    if (found.state === 'this-tour') return;
+    if (found.state === 'other-tour' && confirm.includes('different-tour')) return;
+    throw hostError('holds-something-else', `${name} no longer holds this tour. Studio changes nothing there.`);
+  }
+
+  // Makes the version live. First publish: switches the workers.dev address on and per-version
+  // preview addresses off (README 8). Later: one deployment at 100 per cent.
+  async function deploy(result, { name, siteId, signal }) {
+    await assertOurs(name, siteId);
+    if (result.unchanged) return { versionId: result.versionId };
+    if (!result.created) {
+      await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: result.versionId, percentage: 100 }] }, signal });
+    }
+    const sub = await client.request('GET', route(name, '/subdomain'), { signal });
+    if (!sub?.enabled || sub?.previews_enabled !== false) {
+      await client.request('POST', route(name, '/subdomain'), { body: { enabled: true, previews_enabled: false }, signal });
+    }
+    return { versionId: result.versionId };
+  }
+
+  async function status(name, siteId) {
+    const found = await inspect(name, siteId);
+    if (found.state !== 'this-tour') return { exists: found.state !== 'free', ours: false, availability: found.state };
+    return { exists: true, ours: true, availability: found.state, liveVersionId: await liveVersionId(name) };
+  }
+
+  // Studio's versions of this tour, newest first (README 3.6).
+  async function versions(name, siteId) {
+    await assertOurs(name, siteId);
+    const [list, live] = await Promise.all([client.request('GET', route(name, '/versions')), liveVersionId(name)]);
+    const items = Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
+    const out = [];
+    for (const v of items) {
+      const meta = parseMessage(v?.annotations?.['workers/message']);
+      if (!meta || meta.siteId !== siteId) continue;
+      out.push({ id: v.id, number: v.number, createdOn: v.metadata?.created_on || '', revision: meta.revision, source: meta.source, live: v.id === live });
+    }
+    out.sort((x, y) => (y.number ?? 0) - (x.number ?? 0));
+    return { versions: out, liveVersionId: live };
+  }
+
+  // Put back: deploys an earlier Studio version of this tour at 100 per cent. Nothing is uploaded.
+  async function rollback(name, siteId, versionId, { signal } = {}) {
+    const { versions: list } = await versions(name, siteId);
+    if (!list.some((v) => v.id === versionId)) throw hostError('place-gone', 'That version is not one of this tour\'s versions on Cloudflare.');
+    await client.request('POST', route(name, '/deployments'), { body: { strategy: 'percentage', versions: [{ version_id: versionId, percentage: 100 }] }, signal });
+    return { versionId };
+  }
+
+  // Deletes every version of this tour's Worker except the live one (README 5.6, K53). Safe to run
+  // again after an interruption: it starts from what Cloudflare still lists.
+  async function deleteVersions(name, siteId, { signal, onDeleted = () => {} } = {}) {
+    await assertOurs(name, siteId);
+    const live = await liveVersionId(name);
+    if (!live) throw hostError('unexpected', 'Cloudflare shows no live version; nothing was deleted.');
+    const list = await client.request('GET', route(name, '/versions'));
+    const items = Array.isArray(list?.items) ? list.items : [];
+    const deleted = [];
+    for (const v of items) {
+      signal?.throwIfAborted();
+      if (!v?.id || v.id === live) continue;
+      await client.request('DELETE', route(name, `/versions/${encodeURIComponent(v.id)}`), { signal });
+      deleted.push(v.id);
+      onDeleted(v.id);
+    }
+    return { deleted, kept: live };
+  }
+
+  // take-down: the workers.dev address off; online: back on; delete: the Worker and every version.
+  async function remove(name, siteId, { how, signal } = {}) {
+    await assertOurs(name, siteId);
+    if (how === 'take-down' || how === 'online') {
+      await client.request('POST', route(name, '/subdomain'), { body: { enabled: how === 'online', previews_enabled: false }, signal });
+      return { how };
+    }
+    if (how === 'delete') {
+      await client.request('DELETE', route(name, '?force=true'), { signal });
+      return { how };
+    }
+    throw new Error('Unknown removal.');
+  }
+
+  return { inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
+}
+
+module.exports = { createWorkersHost, headersText, parseMessage, TAG, siteTag, MAX_FILE_BYTES, FILE_LIMITS, WORKER_LIMITS, SESSION_RENEW_MS };

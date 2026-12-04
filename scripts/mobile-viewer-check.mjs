@@ -111,6 +111,32 @@ try{
   console.log('PASS '+checks.at(-1));
   await context.close();
  }
+ // A failed collider and a missing scene exercise visitor-facing errors independently.
+ {
+  const p=await browser.newPage({viewport:{width:1280,height:800}}),sample=structuredClone(project);
+  sample.scenes[0].collider='missing.voxel.json';sample.scenes[1].source='second/lod-meta.json';
+  let repair=false,requests=0;const warnings=[];p.on('console',m=>{if(m.type()==='warning')warnings.push(m.text());});
+  await serveFixture(p,sample);
+  await p.route('**/second/**',r=>{
+   requests++;const file=new URL(r.request().url()).pathname.split('/second/')[1];
+   return repair&&files[file]?r.fulfill({body:Buffer.from(files[file]),contentType:file.endsWith('.json')?'application/json':'image/webp'}):r.fulfill({status:404,body:''});
+  });
+  await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  const modes=p.getByRole('group',{name:'Movement mode'}),status=p.locator('.status');
+  await modes.getByRole('button',{name:'Walk'}).click();await expect(status).toHaveText('Walk isn’t available in this scene.');
+  await expect(status.locator('button')).toHaveCount(0);await expect(modes.getByRole('button',{name:'Viewpoints'})).toHaveAttribute('aria-pressed','true');
+  await expect(status).toBeHidden({timeout:7000});
+  await modes.getByRole('button',{name:'Walk'}).click();await expect(status).toBeVisible();
+  await modes.getByRole('button',{name:'Viewpoints'}).click();await expect(status).toBeHidden();
+  await p.getByRole('combobox',{name:'Scenes',exact:true}).selectOption(second.id);
+  await expect(status).toContainText('Couldn’t open '+second.name+'.',{timeout:30000});
+  assert.ok(warnings.some(line=>line.includes('second/lod-meta.json')),'console retains the failed scene URL');
+  const attempts=requests;repair=true;await status.getByRole('button',{name:'Try again'}).click();
+  await p.waitForFunction(()=>window.tourRuntime.ready&&window.tourRuntime.active.id==='b');
+  assert.ok(requests>attempts);await expect(status).toBeHidden();await p.close();
+ }
+ checks.push('Visitor refusal, six-second expiry, next mode, scene failure, technical warning and successful retry');
+ console.log('PASS '+checks.at(-1));
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);

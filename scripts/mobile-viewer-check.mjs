@@ -50,7 +50,7 @@ try{
   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   await page.getByRole('button',{name:'About this view',exact:true}).waitFor();
-  const toggle=page.getByRole('button',{name:'Tour controls',exact:true}),toggleBox=await toggle.boundingBox(),glyphBox=await toggle.locator('svg').boundingBox();assert.ok(Math.abs(toggleBox.x+toggleBox.width/2-glyphBox.x-glyphBox.width/2)<.5);assert.ok(Math.abs(toggleBox.y+toggleBox.height/2-glyphBox.y-glyphBox.height/2)<.5);
+  const toggle=page.getByRole('button',{name:'More',exact:true}),toggleBox=await toggle.boundingBox(),glyphBox=await toggle.locator('svg').boundingBox();assert.ok(Math.abs(toggleBox.x+toggleBox.width/2-glyphBox.x-glyphBox.width/2)<.5);assert.ok(Math.abs(toggleBox.y+toggleBox.height/2-glyphBox.y-glyphBox.height/2)<.5);
   assert.equal(await page.locator('.viewer-header,.navigation-coach,.viewer-bottom').count(),0);
   assert.equal(await page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight*.45)?.tagName),'CANVAS');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -63,12 +63,12 @@ try{
   await details.getByRole('button',{name:'Explore the interior',exact:true}).scrollIntoViewIfNeeded();
   await details.getByRole('button',{name:'Collapse viewpoint details',exact:true}).click();
   await page.getByRole('button',{name:'About this view',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();
-  const menu=page.getByRole('dialog',{name:'Tour controls',exact:true});await menu.waitFor();assert.equal(await page.evaluate(()=>window.tourRuntime.blocked),true);
-  assert.ok(await menu.locator('.mobile-tour-menu-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  const menu=page.getByRole('dialog',{name:'More',exact:true});await menu.waitFor();await menu.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));assert.equal(await page.evaluate(()=>window.tourRuntime.blocked),true);
+  assert.ok(await menu.evaluate(el=>el.scrollWidth<=el.clientWidth));
   const home=menu.getByRole('button',{name:'Home',exact:true});
   const homeBox=await home.boundingBox();assert.ok(homeBox.y>=0&&homeBox.y+homeBox.height<=size.height);
-  assert.equal(await home.textContent(),'');
+  assert.equal(await home.textContent(),'Home');
   assert.equal(await page.getByLabel('Touch movement pad',{exact:true}).count(),0);
   await page.screenshot({path:path.join(output,name+'-menu.png')});
   await menu.getByRole('button',{name:'Settings',exact:true}).click();
@@ -85,6 +85,7 @@ try{
   assert.equal(await page.evaluate(()=>window.sceneClicks),0,'the tap that dismisses Settings never reaches the tour');
   await page.touchscreen.tap(size.width/2,Math.floor(size.height*.45));
   await page.waitForFunction(()=>window.sceneClicks===1);
+  const handle=page.getByRole('button',{name:'Movement and views',exact:true});await expect(handle).toHaveAttribute('aria-expanded','false');await handle.click();
   await page.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Free fly',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime.mode==='fly'&&!window.tourRuntime.blocked);
   const pad=page.getByLabel('Touch movement pad',{exact:true});await pad.waitFor();
@@ -95,6 +96,7 @@ try{
   const before=await page.evaluate(()=>window.tourRuntime.rig.position.toArray());
   const touch=await context.newCDPSession(page);await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:padBox.x+padBox.width*.5,y:padBox.y+padBox.height*.2,radiusX:2,radiusY:2}]});
   await page.waitForTimeout(350);assert.equal(await pad.getAttribute('data-active'),'true');const heldKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(heldKnob.y+heldKnob.height/2<padBox.y+padBox.height/2-6);await page.screenshot({path:path.join(output,name+'-joystick-held.png')});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();await page.waitForTimeout(50);assert.equal(await pad.getAttribute('data-active'),'false');const restingKnob=await pad.locator('.touch-stick').boundingBox();assert.ok(Math.abs(restingKnob.x+restingKnob.width/2-padBox.x-padBox.width/2)<.5&&Math.abs(restingKnob.y+restingKnob.height/2-padBox.y-padBox.height/2)<.5);assert.equal(await page.evaluate(()=>window.tourRuntime.touch.length()),0);
+  await expect(handle).toHaveAttribute('aria-expanded','false');await handle.click();
   const after=await page.evaluate(()=>window.tourRuntime.rig.position.toArray());assert.ok(after.some((n,i)=>Math.abs(n-before[i])>.02));
   await page.screenshot({path:path.join(output,name+'-drone.png')});
   await page.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Walk',exact:true}).click();await page.waitForFunction(()=>window.tourRuntime.mode==='explore'&&!window.tourRuntime.preparingMode&&!window.tourRuntime.blocked);
@@ -110,8 +112,8 @@ try{
   await sceneDialog.getByRole('button',{name:second.name+', scene 2 of 2'}).click();
   await page.waitForFunction(()=>window.tourRuntime.active?.id==='b'&&window.tourRuntime.ready&&!window.tourRuntime.loading);
   await expect(page.locator('.mode-only')).toHaveText('Free fly');await expect(page.getByRole('group',{name:'Views',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Tour controls',exact:true}).click();assert.equal(await menu.getByRole('group',{name:'Views',exact:true}).count(),0);await page.getByRole('button',{name:'Close tour controls',exact:true}).press('Escape');await menu.waitFor({state:'hidden'});
-  assert.equal(await page.getByRole('button',{name:'Tour controls',exact:true}).evaluate(el=>document.activeElement===el),true);
+  await page.getByRole('button',{name:'More',exact:true}).click();assert.equal(await menu.getByRole('group',{name:'Views',exact:true}).count(),0);await page.getByRole('button',{name:'Close',exact:true}).press('Escape');await menu.waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('button',{name:'More',exact:true}).evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight*.45)?.tagName),'CANVAS');
   checks.push('Mobile '+name+': clear central view, story, controls, outside Settings tap and focus, restored scene interaction, touch movement, scene change and keyboard recovery');
   console.log('PASS '+checks.at(-1));
@@ -189,6 +191,70 @@ try{
   checks.push('Nine-view stepper, reel, wrap, desktop breakpoints and reduced-motion pending progress');
   console.log('PASS '+checks.at(-1));
  }
+ // Check the handle with touch input, a delayed collider and simulated safe-area insets.
+ for (const [width,height] of [[390,844],[844,390],[375,667]]) {
+  const landscape=width>height, bottom=landscape?21:34, left=landscape?47:0, top=landscape?0:47;
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  const p=await context.newPage();await serveFixture(p);
+  let release;const held=new Promise(resolve=>{release=resolve;});
+  await p.route('**/floor.voxel.bin',async r=>{await held;await r.fulfill({contentType:'application/octet-stream',body:floorBin});});
+  try{
+   await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+   await p.addStyleTag({content:'.viewer-compact{--nav-top:'+top+'px;--nav-bottom:'+bottom+'px;--nav-left:'+left+'px;--nav-right:0px}'});
+   const handle=p.getByRole('button',{name:'Movement and views',exact:true}),row=p.locator('#movement-and-views');
+   const walk=p.getByRole('button',{name:'Walk',exact:true}),fly=p.getByRole('button',{name:'Free fly',exact:true});
+   await expect(handle).toHaveAttribute('aria-expanded','true');await expect(walk).toBeVisible();
+   const atStart=await handle.boundingBox();assert.ok(atStart.height>=(landscape?40:44)&&atStart.width>=36);
+   assert.ok(atStart.x>=left&&atStart.y+atStart.height<=height-bottom);
+   await expect(row).toHaveCSS('transition-duration','0s');
+   const tapScene=()=>p.touchscreen.tap(width/2,Math.floor(height*.42));
+   await tapScene();await expect(handle).toHaveAttribute('aria-expanded','false',{timeout:400});
+   await expect(row).toHaveAttribute('inert','');await expect(row).toHaveCSS('visibility','hidden',{timeout:400});
+   await expect(p.locator('.view-caption')).toBeHidden();
+   await handle.tap();await expect(walk).toBeVisible();
+   const after=await handle.boundingBox();assert.ok(Math.abs(after.x-atStart.x)<=.5&&Math.abs(after.y-atStart.y)<=.5);
+   if(width===375){await expect(row.getByRole('button',{name:'Next view'})).toHaveCount(0);assert.ok((await row.boundingBox()).x>=12);}
+   await fly.tap();await expect(fly).toHaveAttribute('aria-busy','true');await tapScene();
+   await expect(handle).toHaveAttribute('aria-busy','true');await expect(handle).toHaveAccessibleDescription('Getting Free fly ready');
+   await expect(p.locator('.status')).toContainText('Getting Free fly ready');release();
+   await expect(handle).toHaveAccessibleDescription('Now: Free fly');await expect(handle).toHaveAttribute('aria-expanded','false');
+   await handle.press('Enter');await handle.press('Shift+Tab');assert.ok(await row.evaluate(el=>el.contains(document.activeElement)));
+   await p.locator('canvas').first().dispatchEvent('pointerdown',{pointerType:'pen'});await expect(handle).toHaveAttribute('aria-expanded','true');
+   await walk.tap();await expect(walk).toHaveAttribute('aria-pressed','true');
+   const pad=p.getByLabel('Touch movement pad',{exact:true}),actions=p.locator('.touch-actions'),c=await context.newCDPSession(p);
+   const padBefore=await pad.boundingBox(),actionsBefore=await actions.boundingBox();
+   assert.ok(padBefore.x>=left&&padBefore.y+padBefore.height<=height-bottom);
+   await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:padBefore.x+36,y:padBefore.y+30}]});
+   await c.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:padBefore.x+36,y:padBefore.y+15}]});
+   await expect(handle).toHaveAttribute('aria-expanded','false');
+   assert.deepEqual(await pad.boundingBox(),padBefore);assert.deepEqual(await actions.boundingBox(),actionsBefore);
+   await expect(p.locator('.compact-viewer-header')).toHaveCSS('opacity','1');
+   await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await c.detach();
+   const picker=p.getByRole('button',{name:/^Scenes\. You are in/});
+   await picker.tap();const sheet=p.getByRole('dialog',{name:'Scenes'}),rect=await sheet.boundingBox();
+   assert.ok(rect.x>=left&&rect.y>=top&&rect.y+rect.height<=height-bottom+1);
+   await sheet.getByRole('button',{name:second.name+', scene 2 of 2'}).tap();
+   await expect(handle).toHaveAttribute('aria-expanded','true');await expect(p.locator('.mode-only')).toHaveText('Free fly');
+   await tapScene();await p.getByRole('button',{name:'More',exact:true}).tap();
+   const more=p.getByRole('dialog',{name:'More'});await expect(more.locator('nav button')).toHaveText(['Home','Help','Settings']);
+   await more.getByRole('button',{name:'Help'}).tap();
+   const guide=p.getByRole('region',{name:'Tour guide'});
+   await expect(handle).toHaveAttribute('aria-expanded','true');await expect(guide).toBeVisible();
+   for(let i=0;i<4;i++)await guide.getByRole('button',{name:'Next',exact:true}).tap();
+   await expect(picker).toHaveClass(/guide-highlight/);
+   const g=await guide.boundingBox(),r=await row.boundingBox(),h=await p.locator('.compact-viewer-header').boundingBox();
+   assert.ok(g.y>=h.y+h.height&&g.y+g.height<=r.y,'guide stays between the rows');
+  }finally{release();await context.close();}
+ }
+ {
+  const p=await browser.newPage({viewport:{width:690,height:700},hasTouch:false});
+  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click();
+  const handle=p.getByRole('button',{name:'Movement and views',exact:true});await handle.waitFor();
+  await p.mouse.move(330,300);await p.mouse.down();await p.mouse.move(380,300);await p.mouse.up();
+  await expect(handle).toHaveAttribute('aria-expanded','true');await p.setViewportSize({width:1280,height:800});await expect(handle).toHaveCount(0);await p.close();
+ }
+ checks.push('Phone handle: touch, pen, keyboard, safe areas, pending collider, pad, guide, scene arrival, narrow mouse window');
+ console.log('PASS '+checks.at(-1));
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);
@@ -259,14 +325,14 @@ try{
   const page=await context.newPage();await serveFixture(page);await page.goto(url);
   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime?.ready);
-  if(mobile)await page.getByRole('button',{name:'Tour controls',exact:true}).click();
+  if(mobile)await page.getByRole('button',{name:'More',exact:true}).click();
   const vr=page.getByRole('button',{name:'Enter VR',exact:true});
   if(configuration==='supported')await expect(vr).toBeVisible();else await expect(vr).toHaveCount(0);
   const queries=await page.evaluate(()=>window.xrChecks);
   assert.deepEqual(queries,['missing','insecure'].includes(configuration)?[]:['immersive-vr']);
   if(configuration==='supported'&&mobile)await page.screenshot({path:path.join(output,'portrait-vr-supported.png')});
   if(configuration==='supported'){
-   if(mobile)await page.getByRole('button',{name:'Close tour controls',exact:true}).click();
+   if(mobile)await page.getByRole('button',{name:'Close',exact:true}).click();
    await page.evaluate(()=>{const r=window.tourRuntime;window.resumeScene=r.active;r.onXRInterrupted();});
    const resume=page.getByRole('button',{name:'Resume VR'});
    await expect(resume).toBeVisible();

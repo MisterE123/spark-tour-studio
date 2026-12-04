@@ -124,9 +124,17 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
  const [reel,setReel]=useState(false);
- useEffect(()=>setReel(false),[sceneId,started,settings,page,tourControls]);
+ useEffect(()=>setReel(false),[sceneId,started,settings,page,tourControls,scenesOpen,guide]);
+ const [rowDown,setRowDown]=useState(false);
+ useLayoutEffect(()=>{if(!compact||ready||guide)setRowDown(false);},[compact,sceneId,ready,guide]);
+ const lowerRow=(pointerType:string)=>{
+  if(!compact||guide||(pointerType!=='touch'&&pointerType!=='pen'))return;
+  if(document.activeElement?.matches('#movement-and-views :focus-visible'))return;
+  setRowDown(true);setReel(false);
+ };
+ const toggleRow=()=>{if(!guide){setReel(false);setRowDown(!rowDown);}};
  const scenePicker=project&&current&&<ScenePicker project={project} scene={current} base={base} compact={compact} open={scenesOpen} onOpenChange={setScenesOpen} onScene={id=>{setRequested(null);void rt?.selectScene(id);}}/>;
- return <main className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
+ return <main onPointerDownCapture={event=>{if(event.target===rt?.renderer.domElement)lowerRow(event.pointerType);}} className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
    <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||(emptyState?'A new perspective.':'')}</h1><p className="lead"><LinkedDescription text={project?.description||(emptyState?'Explore places as if you were there.':'')}/></p>
@@ -145,7 +153,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
    </div>}
-   {compact?project&&!page&&!guide&&<MobileTourControls project={project} scene={current} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} scenePicker={scenePicker} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
+   {compact?project&&!page&&<MobileTourControls project={project} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} scenePicker={scenePicker} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
    <header className="viewer-header">
     <nav className="scene-picker-nav" aria-label="Tour navigation">{scenePicker}</nav>
     <nav className="viewer-tools" aria-label="Tour tools">
@@ -156,9 +164,9 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     </nav>
    </header>
    </>}
-   {current&&ready&&!page&&!tourControls&&!scenesOpen&&(!compact||!guide)&&<NavigationDock scene={current} view={selectedView} mode={mode} pending={pending} base={base} compact={compact} reel={reel} onReel={setReel} onMode={m=>rt?.setMode(m)} onView={id=>rt?.jump(id)}/>}
+   {current&&ready&&!page&&!tourControls&&!scenesOpen&&<NavigationDock scene={current} view={selectedView} mode={mode} pending={pending} base={base} compact={compact} down={compact&&rowDown} guide={guide} onToggle={toggleRow} reel={reel} onReel={setReel} onMode={m=>rt?.setMode(m)} onView={id=>rt?.jump(id)}/>}
    {project&&<ViewpointStory initiallyCollapsed={compact} hidden={settings||!!page||guide||tourControls||scenesOpen} project={project} scene={current} view={selectedView} runtime={rt} base={base}/>}
-   <TouchPad runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls&&!scenesOpen&&!reel} mode={mode}/>
+   <TouchPad onMoveStart={lowerRow} runtime={rt} enabled={mobile.enabled&&!settings&&!page&&!guide&&!tourControls&&!scenesOpen&&!reel} mode={mode}/>
    {!compact&&!settings&&!page&&!guide&&<NavigationCoach mode={mode} touch={mobile.enabled} captured={captured} ready={ready} onCapture={()=>{void rt?.capturePointer();}} onRelease={()=>rt?.releasePointer()} onGuide={openGuide}/>}
    {guide&&!settings&&!page&&ready&&<ViewerGuide mode={mode} touch={mobile.enabled} captured={captured} step={guideStep} onStep={setGuideStep} onCapture={()=>{void rt?.capturePointer();}} onClose={closeGuide}/>}
   </>:null}

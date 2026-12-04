@@ -1,8 +1,7 @@
-import React,{useEffect,useRef,useState} from 'react';
-import type {Project,TourScene} from './model';
-import {Icon,IconButton} from './icons';
-import {TourIdentity,TourFooter,brandUrl} from './tour-branding';
-import {tourSections} from './tour-navigation';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import type {Project} from './model';
+import {Icon} from './icons';
+import {TourFooter} from './tour-branding';
 import {resolveBranding} from '../shared/branding.mjs';
 import './mobile-tour-controls.css';
 
@@ -13,29 +12,42 @@ export function useCompactViewer(){
  return compact;
 }
 
-export function MobileTourControls({project,scene,open,onOpen,onClose,scenePicker,onHome,onHelp,onSettings,onXR}:{project:Project;scene?:TourScene;open:boolean;onOpen:()=>void;onClose:()=>void;scenePicker:React.ReactNode;onHome:()=>void;onHelp:()=>void;onSettings:(opener:HTMLButtonElement)=>void;onXR?:()=>void}){
- const trigger=useRef<HTMLButtonElement>(null),close=useRef<HTMLButtonElement>(null),wasOpen=useRef(false);
- useEffect(()=>{if(open)close.current?.focus({preventScroll:true});else if(wasOpen.current)trigger.current?.focus({preventScroll:true});wasOpen.current=open;},[open]);
- useEffect(()=>{if(!open)return;const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();onClose();}};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);},[open,onClose]);
- const branding=resolveBranding(project),base=new URL('./',location.href).href,logo=brandUrl(branding.logo,base);
- const act=(fn:()=>void)=>{onClose();fn();};
+export function MobileTourControls({project,scenePicker,open,onOpen,onClose,onHome,onHelp,onSettings,onXR}:{
+ project:Project; scenePicker:React.ReactNode; open:boolean; onOpen:()=>void; onClose:()=>void;
+ onHome:()=>void; onHelp:()=>void; onSettings:(opener:HTMLButtonElement)=>void; onXR?:()=>void;
+}){
+ const trigger=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null);
+ const branding=resolveBranding(project);
+ useLayoutEffect(()=>{
+  const panel=dialog.current;
+  if(!open||!panel)return;
+  panel.showModal();
+  panel.querySelector('button')?.focus({preventScroll:true});
+  return()=>{panel.close();trigger.current?.focus({preventScroll:true});};
+ },[open]);
+ const select=(action:()=>void)=>{onClose();action();};
  return <>
   <nav className="compact-viewer-header" aria-label="Tour navigation">
    {scenePicker}
-   <button ref={trigger} className="compact-menu-button" aria-label="Tour controls" aria-expanded={open} aria-controls="mobile-tour-controls" onClick={()=>open?onClose():onOpen()}><Icon name="menu"/></button>
+   <button ref={trigger} className="compact-menu-button" data-guide="settings" aria-label="More" aria-haspopup="dialog"
+    aria-expanded={open} aria-controls={open?'tour-more':undefined} onClick={onOpen}><Icon name="more_horiz"/></button>
   </nav>
-  {open&&<div className="mobile-tour-menu-shade" onPointerDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-   <section id="mobile-tour-controls" className="mobile-tour-menu floating" role="dialog" aria-modal="true" aria-label="Tour controls" onKeyDown={event=>{if(event.key!=='Tab')return;const items=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),select:not(:disabled)'));if(!items.length)return;const first=items[0],last=items[items.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}>
-    <header><div>{branding.name||logo?<TourIdentity project={project} base={base} compact/>:<small>{project.title}</small>}<h2>Tour controls</h2></div><div className="mobile-tour-menu-header-actions"><IconButton icon="home" label="Home" onClick={()=>act(onHome)}/><button ref={close} aria-label="Close tour controls" onClick={onClose}><Icon name="close"/></button></div></header>
-    <div className="mobile-tour-menu-scroll">
-     <label className="field"><span>{tourSections.scenes}</span><select aria-label={tourSections.scenes} value={scene?.id||''} onChange={event=>act(()=>onScene(event.target.value))}>{project.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-     <nav className="mobile-tour-actions" aria-label="Tour tools">
-      <button aria-haspopup="dialog" onClick={()=>{const opener=trigger.current;if(opener)act(()=>onSettings(opener));}}><Icon name="settings"/>{tourSections.options}</button><button onClick={()=>act(onHelp)}><Icon name="help"/>Tour help</button>
-      {onXR&&<button onClick={()=>act(onXR)}><Icon name="head_mounted_device"/>Enter VR</button>}
-     </nav>
-     <TourFooter project={project}/>
-    </div>
-   </section>
-  </div>}
+  {open&&<dialog ref={dialog} id="tour-more" className="more-sheet" aria-label="More" aria-modal="true"
+   onCancel={event=>{event.preventDefault();onClose();}}
+   onClick={event=>{if(event.target!==event.currentTarget)return;const r=event.currentTarget.getBoundingClientRect();
+    if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)onClose();}}
+   onKeyDown={event=>{if(event.key!=='Tab')return;const items=event.currentTarget.querySelectorAll<HTMLElement>('button,a[href]');
+    if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items[items.length-1]?.focus();}
+    else if(!event.shiftKey&&document.activeElement===items[items.length-1]){event.preventDefault();items[0]?.focus();}}}>
+   <header><div>{branding.name&&<small>{branding.name}</small>}<strong>{project.title}</strong></div>
+    <button aria-label="Close" onClick={onClose}><Icon name="close"/></button></header>
+   <nav className="more-actions" aria-label="Tour tools">
+    <button onClick={()=>select(onHome)}><Icon name="home"/>Home</button>
+    <button onClick={()=>select(onHelp)}><Icon name="help"/>Help</button>
+    <button aria-haspopup="dialog" onClick={()=>{const opener=trigger.current;if(opener)select(()=>onSettings(opener));}}><Icon name="settings"/>Settings</button>
+    {onXR&&<button onClick={()=>select(onXR)}><Icon name="head_mounted_device"/>Enter VR</button>}
+   </nav>
+   <TourFooter project={project}/>
+  </dialog>}
  </>;
 }

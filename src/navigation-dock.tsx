@@ -13,6 +13,9 @@ interface DockProps {
  pending: PendingMode | null;
  base: string;
  compact: boolean;
+ down: boolean;
+ guide: boolean;
+ onToggle: () => void;
  reel: boolean;
  onReel: (open: boolean) => void;
  onMode: (mode: Mode) => void;
@@ -23,7 +26,7 @@ export function ModeProgress({fraction}: {fraction: number}) {
  return <span className="mode-progress" aria-hidden="true"><span style={{width: Math.round(fraction * 100) + '%'}}/></span>;
 }
 
-export function NavigationDock({scene, view, mode, pending, base, compact, reel, onReel, onMode, onView}: DockProps) {
+export function NavigationDock({scene, view, mode, pending, base, compact, down, guide, onToggle, reel, onReel, onMode, onView}: DockProps) {
  const views = scene.modes.includes('jumps') ? listedViewpoints(scene) as Viewpoint[] : [];
  const modes = orderedModes(scene.modes);
  const index = views.findIndex(item => item.id === view?.id);
@@ -48,11 +51,11 @@ export function NavigationDock({scene, view, mode, pending, base, compact, reel,
  };
  const viewLabel = (current ? 'View ' + (index + 1) + ' of ' + views.length + ': ' + current.name + '. ' : '') +
   (reel ? 'Hide all views' : 'Show all views');
- return <div className="navigation-bottom">
-  {view && (view.description || compact) && <div className="view-caption">
+ return <div className={'navigation-bottom'+(down?' row-down':'')}>
+  {!down && !guide && view && (view.description || compact) && <div className="view-caption">
    {compact && <strong>{view.name}</strong>}{compact && view.description && ' '}{view.description}
   </div>}
-  {reel && views.length > 0 && <div className="view-reel" ref={strip} role="group" aria-label="All views">
+  {!down && reel && views.length > 0 && <div className="view-reel" ref={strip} role="group" aria-label="All views">
    {views.map(item => {
     const thumbnail = tourThumbnailUrl(item.thumbnail, base);
     return <button key={item.id} className="reel-card" aria-label={'Go to view: ' + item.name}
@@ -63,7 +66,7 @@ export function NavigationDock({scene, view, mode, pending, base, compact, reel,
    })}
   </div>}
   <div className="dock-line">
-   <nav className="navigation-dock" id="movement-and-views" aria-label="Movement and views">
+   <nav className="navigation-dock" id="movement-and-views" inert={down} aria-label="Movement and views">
     <div className="mode-tabs" role="group" aria-label="Movement mode" data-guide="modes">
      {modes.map(item => modes.length === 1
       ? <span key={item} className="mode-only"><Icon name={modeIcon[item]}/>{modeName[item]}</span>
@@ -86,6 +89,16 @@ export function NavigationDock({scene, view, mode, pending, base, compact, reel,
      {views.length > 1 && <button className="view-arrow" aria-label="Next view" onClick={() => step(1)}><Icon name="chevron_right"/></button>}
     </div></>}
    </nav>
+   {compact && <>
+    <button className="dock-handle" aria-label="Movement and views" title="Movement and views"
+     aria-controls="movement-and-views" aria-expanded={!down} aria-describedby="dock-description"
+     aria-disabled={guide || undefined} aria-busy={down && !!pending || undefined} onClick={onToggle}>
+     <Icon name={down ? 'expand_less' : 'expand_more'} size={down ? 16 : 20}/>
+     {down && <Icon className={pending ? 'waiting-icon' : ''} name={modeIcon[pending?.mode || mode]} size={18}/>}
+     {down && pending && <ModeProgress fraction={pending.fraction}/>}
+    </button>
+    <span className="dock-description" id="dock-description">{pending ? 'Getting '+modeName[pending.mode]+' ready' : 'Now: '+modeName[mode]}</span>
+   </>}
   </div>
  </div>;
 }

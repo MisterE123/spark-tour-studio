@@ -4,6 +4,7 @@
 // a list of the tour's assets of that kind, then "Add a new … file…", "Convert from PLY…" (objects) and "Use a web
 // address…" (pictures, sounds, videos, links). Dropping a picture on a picture field adds and chooses it.
 // Each field carries `data-asset-place` so the Asset inspector's Used in can jump to it.
+import {problemText} from './problem-text';
 import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Icon} from './icons';
@@ -76,7 +77,7 @@ export function AssetField({label,groups,value,place,onChange,onClear,disabled=f
    env.remember(result.ref,result.name,group);
    if(!groups.some(g=>fitsGroup(g,result.ref))){env.setStatus(assetText.messages.wrongKind(kind));env.refresh();return;}
    onChange(result.ref);
-  });}catch(error){env.setStatus(error instanceof Error?error.message:String(error));}
+  });}catch(error){env.setStatus(problemText(error));}
   finally{setWorking(false);}
  };
  const addNew=()=>{

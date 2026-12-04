@@ -1,3 +1,4 @@
+import {problemText} from './problem-text';
 import {watchUnfilledText} from './unfilled-text';
 import {LoadingLine} from './loading-line';
 import {ViewpointStory} from './viewpoint-story';
@@ -73,7 +74,7 @@ function Viewer(){
   Promise.all([
    fetch(new URL('config/tour.json',base)).then(r=>{if(!r.ok)throw Error('No tour configuration found. Check that this website includes the tour files.');return r.json();}),
    fetch(new URL('config/hosting.json',base)).then(r=>r.ok?r.json():{})
-  ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(String(e)));
+  ]).then(([p,h])=>{const parsed=ProjectSchema.parse(p) as Project;const issues=validateProject(parsed);if(issues.length)throw Error(issues.join('\n'));setProject(parsed);setHosting(HostingSchema.parse(h));setSceneId(parsed.startScene);}).catch(e=>setLoadError(tourLoadProblem(e)));
  },[]);
  const [noticeKind,setNoticeKind]=useState<'scene'|'refusal'|undefined>(undefined);
  useEffect(()=>{
@@ -220,6 +221,12 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  </main>;
 }
 
+/** Why the tour did not load, in words a visitor can act on: no raw "TypeError: Failed to fetch" or schema dump. */
+function tourLoadProblem(error:unknown){
+ if(error instanceof TypeError)return 'The tour could not load. Check your connection and try again.';
+ if((error as {name?:string})?.name==='ZodError'||error instanceof SyntaxError)return 'This tour’s settings could not be read. Ask the tour’s author to publish it again.';
+ return problemText(error,'The tour could not load. Check your connection and try again.');
+}
 // Development builds (and so every browser check) fail on a {placeholder}, undefined or NaN reaching the screen.
 if(import.meta.env.DEV)watchUnfilledText();
 createRoot(document.getElementById('root')!).render(<Viewer/>);

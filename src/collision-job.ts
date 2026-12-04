@@ -1,3 +1,4 @@
+import {problemText} from './problem-text';
 import type {CollisionAuthoring,CollisionVolume,EditorBridge,Hosting,TourScene,Project,Vec3} from './model';
 import {CollisionAuthoringSchema} from '../shared/collision-selection.mjs';
 import {sceneUrl} from '../shared/project.mjs';
@@ -32,7 +33,7 @@ export class CollisionJob {
   if(this.running)return;const context=this.environment?.context(sceneId),studio=window.studio;if(!context||!studio)return;
   const running:Running={cancelled:false,pending:new Set()};this.running=running;
   this.update({working:true,cancelling:false,cancellable:true,sceneId,sceneName:context.scene.name,kind,progress:{phase:kind==='estimate'?'Measuring the scene…':'Starting collision generation…'},result:'',warnings:[],seconds:null});
-  void this.execute(running,context,studio,kind).catch(error=>{if(this.running!==running)return;this.running=undefined;const result=error instanceof Error?error.message:String(error);this.update({working:false,cancelling:false,cancellable:false,progress:null,result});this.status(result);});
+  void this.execute(running,context,studio,kind).catch(error=>{if(this.running!==running)return;this.running=undefined;const result=problemText(error);this.update({working:false,cancelling:false,cancellable:false,progress:null,result});this.status(result);});
  };
  private async execute(running:Running,context:Context,studio:EditorBridge,kind:'generate'|'estimate'){
   const authoring=authoringOf(context.scene),url=sceneUrl(context.scene,context.hosting,context.base),transform=structuredClone(context.scene.transform),expected=signature(context);
@@ -54,7 +55,7 @@ export class CollisionJob {
     const summary=voxelSummary(stats);result=summary.text;warnings=summary.warnings;seconds=Math.round(stats.seconds.total*10)/10;
     terminal={type:'success',ref,stats:{total:stats.total,read:stats.read,selected:stats.selected,voxelSize:stats.voxelSize,binBytes:stats.binBytes,seconds:Math.round(stats.seconds.total*10)/10}};
    }
-  }catch(error){const message=error instanceof Error?error.message:String(error);terminal={type:running.cancelled||error instanceof Error&&error.name==='AbortError'?'cancelled':'error',message,ref:savedRef||undefined};result=message;}
+  }catch(error){const message=problemText(error);terminal={type:running.cancelled||error instanceof Error&&error.name==='AbortError'?'cancelled':'error',message,ref:savedRef||undefined};result=message;}
   finally{
    // A cancelled worker rejects at once; a save that has started still has to finish.
    await Promise.allSettled([...running.pending]);

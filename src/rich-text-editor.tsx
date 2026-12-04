@@ -1,3 +1,4 @@
+import {problemText} from './problem-text';
 import React,{useEffect,useLayoutEffect,useRef,useState,useContext} from 'react';
 import {EditorContent,useEditor} from '@tiptap/react';
 import {EditorState,TextSelection} from '@tiptap/pm/state';
@@ -54,7 +55,7 @@ function RichTextDocumentEditor({label='Bubble rich text',value,text,base,disabl
    const document=RichTextSchema.parse({version:1,doc:ownsEditor?editor.getJSON():insert.doc.toJSON()});
    emitted.current=document as RichTextDocument;apply(emitted.current,richTextPlainText(document));
    setPanel(null);
-  });}catch(e){setError(String(e));}finally{setWorking(false);}};
+  });}catch(e){setError(problemText(e));}finally{setWorking(false);}};
  if(!editor)return null;
  const buttonDisabled=disabled||working;
  return <div className="rich-text-editor" onDragOverCapture={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDropCapture={e=>{const file=e.dataTransfer.files[0];if(file){e.preventDefault();e.stopPropagation();void addImage(file);}}}>

@@ -5,7 +5,7 @@ import {Button} from './ui';
 import {publishProblems} from './publish-wording';
 import {splatReference,collisionReference} from '../shared/project.mjs';
 import type {EditorBridge,Hosting,Project} from './model';
-import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishStep,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination} from './publish-model';
+import type {PublishBridge,PublishProblem,PublishStatus,PublishProgress,PublishStep,PublishDestinationId,PublishSetupByDestination,PublishSetupCheckByDestination,FindPublishFolderResult,FoundPublishedTour,PublishMovePlan} from './publish-model';
 
 type ActiveDestination='local'|'github';
 type DesktopStatus=Omit<PublishStatus,'destinations'>;
@@ -20,6 +20,12 @@ type PublishDesktop=EditorBridge & {
   onPublishProgress(callback:(p:DesktopProgress)=>void):()=>void;
   openLocalPublishFolder():Promise<void>;
   detachPublishCopy():Promise<void>;
+  findPublishFolder(destination:ActiveDestination):Promise<FindPublishFolderResult>;
+  usePublishFolder(destination:ActiveDestination,folder:string):Promise<void>;
+  attachPublished(address:string,connect:boolean):Promise<{ok:boolean;code?:string;message?:string;title?:string;publishedAt?:string;versions?:number;sameTour?:boolean;hasProjectIdentity?:boolean;private?:boolean;webPage?:boolean;webAddress?:string;estimateBytes?:number}>;
+  planMovePublishFolder():Promise<PublishMovePlan|null>;
+  movePublishFolder(target:string):Promise<{from:string;to:string}>;
+  openGithubPublishFolder():Promise<void>;
 };
 const destinations:PublishStatus['destinations']={
  local:{name:'A folder on this computer',sentence:'Keep a copy you can open or host.',available:true,needs:[],limits:{}},
@@ -41,6 +47,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  const [copyDecision,setCopyDecision]=useState(false);
  const keepCopyDestination=useRef(false);
  const current=useRef<ActiveDestination|undefined>(undefined),last=useRef<PublishStatus|null>(null),firstLoad=useRef(true);
+ const oldFolder=useRef('');
  const estimate=useRef<{project:Project;hosting:Hosting;promise:ReturnType<EditorBridge['estimateWebsite']>}|null>(null);
  const [device,setDevice]=useState<{code:string}|null>(null),[signing,setSigning]=useState(false),[signInError,setSignInError]=useState(false);
  useEffect(()=>desktop.onGithubDevice(setDevice),[desktop]);
@@ -66,12 +73,18 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
        }
      }
      if(keepCopyDestination.current)delete result.copyOf;
-     if(hasRecord&&selected==='github'&&raw.webPage&&raw.webPage.state!=='off'){
+     if(hasRecord&&selected==='github'&&raw.webPage&&raw.webPage.state!=='off'&&!['folder-missing','not-set-up-here'].includes(raw.state)){
        result.state='problem';
        result.problem={...generic('no-answer'),technical:'This site uses GitHub Pages. Use the existing publishing tools for it until Pages is ready in the new panel.'};
      }
      last.current=result;return result;
     }catch{return {current:current.current??null,state:current.current?'problem':'never',links:[],destinations,problem:generic()};}
+   };
+   const attach=async(options:{address:string;confirm?:'connect'}):Promise<PublishStatus|{found:FoundPublishedTour}>=>{
+    const r=await desktop.attachPublished(options.address,options.confirm==='connect');
+    if(!r.ok)throw Error(r.message||'Studio could not connect that website.');
+    if(options.confirm){current.current='github';const status=await load(project,hosting,false);onStatus(status);return status;}
+    return {found:{title:r.title||options.address,publishedAt:r.publishedAt||'',versions:r.versions??0,sameTour:r.sameTour===true,hasProjectIdentity:r.hasProjectIdentity,private:r.private===true,webPage:r.webPage?{state:'on',address:r.webAddress}:{state:'off'},bytes:r.estimateBytes??0}};
    };
    return {
     getPublishStatus:(p,h,{online})=>{const start=firstLoad.current;firstLoad.current=false;return load(p,h,online&&!start);},
@@ -111,8 +124,10 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
       callback(progress);
     }),
     listPublishedVersions:async()=>({kept:false}),putBack:unsupported,setWebPage:unsupported,
-    findPublishFolder:unsupported,usePublishFolder:unsupported,attachPublished:unsupported,planMovePublishFolder:unsupported,movePublishFolder:unsupported,
-    openPublishFolder:async()=>{if(current.current!=='local')return unsupported();await desktop.openLocalPublishFolder();},
+    findPublishFolder:async()=>{if(!current.current)return {ok:false,reason:'cancelled'};const result=await desktop.findPublishFolder(current.current);return result.ok?{...result,title:project.title}:result.message?{ok:false,reason:'unreadable',message:result.message}:result;},
+    usePublishFolder:async folder=>{if(!current.current)return unsupported();await desktop.usePublishFolder(current.current,folder);const status=await load(project,hosting,false);onStatus(status);return status;},
+    attachPublished:attach as PublishBridge['attachPublished'],planMovePublishFolder:()=>desktop.planMovePublishFolder(),movePublishFolder:async target=>{const result=await desktop.movePublishFolder(target);oldFolder.current=result.from;return result;},
+    openPublishFolder:async which=>{if(which==='old'&&oldFolder.current){await desktop.openPublicationFolder(oldFolder.current);return;}if(current.current==='github')await desktop.openGithubPublishFolder();else if(current.current==='local')await desktop.openLocalPublishFolder();},
     setSceneFilesHost:unsupported,checkSceneFilesHost:unsupported,forgetPublishing:unsupported,
    };
  },[desktop,project,hosting,onStatus]);
@@ -138,7 +153,7 @@ export function EditorPublishing({project,hosting,onClose,onLegacy,onStatus,onHo
  };
  if(showHosting)return <EditorSceneHosting project={project} hosting={hosting} onApply={value=>{onHosting(value);setShowHosting(false);}} onClose={()=>setShowHosting(false)}/>;
  return <>
-   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview onLegacy={onLegacy} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
+   <PublishPanel bridge={bridge} project={project} hosting={hosting} githubPreview folderRecovery onLegacy={onLegacy} onCopyDecision={resolveCopy} readStandings={readStandings} onSceneFiles={()=>setShowHosting(true)} chooseLocalFolder={desktop.choosePublicationFolder} onClose={signing?()=>{}:onClose} signIn={signIn}/>
    {signing&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="GitHub browser sign-in"><h2>GitHub browser sign-in</h2><p>{device?'Enter this code in your browser:':'Requesting the sign-in code…'}</p>{device&&<><strong>{device.code}</strong><div className="actions"><Button onClick={()=>void desktop.copyGithubCode()}>Copy sign-in code</Button><Button onClick={()=>void desktop.openGithubDevice()}>Open GitHub sign-in</Button></div></>}<Button onClick={()=>void desktop.cancelGithubLogin()}>Cancel sign-in</Button></section></div>}
    {signInError&&!signing&&<div className="modal-shade"><section className="dialog" role="alertdialog" aria-modal="true" aria-label="GitHub sign-in did not complete"><p>GitHub sign-in did not complete. You can try again or close Publish.</p><Button onClick={()=>setSignInError(false)}>Back to Publish</Button></section></div>}
  </>;

@@ -124,3 +124,40 @@ test('move refuses dirty working trees before writing',async t=>{
  await assert.rejects(move(opts),refusal('folder-changed'));
  await assert.rejects(fs.stat(opts.target),{code:'ENOENT'});
 });
+
+
+test('connect preserves remote history, requires matching confirmation, and adopts the folder next time',async t=>{
+ const opts=await fixture(t);
+ const freshRoot=path.join(opts.base,'second project');
+ await fs.mkdir(freshRoot);
+ const head=(await gitAt(opts.source,'rev-parse','HEAD')).output.trim();
+ const markerBlob={encoding:'base64',content:Buffer.from(JSON.stringify(opts.marker)).toString('base64')};
+ const client={authState:async()=>({authenticated:true}),repository:async()=>({name:'someone/museum',defaultBranch:'main',private:true,canPush:true}),pages:async()=>null,
+  api:async endpoint=>endpoint.includes('site-publication')?markerBlob:endpoint.includes('config/tour.json')?{encoding:'base64',content:Buffer.from('{"title":"Museum"}').toString('base64')}:endpoint.includes('/commits/')?{commit:{committer:{date:'2026-12-04T00:00:00Z'}}}:{size:100}};
+ let downloads=0;
+ const network=async(_,args)=>{
+  if(args[0]==='ls-remote')return {output:head+'\trefs/heads/main\n'};
+  assert.equal(args[2],'clone');assert.equal(args.at(-2),'https://github.com/someone/museum.git');downloads++;
+  const folder=args.at(-1);
+  await gitAt(opts.base,'clone','--no-local','--no-checkout','--single-branch','--branch','main','--',opts.source,folder);
+  await gitAt(folder,'remote','set-url','origin',args.at(-2));
+ };
+ const api=githubMethod({git,client,network,userData:opts.userData});
+ const params={root:freshRoot,address:'someone/museum'}, target=path.join(opts.base,'second project website');
+ const found=await api.attach(params);
+ assert.equal(found.needsConfirmation,true);
+ assert.equal((await api.attach({...params,confirm:{...found,revision:'0'.repeat(40)}})).needsConfirmation,true);
+ assert.equal(downloads,0);await assert.rejects(fs.stat(target),{code:'ENOENT'});
+ await fs.mkdir(target);
+ await fs.writeFile(path.join(target,'keep.txt'),'not Studio');
+ await assert.rejects(api.attach({...params,confirm:found}),refusal('folder-not-usable','other files'));
+ assert.equal(await fs.readFile(path.join(target,'keep.txt'),'utf8'),'not Studio');
+ await fs.unlink(path.join(target,'keep.txt'));
+ const connected=await api.attach({...params,confirm:found});
+ assert.equal(connected.adopted,false);assert.equal(connected.versions,2);assert.equal(connected.folder,target);
+ assert.equal(downloads,1);
+ assert.equal((await records.readRecord(freshRoot)).places.github.last.commit,head);
+ const again=await api.attach(params);
+ assert.equal(again.adopted,true);assert.equal(downloads,1);
+ assert.equal((await gitAt(opts.source,'rev-parse','HEAD')).output.trim(),head);
+});

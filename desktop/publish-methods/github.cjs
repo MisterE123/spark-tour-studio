@@ -65,10 +65,40 @@ function readAttachPlan({git,client,refs}){
 }
 
 
-function githubMethod({ git, gh, client, publisher, documents, userData, run, network = git && networkRunner(git,{gh,run}) }) {
+function githubMethod({ git, gh, client, publisher, documents, userData, run = require('../git.cjs').runGit, network = git && networkRunner(git,{gh,run}) }) {
  const refs = async (repository, signal) => (await network(null,['ls-remote','--heads','https://github.com/'+repository+'.git'],{signal})).output.trim()
   .split(/\r?\n/).filter(Boolean).map(line=>line.split(/\s+/));
  const inspectAttach=readAttachPlan({git,client,refs});
+ async function attach({root,address,confirm,progress=()=>{},signal}={}){
+  const fs=require('node:fs/promises'),{attachFolder}=require('../publish-folder.cjs');
+  const project=await record.readRecord(root),old=project.places.github||{};
+  const plan=await inspectAttach({address,place:old,signal});
+  if((!plan.sameTour||confirm)&&(confirm?.siteId!==plan.siteId||confirm?.revision!==plan.revision||confirm?.repository!==plan.repository)){
+   return {...plan,needsConfirmation:true};
+  }
+  const gitLocal=(folder,args)=>run(git.executable,folder,args,{signal});
+  const remote='https://github.com/'+plan.repository+'.git';
+  const result=await attachFolder({projectRoot:root,record:plan,git,run,download:async folder=>{
+   progress('Downloading published website history.');
+   await network(null,['-c','protocol.file.allow=never','clone','--no-checkout','--no-tags','--single-branch','--branch',plan.branch,'--',remote,folder],{signal,timeout:900000});
+   const head=(await gitLocal(folder,['rev-parse','--verify','HEAD'])).output.trim();
+   if(head!==plan.revision)throw blocked('attach-changed','The GitHub website changed. Check it again before connecting.');
+   const listing=(await gitLocal(folder,['ls-tree','-rz',head])).output.split('\0').filter(Boolean);
+   if(listing.some(entry=>!/^100(?:644|755) blob [a-f0-9]+\t/.test(entry)))throw blocked('file-in-the-way','The published website contains a link or submodule that Studio cannot reconnect.');
+   await gitLocal(folder,['-c','core.hooksPath='+path.join(folder,'.git','studio-no-hooks'),'reset','--hard',head]);
+  }});
+  if(result.adopted){
+   const origin=githubRepository((await gitLocal(result.folder,['remote','get-url','origin'])).output.trim());
+   const branch=(await gitLocal(result.folder,['branch','--show-current'])).output.trim();
+   if(origin.toLowerCase()!==plan.repository.toLowerCase()||branch!==plan.branch)throw blocked('file-in-the-way','That folder has another Git remote or branch. Studio did not change it.');
+  }
+  const publishedFrom=await fs.realpath(root);
+  const last={...(plan.sameTour?old.last:null),commit:plan.revision,revision:plan.publishedRevision||'',publishedAt:plan.publishedAt,fingerprint:plan.sourceFingerprint,status:'built',url:plan.webAddress||'https://github.com/'+plan.repository};
+  await record.rememberFolder(userData,plan.siteId,result.folder);
+  await record.writePlace(root,'github',{siteId:plan.siteId,repository:plan.repository,branch:plan.branch,private:plan.private,webPage:plan.webPage,webAddress:plan.webAddress,destination:result.folder,includeHosted:plan.sameTour&&old.includeHosted,last},{publishedFrom});
+  return {...plan,...result,remoteRevision:plan.revision,needsConfirmation:false};
+ }
+
  async function checkSetup({setup={},place={},fingerprint,signal}={}) {
   if(!git)throw blocked('git-missing','Install Git 2.30 or newer.');
   if(!client)throw blocked('no-github-support','This build cannot sign in to GitHub.');
@@ -159,7 +189,7 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run, ne
   return {head,address:site.config.url||'https://github.com/'+site.config.repository};
  }
  return {describe,checkSetup,status,preflight,build,upload,verify,discard:site=>publisher.discard(site.review.id),
-  versions:undefined,rollback:undefined,attach:undefined,inspectAttach};
+  versions:undefined,rollback:undefined,attach,inspectAttach};
 }
 
 module.exports={githubMethod,describe,problem,attachRepository};

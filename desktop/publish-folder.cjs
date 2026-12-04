@@ -146,4 +146,34 @@ async function move(options){
   throw error;
  }
 }
-module.exports={checkFolder,useFolder,planMove,move,readMarker};
+async function attachFolder({projectRoot,record,git,run=runGit,download}){
+ const real=await fs.realpath(projectRoot);
+ const {target}=await checkedProject(real,path.join(path.dirname(real),path.basename(real)+' website'));
+ const stat=await fs.lstat(target).catch(error=>{if(!missing(error))throw error;return null;});
+ if(stat&&(!stat.isDirectory()||stat.isSymbolicLink()))throw unusable(other);
+ if(stat&&(await fs.readdir(target)).length){
+  return {...await checkFolder(target,{projectRoot:real,record,git,run}),adopted:true};
+ }
+ const parent=path.dirname(target), enclosing=await gitRun(git,run,parent,['rev-parse','--git-dir'],{allowFailure:true});
+ if(!enclosing.code)throw unusable('Choose a place outside a folder already tracked by Git.');
+ const stage=await fs.mkdtemp(path.join(parent,'.studio-attach-'));
+ let removedEmpty=false;
+ try {
+  await download(stage);
+  const found=await checkFolder(stage,{projectRoot:real,record,git,run});
+  if(found.revision!==record.revision)throw fail('attach-changed','The GitHub website changed. Check it again before connecting.');
+  if(stat){await fs.rmdir(target);removedEmpty=true;}
+  else if(await fs.lstat(target).catch(error=>{if(!missing(error))throw error;return null;}))throw unusable(other);
+  await fs.rename(stage,target);
+  return {...found,folder:target,adopted:false};
+ }catch(error){
+  const canonical=await fs.realpath(stage).catch(()=>null);
+  if(canonical&&same(canonical,stage)&&same(path.dirname(canonical),parent)&&path.basename(canonical).startsWith('.studio-attach-')){
+   await fs.rm(canonical,{recursive:true,force:true}).catch(()=>{});
+  }
+  if(removedEmpty)await fs.mkdir(target).catch(()=>{});
+  throw error;
+ }
+}
+
+module.exports={checkFolder,useFolder,planMove,move,readMarker,attachFolder};

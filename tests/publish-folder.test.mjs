@@ -116,7 +116,17 @@ test('GitHub attach reads the published branch and identity without any write ca
  assert.equal(attachRepository('https://github.com/museum/tour'),'museum/tour');
  assert.throws(()=>attachRepository('https://museum.github.io/tour/subpage'));
  await assert.rejects(githubMethod({git,network,client:{...client,repository:async()=>({canPush:false})}}).inspectAttach({address:'museum/tour'}),refusal('no-permission'));
- await assert.rejects(githubMethod({git,network,client:{...client,api:async()=>toBlob({format:'other'})}}).inspectAttach({address:'museum/tour'}),refusal('file-in-the-way'));
+ // Issue #45: what is at the address is said as it is, never as a sign-in: something else, nothing yet, a tour from an
+ // earlier Studio (a version file without a publishing ID), or a tour this account cannot open.
+ await assert.rejects(githubMethod({git,network,client:{...client,api:async()=>toBlob({format:'other'})}}).inspectAttach({address:'museum/tour'}),refusal('not-a-tour'));
+ await assert.rejects(githubMethod({git,network:async()=>({output:''}),client}).inspectAttach({address:'museum/tour'}),refusal('not-a-tour','Nothing is published'));
+ const older=githubMethod({git,network,client:{...client,api:async endpoint=>endpoint.includes('site-publication')?toBlob({format:'spark-tour-site',version:1,files:['index.html']}):client.api(endpoint)}});
+ await assert.rejects(older.inspectAttach({address:'museum/tour'}),error=>error.publishCode==='published-by-earlier'&&error.values.place==='museum/tour'&&/earlier version of Studio/.test(error.message));
+ const unsafe=githubMethod({git,network,client:{...client,api:async endpoint=>endpoint.includes('site-publication')?toBlob({...marker,files:['../outside']}):client.api(endpoint)}});
+ await assert.rejects(unsafe.inspectAttach({address:'museum/tour'}),refusal('published-by-earlier'));
+ const hidden=githubMethod({git,network,client:{...client,authState:async()=>({authenticated:true,login:'visitor'}),repository:async()=>{throw Object.assign(Error('Not Found (HTTP 404)'),{status:404});}}});
+ await assert.rejects(hidden.inspectAttach({address:'museum/tour'}),error=>error.publishCode==='no-permission'&&error.values.account==='visitor'&&error.values.place==='museum/tour');
+ await assert.rejects(githubMethod({git,network,client:{...client,authState:async()=>({available:true,authenticated:false,state:'signed-out'})}}).inspectAttach({address:'museum/tour'}),refusal('sign-in-needed'));
 });
 test('move refuses dirty working trees before writing',async t=>{
  const opts=await fixture(t);

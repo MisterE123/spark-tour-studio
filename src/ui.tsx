@@ -1,3 +1,4 @@
+import {LoadingRing} from './loading-line';
 import React,{useState,useEffect,useRef} from 'react';import {createRoot} from 'react-dom/client';
 import type {TourRuntime} from './runtime';import {loadTourRuntime} from './runtime-loader';import type {Project,Hosting,TourScene,Mode,Page,Snapshot,Transform,Vec3} from './model';import {uid,emptyTransform} from './model';
 import {blankProject,newScene,validateProject,renderPage,ProjectSchema,HostingSchema} from '../shared/project.mjs';
@@ -33,7 +34,7 @@ export function Stage({onReady,onError,retryKey=0}:{onReady:(r:TourRuntime|null)
   const frame=requestAnimationFrame(()=>{afterPaint=setTimeout(warm,0);}),fallback=setTimeout(warm,100);
   return()=>{canceled=true;preparation.abort();cancelAnimationFrame(frame);clearTimeout(afterPaint);clearTimeout(fallback);runtime?.dispose();callbacks.current.onReady(null);};
  },[retryKey,attempt]);
- return <div className="stage" data-guide="scene" ref={host}>{!onError&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:'Preparing 3D viewer…'}</div>}</div>;
+ return <div className="stage" data-guide="scene" ref={host}>{!onError&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:<><LoadingRing/><span>Preparing 3D viewer…</span></>}</div>}</div>;
 }
 function ControlHint({icon,title,keys,children}:{icon:IconName;title:string;keys?:string;children:React.ReactNode}){return <div className="control-hint"><Icon name={icon} size={22}/><div><strong>{title}</strong>{keys&&<kbd>{keys}</kbd>}<span>{children}</span></div></div>;}
 function MovementHints({mode}:{mode:'explore'|'fly'}){

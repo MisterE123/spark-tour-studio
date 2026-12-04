@@ -38,3 +38,32 @@
 .publish-technical pre{white-space:pre-wrap;font-size:11px}
 .publish-panel input[type=radio],.publish-panel input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:0;padding:0;margin:2px 0 0;flex:none;accent-color:var(--accent);background:none;border:0;box-shadow:none}
 .publish-choice label span,.publish-check span{display:flex;flex-direction:column;gap:2px}
+/* Cloudflare (specs/publishing/cloudflare/mockup.html): each piece reuses a surface recipe of the panel above. */
+.cf-view{display:flex;flex-direction:column;gap:12px}
+.cf-instructions{margin:0;padding-left:18px;font-size:12px;line-height:1.6;color:var(--muted)}
+.cf-paste{display:flex;gap:10px;align-items:flex-end}.cf-paste .field{flex:1;margin:0}.cf-paste>button{flex:none}
+.cf-warn{border-color:#ffd08a66}
+.cf-connected{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cf-question{display:grid;gap:8px}.cf-question h3{margin:4px 0 0;font-size:13px;font-weight:600}
+.cf-choice{display:flex;align-items:flex-start;justify-content:flex-start;text-align:left;gap:10px;padding:10px 12px;white-space:normal;width:100%}
+.cf-choice[aria-checked=true]{border-color:#ffffff9c;background:#ffffff20;box-shadow:0 0 0 1px #ffffff28 inset}
+.cf-choice strong{display:block;font-size:12px;line-height:1.5;font-weight:500}.cf-choice small{display:block;margin-top:3px;font-size:11px;line-height:1.5;color:var(--muted)}
+.cf-radio{width:14px;height:14px;border-radius:50%;border:1px solid #fffc;flex:none;margin-top:3px;display:grid;place-items:center}
+.cf-choice[aria-checked=true] .cf-radio::after{content:'';width:6px;height:6px;border-radius:50%;background:#fff}
+.cf-card{padding:14px;border-radius:12px;border:1px solid #ffffff66;background:#ffffff14;display:flex;flex-direction:column;gap:6px}.cf-card p{margin:0;line-height:1.5}
+.cf-compare-wrap h3{margin:0 0 4px;font-size:13px;font-weight:600}
+table.cf-compare{width:100%;border-collapse:collapse;font-size:11.5px;margin:6px 0 10px}
+table.cf-compare th{text-align:left;font-weight:500;color:var(--muted);padding:6px;border-bottom:1px solid #ffffff30}
+table.cf-compare td{vertical-align:top;padding:8px 6px;border-bottom:1px solid #ffffff18;line-height:1.45;overflow-wrap:anywhere}
+table.cf-compare tr.on td{background:#ffffff10}table.cf-compare button{padding:4px 9px;font-size:11px}
+.cf-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.cf-account .publish-details{margin:0}
+.cf-tour{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid #ffffff2a;background:#ffffff08}
+.cf-tour-head{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap}.cf-cost{margin-left:auto;color:var(--muted);font-size:12px}
+.cf-tag{font-size:9px;letter-spacing:1px;text-transform:uppercase;border:1px solid #ffffff55;border-radius:20px;padding:3px 7px;color:var(--muted);white-space:nowrap}
+.cf-tour-address{padding:6px 8px 6px 10px;gap:8px}.cf-tour-address>span{font-size:12px}.cf-tour-address .publish-copy-button{padding:4px 8px;font-size:11px}
+.cf-confirm{padding:14px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:rgba(0,0,0,.15);display:flex;flex-direction:column;gap:8px}
+.cf-confirm h3{margin:0;font-size:13px}.cf-confirm p{margin:0}.cf-confirm .field{margin:0}
+.publish-panel button.primary.danger{background:rgba(125,36,36,.55)}
+.cf-versions-delete{margin-top:10px}
+.cf-technical{margin-top:10px}

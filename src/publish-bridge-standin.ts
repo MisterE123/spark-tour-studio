@@ -1,9 +1,10 @@
 import type {
+  CloudflareCheckLiveResult, CloudflareConnectionState, CloudflareTours,
   FindPublishFolderResult, FoundPublishedTour, PublishBridge, PublishDestination, PublishDestinationId, PublishFolderCheck,
   PublishMovePlan, PublishNameCheck, PublishProblem, PublishProgress, PublishRequest, PublishSetupCheckByDestination,
   PublishedVersion, PublishSetupByDestination, PublishStatus, SceneFilesHostCheck,
 } from './publish-model';
-import {publishWording} from './publish-wording';
+import {cloudflareWording as publishWordingCloudflare, publishWording} from './publish-wording';
 
 const ids = ['local', 'github', 'cloudflare'] as const;
 const demos = {
@@ -16,6 +17,13 @@ const defaultFolder = 'C:/Tour preview/Harbour tour to share';
 const demoRepo = 'https://github.com/tour-author/harbour-tour';
 const demoPages = 'https://tour-author.github.io/harbour-tour/';
 const demoCloud = 'https://harbour-tour.example';
+// Cloudflare fixtures: invented names only (README 13 rule: no real account, domain or tour name).
+export const standInCloudflare = {
+  account: {id: '0123456789abcdef0123456789abcdef', name: 'Tern Studio'},
+  subdomain: 'tern-studio',
+  tokenLink: 'https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%5D&name=3DGS%20Perspectives%20Studio',
+};
+const cfAddress = (name: string) => 'https://' + name + '.' + standInCloudflare.subdomain + '.workers.dev/';
 const emptyFolder = {state: 'empty', tracked: 'plain'} as const;
 const freeName = {state: 'free', webPage: {available: true}} as const;
 
@@ -32,7 +40,21 @@ export interface PublishStandInOptions {
   sceneFiles?: SceneFilesHostCheck;
   versions?: Partial<Record<PublishDestinationId, PublishedVersion[]>>;
   publishProblem?: PublishProblem;
+  cloudflare?: {
+    /** What getCloudflareConnection answers first. Default: not connected. */
+    connection?: CloudflareConnectionState;
+    /** What successive connectCloudflare calls answer. Default: connected, notice not yet acknowledged. */
+    connectResults?: CloudflareConnectionState[];
+    tours?: CloudflareTours;
+    checkLive?: CloudflareCheckLiveResult;
+    /** Pause a Cloudflare publish at this step until releasePublish() or Stop; with a wait Cloudflare asked for (K19). */
+    pauseAt?: PublishProgress['step'];
+    waitSeconds?: number;
+  };
 }
+
+/** One call the stand-in received. A pasted token is never recorded: only that one was given. */
+export interface StandInCall {call: string; args: unknown[]}
 
 // In-memory fixture only. No Electron bridge, local or remote I/O, timers, or retained author data.
 export function createPublishStandIn(options: PublishStandInOptions = {}): PublishBridge {
@@ -51,6 +73,15 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
   let running = false;
   let stopped = false;
   let versionSequence = 0;
+  const calls: StandInCall[] = [];
+  const log = (call: string, ...args: unknown[]) => { calls.push({call, args: structuredClone(args)}); };
+  const cf = config.cloudflare ?? {};
+  const connectedState = (): CloudflareConnectionState => ({state: 'connected', account: {...standInCloudflare.account}, kind: 'account',
+    expiresOn: '2026-12-10T14:10:00Z', expiry: 'set', noticeAcknowledged: false, storageOn: true});
+  let connection: CloudflareConnectionState = cf.connection ?? {state: 'connect', reason: 'no-token', canStore: true};
+  const connectResults = [...(cf.connectResults ?? [])];
+  let tours: CloudflareTours = cf.tours ?? {state: 'tours', account: {...standInCloudflare.account}, workers: {count: 0, mine: 0, limit: 100}, tours: []};
+  let release: (() => void) | null = null;
 
   function snapshot(): PublishStatus {
     const describe = (id: PublishDestinationId): PublishDestination => {
@@ -96,25 +127,30 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       entry.links = [{kind: 'repository', address: 'https://github.com/' + account + '/' + name + '.git', button: 'copy-address'}];
       if (entry.webPage.address) entry.links.push({kind: 'web', address: entry.webPage.address, button: 'copy-link'});
     } else {
-      entry.links = [{kind: 'web', address: demoCloud, button: 'copy-link'}];
+      entry.links = [{kind: 'web', address: cfAddress(request.setup.name), button: 'copy-link'}];
     }
     if (id !== 'local' || entry.tracked === 'tracked') {
       versions[id] = [version, ...(versions[id] ?? []).map(item => ({...item, newest: false}))];
     }
   }
 
-  return {
+  const bridge: PublishBridge & {calls: StandInCall[]; releasePublish(): void} = {
+    calls,
+    releasePublish() { release?.(); release = null; },
     async getPublishStatus() { return snapshot(); },
-    async checkPublishSetup<D extends PublishDestinationId>(id: D, _values: PublishSetupByDestination[D]) {
+    async checkPublishSetup<D extends PublishDestinationId>(id: D, values: PublishSetupByDestination[D]) {
+      const name = id === 'cloudflare' ? (values as PublishSetupByDestination['cloudflare']).name : '';
       const match: PublishSetupCheckByDestination = {
         local: config.folderCheck ?? emptyFolder,
         github: config.githubName ?? freeName,
-        cloudflare: config.cloudflareName ?? freeName,
+        cloudflare: {state: /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? 'free' : 'not-allowed', address: cfAddress(name),
+          account: standInCloudflare.account.name, needsAccountAddress: false, ...config.cloudflareName},
       };
       return structuredClone(match[id]);
     },
     async publishNow(_project, _hosting, request) {
       const id = request.destination;
+      log('publishNow', request);
       if (running || (id === 'cloudflare' && !config.cloudflareAvailable)) {
         return refusing(id, {code: 'unexpected', values: {}});
       }
@@ -125,15 +161,17 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const steps: PublishProgress['step'][] = id === 'local'
         ? ['checking', 'building', 'writing']
         : id === 'cloudflare'
-          ? ['checking', 'building', 'sending-scene-files', 'sending', 'verifying']
+          ? ['checking', 'building', 'sending', 'verifying']
           : ['checking', 'building', 'sending', 'verifying', ...(request.destination === 'github' && request.setup.webPage ? ['waiting-for-web-page' as const] : [])];
       running = true;
       stopped = false;
       try {
         for (const [index, step] of steps.entries()) {
-          const bytes = step === 'sending' ? {sentBytes: 1e6, totalBytes: 400e6} : {};
-          for (const cb of callbacks) cb({step, index: index + 1, of: steps.length, ...bytes});
+          const bytes = step === 'sending' ? {sentBytes: 1e6, totalBytes: 400e6, ...(id === 'cloudflare' ? {sentFiles: 1240, totalFiles: 6480} : {})} : {};
+          const wait = id === 'cloudflare' && cf.pauseAt === step && cf.waitSeconds ? {waitSeconds: cf.waitSeconds} : {};
+          for (const cb of callbacks) cb({step, index: index + 1, of: steps.length, ...bytes, ...wait});
           await Promise.resolve();
+          if (id === 'cloudflare' && cf.pauseAt === step && !stopped) await new Promise<void>(resolve => { release = resolve; });
           if (stopped) {
             const failure = {code: 'upload-stopped', values: {sent: '0 MB', total: '400 MB'}} as const;
             statuses[id].state = 'problem';
@@ -150,7 +188,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
         running = false;
       }
     },
-    async stopPublish() { if (running) stopped = true; },
+    async stopPublish() { if (running) { stopped = true; release?.(); } },
     onPublishProgress(callback) {
       callbacks.add(callback);
       return () => { callbacks.delete(callback); };
@@ -164,6 +202,12 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const entries = versions[destination] ?? [];
       const old = entries.find(version => version.id === id);
       if (!old) return refusing(destination, {code: 'unexpected', values: {}});
+      if (destination === 'cloudflare') {
+        // On Cloudflare a put back selects a version; the list does not change (README 3.6).
+        statuses.cloudflare.last = {id: old.id, publishedAt: old.publishedAt};
+        statuses.cloudflare.state = old.newest ? 'in-sync' : 'earlier-published';
+        return snapshot();
+      }
       const version: PublishedVersion = {id: 'fixture-' + ++versionSequence, publishedAt: sampleDate,
         source: {kind: 'put-back', publishedAt: old.publishedAt}, newest: true};
       versions[destination] = [version, ...entries.map(entry => ({...entry, newest: false}))];
@@ -219,6 +263,65 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       if (id !== 'cloudflare' || config.cloudflareAvailable) current = id;
       return snapshot();
     },
+    // ---- Cloudflare (CF9, CF10): the connection, the notice, the dashboard links and the tour list ----
+    async connectCloudflare(token, options) {
+      log('connectCloudflare', typeof token === 'string' && token.length > 0 ? '[a token was given]' : '[empty]', options ?? {});
+      const result = connectResults.length ? connectResults.shift()! : connectedState();
+      if (result.state === 'connected') connection = structuredClone(result);
+      return structuredClone(result);
+    },
+    async getCloudflareConnection() { log('getCloudflareConnection'); return structuredClone(connection); },
+    async checkCloudflareConnection() { log('checkCloudflareConnection'); return structuredClone(connection); },
+    async acknowledgeCloudflareNotice() {
+      log('acknowledgeCloudflareNotice');
+      if (connection.state !== 'connected') return {acknowledged: false, reason: 'not-connected'};
+      connection = {...connection, noticeAcknowledged: true};
+      return {acknowledged: true};
+    },
+    async disconnectCloudflare() { log('disconnectCloudflare'); connection = {state: 'connect', reason: 'disconnected', canStore: true}; return structuredClone(connection); },
+    async getCloudflareTokenHelp() {
+      return {link: standInCloudflare.tokenLink, userLink: standInCloudflare.tokenLink.replace('?to=/:account/api-tokens&', 'profile/api-tokens?'),
+        instructions: ['Under Token expiration, choose 7 days before you create the token.'],
+        permissions: [{label: 'Workers', role: 'Admin', allows: 'publish websites'}, {label: 'Workers R2 Storage', role: 'Edit', allows: 'use storage'}, {label: 'Account Settings', role: 'Read', allows: 'see your account'}]};
+    },
+    async openCloudflareTokenPage(form) { log('openCloudflareTokenPage', form ?? 'account'); return true as const; },
+    async getCloudflareDashboardLinks(page, options) {
+      return {generic: 'https://dash.cloudflare.com/?to=/:account/' + page + (options?.worker ? '/' + options.worker : ''), account: null};
+    },
+    async openCloudflareDashboard(page, options) { log('openCloudflareDashboard', page, options ?? {}); return true as const; },
+    async getCloudflareNotice() {
+      const [title, body, licenceLink, buttons] = publishWordingCloudflare.K50.split(' — ');
+      const [accept, cancel] = buttons.split(' · ');
+      return {id: 'K50' as const, title, body, licenceLink, accept, cancel, version: 'stand-in',
+        acknowledged: connection.state === 'connected' && connection.noticeAcknowledged};
+    },
+    async openLicence() { log('openLicence'); return true as const; },
+    async checkPublishedAgain() {
+      log('checkPublishedAgain');
+      const result = cf.checkLive ?? {state: 'in-sync' as const};
+      if (result.state === 'in-sync') { statuses.cloudflare.state = 'in-sync'; delete statuses.cloudflare.problem; }
+      return structuredClone(result);
+    },
+    async deleteEarlierVersions() {
+      log('deleteEarlierVersions');
+      versions.cloudflare = (versions.cloudflare ?? []).filter(version => version.newest);
+      return {deleted: []};
+    },
+    async listCloudflareTours() {
+      log('listCloudflareTours');
+      return connection.state === 'connected' ? structuredClone(tours) : structuredClone(connection);
+    },
+    async changeCloudflareTour(name, how, options) {
+      log('changeCloudflareTour', name, how, options ?? {});
+      if (connection.state !== 'connected') return structuredClone(connection);
+      const tour = tours.tours.find(item => item.name === name);
+      if (!tour) return {done: false, reason: 'not-studio'};
+      if (how === 'delete' && options?.confirmName !== name) return {done: false, reason: 'confirm'};
+      if (how === 'take-down' || how === 'online') tour.online = how === 'online';
+      else if (how === 'delete-versions') tour.earlierVersions = 0;
+      else tours = {...tours, workers: {...tours.workers, count: tours.workers.count - 1, mine: tours.workers.mine - 1}, tours: tours.tours.filter(item => item !== tour)};
+      return {done: true, how};
+    },
     async forgetPublishing(id) {
       statuses[id] = {state: 'never', links: []};
       delete versions[id];
@@ -226,4 +329,5 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       return snapshot();
     },
   };
+  return bridge;
 }

@@ -7,6 +7,8 @@ import type {
 import {Button, Field} from './ui';
 import {Icon, IconButton} from './icons';
 import * as text from './publish-panel-text';
+import * as cfText from './cloudflare-panel-text';
+import {CloudflareBody} from './cloudflare-panel';
 import './publish-panel.css';
 
 // The publish panel of specs/publishing/README.md section 5. It talks only to a PublishBridge, so the stand-in or the real bridge
@@ -48,6 +50,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, openExt
   const [draft, setDraft] = useState({folder: '', includeHosted: false, name: slug(project.title ?? ''), private: true, privateTouched: false, webPage: false});
   const [check, setCheck] = useState<PublishNameCheck | {state: string; tracked?: string} | null>(null);
   const [keepCopy, setKeepCopy] = useState(false);
+  const [versionsKey, setVersionsKey] = useState(0);
   const lastRequest = useRef<PublishRequest | null>(null);
   const headline = useRef<HTMLHeadingElement>(null);
   const busyRef = useRef(false);
@@ -65,9 +68,10 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, openExt
   useEffect(() => {
     if (!status?.current || status.state !== 'in-sync' && status.state !== 'changes' && status.state !== 'earlier-published') { setVersions(null); return; }
     let live = true;
-    void bridge.listPublishedVersions().then(list => { if (live) setVersions(Array.isArray(list) ? list : null); }, () => { if (live) setVersions(null); });
+    // The desktop's Cloudflare destination answers {kept, versions}; the stand-in and GitHub answer the list.
+    void bridge.listPublishedVersions().then(list => { if (live) setVersions(Array.isArray(list) ? list : Array.isArray((list as {versions?: unknown}).versions) ? (list as unknown as {versions: PublishedVersion[]}).versions : null); }, () => { if (live) setVersions(null); });
     return () => { live = false; };
-  }, [bridge, status?.current, status?.state, status?.last?.id]);
+  }, [bridge, status?.current, status?.state, status?.last?.id, versionsKey]);
   useEffect(() => {
     if (!status?.current) return;
     const id = status.current;
@@ -115,7 +119,7 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, openExt
     ? <div className="publish-note publish-copy"><p>{text.copyOf(status.copyOf.place).line}</p><div className="publish-actions"><Button onClick={() => setChoosing(true)}>{text.copyChoices.publishElsewhere}</Button><Button onClick={() => setDismissed(true)}>{text.copyChoices.keepPublishing}</Button></div></div> : null;
 
   const body = (() => {
-    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : ''} headlineRef={headline} />;
+    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
     if (busy && current && !progress) return <Running destination={current} progress={null} onStop={() => { void bridge.stopPublish(); }} note="" headlineRef={headline} />;
     if (showTiles) return <>
       <h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.chooser.title}</h2><p className="publish-muted">{text.chooser.intro}</p>{tiles}<p className="publish-muted">{text.chooser.eachOwnSetup}</p>
@@ -124,7 +128,9 @@ export function PublishPanel({bridge, project, hosting, onClose, signIn, openExt
     return <>
       <div className="publish-folded"><span>{text.folded(place?.name ?? '').line}</span><button className="publish-link" onClick={() => setChoosing(true)}>{text.folded('').change}</button></div>
       {copyBanner}
-      {confirm ? renderConfirm() : card ? renderCard() : renderState()}
+      {current === 'cloudflare' ? <CloudflareBody bridge={bridge} status={status} project={project} hosting={hosting} busy={busy} versions={versions} reloadVersions={() => setVersionsKey(n => n + 1)}
+        run={run} load={load} chooseElsewhere={() => setChoosing(true)} openExternal={openExternal} copy={copy} copied={copied} />
+        : confirm ? renderConfirm() : card ? renderCard() : renderState()}
     </>;
   })();
 
@@ -277,14 +283,14 @@ function Tiles({status, onChoose}: {status: PublishStatus; onChoose: (id: Destin
   return <div className="publish-tiles" role="list">{ids.map(id => {
     const d = status.destinations[id];
     return <button key={id} role="listitem" className={'publish-tile' + (d.available ? '' : ' publish-tile-off')} disabled={!d.available} onClick={() => onChoose(id)}>
-      <strong>{d.name}</strong><span>{d.sentence}</span>
+      <strong>{d.name}</strong><span>{id === 'cloudflare' ? cfText.tile.sentence : d.sentence}</span>
       {!d.available ? <em>{text.chooser.comingLater}</em> : d.standing ? <em>{text.standing(d.standing.state, id, d.standing.date)}</em> : null}</button>;
   })}</div>;
 }
 function Running({destination, progress, onStop, note, headlineRef}: {destination: Destination; progress: PublishProgress | null; onStop: () => void; note: string; headlineRef: React.RefObject<HTMLHeadingElement | null>}) {
-  const label = progress ? text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes) : '';
+  const label = progress ? destination === 'cloudflare' ? cfText.stepLabel(progress) : text.stepLabel(destination, progress.step, progress.sentBytes, progress.totalBytes) : '';
   return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{label}</h2>
-    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{note && <p className="publish-muted">{note}</p>}<div className="publish-actions"><Button onClick={onStop}>{text.stopLabel}</Button></div></div>;
+    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{destination === 'cloudflare' && progress?.waitSeconds ? <p className="publish-muted" role="status">{cfText.slowDown(progress.waitSeconds)}</p> : null}{note && <p className="publish-muted">{note}</p>}<div className="publish-actions"><Button onClick={onStop}>{text.stopLabel}</Button></div></div>;
 }
 function VersionList({destination, versions, onPutBack}: {destination: Destination; versions: PublishedVersion[]; onPutBack: (version: PublishedVersion) => void}) {
   return <details className="publish-fold"><summary>{text.versions.heading(versions.length)}</summary><p className="publish-muted">{text.versions.note}</p>

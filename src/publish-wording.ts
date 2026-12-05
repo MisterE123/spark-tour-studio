@@ -936,6 +936,8 @@ export const sceneReadinessWording = {
     none: 'It has no picture yet.',
   },
   // Issue #21: the side-by-side picture VR cards show; without it they show the scene's flat picture.
+  // A view's preview (its line names the view first).
+  stereoView: 'View “{name}”:',
   stereo: {
     missing: 'Its 3D preview for VR {reference} is missing. Headset visitors see its flat picture instead.',
     moved: 'Its 3D preview for VR points to {reference}, an old place that no longer exists. Headset visitors see its flat picture instead.',

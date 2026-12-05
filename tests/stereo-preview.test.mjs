@@ -159,3 +159,30 @@ test('captured and chosen previews are told apart by their file name',()=>{
  assert.ok(!isCapturedPreview(previewReference(false,id)));
  assert.ok(!isCapturedPreview('media/harbour-pair.jpg')&&!isCapturedPreview('')&&!isCapturedPreview(undefined));
 });
+
+test('a view\'s stereo preview: a file in media/ beside the tour, listed, published, warned of, and found for its VR cards',async()=>{
+ const {assetPlaces}=await import('../shared/assets.mjs');
+ const {sceneReadiness,publishedWithout}=await import('../shared/publish-readiness.mjs');
+ const {viewStereoPicture,viewStereoPictureUrl}=await import('../shared/viewpoints.mjs');
+ const p=blankProject(),s=newScene('a','Arcade','a.sog');p.scenes=[s];p.startScene='a';
+ s.viewpoints.push({id:'gate',name:'Gate',position:[0,1.7,0],rotation:[0,0,0],stereoThumbnail:'media/stereo-capture-eyes-1.jpg'});
+ const parsed=ProjectSchema.parse(p);
+ assert.equal(parsed.scenes[0].viewpoints[1].stereoThumbnail,'media/stereo-capture-eyes-1.jpg');
+ assert.ok(allReferences(parsed).includes('media/stereo-capture-eyes-1.jpg'),'travels with a published tour');
+ // its VR cards: its own pair; the starting view uses the scene's captured pair, not a chosen one
+ assert.equal(viewStereoPicture(s,s.viewpoints[1]),'media/stereo-capture-eyes-1.jpg');
+ assert.equal(viewStereoPictureUrl(s,s.viewpoints[1],'https://example.org/tour/'),'https://example.org/tour/media/stereo-capture-eyes-1.jpg');
+ assert.equal(viewStereoPicture(s,s.viewpoints[0]),'');
+ s.stereoThumbnail='media/stereo-capture-eyes-2.jpg';assert.equal(viewStereoPicture(s,s.viewpoints[0]),'media/stereo-capture-eyes-2.jpg');
+ s.stereoThumbnail='media/harbour-pair.jpg';assert.equal(viewStereoPicture(s,s.viewpoints[0]),'','a chosen scene picture is the scene card\'s, not the view\'s');
+ // a missing file: one warning line naming the view, and the published copy leaves it out (its cards stay flat)
+ const files={'media/stereo-capture-eyes-1.jpg':'missing'};
+ const lines=sceneReadiness(parsed,{},files).filter(line=>line.topic==='stereo');
+ assert.deepEqual(lines.map(line=>[line.viewpointId,line.viewpointName,line.reason,line.reference]),[['gate','Gate','missing','media/stereo-capture-eyes-1.jpg']]);
+ assert.equal('stereoThumbnail' in publishedWithout(parsed,{},files).scenes[0].viewpoints[1],false);
+ assert.equal(publishedWithout(parsed,{},{}).scenes[0].viewpoints[1].stereoThumbnail,'media/stereo-capture-eyes-1.jpg');
+ // the Assets tab: an image place of the view's own, which Remove clears
+ const entry=assetPlaces(parsed).find(e=>e.ref==='media/stereo-capture-eyes-1.jpg');
+ assert.equal(entry.group,'images');
+ assert.deepEqual(entry.places.map(place=>[place.key,place.kind,place.viewpointId,place.field]),[['view:a:gate:stereo','view-stereo','gate','stereoThumbnail']]);
+});

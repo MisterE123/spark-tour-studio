@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {TourRuntime} from './runtime';
 import type {Mode,TourScene} from './model';
 import {modeIcon,modeName,orderedModes,tourThumbnailUrl} from './tour-navigation';
-import {listedViewpoints} from '../shared/viewpoints.mjs';
+import {listedViewpoints,viewStereoPictureUrl} from '../shared/viewpoints.mjs';
 import {createWristDock} from './wrist-dock';
 import {releaseUI} from './spatial-ui';
 
@@ -36,7 +36,7 @@ export class WristShortcuts {
     sceneName:scene?.name||'Tour',open,status,glassShade:rt.project?.appearance?.glassShade,
     menu:actions.menu,
     modes:orderedModes(scene?.modes).map(mode=>({label:modeName[mode],icon:modeIcon[mode],active:mode===rt.mode,action:locked||mode==='explore'&&!scene?.collider?undefined:()=>actions.mode(mode)})),
-    views:views.slice(this.page*2,this.page*2+2).map(v=>({label:v.name,icon:'photo',thumbnail:tourThumbnailUrl(v.thumbnail||'',rt.base),active:v.id===view,action:locked?undefined:()=>actions.view(v.id)})),
+    views:views.slice(this.page*2,this.page*2+2).map(v=>({label:v.name,icon:'photo',thumbnail:tourThumbnailUrl(v.thumbnail||'',rt.base),stereo:viewStereoPictureUrl(scene,v,rt.base)||undefined,active:v.id===view,action:locked?undefined:()=>actions.view(v.id)})),
     previous:this.page>0?()=>advance(-1):undefined,next:this.page+1<pages?()=>advance(1):undefined
    });
   };

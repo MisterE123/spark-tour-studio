@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {glassVariables} from '../shared/appearance.mjs';
 import {drawMaterialSymbol} from './material-symbols';
 import {loadThumbnail,rounded,text,type WristControl,type WristRow} from './wrist-panel';
+import {showStereoCard} from './xr-stereo-card';
 
 interface WristDockModel {
  modes:WristControl[];
@@ -126,18 +127,20 @@ export function createWristDock(group:THREE.Group,model:WristDockModel){
   for(const [index,view] of views.entries()){
    const x=initial+index*(viewWidth+gap);
    const preview={x,y,w:viewWidth,h};
-   const paintOverlay=()=>{
-    const shade=ctx.createLinearGradient(0,y+h*.40,0,y+h);
+   // The label over the picture's foot, drawn at (left, top) of `target` (the dock's canvas, or one eye's card).
+   const overlayAt=(target:CanvasRenderingContext2D,left:number,top:number)=>{
+    const ctx=target,shade=ctx.createLinearGradient(0,top+h*.40,0,top+h);
     shade.addColorStop(0,'rgba(0,0,0,0)');
     shade.addColorStop(1,'rgba(0,0,0,.9)');
     ctx.save();
-    ctx.translate(x,y);
+    ctx.translate(left,top);
     rounded(ctx,viewWidth,h,9,shade,view.active?accent:undefined);
     const trailing=view.active?38:12;
     text(ctx,view.label,11,h-20,viewWidth-11-trailing,23,ink);
     if(view.active)drawMaterialSymbol(ctx,'check_circle',viewWidth-31,h-31,23,accent);
     ctx.restore();
    };
+   const paintOverlay=()=>overlayAt(ctx,x,y);
    ctx.save();
    ctx.translate(x,y);
    rounded(ctx,viewWidth,h,9,'#293b46');
@@ -146,6 +149,16 @@ export function createWristDock(group:THREE.Group,model:WristDockModel){
    paintOverlay();
    if(view.thumbnail)loadThumbnail(view.thumbnail,preview,ctx,map,paintOverlay);
    if(view.action)hitbox(preview,view.label,view);
+   // A view's stereo preview (issue #21): a plane over its card, empty until the pair arrives, then the card drawn
+   // twice (picture, label) under the eye-aware material, as the home's cards; the dock's own flat card is under it.
+   if(view.stereo){
+    const plane=new THREE.Mesh(new THREE.PlaneGeometry(viewWidth/density,h/density),new THREE.MeshBasicMaterial({visible:false}));
+    plane.name='Saved view stereo card';plane.userData.viewCard=view.label;plane.renderOrder=90.5;plane.raycast=()=>{};
+    plane.position.set((x+viewWidth/2-width/2)/density,(height/2-y-h/2)/density,.004);
+    group.add(plane);
+    const empty=document.createElement('canvas');empty.width=empty.height=1;const flat=new THREE.CanvasTexture(empty);
+    showStereoCard(plane,view.stereo,{w:viewWidth,h,imageH:h,radius:9},card=>{rounded(card,viewWidth,h,9,'#293b46');},card=>overlayAt(card,0,0),flat);
+   }
   }
  }
 

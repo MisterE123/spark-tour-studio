@@ -3,7 +3,7 @@
 // starting view and a blue one 12 m away. Arriving at the starting view takes its thumbnail and then its stereo
 // preview: a 1280 × 360 JPEG in media/ whose near wall sits on the card's surface (the same place in both halves)
 // and whose far wall is further right in the right half; the editor's camera is put back exactly. A view of empty
-// space gets no preview and says so; Custom image captures nothing; a chosen 3840 × 1080 pair is saved at
+// space gets no preview and says so; another view of the scene gets a pair of its own; Custom image captures nothing; a chosen 3840 × 1080 pair is saved at
 // 1280 × 360, a 1920 × 1080 picture is refused with the sentence, ✕ removes the field and Undo brings it back.
 //   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/stereo-preview-check.mjs   (on Linux without a display: xvfb-run -a)
 import assert from 'node:assert/strict';
@@ -43,6 +43,8 @@ const p=blankProject();p.title='Stereo walls';
 const near=newScene('near','Two walls','walls.sog'),empty=newScene('empty','Open sky','walls.sog'),flat=newScene('flat','Flat card','walls.sog');
 for(const s of [near,empty,flat]){s.thumbnailMode='starting-view';s.background={type:'solid',color:'#000000'};}
 empty.viewpoints[0].rotation=[0,Math.PI,0];   // looks away from both walls
+// A second view of the two walls, a little to the left: it gets a stereo preview of its own (issue #21 follow-up C).
+near.viewpoints.push({id:'side',name:'Side view',position:[-.3,1.7,3],rotation:[0,.05,0]});
 flat.thumbnailMode='custom';flat.thumbnail='media/flat.png';
 p.scenes=[near,empty,flat];p.startScene='near';
 const project=ProjectSchema.parse(p);
@@ -60,7 +62,7 @@ try{
  const saved=[];
  await page.exposeFunction('__savePreview',async(data,captured)=>{
   const match=/^data:image\/jpeg;base64,(.+)$/.exec(data);if(!match)throw Error('Studio could not save the 3D preview.');
-  const ref=`media/stereo-${captured?'capture-':''}${String(saved.length).padStart(8,'0')}-0000-4000-8000-000000000000.jpg`;
+  const ref=`media/stereo-${captured?'capture-eyes-':''}${String(saved.length).padStart(8,'0')}-0000-4000-8000-000000000000.jpg`;
   await fs.writeFile(path.join(projectRoot,ref),Buffer.from(match[1],'base64'));saved.push({ref,captured});return {ref};
  });
  await page.exposeFunction('__writeFile',async(ref,data)=>{await fs.writeFile(path.join(projectRoot,ref),Buffer.from(data.split(',')[1],'base64'));});
@@ -134,6 +136,17 @@ try{
  console.log('camera',JSON.stringify(camera));
  assert.ok(camera.made,'a capture on demand makes a picture');
  assert.ok(camera.difference<=1e-6,`the camera is put back: ${camera.difference}`);
+
+ // 2b. Another view of the scene: its own stereo preview, captured with its picture, kept on the view.
+ await page.evaluate(()=>window.tourRuntime.jump('side'));
+ await expect.poll(async()=>(await sceneOf('near')).viewpoints.find(v=>v.id==='side').stereoThumbnail||'',{timeout:120000}).toMatch(/^media\/stereo-capture-eyes-/);
+ const sideRef=(await sceneOf('near')).viewpoints.find(v=>v.id==='side').stereoThumbnail,sidePair=await measure(sideRef);
+ assert.notEqual(sideRef,(await sceneOf('near')).stereoThumbnail,'a file of its own');
+ assert.equal((await sceneOf('near')).stereoThumbnail,captured,'the scene\'s preview is unchanged');
+ assert.deepEqual([sidePair.width,sidePair.height],[1280,360]);
+ assert.ok(sidePair.centre.redL?.n>50&&sidePair.centre.blueR?.n>50,'the walls are in it');
+ console.log('side view pair',JSON.stringify(sidePair.centre),JSON.stringify(await page.evaluate(()=>window.tourRuntime.stereoMeasure)));
+ assert.ok(Math.abs(sidePair.centre.redR.x-sidePair.centre.redL.x)<=3&&sidePair.centre.blueR.x-sidePair.centre.blueL.x>=3,'near wall on the window, far wall behind it');
 
  // 3. A view of empty space: no preview, and the status says why.
  await page.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^2\. Open sky/}).click();

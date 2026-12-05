@@ -112,7 +112,7 @@ function drawWithTransparentList(object:THREE.Object3D){
 export class TourRuntime {
  readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walker=new VoxelWalker(null);private readonly flyer=new VoxelFlyer(null);private readonly walkNudge=new THREE.Vector2();onViewPickCancel=()=>{};
  onCollisionVolume=(volume:CollisionVolume)=>{};onCollisionSelect=(id:string)=>{};onCollisionPlace=(point:Vec3,type:'ball'|'box',operation:'add'|'remove',distance:number)=>{};onCollisionPickCancel=()=>{};
- readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};private stereoPending?:{sceneId:string;id:string};/** What the last stereo capture measured, for checks and diagnostics. */stereoMeasure?:{near:number;far:number;hfov:number;base:number;shift:number;cropWidth:number;unit:number};/** A new stereo preview of the active scene's starting view (issue #21): a JPEG data address, null when nothing was near enough to measure, undefined when the capture gave way to a move. */onSceneStereoThumbnail=(sceneId:string,data:Promise<string|null|undefined>)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
+ readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};private stereoPending?:{sceneId:string;id:string;target:'scene'|'view';pose?:string};/** What the last stereo capture measured, for checks and diagnostics. */stereoMeasure?:{near:number;far:number;hfov:number;base:number;shift:number;cropWidth:number;unit:number};/** A new stereo preview of the active scene's starting view (issue #21): a JPEG data address, null when nothing was near enough to measure, undefined when the capture gave way to a move. */onSceneStereoThumbnail=(sceneId:string,data:Promise<string|null|undefined>)=>{};/** The same for a view other than the scene's captured starting view (issue #21): its own stereo preview, captured with its picture. */onViewStereoThumbnail=(sceneId:string,viewId:string,data:Promise<string|null|undefined>)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
  readonly audio=new TourAudio();private flight?:{start?:number;duration:number;from:THREE.Vector3;to:THREE.Vector3;fromYaw:THREE.Quaternion;toYaw:THREE.Quaternion;pitch:number;targetPitch:number};private descriptionLabel?:THREE.Mesh;
  readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkRoute(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
  performanceTransition:Promise<void>=Promise.resolve();
@@ -1068,7 +1068,7 @@ export class TourRuntime {
   * put back exactly after each. The JPEG is encoded off the frame. null: fewer than six rays hit anything. undefined:
   * the scene was closed or left before the second eye, so there is nothing to keep.
   */
- async stereoThumbnail():Promise<string|null|undefined>{
+ async stereoThumbnail(viewId=this.currentViewpoint):Promise<string|null|undefined>{
   const mesh=this.mesh;if(this.renderer.xr.isPresenting||!this.editing||!mesh)return undefined;
   const camera=this.camera,source=this.renderer.domElement,width=source.width,height=source.height,aspect=STEREO_SIZE.width/2/STEREO_SIZE.height;
   // The 16:9 middle of the picture, as thumbnail() crops it.
@@ -1080,7 +1080,7 @@ export class TourRuntime {
   for(const [x,y] of rayGrid()){this.ray.setFromCamera(new THREE.Vector2(x*cropWidth/width,y*cropHeight/height),camera);const hit=this.ray.intersectObject(mesh)[0];if(hit)depths.push(hit.point.clone().sub(eye).dot(forward));}
   const range=depthRange(depths);if(!range)return null;
   // One interpupillary distance in the visitor's metres at this view (its VR scale), under the comfort ceiling (shared/stereo-preview.mjs).
-  const unit=this.vrScale,base=stereoBase({near:range.near,far:range.far,hfov,ipd:STEREO_IPD,unit}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth,unit};
+  const unit=vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)),base=stereoBase({near:range.near,far:range.far,hfov,ipd:STEREO_IPD,unit}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth,unit};
   const canvas=document.createElement('canvas');canvas.width=STEREO_SIZE.width;canvas.height=STEREO_SIZE.height;const context=canvas.getContext('2d')!;
   const half=STEREO_SIZE.width/2,scale=new THREE.Vector3(),local=new THREE.Matrix4();
   for(const side of [-1,1]){
@@ -1108,7 +1108,12 @@ export class TourRuntime {
  private attachGizmo(object:THREE.Object3D,mode:'translate'|'rotate'|'scale',axis?:number){this.selected=object;this.gizmo.setSpace(axis!==undefined||mode==='rotate'?'local':'world');this.gizmo.showX=axis===undefined||axis===0;this.gizmo.showY=axis===undefined||axis===1;this.gizmo.showZ=axis===undefined||axis===2;this.gizmo.setMode(mode);this.gizmo.attach(object);}
  pickViewGeometry(id:string){this.cancelCollisionShapePick();this.pendingPick=false;this.viewPick=id;this.gizmo.enabled=false;}
  cancelViewGeometryPick(){this.viewPick='';this.gizmo.enabled=!this.collisionPick&&!this.pendingPick;this.onViewPickCancel();}
- updateViewFromCamera(view:Viewpoint):Partial<Viewpoint>{this.stopFlight();const camera=this.capture();this.navigator=undefined;this.thumbnailPending=undefined;this.currentViewpoint='';this.onViewpoint('');return viewFromCamera(view,camera,this.orbitFrame()) as Partial<Viewpoint>;}
+ /** Whose stereo preview a capture at this view is: the scene's for its starting view (none while the scene's thumbnail is a custom image), else the view's own. */
+ private stereoTarget(scene:TourScene,id:string):'scene'|'view'|undefined{return id!==scene.entry?'view':scene.thumbnailMode==='custom'||(!scene.thumbnailMode&&scene.thumbnail)?undefined:'scene';}
+ private cameraKey(){this.camera.updateMatrixWorld();return this.camera.matrixWorld.elements.map(v=>v.toFixed(5)).join();}
+ updateViewFromCamera(view:Viewpoint):Partial<Viewpoint>{this.stopFlight();const camera=this.capture();
+  // The view's new picture brings a new stereo preview, from this pose, a frame later (only while the camera stays put).
+  const scene=this.active,target=scene&&this.stereoTarget(scene,view.id);if(scene&&target&&this.editing&&this.mesh)this.stereoPending={sceneId:scene.id,id:view.id,target,pose:this.cameraKey()};this.navigator=undefined;this.thumbnailPending=undefined;this.currentViewpoint='';this.onViewpoint('');return viewFromCamera(view,camera,this.orbitFrame()) as Partial<Viewpoint>;}
  pointInFront():Vec3{const p=this.camera.getWorldPosition(new THREE.Vector3()).add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3));return this.content.worldToLocal(p).toArray() as Vec3;}
  setCollisionSelection(sceneId:string,volumes:CollisionVolume[],selected:string,mode:'translate'|'rotate'|'scale'='translate'){if(this.selectionRequest?.mode!==mode&&this.selected?.userData.collisionFace){this.gizmo.detach();this.selected=undefined;}this.selectionRequest={sceneId,volumes,selected,mode};this.refreshCollisionSelection();}
  getSelectedCollisionVolume():CollisionVolume|undefined{return this.selected?.userData.collisionVolume;}
@@ -1813,9 +1818,11 @@ export class TourRuntime {
   }
   if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0&&this.mesh&&this.backend.hasPresented(this.mesh)){const id=this.thumbnailPending.id,scene=this.active;this.thumbnailPending=undefined;
     // The stereo preview follows the starting view's new thumbnail (specs/vr-home README section 6), one frame later so the two renders do not land on one frame.
-    const fresh=!!scene&&id===scene.entry&&(!scene.viewpoints.find(v=>v.id===id)?.thumbnail||isOutdatedCapture(scene.stereoThumbnail))&&!(scene.thumbnailMode==='custom'||(!scene.thumbnailMode&&scene.thumbnail));
-    this.onViewpointThumbnail(id,this.thumbnail());if(fresh)this.stereoPending={sceneId:scene!.id,id};}}
-  else if(this.stereoPending){const pending=this.stereoPending;this.stereoPending=undefined;if(!this.flight&&this.editing&&this.mesh&&this.active?.id===pending.sceneId&&this.currentViewpoint===pending.id)this.onSceneStereoThumbnail(pending.sceneId,this.stereoThumbnail());}
+    // A view's own stereo preview follows its new thumbnail in the same way (or a captured one made with the old base): every view but a starting view whose scene pair is captured.
+    const view=scene?.viewpoints.find(v=>v.id===id),target=scene?this.stereoTarget(scene,id):undefined;
+    const fresh=!!scene&&!!target&&(!view?.thumbnail||isOutdatedCapture(target==='scene'?scene.stereoThumbnail:view?.stereoThumbnail));
+    this.onViewpointThumbnail(id,this.thumbnail());if(fresh)this.stereoPending={sceneId:scene!.id,id,target:target!};}}
+  else if(this.stereoPending){const pending=this.stereoPending;this.stereoPending=undefined;if(!this.flight&&this.editing&&this.mesh&&this.active?.id===pending.sceneId&&(pending.pose?pending.pose===this.cameraKey():this.currentViewpoint===pending.id)){const data=this.stereoThumbnail(pending.id);if(pending.target==='scene')this.onSceneStereoThumbnail(pending.sceneId,data);else this.onViewStereoThumbnail(pending.sceneId,pending.id,data);}}
  }
  private comfortTranslationSpeed(dt:number){return this.comfortPosition.distanceTo(this.rig.position)/(this.xrUnit*dt);}
  // The overlay is drawn in the scene's own render pass. With the direct output path a

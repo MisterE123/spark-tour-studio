@@ -160,7 +160,58 @@ function createOwnAddresses({ client, accountId, assertOurs }) {
     return done;
   }
 
-  return { list, all, inUse, attach, detach, detachAll };
+  /**
+   * move(from, to, siteId, hostname) -> { hostname, moved: true } (plan CF12 with issue #51's new name)
+   * An own address from this tour's old Worker to its new one, both carrying this tour's marks (proved before each
+   * write). Attach first; Cloudflare does not document what Attach does to a hostname attached to another Worker,
+   * so if it refuses, the old attachment is detached and the new one made, and if that attach fails too the address
+   * is attached to the old Worker again before the error is passed on. Never touches a hostname listed for any
+   * Worker other than these two.
+   */
+  async function move(from, to, siteId, typed, { signal } = {}) {
+    const hostname = hostnameOf(typed);
+    if (!hostname) throw ownError('own-address-not-valid', 'That is not an address Studio can use.');
+    await assertOurs(from, siteId);
+    await assertOurs(to, siteId);
+    const same = (await listed({ hostname })).filter((d) => d.hostname === hostname);
+    if (same.some((d) => d.service !== from && d.service !== to)) throw ownError('own-address-in-use', `${hostname} is already used for something else in Cloudflare.`, { problemValues: { hostname } });
+    const old = same.filter((d) => d.service === from);
+    if (!old.length) {
+      if (same.some((d) => d.service === to)) return { hostname, moved: true };
+      return { ...(await attach(to, siteId, hostname, { signal })), moved: true };
+    }
+    await assertOurs(to, siteId);
+    try {
+      await client.request('PUT', route, { body: { hostname, service: to, previews_enabled: false }, signal });
+    } catch (error) {
+      const refusal = attachRefusal(error, hostname);
+      if (!refusal || refusal.code !== 'own-address-in-use') throw refusal || error;
+      // Refused because the old Worker has it: detach there, attach here, and put it back if that fails.
+      for (const d of old) {
+        await assertOurs(from, siteId);
+        await client.request('DELETE', `${route}/${encodeURIComponent(d.id)}`, { signal });
+      }
+      try {
+        await assertOurs(to, siteId);
+        await client.request('PUT', route, { body: { hostname, service: to, previews_enabled: false }, signal });
+      } catch (again) {
+        try {
+          await assertOurs(from, siteId);
+          await client.request('PUT', route, { body: { hostname, service: from, previews_enabled: false }, signal });
+        } catch {}
+        throw attachRefusal(again, hostname) || again;
+      }
+      return { hostname, moved: true };
+    }
+    // Accepted: whatever Cloudflare still lists for the old Worker under this hostname goes.
+    for (const d of (await listed({ hostname })).filter((x) => x.hostname === hostname && x.service === from)) {
+      await assertOurs(from, siteId);
+      await client.request('DELETE', `${route}/${encodeURIComponent(d.id)}`, { signal });
+    }
+    return { hostname, moved: true };
+  }
+
+  return { list, all, inUse, attach, detach, detachAll, move };
 }
 
 /**

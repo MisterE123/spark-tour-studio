@@ -649,7 +649,7 @@ export function formatPublishSize(bytes: number): string {
 }
 
 
-// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.4: C5, K1 to K62),
+// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.5: C5, K1 to K70),
 // kept apart from publishWording, which follows the main design's table. tests/cloudflare-wording.test.mjs
 // checks every entry against the README rows. The panel cuts its strings out of these entries
 // (src/cloudflare-panel-text.ts); it never writes a sentence of its own.
@@ -717,7 +717,15 @@ export const cloudflareWording = {
   "K59": "Adding {hostname} in Cloudflare… / Removing {hostname} in Cloudflare… / Checking {hostname}…",
   "K60": "{hostname} is removed from the tour too. Cloudflare keeps the certificate it made for it until you delete it: SSL/TLS → Edge Certificates.",
   "K61": "The tour is online again at {address}. Studio could not attach {hostname} again; you can add it under Details.",
-  "K62": "Type an address like tour.example.com."
+  "K62": "Type an address like tour.example.com.",
+  "K63": "Change the name…",
+  "K64": "Change the name in the web address — Cloudflare cannot rename a site. Studio publishes this tour again under the new name, as a new site. — The old link, {old address}, stops working when the old site is removed. So does every link, QR code and bookmark to it. — {own address} moves to the new site and keeps working. / {own addresses} move to the new site and keep working. / Only an address on your own domain keeps working when the name changes. — Studio sends {size} of large files again, to new storage for the new name. — Publish under the new name · Cancel",
+  "K65": "The old site is still online — {old address} still shows the tour. — Remove: the old site is deleted completely, with its earlier versions. Its link stops working. / Keep both: the old link keeps working. It counts as a second site; you can remove it later from Your tours on Cloudflare. — Remove the old site · Keep both for now",
+  "K66": "Removing the old site in Cloudflare… / Moving your own addresses to the new site… / Keeping both…",
+  "K67": "{hostname} is still on the old site at {old address}. Studio could not move it to the new site. — Move it now",
+  "K68": "The old site was removed. / Studio did not remove {old address}: it no longer carries this tour's marks. Remove it in Cloudflare if you no longer need it. / Studio could not remove the old site. It is still online at {old address}. — Try again",
+  "K69": "The name change is not finished — Studio has not finished publishing the tour at {new address}. It is still online at {old address}. — Publish under the new name · Check again · Remove the unfinished site",
+  "K70": "{old address} stays online and is listed under Your tours on Cloudflare, where you can remove it."
 } as const;
 
 // Lines the Cloudflare design asks for without giving their exact words (README section, in brackets).

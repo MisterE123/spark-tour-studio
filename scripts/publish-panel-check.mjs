@@ -1129,4 +1129,104 @@ async function cloudflareChecks() {
     await page.waitForSelector('[data-cf-not-back]');
     await check(page, 'cf-93-online-own-not-back', {view: 'tours', has: ['The tour is online again at ' + addr('harbour-tour') + '. Studio could not attach tour.example.com again; you can add it under Details.']});
     await page.close(); }
+
+  // A new name (issue #51; README 6.5 and 16.6, K63 to K68): Change the name… publishes the tour again as a new site.
+  const openRename = async page => {
+    if (!(await page.locator('[data-cf-workers-row]').first().isVisible())) await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Change the name…').click();
+    await page.waitForSelector('[data-cf-view=new-name]');
+  };
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), size: {bytes: 4.2e9, hostedFiles: 0, hostedBytes: 0, files: 6482, storageBytes: 3e9}})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await openRename(page);
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'focus goes to the name field');
+    await check(page, 'cf-100-new-name-dialog', {view: 'new-name', primary: 'Publish under the new name', has: ['Change the name in the web address', 'Cloudflare cannot rename a site. Studio publishes this tour again under the new name, as a new site.',
+      'The old link, ' + addr('harbour-tour') + ', stops working when the old site is removed. So does every link, QR code and bookmark to it.', 'Only an address on your own domain keeps working when the name changes.', 'Studio sends 3 GB of large files again, to new storage for the new name.', 'Name in the web address']});
+    assert.ok(await page.locator('[data-cf-view=new-name] button.primary').isDisabled(), 'nothing to publish before a new name');
+    await page.keyboard.type('Harbour Walk');
+    await page.waitForSelector('[data-cf-view=new-name] [role=alert]');
+    await check(page, 'cf-101-new-name-rule', {view: 'new-name', has: ['Use small letters, numbers and hyphens, 63 at most.']});
+    await page.locator('[data-cf-view=new-name] input').fill('harbour-walk');
+    await page.waitForSelector('[data-cf-name-state=free]');
+    await check(page, 'cf-102-new-name-free', {view: 'new-name', has: [addr('harbour-walk') + ' is free. Studio will create it.']});
+    await button(page, 'Publish under the new name').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    const sent = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow').map(c => c.args[0]))).at(-1);
+    assert.deepEqual([sent.setup.name, sent.confirm], ['harbour-walk', ['new-name']]);
+    await check(page, 'cf-103-old-site-question', {view: 'synced', has: [addr('harbour-walk'), 'The old site is still online', addr('harbour-tour') + ' still shows the tour.', 'Remove: the old site is deleted completely, with its earlier versions. Its link stops working.',
+      'Keep both: the old link keeps working. It counts as a second site; you can remove it later from Your tours on Cloudflare.', 'Remove the old site', 'Keep both for now']});
+    await button(page, 'Remove the old site').click();
+    await page.waitForSelector('[data-cf-old-note]');
+    await check(page, 'cf-104-old-site-removed', {view: 'synced', has: ['The old site was removed.'], not: ['The old site is still online']});
+    assert.deepEqual((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'changeCloudflareOldSite').map(c => c.args[0]))), ['remove']);
+    await page.close(); }
+  // Name taken by something else: refused as in first setup.
+  { const page = await openCf(base({cloudflare: {connection: connected()}, cloudflareName: {state: 'holds-something-else'}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await openRename(page);
+    await page.locator('[data-cf-view=new-name] input').fill('shop');
+    await page.waitForSelector('[data-cf-name-state=holds-something-else]');
+    await check(page, 'cf-105-new-name-taken', {view: 'new-name', has: ['That name is already used for something else in this Cloudflare account. Choose another name.']});
+    assert.ok(await page.locator('[data-cf-view=new-name] button.primary').isDisabled());
+    await button(page, 'Cancel').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.close(); }
+  // With an own address: it moves; one that does not move is named with Move it now; Keep both; the old site refused at delete.
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {stuck: ['shop.example.com'], oldRefused: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'),
+      links: [{kind: 'web', address: 'https://tour.example.com/', button: 'copy-link'}], ownAddresses: [{hostname: 'tour.example.com', ready: true}, {hostname: 'shop.example.com', ready: true}]})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await openRename(page);
+    await check(page, 'cf-106-new-name-own', {view: 'new-name', has: ['tour.example.com, shop.example.com move to the new site and keep working.'], not: ['Studio sends']});
+    await page.locator('[data-cf-view=new-name] input').fill('harbour-walk');
+    await page.waitForSelector('[data-cf-name-state=free]');
+    await button(page, 'Publish under the new name').click();
+    await page.waitForSelector('[data-cf-old-left]');
+    await check(page, 'cf-107-own-left-on-old', {view: 'synced', has: ['https://tour.example.com/', 'shop.example.com is still on the old site at ' + addr('harbour-tour') + '. Studio could not move it to the new site.', 'Move it now'], not: ['Remove the old site']});
+    await button(page, 'Move it now').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    await button(page, 'Remove the old site').click();
+    await page.waitForSelector('[data-cf-old-note]');
+    await check(page, 'cf-108-old-site-refused', {view: 'synced', has: ['Studio did not remove ' + addr('harbour-tour') + ": it no longer carries this tour's marks. Remove it in Cloudflare if you no longer need it."]});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {oldFails: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await openRename(page);
+    await page.locator('[data-cf-view=new-name] input').fill('harbour-walk');
+    await page.waitForSelector('[data-cf-name-state=free]');
+    await button(page, 'Publish under the new name').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    await button(page, 'Remove the old site').click();
+    await page.waitForSelector('[data-cf-old-note]');
+    await check(page, 'cf-109-old-site-not-removed', {view: 'synced', has: ['Studio could not remove the old site. It is still online at ' + addr('harbour-tour') + '.', 'Try again', 'The old site is still online']});
+    await button(page, 'Keep both for now').click();
+    await page.waitForFunction(() => !document.querySelector('[data-cf-old-site]'));
+    await check(page, 'cf-110-kept-both', {view: 'synced', not: ['The old site is still online']});
+    await page.close(); }
+  // A new name noted and not finished (K69): never "up to date"; Check again, finish, or remove the unfinished site.
+  const renaming = {name: 'harbour-walk', address: addr('harbour-walk')};
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await check(page, 'cf-111-name-unfinished', {view: 'name-unfinished', primary: 'Publish under the new name', has: ['The name change is not finished', 'Studio has not finished publishing the tour at ' + addr('harbour-walk') + '. It is still online at ' + addr('harbour-tour') + '.', 'Check again', 'Remove the unfinished site'], not: ['Online and up to date']});
+    await button(page, 'Check again').click();
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    assert.ok((await calls(page)).includes('checkPublishedAgain'));
+    await button(page, 'Remove the unfinished site').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    await check(page, 'cf-112-name-unfinished-dropped', {view: 'synced', has: [addr('harbour-tour')], not: ['The name change is not finished']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {renameShows: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    await button(page, 'Check again').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    await check(page, 'cf-113-name-unfinished-shows', {view: 'synced', has: [addr('harbour-walk'), 'The old site is still online', addr('harbour-tour') + ' still shows the tour.']});
+    // Another name change while that old site is undecided: the dialog says it stays online and where it is listed (K70).
+    await openRename(page);
+    await check(page, 'cf-114-new-name-old-undecided', {view: 'new-name', has: [addr('harbour-tour') + ' stays online and is listed under Your tours on Cloudflare, where you can remove it.']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    await button(page, 'Publish under the new name').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    const sent = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow').map(c => c.args[0]))).at(-1);
+    assert.deepEqual([sent.setup.name, sent.confirm], ['harbour-walk', ['new-name']]);
+    await page.close(); }
 }

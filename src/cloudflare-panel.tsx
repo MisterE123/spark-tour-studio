@@ -65,6 +65,13 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const [ownAnswer, setOwnAnswer] = useState<CloudflareOwnAddressResult | null>(null);
   const [ownNote, setOwnNote] = useState('');
   const [ownFailed, setOwnFailed] = useState(false);
+  // A new name (issue #51; K63 to K68): the dialog, its name field and check, and the old site's wait and outcome.
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newCheck, setNewCheck] = useState<(PublishNameCheck & {checked: string}) | null>(null);
+  const [oldWait, setOldWait] = useState('');
+  const [oldNote, setOldNote] = useState<{text: string; failed: boolean} | null>(null);
+  const [dropped, setDropped] = useState<string[]>([]);
   const tokenRef = useRef<HTMLInputElement>(null);
   const headline = useRef<HTMLHeadingElement>(null);
 
@@ -97,6 +104,16 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     return () => { live = false; window.clearTimeout(timer); };
   }, [bridge, !!connected, status.state, name]);
 
+  // K15 for the new name, checked as typed, as in first setup.
+  useEffect(() => {
+    if (!renameOpen || !NAME.test(newName)) { setNewCheck(null); return; }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void bridge.checkPublishSetup('cloudflare', {name: newName}).then(result => { if (live) setNewCheck({...result, checked: newName}); }, () => undefined);
+    }, 300);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [bridge, renameOpen, newName]);
+
   const webAddress = status.links.find(link => link.kind === 'web')?.address ?? '';
   // The tour's workers.dev address: its name part names the Worker. With an own address, the link is the own address.
   const workersAddress = status.workersAddress || webAddress;
@@ -117,8 +134,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   // Which view is showing, for focus and for the checks (data-cf-view).
   const showConnect = view === 'connect' || (status.state === 'never' && conn !== null && !connected);
   const showNotice = view === 'notice' || (status.state === 'never' && !!connected && !connected.noticeAcknowledged);
-  const key = [view, !!ownDialog, confirm?.kind, showConnect, showNotice, status.state, status.problem?.code, guideDone, answer?.state].join(':');
-  useEffect(() => { if (view !== 'tours' && !ownDialog) headline.current?.focus(); }, [key]);
+  const key = [view, !!ownDialog, renameOpen, confirm?.kind, showConnect, showNotice, status.state, status.problem?.code, guideDone, answer?.state].join(':');
+  useEffect(() => { if (view !== 'tours' && !ownDialog && !renameOpen) headline.current?.focus(); }, [key]);
 
   if (!conn && has) return <LoadingLine className="publish-loading" label={text.checkingConnection}/>;
   const head = (title: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
@@ -187,6 +204,30 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   }
 
   // ---- Own address (CF12; README 5.3, K28 with K26, K27, K12, K62 under the field) ----
+  if (renameOpen) {
+    const n = cf.newName, current = nameOfAddress(workersAddress), nameOk = NAME.test(newName), state = newCheck?.checked === newName ? newCheck.state : undefined;
+    const address = newCheck?.address || (nameOk ? 'https://' + newName + '.…workers.dev/' : '');
+    // As in first setup (K15); a name that already holds this tour is an earlier attempt under that name, continued.
+    const line = !newName ? '' : !nameOk || state === 'not-allowed' ? cf.setup.rule : state === 'holds-something-else' ? cf.setup.somethingElse : '';
+    const ok = nameOk && newName !== current && (state === 'free' || state === 'holds-this-tour');
+    const ownNow = owned.map(o => o.hostname);
+    const storageBytes = status.size?.storageBytes ?? 0;
+    const go = () => { setRenameOpen(false); setOldNote(null); void run(() => bridge.publishNow(project, hosting, {destination: 'cloudflare', setup: {name: newName}, confirm: ['new-name']})); };
+    return <div className="cf-view" data-cf-view="new-name" data-cf-name-state={state ?? ''}><div className="publish-card" role="group" aria-label={n.title}>
+      {head(n.title, n.sentence)}
+      <p>{n.oldLink(workersAddress)}</p>
+      <p className="publish-muted">{ownNow.length ? n.ownMoves(ownNow) : n.onlyOwn}</p>
+      {status.previousSite && <p className="publish-muted" data-cf-old-stays="">{n.oldStays(status.previousSite.address)}</p>}
+      {storageBytes > 0 && <p className="publish-muted" data-cf-sent-again="">{n.sentAgain(storageBytes)}</p>}
+      <form onSubmit={event => { event.preventDefault(); if (ok && !busy) go(); }}>
+        <label className="field"><span>{cf.setup.nameLabel}</span><input value={newName} autoFocus spellCheck={false} autoComplete="off" aria-invalid={!!line} onChange={event => setNewName(event.target.value.toLowerCase())} /></label>
+        {nameOk && address && newName !== current && <p className="publish-muted">{cf.setup.link(address)}</p>}
+        {line ? <p className="publish-problem-line" role="alert">{line}</p> : state === 'free' ? <p className="publish-muted" role="status">{cf.setup.free(address)}</p> : null}
+        <div className="publish-actions"><button className="primary" type="submit" disabled={busy || !ok}>{n.yes}</button><Button onClick={() => setRenameOpen(false)}>{n.no}</Button></div>
+      </form>
+    </div></div>;
+  }
+
   if (ownDialog) {
     const o = cf.ownAddress, a = ownAnswer;
     const close = () => { setOwnDialog(null); setOwnTyped(''); setOwnAnswer(null); setOwnFailed(false); };
@@ -274,11 +315,35 @@ export function CloudflareBody(props: CloudflareBodyProps) {
     change: (hostname: string) => { setOwnTyped(''); setOwnAnswer(null); setOwnDialog({replace: hostname}); },
     remove: (hostname: string) => setConfirm({kind: 'remove-own', hostname}),
   } : undefined;
-  const details = <CloudflareDetails status={status} conn={connected} name={nameOfAddress(workersAddress) || name} address={webAddress} owned={owned} own={ownActions} onDisconnect={() => setConfirm({kind: 'disconnect'})}
+  const details = <CloudflareDetails status={status} conn={connected} name={nameOfAddress(workersAddress) || name} address={webAddress} owned={owned} own={ownActions} workers={workersAddress}
+    rename={connected && status.last && status.state !== 'problem' ? () => { setNewName(''); setNewCheck(null); setRenameOpen(true); } : undefined} onDisconnect={() => setConfirm({kind: 'disconnect'})}
     onAbout={() => setView('notice')} onTours={() => setView('tours')} onElsewhere={chooseElsewhere} onForget={() => setConfirm({kind: 'forget'})} dashboard={dashboard}
     shape={bridge.getCloudflareVersionShape && connected ? async () => { try { await copy(await bridge.getCloudflareVersionShape!()); setShapeCopied(true); } catch { setShapeCopied(false); } } : undefined} shapeCopied={shapeCopied} />;
   const shownOwn = owned[0];
-  const ownBox = <>{ownWait && <LoadingLine className="publish-loading" label={ownWait}/>}
+  const previous = status.previousSite;
+  const oldSite = async (how: 'move' | 'keep' | 'remove') => {
+    if (!bridge.changeCloudflareOldSite) return;
+    const n = cf.newName;
+    setOldNote(null); setOldWait(how === 'remove' ? n.removing : how === 'move' ? n.moving : n.keeping);
+    try {
+      const result = await bridge.changeCloudflareOldSite(how);
+      if (result.state === 'sign-in-needed') setView('connect');
+      else if (result.state === 'removed') setOldNote({text: n.removed, failed: false});
+      else if (result.state === 'refused') setOldNote({text: n.refused(result.address), failed: true});
+      else if (result.state === 'not-removed') setOldNote({text: n.notRemoved(previous?.address ?? ''), failed: true});
+    } catch { setOldNote({text: n.notRemoved(previous?.address ?? ''), failed: true}); }
+    await load(); setOldWait('');
+  };
+  // After a new name (K65 to K68): what is left of the old site, and what to do with it. Asked only once the new site shows the tour.
+  const oldBox = <>{oldWait && <LoadingLine className="publish-loading" label={oldWait}/>}
+    {oldNote && <p className={oldNote.failed ? 'publish-problem-line' : 'publish-note'} role={oldNote.failed ? 'alert' : 'status'} data-cf-old-note="">{oldNote.text}
+      {oldNote.failed && previous && <>{' '}<button className="publish-link" onClick={() => { void oldSite('remove'); }}>{cf.newName.tryAgain}</button></>}</p>}
+    {!oldWait && previous && (previous.ownAddresses.length ? <div className="publish-note" data-cf-old-left="">{previous.ownAddresses.map(hostname => <p key={hostname}>{cf.newName.left(hostname, previous.address)}</p>)}
+      <div className="publish-actions"><Button disabled={busy} onClick={() => { void oldSite('move'); }}>{cf.newName.moveNow}</Button></div></div>
+      : <div className="publish-note" data-cf-old-site=""><p><strong>{cf.newName.oldHeadline}</strong></p><p className="publish-muted">{cf.newName.oldSentence(previous.address)}</p>
+        <ul className="cf-instructions"><li>{cf.newName.removeMeans}</li><li>{cf.newName.keepMeans}</li></ul>
+        <div className="publish-actions"><button className="danger" disabled={busy} onClick={() => { void oldSite('remove'); }}>{cf.newName.remove}</button><Button disabled={busy} onClick={() => { void oldSite('keep'); }}>{cf.newName.keep}</Button></div></div>)}</>;
+  const ownBox = <>{oldBox}{ownWait && <LoadingLine className="publish-loading" label={ownWait}/>}
     {ownNote && <p className="publish-note" role="status" data-cf-own-note="">{ownNote}</p>}
     {!ownWait && shownOwn?.ready === false && <div className="publish-note" data-cf-own-pending=""><p><strong>{cf.ownAddress.pendingHeadline}</strong></p><p className="publish-muted">{cf.ownAddress.pending(shownOwn.hostname, workersAddress)}</p>
       <div className="publish-actions"><Button disabled={busy} onClick={() => { void (async () => { setOwnWait(cf.ownAddress.checking(shownOwn.hostname)); try { await load(); } finally { setOwnWait(''); } })(); }}>{cf.ownAddress.checkAgain}</Button></div></div>}</>;
@@ -402,6 +467,25 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const date = s.last?.publishedAt;
   if (s.state === 'sign-in-needed') return <div className="cf-view" data-cf-view="sign-in-needed">{head(cf.signIn.headline, cf.signIn.sentence(date))}{actions([{label: cf.signIn.connect, primary: true, run: () => setView('connect')}])}</div>;
   if (s.state === 'not-set-up-here') return <div className="cf-view" data-cf-view="not-set-up-here">{head(cf.notHere.headline, cf.notHere.sentence)}{actions([{label: cf.notHere.connect, primary: true, run: () => setView('connect')}, {label: cf.notHere.elsewhere, run: chooseElsewhere}])}</div>;
+  // A new name noted and not finished (K69): never "up to date" while the record still points at the old site.
+  if (s.renaming) {
+    const n = cf.newName, r = s.renaming;
+    const drop = () => run(async () => {
+      const result = await bridge.removeCloudflareLeftovers?.({name: nameOfAddress(workersAddress)});
+      setDropped(result?.items.filter(item => item.state !== 'removed' && item.state !== 'gone').map(item => cf.leftovers.line(item)) ?? []);
+      return bridge.getPublishStatus(project, hosting, {online: true});
+    });
+    return <div className="cf-view" data-cf-view="name-unfinished">{head(n.unfinishedHeadline, n.unfinished(r.address, workersAddress))}
+      {dropped.map(line => <p className="publish-note" role="status" key={line}>{line}</p>)}
+      {actions([{label: n.finish, primary: true, run: () => { setOldNote(null); return run(() => bridge.publishNow(project, hosting, {destination: 'cloudflare', setup: {name: r.name}, confirm: ['new-name']})); }},
+        {label: n.checkAgain, run: () => run(async () => {
+          const result = await bridge.checkPublishedAgain?.();
+          if (result?.state === 'sign-in-needed') setView('connect');
+          return bridge.getPublishStatus(project, hosting, {online: true});
+        })},
+        ...(bridge.removeCloudflareLeftovers ? [{label: n.drop, run: drop}] : [])])}
+      {linkRow}{extras}</div>;
+  }
   if (s.state === 'updated-elsewhere' && !dismissed) return <div className="cf-view" data-cf-view="updated-elsewhere">{head(cf.elsewhere.headline, cf.elsewhere.sentence(date ?? ''))}<p className="publish-muted">{cf.elsewhere.note}</p>
     {actions([{label: cf.elsewhere.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {label: cf.elsewhere.buttons[1], run: () => setDismissed(true)}])}{linkRow}{extras}</div>;
   // Up to date, or an earlier version online, only once Cloudflare's live version was read and is the one this computer
@@ -424,8 +508,9 @@ function CloudflareVersions({versions, onPutBack, onDelete, busy}: {versions: Pu
     {versions.length > 1 && <div className="publish-actions cf-versions-delete"><Button disabled={busy} onClick={onDelete}>{cf.tours.deleteVersions}</Button></div>}</details>;
 }
 
-function CloudflareDetails({status, conn, name, address, owned = [], own, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard, shape, shapeCopied}: {
+function CloudflareDetails({status, conn, name, address, workers = '', rename, owned = [], own, onDisconnect, onAbout, onTours, onElsewhere, onForget, dashboard, shape, shapeCopied}: {
   status: PublishStatus; conn: Extract<CloudflareConnectionState, {state: 'connected'}> | null; name: string; address: string;
+  workers?: string; rename?: () => void;
   owned?: {hostname: string; ready?: boolean}[]; own?: {use: () => void; change: (hostname: string) => void; remove: (hostname: string) => void};
   onDisconnect: () => void; onAbout: () => void; onTours: () => void; onElsewhere: () => void; onForget: () => void; dashboard: (page: CloudflareDashboardPage, worker?: string) => void;
   shape?: () => Promise<void>; shapeCopied?: boolean;
@@ -439,7 +524,9 @@ function CloudflareDetails({status, conn, name, address, owned = [], own, onDisc
     {/* K6: the address, then Use your own address…; or each own address with Change… and Remove… (CF12). */}
     {owned.length ? owned.map((o, index) => <div className="publish-detail-row" key={'own-' + o.hostname} data-cf-own-row={o.hostname}><dt>{index === 0 ? d.address : ''}</dt><dd>{o.hostname}
       {own && <>{index === 0 && <>{' '}{link(cf.ownAddress.change, () => own.change(o.hostname))}</>}{' '}{link(cf.ownAddress.remove, () => own.remove(o.hostname))}</>}</dd></div>)
-      : address && row(d.address, <>{address}{own && <>{' '}{link(cf.ownAddress.use, own.use)}</>}</>)}
+      : address && row(d.address, <span data-cf-workers-row="">{address}{own && <>{' '}{link(cf.ownAddress.use, own.use)}</>}{rename && <>{' '}{link(cf.newName.open, rename)}</>}</span>)}
+    {/* Issue #51: with an own address, the Cloudflare address keeps its own row, where its name can be changed (K63). */}
+    {owned.length > 0 && workers && <div className="publish-detail-row" data-cf-workers-row=""><dt></dt><dd>{workers}{rename && <>{' '}{link(cf.newName.open, rename)}</>}</dd></div>}
     {status.size && row(d.size, d.sizeLine(status.size.bytes, status.size.files, 20_000))}
     {row(d.about, link(d.about, onAbout))}
     <div className="publish-detail-row"><dd>{link(d.tours, onTours)}{' '}{link(d.elsewhere, onElsewhere)}{' '}{link(d.stop, onForget)}</dd></div></dl>

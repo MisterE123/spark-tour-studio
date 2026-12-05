@@ -17,9 +17,9 @@ const readme = readFileSync(new URL('../specs/publishing/cloudflare/README.md', 
 const rows = Object.fromEntries(readme.split(/\r?\n/).map(line => /^\| ((?:K|C)\d+[ab]?) \| [^|]* \| (.*) \|$/.exec(line)).filter(Boolean)
   .filter(m => m[1] !== 'C6').map(m => [m[1], m[2].replaceAll('**', '')]));
 
-test('cloudflareWording is exactly the README rows C5 and K1 to K62', () => {
+test('cloudflareWording is exactly the README rows C5 and K1 to K70', () => {
   assert.deepEqual(cloudflareWording, rows);
-  for (let n = 1; n <= 62; n++) if (n !== 3) assert.ok(Object.hasOwn(cloudflareWording, 'K' + n), 'K' + n);
+  for (let n = 1; n <= 70; n++) if (n !== 3) assert.ok(Object.hasOwn(cloudflareWording, 'K' + n), 'K' + n);
   assert.ok(cloudflareWording.K3a && cloudflareWording.K3b);
 });
 
@@ -74,4 +74,11 @@ test('K4 large files: storage already holding some is said apart from what is se
   assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 0, totalFiles: 1, presentFiles: 1 }), "Sending large files to Cloudflare's storage · 0 of 1 · 1 already stored");
   assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 0, totalFiles: 0, presentFiles: 2 }), "Sending large files to Cloudflare's storage · all 2 already stored");
   assert.equal(cf.stepLabel({ step: 'sending-scene-files', index: 3, of: 6, sentFiles: 1, totalFiles: 2 }), "Sending large files to Cloudflare's storage · 1 of 2");
+});
+
+test('a new name (K64): one own address, two, or none each read right', () => {
+  assert.equal(text.newName.ownMoves(['tour.example.com']), 'tour.example.com moves to the new site and keeps working.');
+  assert.equal(text.newName.ownMoves(['tour.example.com', 'shop.example.com']), 'tour.example.com, shop.example.com move to the new site and keep working.');
+  assert.equal(text.newName.onlyOwn, 'Only an address on your own domain keeps working when the name changes.');
+  assert.equal(text.newName.sentAgain(3e9), 'Studio sends 3 GB of large files again, to new storage for the new name.');
 });

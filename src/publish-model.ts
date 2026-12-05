@@ -5,7 +5,9 @@ export type PublishState = 'never' | 'in-sync' | 'changes' | 'earlier-published'
   | 'folder-missing' | 'not-set-up-here' | 'updated-elsewhere' | 'sign-in-needed';
 export type PublishWebPageState = 'off' | 'on' | 'behind' | 'refused' | 'failed';
 export type PublishGitDetection = 'plain' | 'tracked' | 'inside-larger-repository' | 'tracked-no-git';
-export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'publish-as-new' | 'keep-copy-destination';
+export type PublishConfirmation = 'replace-newer' | 'keep-hand-edits' | 'different-tour' | 'make-public' | 'publish-as-new' | 'keep-copy-destination'
+  /** Cloudflare, issue #51: publish this tour again under the new name in setup, as a new site (Change the name…). */
+  | 'new-name';
 export type PublishStep = 'checking' | 'building' | 'writing' | 'sending' | 'verifying'
   | 'waiting-for-web-page' | 'sending-scene-files' | 'downloading';
 export type PublishValue = string | number;
@@ -80,6 +82,11 @@ export interface PublishStatus {
   ownAddresses?: {hostname: string; ready?: boolean}[];
   /** Cloudflare: the tour's workers.dev address, which keeps working beside an own address. */
   workersAddress?: string;
+  /** Cloudflare, after "Change the name…" (issue #51): the old site of this tour until it is removed or kept, and the
+   * own addresses still on it. */
+  previousSite?: {name: string; address: string; ownAddresses: string[]};
+  /** Cloudflare: a new name noted and not finished (K69): the record still points at the old site. */
+  renaming?: {name: string; address: string};
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
@@ -233,6 +240,8 @@ export interface CloudflareBridge {
   /** Own address (CF12): attaches the typed address; with `replace`, the own address it replaces is removed after. */
   setCloudflareOwnAddress?(options: {address: string; replace?: string}): Promise<CloudflareOwnAddressResult>;
   removeCloudflareOwnAddress?(options: {address: string}): Promise<CloudflareOwnAddressResult>;
+  /** After a new name: move the own addresses still on the old site, keep both, or remove the old site (K65 to K68). */
+  changeCloudflareOldSite?(how: 'move' | 'keep' | 'remove'): Promise<CloudflareOldSiteResult>;
 }
 export interface CloudflareLeftover { kind: 'bucket' | 'worker'; name: string; state: 'removable' | 'removed' | 'kept' | 'gone'; reason?: string }
 export type CloudflareOwnAddressResult =
@@ -242,6 +251,10 @@ export type CloudflareOwnAddressResult =
   | {state: 'in-use' | 'not-in-account' | 'not-allowed'; hostname: string; domain: string; technical?: string; lacks?: CloudflarePermission[]}
   | {state: 'no-answer' | 'unexpected'; technical?: string}
   | {state: 'sign-in-needed'};
+export type CloudflareOldSiteResult =
+  | {state: 'removed' | 'kept' | 'moved' | 'sign-in-needed'; name?: string}
+  | {state: 'refused'; address: string}
+  | {state: 'addresses-left' | 'not-removed'; previous?: {name: string; address: string; ownAddresses: string[]}};
 export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';
 export interface CloudflareTour {
   name: string; title: string; address: string; online: boolean; publishedAt: string;

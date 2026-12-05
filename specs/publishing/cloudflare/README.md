@@ -29,7 +29,7 @@ All Cloudflare pages were read on **3 December 2026**. Section 13 lists each pag
 12. [Not verified, and awkward](#12-not-verified-and-awkward)
 13. [Sources](#13-sources)
 14. [Decisions for the owner](#14-decisions-for-the-owner)
-16. [Own address, as built (issue #51)](#16-own-address-as-built-issue-51)
+16. [Own address and a new name, as built (issue #51)](#16-own-address-as-built-issue-51)
 
 ---
 
@@ -746,13 +746,28 @@ K25 to K28 above are the dialog and its refusals. These are the rest.
 | K61 | Put back online, own address not attached | The tour is online again at {address}. Studio could not attach {hostname} again; you can add it under Details. |
 | K62 | Own address, not an address | Type an address like tour.example.com. |
 
+### 6.5 A new name (issue #51, "Change the name…")
+
+The name field reuses K2 and K15 as in first setup. Progress is the publish's own (K4).
+
+| ID | Where | Text |
+| --- | --- | --- |
+| K63 | Details, beside the Cloudflare address | Change the name… |
+| K64 | New name dialog | Change the name in the web address — Cloudflare cannot rename a site. Studio publishes this tour again under the new name, as a new site. — The old link, {old address}, stops working when the old site is removed. So does every link, QR code and bookmark to it. — {own address} moves to the new site and keeps working. / {own addresses} move to the new site and keep working. / Only an address on your own domain keeps working when the name changes. — Studio sends {size} of large files again, to new storage for the new name. — Publish under the new name · Cancel |
+| K65 | After a new name, the old site | The old site is still online — {old address} still shows the tour. — Remove: the old site is deleted completely, with its earlier versions. Its link stops working. / Keep both: the old link keeps working. It counts as a second site; you can remove it later from Your tours on Cloudflare. — Remove the old site · Keep both for now |
+| K66 | Waiting, old site | Removing the old site in Cloudflare… / Moving your own addresses to the new site… / Keeping both… |
+| K67 | Own address left on the old site | {hostname} is still on the old site at {old address}. Studio could not move it to the new site. — Move it now |
+| K68 | Old site, outcome | The old site was removed. / Studio did not remove {old address}: it no longer carries this tour's marks. Remove it in Cloudflare if you no longer need it. / Studio could not remove the old site. It is still online at {old address}. — Try again |
+| K69 | A new name noted, not finished | The name change is not finished — Studio has not finished publishing the tour at {new address}. It is still online at {old address}. — Publish under the new name · Check again · Remove the unfinished site |
+| K70 | New name dialog, an earlier old site undecided | {old address} stays online and is listed under Your tours on Cloudflare, where you can remove it. |
+
 ---
 
 ## 7. What is stored where
 
 | Where | What | Notes |
 | --- | --- | --- |
-| Project, private: `.spark-tour-publish.json`, `places.cloudflare` | `siteId`, `accountId`, `accountName` (as last seen), `name`, `address`, `ownAddress` (as last seen), `usesStorage`, `last` {`revision`, `versionId`, `publishedAt`, `fingerprint`, `status`, `bytes`, `files`} | Travels with the project; never exported, served or uploaded, as today. No secret. An account ID is an identifier, not a credential |
+| Project, private: `.spark-tour-publish.json`, `places.cloudflare` | `siteId`, `accountId`, `accountName` (as last seen), `name`, `address`, `ownAddress` (as last seen), `previous` (after Change the name…: the old site's name, address, publishing ID and own addresses still on it, 16.6), `usesStorage`, `last` {`revision`, `versionId`, `publishedAt`, `fingerprint`, `status`, `bytes`, `files`} | Travels with the project; never exported, served or uploaded, as today. No secret. An account ID is an identifier, not a credential |
 | This computer: `<userData>/cloudflare-credentials.bin` | The token, encrypted with `safeStorage`; beside it in clear, the account's name and ID, the token's kind (user or account) and ID, and when the notice (K50) was acknowledged for this account | One Cloudflare connection per Windows user, used by all projects |
 | This computer: `<userData>/cloudflare-taken-down.json` | For each tour taken down from this computer: the own addresses Studio detached, by account ID, Worker name and siteId (CF12) | So that **Put it back online** attaches them again. No secret. Lost, put back online attaches nothing and the author adds the address again under Details |
 | This computer: `<userData>/publish-cache/<siteId>.json` | Path → size, time, hash | Can be deleted at any time; the next publish reads every file once |
@@ -1239,14 +1254,34 @@ No zone permission is named on those three pages. But Cloudflare's **Workers aut
 
 Record what each step showed, without the domain or account names, in `TEST_RESULTS.md` (release gate CF14 step 8).
 
-### 16.6 Changing the `<name>` part of the `workers.dev` address (not built)
+### 16.6 Changing the `<name>` part of the `workers.dev` address: "Change the name…" (built 5 December 2026)
 
-The request also reads as "change the Cloudflare web address" itself, `https://<name>.<account>.workers.dev/`. Not built; what it would take, for the owner to decide:
+The owner decided (after reading the first version of this section) that publishing again under the new name is the path Studio offers. Built against the stand-in only.
 
-- **The tour's part (`<name>`) is the Worker's name**, fixed when the Worker is created (2.5, option 1 [S33]). Cloudflare has no rename. A new name means: publish the same tour as a new Worker under the new name (every website file sent again, though Cloudflare's asset store may already hold them), switch the new address on, then take down or delete the old Worker. Studio would also have to carry over the tour's storage bucket (named after the Worker, `<name>-files`), or make a new one and send the large files again.
-- **What breaks:** every link, QR code and bookmark to the old address stops working once the old Worker is taken down or deleted. Keeping the old one online meanwhile means two copies, two Workers counted against the account's limit (100 on the free plan), and storage counted twice if the bucket is copied. Cloudflare offers no redirect from one `workers.dev` address to another without a small script on the old Worker, which would make every visit to it a charged request. The earlier versions (put back) stay with the old Worker.
-- **The account's part (`<account>`)** can be changed in the dashboard (Workers & Pages → Your subdomain → Change), which changes the link of every tour on the account at once and breaks all of them [S33]. Studio never changes it (section 8).
-- An own address (this section) avoids all of this: the link can move to a name the owner chooses while the `workers.dev` address keeps working beside it.
+**Why it is a new site.** The tour's part of `https://<name>.<account>.workers.dev/` is the Worker's name, fixed when the Worker is created [S33]; Cloudflare has no rename. So Studio publishes the same tour again under the new name, as a new Worker, and the old link stops working once the old site is removed. The dialog says this before anything is done (K64).
 
-Suggested, if wanted: "Publish under a new name…" in Details, as "publish as new" plus an offer to take the old one down, with a sentence saying the old link stops working. One more task after CF12.
+**Where.** Details → the Cloudflare address row → **Change the name…** (K63), beside **Use your own address…**. With an own address the Cloudflare address keeps a row of its own under the own addresses, and the link refers to that `workers.dev` name.
 
+**The dialog (K64).** What happens, the old link `{old address}` that stops working (with every link, QR code and bookmark to it), the own addresses that move and keep working, or that only an own address survives a new name; when the tour keeps files in storage, "Studio sends {size} of large files again, to new storage for the new name." Then the name field of first setup (K2, K15: free, holds something else, not allowed), checked as typed by the same call. A name that already holds this tour is accepted: it is an earlier attempt under that name, continued. **Publish under the new name** · Cancel. Progress is the publish's own (K4).
+
+**Order of work**, each step safe to stop after:
+
+| Step | What | If it stops or fails here |
+| --- | --- | --- |
+| a | A first publish of this tour under the new name (`confirm: ['new-name']`): same publishing ID, so the new Worker carries this tour's two tags; the intent is recorded before the first create (issue #32's `pending`); the Worker's tags are proved before every write as in any publish | The record still points at the old site, which is online and complete. The attempt is noted: publishing again to the same name continues it; leaving it, it is offered under "An unfinished publish from this project may have left something in Cloudflare" with Check and remove (leftovers.cjs). The new Worker carries this tour's marks, so it is never refused as "not this tour" |
+| b | The new address shows this version's file (the existing check) | Not showing yet: the record stays on the old site, which is online and complete, and what the record will become is kept with the noted attempt. While an attempt is noted and not finished, the panel says so (K69), never "up to date": **Check again** looks at the new address and, once it shows this version, switches the record without sending anything and goes on to step d; **Publish under the new name** finishes it; **Remove the unfinished site** drops it by the unfinished-publish rules (leftovers.cjs) |
+| — | The record moves to the new site, and notes the old one (`places.cloudflare.previous`: name, address, publishing ID, own addresses still on it) | — |
+| c | Own addresses move: for each one Cloudflare lists for the old Worker, attach to the new Worker first; if Cloudflare refuses because the old one has it, detach from the old, attach to the new, and on failure attach it to the old one again. Both Workers' marks are proved before each write; a hostname listed for any other Worker is not touched | The address stays on the old site; the panel says so (K67) with **Move it now**; the old site is not removed while it holds one |
+| d | The panel asks (K65): **Remove the old site** (first) or **Keep both for now** | Remove deletes the old site exactly as **Delete completely** does, only if it carries this tour's tags and publishing ID, proved right before the delete; refused (K68), nothing is deleted and Studio forgets it. Failed: K68 with **Try again**; the old site is still online. Keep both: the old link keeps working; the old site is one more Worker, listed in Your tours on Cloudflare, where it can be removed later |
+
+**Storage: a new bucket, not a rebind (decision and reason).** A bucket's marker (`studio/marker.json`) names one Worker and one publishing ID, and storage refuses a bucket whose marker names another Worker (`other-worker`, storage.cjs). Rebinding the old bucket to the new Worker would mean rewriting that marker, which is the proof of ownership every storage write and every deletion rests on; and with **Keep both** two Workers would read one bucket while its clean-up knows the versions of only one, so it could delete files the old site still serves. So the new name gets its own bucket `<new name>-files`, marked for the new Worker, and the large files are sent again (the dialog gives their size). Removing the old site removes only the bucket whose marker names the old Worker; the new site's bucket is never touched. Cost: the upload of the large files once more, and their storage twice while both sites exist.
+
+**What breaks, said plainly:** every link, QR code and bookmark to the old address, once the old site is removed. Earlier versions (put back) stay with the old site and go with it. The account's part of the address (`<account>`) is never changed by Studio (section 8).
+
+**Not verified against real Cloudflare (in addition to 16.4):**
+- That two Workers with the same Studio tags are accepted and listed as expected, and that the new Worker's first version deploys while the old one is live (only the stand-in was used).
+- What Attach does with a hostname attached to the other Worker of the same account: moved by the `PUT`, or refused (the stand-in refuses with 409, so the detach-then-attach path is the one tested). Between that detach and attach the own address briefly serves nothing.
+- How long the new `workers.dev` address takes to show the tour (step b waits at most 20 s, as any publish).
+- Removing the old site relies on Delete completely, whose own gaps are in 12.1.
+
+Not built: a redirect from the old address to the new one (it would need a script on the old Worker, which makes every visit a charged request). If the author changes the name again while an old site is still undecided, the dialog says that it stays online and is listed under Your tours on Cloudflare, where it can be removed (K70); only the latest old site is then noted.

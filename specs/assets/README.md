@@ -814,6 +814,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | F12 | 3D preview for VR, a chosen picture refused | This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half. |
 | F13 | 3D preview for VR, nothing to measure | No 3D preview: nothing in this view is near enough to measure. The card will be flat. |
 | F14 | 3D preview for VR, while it is made and saved (a turning ring beside it) | Making the 3D preview… |
+| F15 | 3D preview for VR, from Refresh starting screenshot until the new screenshot is taken and the 3D preview begins (a turning ring beside it) | Taking the starting screenshot… |
 
 ## 9. Accessibility
 

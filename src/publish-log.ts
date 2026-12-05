@@ -3,7 +3,7 @@
 // and the result (version, address, what was written, time taken) or the failure with its Technical details.
 // The desktop already redacts what it sends; scrub() is a second net so that no token, key or signed address
 // reaches the log even if one slipped into a message.
-import {fill, formatPublishSize, publishLogLines as w} from './publish-wording';
+import {byCount, fill, formatPublishSize, publishLogLines as w} from './publish-wording';
 import type {DesktopProgress} from './editor-publish-map';
 
 const SECRET_PATTERNS: RegExp[] = [
@@ -31,6 +31,11 @@ export function took(ms: number): string {
 }
 const seconds = (n: number) => n === 1 ? '1 second' : `${count(n)} seconds`;
 
+// "2 slow-down waits and 1 retry": each only when there was one, each in its own form for one.
+const waitsSaid = (rate: number, retry: number) => {
+  const parts = [rate ? fill(byCount(w.rateWaits, rate), {n: count(rate)}) : '', retry ? fill(byCount(w.retries, retry), {n: count(retry)}) : ''].filter(Boolean);
+  return parts.length === 2 ? fill(w.and, {a: parts[0], b: parts[1]}) : parts[0] ?? '';
+};
 export interface PublishResultForLog {
   state: string; unchanged?: boolean; commit?: string; folder?: string;
   problems?: {technical?: string}[];
@@ -56,9 +61,9 @@ export function createPublishLog({destination, where, emit, now = Date.now, secr
   const written: string[] = [];
   const closeStage = () => {
     if (counts && counts.total > 0) {
-      const line = fill(w.sentAll, {destination, stage: stageText, sent: count(counts.sent), bytes: formatPublishSize(counts.sentBytes ?? 0)});
-      emit(scrub(line, secrets));
-      written.push(`${count(counts.sent)} files sent (${formatPublishSize(counts.sentBytes ?? 0)})`);
+      const values = {destination, stage: stageText, sent: count(counts.sent), bytes: formatPublishSize(counts.sentBytes ?? 0)};
+      emit(scrub(fill(byCount(w.sentAll, counts.sent === 0 ? 2 : counts.sent), values), secrets));
+      written.push(fill(byCount(w.filesSent, counts.sent === 0 ? 2 : counts.sent), values));
     }
     counts = null; countsShown = false;
   };
@@ -88,9 +93,9 @@ export function createPublishLog({destination, where, emit, now = Date.now, secr
         counts = {sent: accepted ? e.accepted! : e.sent!, total: e.total!, sentBytes: accepted && Number.isFinite(e.acceptedBytes) ? e.acceptedBytes : e.sentBytes, totalBytes: e.totalBytes, files: e.files};
         if (!countsShown && e.total! >= 0) {
           countsShown = true;
-          say(w.counts, {stage: stageText, sent: count(0), total: count(e.total!), bytes: formatPublishSize(e.totalBytes ?? 0)});
-          if (Number.isFinite(e.files) && e.files! > e.total!) say(w.unchanged, {count: count(e.files! - e.total!)});
-          if (Number.isFinite(e.present) && e.present! > 0) say(w.unchanged, {count: count(e.present!)});
+          say(byCount(w.counts, e.total!), {stage: stageText, sent: count(0), total: count(e.total!), bytes: formatPublishSize(e.totalBytes ?? 0)});
+          if (Number.isFinite(e.files) && e.files! > e.total!) say(byCount(w.unchanged, e.files! - e.total!), {count: count(e.files! - e.total!)});
+          if (Number.isFinite(e.present) && e.present! > 0) say(byCount(w.unchanged, e.present!), {count: count(e.present!)});
         }
       }
     },
@@ -104,7 +109,7 @@ export function createPublishLog({destination, where, emit, now = Date.now, secr
           after.versionId || result.commit ? fill(w.version, {id: after.versionId || result.commit || ''}) : '',
           after.address ? fill(w.address, {address: after.address}) : '',
           ...written,
-          waits.rate || waits.retry ? fill(w.waitsTotal, {rate: waits.rate, retry: waits.retry}) : '',
+          waits.rate || waits.retry ? fill(w.waitsTotal, {waits: waitsSaid(waits.rate, waits.retry)}) : '',
         ].filter(Boolean).join('; ');
         say(w.done, {took: time, what: what || '—'});
         return;

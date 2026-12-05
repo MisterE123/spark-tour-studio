@@ -64,4 +64,21 @@ try{
  assert.deepEqual(inTour,expected,'In-tour Scenes panel');
  assert.deepEqual(welcome,expected,'Welcome page scene list');
  console.log('PASS: the welcome page and the Scenes panel show every usable scene picture without visiting the scenes.');
+ // A phone held sideways (and upright): every card can be reached. The sheet stays inside the screen and its cards scroll.
+ for(const viewport of [{width:780,height:360},{width:390,height:780}]){
+  const phone=await browser.newContext({viewport,isMobile:true,hasTouch:true}),mobile=await phone.newPage();
+  await mobile.goto(url+'index.html?diagnostics=1');await mobile.getByRole('button',{name:'Enter tour',exact:true}).click();
+  await mobile.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id,undefined,{timeout:60000});
+  await mobile.getByRole('button',{name:/^Scenes\. You are in/}).click();
+  const sheet=mobile.getByRole('dialog',{name:'Scenes',exact:true}),sheetCards=sheet.locator('.scene-card');await expect(sheetCards).toHaveCount(8);
+  // Measure the sheet where it comes to rest, not part way through its opening movement.
+  await sheet.evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{}))));await mobile.waitForTimeout(100);
+  const box=await sheet.evaluate(node=>{const r=node.getBoundingClientRect(),list=node.querySelector('.scene-cards');return {top:r.top,bottom:r.bottom,screen:innerHeight,scrolls:list.scrollHeight>list.clientHeight+1,listBottom:list.getBoundingClientRect().bottom};});
+  assert.ok(box.top>=0&&box.bottom<=box.screen+1,`the Scenes sheet stays inside a ${viewport.width}×${viewport.height} screen: ${JSON.stringify(box)}`);
+  await sheetCards.last().scrollIntoViewIfNeeded();
+  const last=await sheetCards.last().evaluate(node=>{const r=node.getBoundingClientRect(),list=node.closest('.scene-cards').getBoundingClientRect();return {top:r.top,bottom:r.bottom,listTop:list.top,listBottom:list.bottom};});
+  assert.ok(last.top>=last.listTop-1&&last.bottom<=last.listBottom+1&&last.bottom<=box.screen+1,`the last scene card can be brought into view on a ${viewport.width}×${viewport.height} screen: ${JSON.stringify(last)}`);
+  await mobile.screenshot({path:path.join(root,`scenes-sheet-${viewport.width}x${viewport.height}.png`)});await phone.close();
+ }
+ console.log('PASS: on a phone, upright and sideways, the Scenes sheet stays on screen and every card can be reached.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

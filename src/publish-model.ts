@@ -64,7 +64,8 @@ export interface PublishStatus {
   updatedAt?: string;
   /** Issue #48 (GitHub, Cloudflare): 'checking' while Studio has only its own record of what it sent; 'failed' when it asked
    * and could not find out what is there now. Absent once the place's own version was read and matched. */
-  check?: 'checking' | 'failed';
+  /** no-record: the record names no version to compare (W11); no-live: the place has no version online (W11). */
+  check?: 'checking' | 'failed' | 'no-record' | 'no-live';
   account?: string;
   problem?: PublishProblem;
   /** Cloudflare: bytes and files are at the web address; storageBytes is what the version keeps in Cloudflare's storage. */

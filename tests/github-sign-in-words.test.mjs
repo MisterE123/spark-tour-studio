@@ -42,9 +42,10 @@ test('the connect card says what a refusal is: an earlier Studio, another accoun
   // Issue #48: offline during Connect is "GitHub did not answer", never a sign-in.
   const offline = attachError({code: 'no-answer', message: 'fatal: unable to access', technical: 'fatal: unable to access', unreachable: true});
   assert.match(offline.message, /^GitHub did not answer\. Check your internet connection/); assert.equal(offline.code, 'no-answer');
-  assert.match(attachError({code: 'sign-in-unreachable'}).message, /^Studio can't reach GitHub\./);
+  // GitHub not reached is one problem wherever it shows: the sign-in check and a slow answer say the same as offline.
+  assert.equal(attachError({code: 'sign-in-unreachable'}).message, offline.message); assert.equal(attachError({code: 'sign-in-unreachable'}).code, 'no-answer');
   const other = attachError({code: 'no-answer', message: 'GitHub did not respond in time. Try again.', technical: 'detail'});
-  assert.equal(other.message, 'GitHub did not respond in time. Try again.'); assert.equal(other.code, 'no-answer'); assert.equal(other.technical, 'detail');
+  assert.equal(other.message, offline.message); assert.equal(other.code, 'no-answer'); assert.equal(other.technical, 'detail');
 });
 
 test('the editor log line gives the reason with no token and no e-mail address', () => {

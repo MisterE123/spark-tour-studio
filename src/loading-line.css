@@ -1,4 +1,4 @@
-/* The shared loading line (src/loading-line.tsx): the same ring as the publishing panel's .publish-spinner. */
+/* The shared loading line (src/loading-line.tsx): also the publishing panel's ring (.publish-loading). */
 .loading-line{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.6;min-height:36px;color:inherit}
 .loading-line>span:not(.loading-ring){min-width:0}
 .loading-ring{flex:none;display:inline-block;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2.5px solid #ffffff33;border-top-color:#fff;animation:loading-ring-spin .9s linear infinite;vertical-align:-3px}

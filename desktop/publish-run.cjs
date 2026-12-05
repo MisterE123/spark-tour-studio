@@ -105,7 +105,8 @@ function createPublishRun(options){
     // the published copy leaves it out, as the warnings before publishing said (issue #44). The project is unchanged.
     if(snapshot.project&&snapshot.hosting&&snapshot.root)try{snapshot.project=(await require('./publish-readiness.cjs').publishedTour({projectRoot:snapshot.root,project:snapshot.project,hosting:snapshot.hosting,sources:snapshot.sources||{},signal})).project;}catch(error){if(signal.aborted)throw error;}
     report('checking','Checking tour files and destination.');
-    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
+    // A long check of the tour's files says how far it is ("{checked} of {toCheck}" files, README 5.2).
+    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal,progress:update=>report('checking',update)});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems,...(preflight.storage?{storage:preflight.storage}:{})};
     const context={tour:snapshot,setup,place,config:preflight.config,confirm,remoteHead,signal,progress:text=>report('building',text)};
@@ -119,7 +120,7 @@ function createPublishRun(options){
     report('confirming',destination==='local'?'Checking the folder.':'Checking the published version.');
     const confirmation=await adapter.verify(site,result,{signal,progress:text=>report(site.includeWebPage?'waiting':'confirming',text),onPagesWait(){active.waitingForPage=true;report('waiting','Waiting for GitHub to show the web page.',true);}});
     // A destination without a website folder writes its own record entry and names its own links.
-    if(adapter.finish){const done=await adapter.finish(site,confirmation,{tour:snapshot});report('finished',done.unchanged?'Nothing had changed.':'The tour online is up to date.');return {state:done.state||'in-sync',unchanged:done.unchanged,links:done.links,...(done.problems?.length?{problems:done.problems}:{})};}
+    if(adapter.finish){const done=await adapter.finish(site,confirmation,{tour:snapshot});report('finished',done.unchanged?'Nothing had changed.':'The tour online is up to date.');return {state:done.state||'in-sync',...((done.state||'in-sync')==='in-sync'?{verified:true}:{}),unchanged:done.unchanged,links:done.links,...(done.problems?.length?{problems:done.problems}:{})};}
     const siteId=site.review?.siteId||confirmation.place?.siteId;
     if(options.userData&&siteId&&site.destination)await record.rememberFolder(options.userData,siteId,site.destination);
     const updated=await record.readRecord(snapshot.root);
@@ -135,7 +136,9 @@ function createPublishRun(options){
     const unchanged=confirmation.unchanged||preflight.config.head===confirmation.head;
     report('finished',unchanged?'Nothing had changed.':destination==='local'?'The folder is up to date.':'GitHub has the latest version.');
     const links=confirmation.links||[{kind:'repository',address:confirmation.address,button:'copy-address'}];
-    return {state:'in-sync',commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
+    // verify() read the place back (GitHub: the pushed branch is this commit; a folder: its version file is this
+    // version), so the panel may say up to date without asking again.
+    return {state:'in-sync',verified:true,commit:confirmation.head,unchanged,links,folder:site.destination,gitKind:confirmation.gitKind,versionsKept:confirmation.versionsKept,webPage:confirmation.webPage||'off',webAddress:confirmation.webAddress,message:confirmation.message,visibilityChanged:confirmation.visibilityChanged};
    }catch(error){
     if(signal.aborted&&!active.final)return {state:'stopped',problems:[problem('upload-stopped',error,error?.problemValues?{values:error.problemValues}:{})]};
     if(error.publishCode==='updated-elsewhere')return {state:'updated-elsewhere',remoteHead:error.remoteHead,updatedAt:error.updatedAt};

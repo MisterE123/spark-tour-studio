@@ -7,7 +7,7 @@ import type {PublishDestinationId, PublishFolderCheck, PublishFolderCheckState, 
 export type DesktopStep = 'checking' | 'building' | 'uploading' | 'confirming' | 'waiting' | 'finished';
 // The run controller's event: a step, a line of text for logs, and, from Cloudflare, a structured part:
 // stage ('storage' | 'site' | 'online'), files sent of total, and the seconds Cloudflare asked Studio to wait.
-export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; accepted?: number; acceptedBytes?: number; sentBytes?: number; totalBytes?: number; files?: number; present?: number; presentBytes?: number; waitSeconds?: number; paced?: boolean; waitReason?: 'rate' | 'retry' | 'storage'; waitWhy?: string}
+export interface DesktopProgress {step: DesktopStep; text?: string; canStop?: boolean; stage?: 'storage' | 'site' | 'online'; sent?: number; total?: number; accepted?: number; acceptedBytes?: number; sentBytes?: number; totalBytes?: number; files?: number; present?: number; presentBytes?: number; waitSeconds?: number; paced?: boolean; checked?: number; toCheck?: number; waitReason?: 'rate' | 'retry' | 'storage'; waitWhy?: string}
 export interface DesktopProblem {code: string; values?: Record<string, unknown>; technical?: string}
 export interface DesktopSetupProblem {code: string; refusal?: string; technical?: string; values?: Record<string, unknown>}
 export interface DesktopSetupCheck {
@@ -38,12 +38,15 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   else if (event?.step === 'confirming') step = event.stage === 'online' ? 'waiting-for-web-page' : 'verifying';
   // GitHub's web page (main's P): waiting for GitHub to show it.
   else if (event?.step === 'waiting') step = 'waiting-for-web-page';
-  else if (event?.step === 'finished') step = 'verifying';
+  // `finished` is the end of the run, not a stage: the result follows at once, and showing it as "Checking …" would step
+  // back from the web page wait (GitHub) or from Putting it online (Cloudflare).
   else return null;
   const list = publishSteps[destination];
   const progress: PublishProgress = {step, index: list.indexOf(step) + 1, of: list.length};
   if (typeof event.canStop === 'boolean') progress.canStop = event.canStop;
   if (Number.isFinite(event.sent) && Number.isFinite(event.total)) { progress.sentFiles = event.sent; progress.totalFiles = event.total; }
+  // A long read of the tour's files (checking, building, the check at the end): "{done} of {total} files".
+  if (Number.isFinite(event.checked) && Number.isFinite(event.toCheck) && event.toCheck! > 0) { progress.sentFiles = event.checked; progress.totalFiles = event.toCheck; }
   // GitHub's sending stage counts bytes (issue #47): the panel shows "{sent} of {total}" from these.
   if (destination === 'github' && step === 'sending' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.present) && event.present! > 0) progress.presentFiles = event.present;
@@ -51,6 +54,12 @@ export function progressFrom(destination: PublishDestinationId, event: DesktopPr
   if (destination !== 'cloudflare' && Number.isFinite(event.sentBytes) && Number.isFinite(event.totalBytes) && event.totalBytes! > 0) { progress.sentBytes = event.sentBytes; progress.totalBytes = event.totalBytes; }
   if (Number.isFinite(event.waitSeconds) && event.waitSeconds! > 0) { progress.waitSeconds = event.waitSeconds; progress.waitReason = event.waitReason === 'retry' || event.waitReason === 'storage' ? event.waitReason : 'rate'; }
   return progress;
+}
+
+/** The step the panel shows next: never one before the step already shown in this run (a late line from an earlier
+ *  step, a check after the web page wait). Such an event is dropped, so its counts are not shown under a later step. */
+export function forwardProgress(shown: PublishProgress | null, next: PublishProgress): PublishProgress {
+  return shown && next.index < shown.index ? shown : next;
 }
 
 /** The desktop's {kept, versions} (one shape for every destination) as the panel's list, or {kept: false}. */

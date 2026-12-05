@@ -272,10 +272,10 @@ function cloudflareMethod(options = {}) {
 
   // Everything that would stop the publish, all at once, before anything is sent (README 3.8).
   // Builds the listing here so that file counts and sizes are known; it is handed to build().
-  async function preflight(tour, { setup = {}, place, confirm = [], signal } = {}) {
+  async function preflight(tour, { setup = {}, place, confirm = [], signal, progress } = {}) {
     let out;
     try {
-      out = await attempt((conn) => preflightWith(conn, tour, { setup, place, confirm, signal }), { signal });
+      out = await attempt((conn) => preflightWith(conn, tour, { setup, place, confirm, signal, progress }), { signal });
     } catch (error) {
       if (signal?.aborted) throw signal.reason || error;
       const wrapped = wrap(error, []);
@@ -284,12 +284,13 @@ function cloudflareMethod(options = {}) {
     if (out.signedOut) return { problems: [problem('sign-in-needed', null, out.signedOut.reason ? { reason: out.signedOut.reason } : {})], config: null };
     return out.value;
   }
-  async function preflightWith(conn, tour, { setup, place, confirm, signal }) {
+  async function preflightWith(conn, tour, { setup, place, confirm, signal, progress }) {
     const problems = [];
     let listing;
     try {
       const { collectTourFiles } = require('../tour-files.cjs');
-      const assets = await collectTourFiles({ projectRoot: tour.root, ...tour, resolveHosting: true, signal }).catch((error) => {
+      const { fileCounter } = require('../tour-files.cjs');
+      const assets = await collectTourFiles({ projectRoot: tour.root, ...tour, resolveHosting: true, signal, onFile: fileCounter(tour.root, progress, 'Checking the tour.') }).catch((error) => {
         signal?.throwIfAborted();
         problems.push(problem('files-missing', error, {}));
         return null;
@@ -343,7 +344,7 @@ function cloudflareMethod(options = {}) {
         return { problems, config: null, storage };
       }
       const storageConfig = big.length || storageState === 'ours' ? { bucket, state: storageState } : null;
-      return { problems, storage, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing, storage: storageConfig } };
+      return { problems, storage, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing, ...(assets ? { assets } : {}), storage: storageConfig } };
     } catch (error) {
       await listing?.discard().catch(() => {});
       throw error;
@@ -358,11 +359,14 @@ function cloudflareMethod(options = {}) {
     signal?.throwIfAborted();
     const { listing } = config;
     const { fingerprint } = require('../tour-files.cjs');
-    const print = await fingerprint({ projectRoot: tour.root, project: tour.project, hosting: tour.hosting, sources: tour.sources || {}, signal });
+    // The tour's files as preflight read them, not a second read.
+    const print = await fingerprint({ projectRoot: tour.root, project: tour.project, hosting: tour.hosting, sources: tour.sources || {}, signal, ...(config.assets ? { inventory: config.assets } : {}) });
     progress('Checking which files changed…');
     const hashes = createHashCache({ userData, siteId: config.siteId, hasher: cf.hasher });
     let entries = listing.files.filter((f) => f.path !== marker).map((f) => ({ path: f.path, source: f.source, contentType: f.contentType, generated: f.generated }));
-    await hashes.hashAll(entries, { signal });
+    // Reading every file the first time (3.4 GB took about 20 s): "{checked} of {toCheck} files" as it goes.
+    let hashedCount = 0, told = 0;
+    await hashes.hashAll(entries, { signal, onFile: () => { hashedCount += 1; const now = Date.now(); if (now - told >= 250 || hashedCount === entries.length) { told = now; progress({ text: 'Checking which files changed…', checked: hashedCount, toCheck: entries.length }); } } });
     const flagged = entries.filter((e) => e.flag);
     if (flagged.length) throw blocked('looks-private', `A possible credential was found in ${flagged[0].path}. Nothing was sent.`, { file: flagged[0].path });
     // CF6: files over the limit leave the website files for storage, under keys named by their content.

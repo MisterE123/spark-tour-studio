@@ -34,3 +34,19 @@ test('every problem code has text with a headline or a sentence', () => {
     assert.ok(result.headline || result.sentence, code);
   }
 });
+test('GitHub not reached is one problem wherever it shows: no-answer\'s headline, sentence and Try again', () => {
+  const reach = text.problemText('no-answer', {}, 'github');
+  assert.deepEqual(text.problemText('sign-in-unreachable', {}, 'github'), reach);
+  assert.equal(reach.buttons[0], 'Try again');
+  assert.doesNotMatch(reach.headline + reach.sentence, /sign-in|sign in/i);
+  // The status check that could not reach the place: W9's line and its own Try again.
+  assert.equal(text.unchecked.failed('GitHub'), 'Studio could not check GitHub just now.');
+  assert.equal(text.unchecked.again, reach.buttons[0]);
+});
+
+test('a Stop that cannot be used says why, for each destination, never that stopping is safe', () => {
+  const lines = ['local', 'github', 'cloudflare'].map(id => text.cannotStop(id));
+  assert.equal(new Set(lines).size, 3);
+  for (const line of lines) { assert.match(line, /^Stop is not available now: /); assert.doesNotMatch(line, /safe/); }
+  assert.match(text.cannotStop('github'), /GitHub/); assert.match(text.cannotStop('cloudflare'), /Cloudflare/); assert.match(text.cannotStop('local'), /folder/);
+});

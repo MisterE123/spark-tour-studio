@@ -1,5 +1,5 @@
 // The editor's status history says what the panel says (live findings): after Stop during large files, the log's
-// closing line carries the panel's sentence ("1 of 3 were sent. The tour online has not changed."), not
+// closing line carries the panel's sentence ("1 of 3 was sent. The tour online has not changed."), not
 // "Stopped before Cloudflare answered"; on the next publish its Sending line counts the files to send now and their
 // size ("0 of 2"), with those already stored apart, as the panel's "0 of 2 · 1 already stored". Stand-in only.
 import test from 'node:test';
@@ -58,7 +58,7 @@ test('stop during large files, then publish again: the log says what the panel s
   } });
   assert.equal(stopped.state, 'stopped', JSON.stringify(stopped));
   const words = finish(log1, stopped);
-  assert.match(words.sentence, /^1 of 3 were sent\. The tour online has not changed\./, words.sentence);
+  assert.match(words.sentence, /^1 of 3 was sent\. The tour online has not changed\./, words.sentence);
   const closing = first.at(-1);
   assert.ok(closing.includes(words.sentence), closing);
   assert.doesNotMatch(closing, /Stopped before Cloudflare answered/);
@@ -80,6 +80,6 @@ test('stop during large files, then publish again: the log says what the panel s
   assert.ok(line, second.join('\n'));
   assert.ok(line.includes(`0 of 2 files to send (${formatPublishSize(counted.totalBytes)})`), line);
   assert.ok(counted.totalBytes >= 2 * 120_000 && counted.totalBytes < 3 * 120_000, `${counted.totalBytes}`);
-  assert.ok(second.some((l) => /1 files Cloudflare already has were not sent again/.test(l)), second.join('\n'));
+  assert.ok(second.some((l) => /1 file Cloudflare already has was not sent again/.test(l)), second.join('\n'));
   assert.ok(!second.some((l) => /0 of 3/.test(l)), second.join('\n'));
 });

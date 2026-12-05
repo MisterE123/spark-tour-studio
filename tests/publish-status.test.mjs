@@ -168,8 +168,13 @@ test('status: online, GitHub states from its own answer; the web address is read
  assert.equal(s.state,'in-sync');assert.equal(s.checked,true);assert.equal(s.private,true);assert.equal(s.account,'tour-author');assert.deepEqual(web,[]);assert.deepEqual(calls,['github']);
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false})}));assert.equal(s.state,'sign-in-needed');
  // Issue #45: a sign-in Studio cannot use, or an account that cannot open the tour, is a problem with its reason, not "sign in".
- for(const problem of [{code:'sign-in-unreachable',values:{},technical:'dial tcp: no such host'},{code:'sign-in-permission',values:{account:'tour-author',permission:'repo'}}]){
+ for(const problem of [{code:'sign-in-permission',values:{account:'tour-author',permission:'repo'}}]){
   s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false,problem})}));assert.equal(s.state,'problem');assert.deepEqual(s.problem,problem);
+ }
+ // GitHub not reached (offline) while the sign-in is checked: not a sign-in problem, Studio could not check (W9, Try again).
+ for(const code of ['sign-in-unreachable','no-answer']){
+  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:false,problem:{code,values:{},technical:'dial tcp: no such host'}})}));
+  assert.equal(s.state,'in-sync',code);assert.equal(s.problem,undefined,code);assert.equal(s.checked,false,code);assert.equal(s.checkFailed,true,code);
  }
  s=await publishStatus.status(f.args({online:true,readVersion,destinationStatus:async()=>({signedIn:true,account:'other-person',problem:{code:'no-permission',values:{account:'other-person',place:'tour-author/demo'}}})}));
  assert.equal(s.state,'problem');assert.equal(s.problem.code,'no-permission');assert.equal(s.account,'other-person');
@@ -237,10 +242,33 @@ test('status: up to date only after the place\'s own version was read and matche
  f=await setup('cloudflare',{place:{name:'my-tour',live:'v1'},last:{versionId:'v1'}});
  s=await ask({signedIn:true,versionId:'v1'});assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
  s=await ask({signedIn:true,versionId:'v2'});assert.equal(s.state,'updated-elsewhere');
- s=await ask({signedIn:true});assert.equal(s.state,'in-sync');assert.equal(s.checkFailed,true);
+ // Cloudflare answered that it has no version online: its own sentence (W11), not "could not check".
+ s=await ask({signedIn:true});assert.equal(s.state,'in-sync');assert.equal(s.checkReason,'no-live');assert.equal(s.checkFailed,undefined);
  s=await ask(()=>new Promise(()=>{}));assert.equal(s.checkFailed,true);
  // A folder on this computer is read every time: up to date only with the version this project last wrote there.
  f=await setup('local');s=await publishStatus.status(f.args());assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
  await website(f.site,SITE,{revision:'revision-9999',publishedAt:'2026-11-02T09:00:00.000Z'});
  s=await publishStatus.status(f.args());assert.equal(s.state,'changes');assert.equal(s.last.publishedAt,'2026-11-02T09:00:00.000Z');
+});
+test('status: one read of the tour\'s files, counted through onFile (the check right after a publish)',async()=>{
+ const f=await setup('github');const counts=[];
+ const s=await publishStatus.status(f.args({onFile:n=>counts.push(n)}));
+ assert.equal(s.state,'in-sync');assert.ok(counts.length>0,'counted');
+ for(let i=1;i<counts.length;i++)assert.ok(counts[i]>counts[i-1],'only forward');
+});
+test('status: GitHub read, with nothing to compare: an old record without the version it sent is its own state, not "could not check"',async()=>{
+ const f=await setup('github',{last:{commit:''}});
+ const s=await publishStatus.status(f.args({online:true,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'b'.repeat(40)})}));
+ assert.equal(s.state,'in-sync');assert.equal(s.checked,false);assert.equal(s.checkReason,'no-record');assert.equal(s.checkFailed,undefined);
+});
+test('status: Cloudflare read with no version online, or a record that names none, is its own state',async()=>{
+ const f=await setup('cloudflare',{place:{name:'my-tour',accountId:'acc'},last:{commit:'',versionId:''}});
+ const localStatus=async()=>({connected:true,publishedHere:true});
+ let s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>({signedIn:true,account:'x'})}));
+ assert.equal(s.checkReason,'no-live');assert.equal(s.checkFailed,undefined);
+ s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>({signedIn:true,account:'x',versionId:'v-9'})}));
+ assert.equal(s.checkReason,'no-record');assert.equal(s.checkFailed,undefined);
+ // Unreachable stays "could not check".
+ s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>{throw Error('ENOTFOUND');}}));
+ assert.equal(s.checkReason,undefined);assert.equal(s.checkFailed,true);
 });

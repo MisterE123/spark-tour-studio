@@ -2,7 +2,7 @@
 // The tables keep a whole screen in one entry, with its parts joined by " · ", " — " or " / ". The panel
 // never writes a sentence of its own: it takes a part with `dot`, `dash` or `slash`, and tests/publish-panel-text.test.mjs
 // checks that every part is found inside its entry.
-import {fill, fillProblem, formatPublishDate, formatPublishSize, placeUnchanged, publishProblems, publishWording as w, sceneReadinessWording as ready} from './publish-wording';
+import {byCount, countForms, fill, fillProblem, formatPublishDate, formatPublishSize, placeUnchanged, publishProblems, publishWording as w, sceneReadinessWording as ready} from './publish-wording';
 import type {PublishDestinationId, PublishProblemCode, PublishState, PublishStep, PublishValue, SceneReadinessLine} from './publish-model';
 
 export type Values = Record<string, PublishValue | null | undefined>;
@@ -27,6 +27,11 @@ export const unchecked = {
   checking: (destination: string) => fill(slash(w9[1])[0], {destination}),
   failed: (destination: string) => fill(slash(w9[1])[1], {destination}),
   again: w9[2],
+  // An earlier version put back, before Studio has read the place's current version (W10).
+  putBack: (date?: string) => fill(w.W10, {when: date ? formatPublishDate(date) : ''}).trim(),
+  // Read, with nothing to compare (W11): the record names no version, or the place has none online.
+  nothing: (reason: 'no-record' | 'no-live', destination: string) => fill(slash(w.W11)[reason === 'no-live' ? 1 : 0], {destination}),
+  publish: w.V10,
 };
 
 // Tiles
@@ -48,7 +53,8 @@ export const copyChoices = {publishElsewhere: copyParts[1], keepPublishing: copy
 const l1 = dot(w.L1), l7 = dot(w.L7), l9 = dot(w.L9), l13 = dot(w.L13), l19 = dot(w.L19);
 export const local = {
   folderLabel: l1[0], change: l1[1], folderErrors: slash(w.L2), tracked: w.L3, inside: w.L4, noGit: w.L5, note: w.L8,
-  hosted: (n: number, bytes: number) => fill(w.L6, {n, size: formatPublishSize(bytes)}),
+  // L6, without its size when Studio does not know it (the editor counts the files, not their size).
+  hosted: (n: number, bytes: number) => fill(bytes > 0 ? byCount(w.L6, n) : byCount(w.L6, n).replace(/ \(about \{size\} more\)$/, ''), {n, size: formatPublishSize(bytes)}),
   publish: l7[0], about: (bytes: number) => fill(l7[1], {size: formatPublishSize(bytes)}),
   steps: l9, stopNote: w.L10, syncedHeadline: w.L11, synced: (date?: string) => fill(w.L12, {when: date ? formatPublishDate(date) : ''}),
   openFolder: l13[1], launch: w.L14, changesHeadline: w.L15, changes: (date?: string) => fill(w.L16, {date: date ? formatPublishDate(date) : ''}),
@@ -89,8 +95,9 @@ export const webOff = (address: string) => {const [title, body, buttons] = dash(
 export const stopPublishing = (place: string) => {const [title, body, buttons, remove] = dash(w.G45); const [yes, no] = dot(buttons); return {title, body, yes, no, remove: fill(remove, {place})};};
 
 // Cloudflare, specified for when it is built
-const k2 = dash(w.K2), k4 = dot(w.K4);
-export const cloudflare = {signInNote: w.K1, nameLabel: k2[0], link: (address: string) => fill(k2[1], {address}), note: (n: number, scene: number, bytes: number) => fill(w.K3, {n, size: formatPublishSize(scene || bytes)}), steps: k4, synced: dash(w.K5)};
+const k4 = dot(w.K4);
+// Cloudflare's own panel (cloudflare-panel.tsx) shows its setup; these are what the shared panel still uses.
+export const cloudflare = {steps: k4, synced: dash(w.K5)};
 
 // Earlier versions
 export const versions = {
@@ -145,22 +152,35 @@ export const details = {
   },
   cloudflare: {scene: keyed(dash(w.K6)[1])[0], tour: keyed(dash(w.K6)[2])[0], folder: dash(w.K6)[3]},
 };
+// "{n} of {total} …": the second form for one of several, the third for the only one.
+const ofTotal = (text: string, n: number, total: number) => {const forms = countForms(text); return total === 1 && n === 1 && forms[2] ? forms[2] : n === 1 && forms[1] ? forms[1] : forms[0];};
 // Scene files hosted somewhere else (README 5.16, 6.7 D5 to D17): the Scene files screen and the lines before publishing.
 export const sceneFiles = {
   headline: w.D5, sentence: w.D6, address: w.D7, notHttps: w.D10, other: w.D11, done: dot(w.D13)[0], putBack: dot(w.D13)[1], where: w.D15,
-  allFound: (count: number, bytes: number) => fill(w.D8, {count, size: formatPublishSize(bytes)}).replace(' (saves 0 MB)', ''),
-  notFound: (count: number, total: number, names: string) => fill(w.D9, {count, total, names}),
-  someFound: (found: number, total: number, bytes: number) => fill(w.D14, {found, total, size: formatPublishSize(bytes)}).replace(' (saves 0 MB)', ''),
-  fromAddress: (n: number, total: number) => fill(w.D16, {n, total}),
-  stillSent: (n: number, total: number) => fill(w.D17, {n, total}),
+  // D8, D9, D14, D16, D17 give their forms for one after " / " (countForms): "1 of 3 scenes loads", "The scene loads".
+  allFound: (count: number, bytes: number) => fill(byCount(w.D8, count), {count, size: formatPublishSize(bytes)}).replace(/ \(saves 0 (?:bytes|MB)\)/, ''),
+  notFound: (count: number, total: number, names: string) => fill(ofTotal(w.D9, count, total), {count, total, names}),
+  someFound: (found: number, total: number, bytes: number) => {
+    const [many, one, otherOne] = countForms(w.D14), cut = many.indexOf(' The other scenes');
+    const rest = found >= total ? '' : total - found === 1 ? otherOne : many.slice(cut + 1);
+    return fill([found === 1 ? one : many.slice(0, cut), rest].filter(Boolean).join(' '), {found, total, size: formatPublishSize(bytes)}).replace(/ \(saves 0 (?:bytes|MB)\)/, '');
+  },
+  fromAddress: (n: number, total: number) => fill(ofTotal(w.D16, n, total), {n, total}),
+  stillSent: (n: number, total: number) => fill(ofTotal(w.D17, n, total), {n, total}),
 };
 // A problem from the status
 // {place unchanged} is the destination's (README main 6.5); a value the desktop did not give never shows as a placeholder.
+// GitHub not reached is one problem wherever it shows (status, Connect, setup, versions, the web page switch):
+// no-answer's headline, sentence and Try again. The sign-in check that could not reach GitHub says the same.
+export const reachCodes: readonly string[] = ['no-answer', 'sign-in-unreachable'];
 export function problemText(code: PublishProblemCode, values: Record<string, PublishValue>, destination: PublishDestinationId = 'github') {
+  if (code === 'sign-in-unreachable') code = 'no-answer';
   const entry = publishProblems[code];
   const shown = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'number' ? value.toLocaleString('en-GB') : value]));
   return {...fillProblem(code, entry, {'place unchanged': placeUnchanged[destination], ...shown}), buttons: [...entry.buttons] as string[]};
 }
+/** "{done} of {total} files" (L9), "{done} of 1 file" for one file. */
+export const filesOf = (done: number, total: number): string => fill(byCount(local.steps[4], total === 1 ? 1 : 2), {done: done.toLocaleString('en-GB'), total: total.toLocaleString('en-GB')});
 // sent/total: bytes; files: {done, total} files (a folder on this computer, issue #46: building and writing both count).
 export function stepLabel(destination: PublishDestinationId, step: PublishStep, sent?: number, total?: number, files?: {done?: number; total?: number}): string {
   const parts = destination === 'local' ? local.steps : destination === 'cloudflare' ? cloudflare.steps : github.steps;
@@ -170,8 +190,11 @@ export function stepLabel(destination: PublishDestinationId, step: PublishStep, 
     cloudflare: {checking: 0, building: 1, 'sending-scene-files': 2, sending: 3, verifying: 4},
   };
   const label = parts[index[destination][step] ?? 0] ?? '';
+  // A long read of the tour's files: checking it, building (Cloudflare reads every file the first time) and the check
+  // at the end each say how many files of how many (README 5.2), for every destination.
+  if ((step === 'checking' || step === 'verifying' || step === 'building' && destination !== 'local') && files?.done !== undefined && files.total) return label + ' · ' + filesOf(files.done, files.total);
   if (destination === 'local' && (step === 'building' || step === 'writing')) {
-    const count = files?.done !== undefined && files.total ? fill(local.steps[4], {done: files.done.toLocaleString('en-GB'), total: files.total.toLocaleString('en-GB')}) : '';
+    const count = files?.done !== undefined && files.total ? filesOf(files.done, files.total) : '';
     const size = step === 'writing' && sent !== undefined && total ? fill(local.steps[5], {sent: formatPublishSize(sent), total: formatPublishSize(total)}) : '';
     return [label, count, size].filter(Boolean).join(' · ');
   }
@@ -195,5 +218,18 @@ export const checkingTour = 'Checking this tour and where it is published. A lar
 export const checkingConnection = 'Checking the Cloudflare connection.';
 
 /** The publishing view before its first stage reports. */
+// Stop when it can't be used says why, on screen (W12), in place of the note that stopping is safe; W13 while GitHub
+// builds the web page, where Stop only stops the waiting.
+export const cannotStop = (destination: PublishDestinationId) => slash(w.W12)[destination === 'local' ? 0 : destination === 'github' ? 1 : 2];
+export const stopWaitingNote = w.W13;
+// Lines the panel used to write itself (item 6): each now from a table.
+export const panelLines = {
+  cannotOpen: slash(w.M11)[0],
+  movedFrom: (to: string, from: string) => fill(w.M48, {new: to, old: from}).replace(/ Show old folder$/, ''), showOld: 'Show old folder',
+  moveFailed: (old: string) => fill(w.M49, {old}),
+  movePrepare: slash(w.W14)[0], choiceNotSaved: slash(w.W14)[1],
+  space: (needed: number, free: number) => {const parts = dot(w.M43); return [fill(parts[2], {size: formatPublishSize(needed)}), fill(parts[3].replace(' on {drive}', ''), {free: formatPublishSize(free)})].join(' · ');},
+  lastPublished: (date: string) => dot(w.M27)[2] + ' ' + formatPublishDate(date),
+};
 export const gettingReady = 'Getting ready to publish';
 export const gettingReadyNote = 'Checking the tour and the place it goes to. Nothing has been sent yet.';

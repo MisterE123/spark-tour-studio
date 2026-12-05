@@ -183,6 +183,9 @@ export const newName = {
   removeMeans: slash(k65[2])[0], keepMeans: slash(k65[2])[1], remove: dot(k65[3])[0], keep: dot(k65[3])[1],
   removing: k66[0], moving: k66[1], keeping: k66[2],
   left: (hostname: string, oldAddress: string) => fill(k67[0], {hostname, 'old address': oldAddress}), moveNow: k67[1],
+  unfinishedHeadline: dash(k.K69)[0], unfinished: (newAddress: string, oldAddress: string) => fill(dash(k.K69)[1], {'new address': newAddress, 'old address': oldAddress}),
+  finish: dot(dash(k.K69)[2])[0], checkAgain: dot(dash(k.K69)[2])[1], drop: dot(dash(k.K69)[2])[2],
+  oldStays: (oldAddress: string) => fill(k.K70, {'old address': oldAddress}),
   removed: k68lines[0], refused: (oldAddress: string) => fill(k68lines[1], {'old address': oldAddress}), notRemoved: (oldAddress: string) => fill(k68lines[2], {'old address': oldAddress}), tryAgain: k68[1],
 };
 export const stopPublishing = {title: k30[0], body: k30[1], yes: dot(k30[2])[0], no: dot(k30[2])[1], remove: k30[3]};

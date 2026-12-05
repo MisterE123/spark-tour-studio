@@ -71,6 +71,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const [newCheck, setNewCheck] = useState<(PublishNameCheck & {checked: string}) | null>(null);
   const [oldWait, setOldWait] = useState('');
   const [oldNote, setOldNote] = useState<{text: string; failed: boolean} | null>(null);
+  const [dropped, setDropped] = useState<string[]>([]);
   const tokenRef = useRef<HTMLInputElement>(null);
   const headline = useRef<HTMLHeadingElement>(null);
 
@@ -216,6 +217,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       {head(n.title, n.sentence)}
       <p>{n.oldLink(workersAddress)}</p>
       <p className="publish-muted">{ownNow.length ? n.ownMoves(ownNow) : n.onlyOwn}</p>
+      {status.previousSite && <p className="publish-muted" data-cf-old-stays="">{n.oldStays(status.previousSite.address)}</p>}
       {storageBytes > 0 && <p className="publish-muted" data-cf-sent-again="">{n.sentAgain(storageBytes)}</p>}
       <form onSubmit={event => { event.preventDefault(); if (ok && !busy) go(); }}>
         <label className="field"><span>{cf.setup.nameLabel}</span><input value={newName} autoFocus spellCheck={false} autoComplete="off" aria-invalid={!!line} onChange={event => setNewName(event.target.value.toLowerCase())} /></label>
@@ -465,6 +467,25 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const date = s.last?.publishedAt;
   if (s.state === 'sign-in-needed') return <div className="cf-view" data-cf-view="sign-in-needed">{head(cf.signIn.headline, cf.signIn.sentence(date))}{actions([{label: cf.signIn.connect, primary: true, run: () => setView('connect')}])}</div>;
   if (s.state === 'not-set-up-here') return <div className="cf-view" data-cf-view="not-set-up-here">{head(cf.notHere.headline, cf.notHere.sentence)}{actions([{label: cf.notHere.connect, primary: true, run: () => setView('connect')}, {label: cf.notHere.elsewhere, run: chooseElsewhere}])}</div>;
+  // A new name noted and not finished (K69): never "up to date" while the record still points at the old site.
+  if (s.renaming) {
+    const n = cf.newName, r = s.renaming;
+    const drop = () => run(async () => {
+      const result = await bridge.removeCloudflareLeftovers?.({name: nameOfAddress(workersAddress)});
+      setDropped(result?.items.filter(item => item.state !== 'removed' && item.state !== 'gone').map(item => cf.leftovers.line(item)) ?? []);
+      return bridge.getPublishStatus(project, hosting, {online: true});
+    });
+    return <div className="cf-view" data-cf-view="name-unfinished">{head(n.unfinishedHeadline, n.unfinished(r.address, workersAddress))}
+      {dropped.map(line => <p className="publish-note" role="status" key={line}>{line}</p>)}
+      {actions([{label: n.finish, primary: true, run: () => { setOldNote(null); return run(() => bridge.publishNow(project, hosting, {destination: 'cloudflare', setup: {name: r.name}, confirm: ['new-name']})); }},
+        {label: n.checkAgain, run: () => run(async () => {
+          const result = await bridge.checkPublishedAgain?.();
+          if (result?.state === 'sign-in-needed') setView('connect');
+          return bridge.getPublishStatus(project, hosting, {online: true});
+        })},
+        ...(bridge.removeCloudflareLeftovers ? [{label: n.drop, run: drop}] : [])])}
+      {linkRow}{extras}</div>;
+  }
   if (s.state === 'updated-elsewhere' && !dismissed) return <div className="cf-view" data-cf-view="updated-elsewhere">{head(cf.elsewhere.headline, cf.elsewhere.sentence(date ?? ''))}<p className="publish-muted">{cf.elsewhere.note}</p>
     {actions([{label: cf.elsewhere.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {label: cf.elsewhere.buttons[1], run: () => setDismissed(true)}])}{linkRow}{extras}</div>;
   // Up to date, or an earlier version online, only once Cloudflare's live version was read and is the one this computer

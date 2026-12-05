@@ -85,6 +85,8 @@ export interface PublishStatus {
   /** Cloudflare, after "Change the name…" (issue #51): the old site of this tour until it is removed or kept, and the
    * own addresses still on it. */
   previousSite?: {name: string; address: string; ownAddresses: string[]};
+  /** Cloudflare: a new name noted and not finished (K69): the record still points at the old site. */
+  renaming?: {name: string; address: string};
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }

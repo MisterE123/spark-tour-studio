@@ -51,6 +51,9 @@ function cleanPending(value){
  const out={siteId,name,accountId:typeof value.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(value.accountId)?value.accountId:'',at:safeTime(value.at)};
  const bucket=typeof value.bucket==='string'&&/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value.bucket)?value.bucket:'';
  if(bucket&&safeTime(value.bucketAt)){out.bucket=bucket;out.bucketAt=safeTime(value.bucketAt);}
+ // Issue #51: a new name whose site was sent and put online but did not show the tour yet: what the record becomes
+ // once it does (Check again), so nothing is sent again.
+ if(isObject(value.staged)&&safeAddress(value.staged.address)){const last=cleanLast(value.staged.last);if(last.versionId)out.staged={address:safeAddress(value.staged.address),storage:text(value.staged.storage,200),usesStorage:value.staged.usesStorage===true,last};}
  return out;
 }
 

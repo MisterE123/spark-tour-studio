@@ -352,6 +352,50 @@ function cloudflareMethod(options = {}) {
   }
 
   // ---- A new name (issue #51; README 16.6) ----
+  // The noted new-name attempt of this tour that has not finished (K69), or null: same publishing ID, another name.
+  const unfinishedNewName = (place) => (place?.pending?.name && place.pending.name !== place.name && place.siteId && place.pending.siteId === place.siteId ? place.pending : null);
+
+  /**
+   * checkNewName(root): Check again while a new name is noted and not finished. Looks at the attempt's address; when it
+   * shows the version that was sent, the record switches to the new site (as finish() would), the old site is noted
+   * and own addresses move. Otherwise nothing changes. null when no such attempt is noted.
+   */
+  async function checkNewName(root) {
+    const { saved, place } = await publishedPlace(root).catch(() => ({}));
+    const pending = unfinishedNewName(place);
+    if (!pending) return null;
+    const staged = pending.staged;
+    const address = staged?.address || newAddressOf(place.address, pending.name);
+    if (!staged) return { state: 'problem', problems: [problem('not-showing', null, { address, date: '' })] };
+    let look;
+    try {
+      look = await lookAtLive({ address: staged.address, siteId: place.siteId, revision: staged.last.revision, files: [], wait: verifyTimeoutMs });
+    } catch (error) {
+      if (error.publishCode === 'sign-in-needed') return { state: 'sign-in-needed', problems: [problem('sign-in-needed', null, error.problemValues || {})] };
+      if (error.publishCode === 'not-showing') return { state: 'problem', problems: [problem('not-showing', null, { address, date: '' })] };
+      throw error;
+    }
+    if (!look.shows) return { state: 'problem', problems: [problem('not-showing', null, { address, date: '' })] };
+    const { pending: _done, liveAt: _putBackAt, ...rest } = place;
+    const next = {
+      ...rest, name: pending.name, address: staged.address, ownAddress: '', usesStorage: staged.usesStorage, storage: staged.storage,
+      live: staged.last.versionId, versionIds: [staged.last.versionId], last: { ...staged.last, status: 'published' },
+      previous: { name: place.name, address: place.address, siteId: place.siteId, accountId: place.accountId || '', ownAddresses: [], recorded: own.hostnameOf(place.ownAddress || '') },
+    };
+    await record.writePlace(root, 'cloudflare', next, { current: saved.current === 'cloudflare' || !saved.current, publishedFrom: root });
+    const fields = await moveOwnAddresses(root);
+    return { state: 'in-sync', links: [{ kind: 'web', address: fields.ownAddress || staged.address, button: 'copy-link' }] };
+  }
+  // https://old.account.workers.dev/ -> https://new.account.workers.dev/ (only to name the attempt's address).
+  function newAddressOf(address, name) {
+    try {
+      const url = new URL(address);
+      const [, ...rest] = url.hostname.split('.');
+      return `https://${name}.${rest.join('.')}/`;
+    } catch {
+      return '';
+    }
+  }
   // Moves every own address Cloudflare lists for the old site (place.previous) to the new one, attach first. Writes
   // the record: the moved address the old record showed (or the first moved) becomes the link; what could not be
   // moved stays listed in previous.ownAddresses. Never throws: resolves the fields it wrote.
@@ -757,6 +801,8 @@ function cloudflareMethod(options = {}) {
   // Check again (K37, K21): after a publish ended with `not-showing`, looks at the live tour once
   // more (the same first wait, at most 20 s). Nothing is sent. Resolves the panel's state.
   async function checkLive(root) {
+    const renamed = await checkNewName(root);
+    if (renamed) return renamed;
     const place = (await record.readRecord(root)).places.cloudflare;
     if (!place?.siteId || !place.address || !place.last?.revision) throw blocked('place-gone', 'This project is not published to Cloudflare.');
     let look;
@@ -787,6 +833,11 @@ function cloudflareMethod(options = {}) {
     // site (it is online and complete); the note of the attempt stays, so trying again continues it (issue #32).
     const renamed = site.config.renamedFrom && old.siteId === site.config.siteId && old.name === site.config.renamedFrom ? old : null;
     if (renamed && confirmation.pending) {
+      // What the record becomes once the new site shows the tour, kept with the noted attempt: Check again switches
+      // to it without sending anything (checkLive).
+      const staged = { address: confirmation.address, storage: site.config.storage?.bucket || '', usesStorage: (site.big || []).length > 0,
+        last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: confirmation.onlineAt || new Date(clock()).toISOString(), builtAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes, files: site.files.length, storageBytes: (site.big || []).reduce((t, f) => t + f.size, 0) } };
+      if (old.pending?.name === site.config.name) await record.writePlace(tour.root, 'cloudflare', { ...old, pending: { ...old.pending, staged } }, { current: saved.current === 'cloudflare' || !saved.current });
       return { state: 'problem', unchanged: false, links: [{ kind: 'web', address: old.ownAddress || old.address, button: 'copy-link' }], problems: [problem('not-showing', null, { address: confirmation.address, date: '' })] };
     }
     const same = sameSite(old, site.config);
@@ -978,7 +1029,7 @@ function cloudflareMethod(options = {}) {
     return outcome.value;
   }
 
-  return { oldSite, setOwnAddress, removeOwnAddress, versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
+  return { oldSite, checkNewName, unfinishedNewName, newAddressOf, setOwnAddress, removeOwnAddress, versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
 module.exports = { cloudflareMethod, describe, suggestedName, pointAtStorage };

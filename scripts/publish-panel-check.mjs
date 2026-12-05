@@ -1202,4 +1202,31 @@ async function cloudflareChecks() {
     await page.waitForFunction(() => !document.querySelector('[data-cf-old-site]'));
     await check(page, 'cf-110-kept-both', {view: 'synced', not: ['The old site is still online']});
     await page.close(); }
+  // A new name noted and not finished (K69): never "up to date"; Check again, finish, or remove the unfinished site.
+  const renaming = {name: 'harbour-walk', address: addr('harbour-walk')};
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await check(page, 'cf-111-name-unfinished', {view: 'name-unfinished', primary: 'Publish under the new name', has: ['The name change is not finished', 'Studio has not finished publishing the tour at ' + addr('harbour-walk') + '. It is still online at ' + addr('harbour-tour') + '.', 'Check again', 'Remove the unfinished site'], not: ['Online and up to date']});
+    await button(page, 'Check again').click();
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    assert.ok((await calls(page)).includes('checkPublishedAgain'));
+    await button(page, 'Remove the unfinished site').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    await check(page, 'cf-112-name-unfinished-dropped', {view: 'synced', has: [addr('harbour-tour')], not: ['The name change is not finished']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {renameShows: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    await button(page, 'Check again').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    await check(page, 'cf-113-name-unfinished-shows', {view: 'synced', has: [addr('harbour-walk'), 'The old site is still online', addr('harbour-tour') + ' still shows the tour.']});
+    // Another name change while that old site is undecided: the dialog says it stays online and where it is listed (K70).
+    await openRename(page);
+    await check(page, 'cf-114-new-name-old-undecided', {view: 'new-name', has: [addr('harbour-tour') + ' stays online and is listed under Your tours on Cloudflare, where you can remove it.']});
+    await page.close(); }
+  { const page = await openCf(base({cloudflare: {connection: connected()}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), renaming})}}));
+    await page.waitForSelector('[data-cf-view=name-unfinished]');
+    await button(page, 'Publish under the new name').click();
+    await page.waitForSelector('[data-cf-old-site]');
+    const sent = (await page.evaluate(() => window.harness.calls.filter(c => c.call === 'publishNow').map(c => c.args[0]))).at(-1);
+    assert.deepEqual([sent.setup.name, sent.confirm], ['harbour-walk', ['new-name']]);
+    await page.close(); }
 }

@@ -221,10 +221,43 @@ test('stopped after the new Worker is made, then left: it is offered as a leftov
   await s.publish('harbour-tour');
   standIn.switches.after(() => s.run.stop?.(), { method: 'PUT', path: /\/workers\/scripts\/harbour-walk$/ });
   await s.publish('harbour-walk', ['new-name']);
+  assert.equal((await publishStatus.status({ projectRoot: s.t.root, project: s.t.project, hosting: s.t.hosting, destination: 'cloudflare' })).renaming.name, 'harbour-walk');
   const found = await s.method.leftovers(s.t.root, { name: 'harbour-tour' });
   assert.deepEqual(found.items.map((i) => [i.kind, i.name, i.state]), [['worker', 'harbour-walk', 'removable']]);
   await s.method.removeLeftovers(s.t.root, { name: 'harbour-tour' });
   assert.equal(s.worker('harbour-walk'), undefined);
   assert.ok(s.worker('harbour-tour'), 'the tour itself is untouched');
   assert.equal((await s.place()).name, 'harbour-tour');
+  assert.equal((await publishStatus.status({ projectRoot: s.t.root, project: s.t.project, hosting: s.t.hosting, destination: 'cloudflare' })).renaming, undefined, 'dropped: nothing pending any more');
+});
+
+test('a noted new name that does not show yet: status says so; Check again looks at the new address and switches without sending', async () => {
+  const s = await setup();
+  await s.publish('harbour-tour');
+  const before = await s.place();
+  standIn.switches.answer(404, { host: /^harbour-walk\./, path: '/config/site-publication.json' }, 1000, 'Not found');
+  await s.publish('harbour-walk', ['new-name']);
+  const newAddress = `https://harbour-walk.${s.acct.subdomain}.workers.dev/`;
+  const status = () => publishStatus.status({ projectRoot: s.t.root, project: s.t.project, hosting: s.t.hosting, destination: 'cloudflare' });
+  assert.deepEqual((await status()).renaming, { name: 'harbour-walk', address: newAddress });
+  assert.equal((await s.place()).pending.staged.address, newAddress);
+  // Still not showing: nothing changes.
+  const still = await s.method.checkLive(s.t.root);
+  assert.equal(still.state, 'problem');
+  assert.equal(still.problems[0].values.address, newAddress);
+  assert.equal((await s.place()).name, 'harbour-tour');
+  // Now it shows: the record switches, the old site is noted, nothing is sent again.
+  standIn.switches.clear();
+  const writes = standIn.requests.filter((r) => r.method !== 'GET' && r.host === 'api.cloudflare.com').length;
+  const done = await s.method.checkLive(s.t.root);
+  assert.equal(done.state, 'in-sync');
+  assert.equal(standIn.requests.filter((r) => r.method !== 'GET' && r.host === 'api.cloudflare.com').length, writes, 'no upload, no deployment');
+  const after = await s.place();
+  assert.equal(after.name, 'harbour-walk');
+  assert.equal(after.address, newAddress);
+  assert.equal(after.pending, undefined);
+  assert.equal(after.previous.address, before.address);
+  assert.equal(after.last.versionId, s.worker('harbour-walk').deployments.at(-1).versions[0].version_id);
+  assert.equal((await status()).renaming, undefined);
+  assert.equal((await status()).previousSite.address, before.address);
 });

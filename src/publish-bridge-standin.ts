@@ -65,7 +65,9 @@ export interface PublishStandInOptions {
      * Workers Routes, and how many status reads an attached address stays not ready (K25; default 0). */
     own?: {zones?: string[]; inUse?: string[]; lacksRoutes?: boolean; pendingReads?: number; failRemove?: boolean;
       /** A new name: own addresses that do not move at first, an old site that no longer carries the marks, or no answer. */
-      stuck?: string[]; oldRefused?: boolean; oldFails?: boolean};
+      stuck?: string[]; oldRefused?: boolean; oldFails?: boolean;
+      /** A noted, unfinished new name (statuses.cloudflare.renaming): whether Check again finds the new site showing the tour. */
+      renameShows?: boolean};
   };
 }
 
@@ -155,6 +157,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const oldAddress = entry.workersAddress ?? entry.links.find(link => link.kind === 'web')!.address;
       const owned = entry.ownAddresses ?? [], stuck = cf.own?.stuck ?? [];
       const moved = owned.filter(item => !stuck.includes(item.hostname));
+      delete entry.renaming;
       entry.previousSite = {name: /^https:\/\/([a-z0-9-]+)\./.exec(oldAddress)?.[1] ?? '', address: oldAddress, ownAddresses: owned.filter(item => stuck.includes(item.hostname)).map(item => item.hostname)};
       entry.workersAddress = cfAddress(request.setup.name);
       entry.ownAddresses = moved;
@@ -351,6 +354,16 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     async openLicence() { log('openLicence'); return true as const; },
     async checkPublishedAgain() {
       log('checkPublishedAgain');
+      const entry = statuses.cloudflare;
+      if (entry.renaming) {
+        if (!own.renameShows) return {state: 'problem' as const};
+        const oldAddress = entry.workersAddress ?? entry.links.find(link => link.kind === 'web')!.address;
+        entry.previousSite = {name: /^https:\/\/([a-z0-9-]+)\./.exec(oldAddress)?.[1] ?? '', address: oldAddress, ownAddresses: []};
+        entry.workersAddress = entry.renaming.address;
+        entry.links = [{kind: 'web', address: entry.renaming.address, button: 'copy-link'}];
+        delete entry.renaming;
+        return {state: 'in-sync' as const};
+      }
       const result = cf.checkLive ?? {state: 'in-sync' as const};
       if (result.state === 'in-sync') { statuses.cloudflare.state = 'in-sync'; delete statuses.cloudflare.problem; }
       return structuredClone(result);
@@ -376,6 +389,8 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     },
     async removeCloudflareLeftovers(options) {
       log('removeCloudflareLeftovers', options ?? {});
+      const renaming = statuses.cloudflare.renaming;
+      if (renaming) { delete statuses.cloudflare.renaming; return {items: [{kind: 'worker' as const, name: renaming.name, state: 'removed' as const}]}; }
       leftovers = leftovers.map(item => item.state === 'removable' ? {...item, state: 'removed' as const} : item);
       const done = new Set(leftovers.filter(item => item.state === 'removed' || item.state === 'gone').map(item => item.name));
       const left = (statuses.cloudflare.unfinished ?? []).filter(u => !(done.has(u.name) && (!u.bucket || done.has(u.bucket))));

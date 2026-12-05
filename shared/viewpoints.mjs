@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import * as THREE from 'three';
-import {isCapturedPreview} from './stereo-preview.mjs';
+import {isCapturedPreview,isOutdatedCapture} from './stereo-preview.mjs';
 const n=z.number().finite(),vec=z.tuple([n,n,n]);
 const range=z.tuple([n,n]).refine(([a,b])=>a<b,'Minimum must be less than maximum');
 export const ViewControlsSchema=z.object({type:z.enum(['photosphere','orbit','slider']).optional(),autoAnimate:z.boolean().optional(),animationSpeed:n.min(.01).max(1).optional(),orbit:z.object({center:vec,radius:n.min(.05).max(100000),azimuthBounds:range.optional(),elevationBounds:range.refine(([a,b])=>a>=-89&&b<=89,'Elevation must be within -89 and 89 degrees').optional()}).optional(),slider:z.object({origin:vec,rotation:vec,bounds:z.tuple([n.positive(),n.positive()]).optional()}).optional()});
@@ -46,21 +46,24 @@ export function scenePictureUrl(scene, base) {
  * Every other surface (the welcome page, the Scenes panel, the Studio) keeps `scenePicture`; a VR card without a stereo
  * preview, or whose file fails or is not side by side (`isSideBySide` in shared/stereo-preview.mjs), shows
  * `scenePicture` instead.
+ * A pair captured by the first build (`isOutdatedCapture`: `stereo-capture-<id>.jpg`, several times a visitor's depth)
+ * is not shown: its VR cards show the flat picture until Studio captures the scene again (specs/vr-home README section 6).
  * @param {{stereoThumbnail?:string}|null|undefined} scene
  * @returns {string}
  */
 export function sceneStereoPicture(scene) {
- return typeof scene?.stereoThumbnail === 'string' ? scene.stereoThumbnail : '';
+ return typeof scene?.stereoThumbnail === 'string' && !isOutdatedCapture(scene.stereoThumbnail) ? scene.stereoThumbnail : '';
 }
 /**
  * A view's stereo preview for its VR cards (the wrist dock's saved views): its own, else, for the scene's starting
- * view, the scene's captured one (captured from that view), else ''.
+ * view, the scene's captured one (captured from that view), else ''. A pair captured by the first build is not shown
+ * (as `sceneStereoPicture`).
  * @param {{entry?:string,stereoThumbnail?:string}|null|undefined} scene
  * @param {{id:string,stereoThumbnail?:string}|null|undefined} view
  */
 export function viewStereoPicture(scene, view) {
- if (typeof view?.stereoThumbnail === 'string' && view.stereoThumbnail) return view.stereoThumbnail;
- return view && scene?.entry === view.id && isCapturedPreview(scene?.stereoThumbnail) ? scene.stereoThumbnail : '';
+ if (typeof view?.stereoThumbnail === 'string' && view.stereoThumbnail) return isOutdatedCapture(view.stereoThumbnail) ? '' : view.stereoThumbnail;
+ return view && scene?.entry === view.id && isCapturedPreview(scene?.stereoThumbnail) && !isOutdatedCapture(scene?.stereoThumbnail) ? scene.stereoThumbnail : '';
 }
 /** `viewStereoPicture` as an address against the tour's base; '' when there is none. */
 export function viewStereoPictureUrl(scene, view, base) {

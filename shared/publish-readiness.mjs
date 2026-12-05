@@ -1,7 +1,8 @@
 // Warnings before publishing (issue #44): what each scene's public card and Walk will actually get.
 // Pure: the desktop reads the files (desktop/publish-readiness.cjs) and passes what it found as `files`.
 import {collisionReference} from './project.mjs';
-import {scenePicture,sceneStereoPicture} from './viewpoints.mjs';
+import {scenePicture} from './viewpoints.mjs';
+import {isOutdatedCapture} from './stereo-preview.mjs';
 
 const remote = ref => /^[a-z][a-z0-9+.-]*:/i.test(String(ref || '')) && !/^data:/i.test(String(ref || ''));
 const isData = ref => /^data:/i.test(String(ref || ''));
@@ -48,11 +49,12 @@ export function sceneReadiness(project, hosting = {}, files = {}) {
   const picture = pictureState(scene, files);
   if (picture.reason) line('picture', picture.reason, {fallback: picture.fallback, ...(picture.reference ? {reference: picture.reference} : {})});
   // The stereo preview (issue #21): only VR cards use it, and they show the flat picture without it. No preview is not a warning.
-  const stereo = sceneStereoPicture(scene), stereoIssue = stereo ? stereoProblem(stereo, files) : '';
+  // One captured by the first build ('outdated') is not shown either; opening the scene in Studio captures it again.
+  const stereo = typeof scene.stereoThumbnail === 'string' ? scene.stereoThumbnail : '', stereoIssue = stereoState(stereo, files);
   if (stereoIssue) line('stereo', stereoIssue, isData(stereo) ? {} : {reference: stereo});
   // A view's stereo preview: the same, on the view's VR cards.
   for (const view of scene.viewpoints || []) {
-   const ref = view.stereoThumbnail || '', issue = ref ? stereoProblem(ref, files) : '';
+   const ref = view.stereoThumbnail || '', issue = stereoState(ref, files);
    if (issue) line('stereo', issue, {viewpointId: view.id, viewpointName: view.name, ...(isData(ref) ? {} : {reference: ref})});
   }
   // Collision: only a scene with Walk loses anything.
@@ -81,6 +83,11 @@ function stereoProblem(ref, files) {
  if (isData(ref)) return dataImageReadable(ref) ? '' : 'unreadable';
  if (remote(ref)) return '';
  return files[ref] || '';
+}
+// stereoProblem, else 'outdated' for a pair captured by the first build (isOutdatedCapture), else ''. Never blocking.
+function stereoState(ref, files) {
+ if (!ref) return '';
+ return stereoProblem(ref, files) || (isOutdatedCapture(ref) ? 'outdated' : '');
 }
 // The scene with every picture that cannot be shown left out, in the order scenePicture tries them, and the first problem.
 function shownPicture(scene, files) {

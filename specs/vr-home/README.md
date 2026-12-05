@@ -561,6 +561,7 @@ eye's picture never bleeds in at the middle.
 | --- | --- |
 | VR home card, hero card, loading card, and the scene has a stereo preview that has loaded | stereo |
 | The stereo file is still loading, failed, or is not a 2.6:1 to 4:1 image | the mono thumbnail, without a message |
+| The stereo preview was captured by the first build (`stereo-capture-<id>.jpg`, "How much depth" below) | the mono thumbnail, until the Studio captures it again |
 | The scene has no stereo preview (every tour made before this) | the mono thumbnail |
 | The wrist menu's scene gallery inside a scene, and the scene has a stereo preview that has loaded | stereo (the owner's request after the Quest 3 look). With the depth of a visitor's own eyes ("How much depth" below) a card's disparity scales with its size, so the small card near the hand has little |
 | The flat page, the Studio | mono |
@@ -622,12 +623,27 @@ there. Head tilt turns part of the disparity vertical; at the ceiling (0.46°
 on a grid card) and 20° of tilt that is 0.16°, which is tolerable.
 
 **Pairs captured by the first build** (`media/stereo-capture-<id>.jpg`)
-are captured again by the Studio the next time the scene's starting view is
-shown there with its thumbnail source "Starting viewpoint screenshot"; the
-new file is named `media/stereo-capture-eyes-<id>.jpg`, and the name is how
-the Studio tells the two apart (`isOutdatedCapture`). Until then a
-published tour shows the old pair. A chosen (custom) picture is shown as it
-was supplied.
+are captured again by the Studio on its own: when a scene with such a pair
+is opened (thumbnail source "Starting viewpoint screenshot"), once it has
+been drawn, from its starting view, in any navigation mode (Free fly and
+Walk leave the view behind, so the Studio counts the starting view as shown
+while the camera has not moved from where the scene opened it); a view's
+old pair when the view is shown. The new file is named
+`media/stereo-capture-eyes-<id>.jpg`, and the name is how the Studio tells
+the two apart (`isOutdatedCapture`). It goes in as an automatic view
+picture does: no Undo step, the project unsaved as after a new view picture,
+"Making the 3D preview…" meanwhile. A chosen (custom) picture
+(`media/stereo-<id>.jpg`) is never captured again and is shown as it was
+supplied.
+
+Until then the old pair is in the tour but not shown: `sceneStereoPicture`
+and `viewStereoPicture` give nothing for it, so its VR cards show the flat
+picture. Flat rather than the old depth: the owner judged the old pairs far
+too deep in the headset (up to nine times a visitor's depth on far views),
+and a flat card is what every tour had before stereo previews. Before
+publishing, the readiness list names each scene and view whose pair was made
+by an earlier version, with what to do (open the scene, or show the view, in
+the Studio); a warning, never a refusal.
 
 ### Capturing it in the Studio
 
@@ -673,7 +689,7 @@ readiness warning naming the view. The Studio captures it with the view's
 picture: when a view without a picture is arrived at, and when Update from
 camera retakes the picture (from that pose, a frame later, only if the
 camera has not moved). A pair captured with the old base is captured again
-when the view is next shown. The viewpoint inspector has the same row as
+when the view is next shown, and until then its cards are flat (above). The viewpoint inspector has the same row as
 the scene's, "3D preview for VR", with Choose… for a custom side-by-side
 picture and ✕; a chosen picture stays until the author clears it. The
 starting view's cards use the scene's captured preview (it was captured

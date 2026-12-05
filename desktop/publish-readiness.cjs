@@ -29,7 +29,7 @@ async function head(file,bytes=512){const handle=await fs.open(file,'r');try{con
 async function readinessFiles({projectRoot,project,hosting={},sources={},signal}){
  const {collisionReference}=await import('../shared/project.mjs'),{imageKind}=await import('../shared/publish-readiness.mjs');
  const root=path.resolve(projectRoot);
- const pictures=new Set(project.scenes.flatMap(s=>[s.thumbnailMode==='starting-view'?'':s.thumbnail,s.stereoThumbnail]).filter(ref=>ref&&!remote(ref)));
+ const pictures=new Set(project.scenes.flatMap(s=>[s.thumbnailMode==='starting-view'?'':s.thumbnail,s.stereoThumbnail,...s.viewpoints.map(v=>v.stereoThumbnail)]).filter(ref=>ref&&!remote(ref)));
  const colliders=new Set(project.scenes.map(s=>collisionReference(s.collider||'',hosting)).filter(ref=>ref&&!remote(ref)));
  const inventory=await collectTourFiles({projectRoot:root,project,hosting,sources,resolveHosting:true,signal});
  const files={};

@@ -37,7 +37,7 @@ export function assetGroup(ref,kind=''){
  if(kind==='object')return 'objects';
  if(kind==='background-splat')return 'bgsplats';
  if(kind==='scene-sound'||kind==='view-sound')return 'sounds';
- if(['branding','cover','scene-picture','scene-stereo','background-panorama'].includes(kind))return 'images';
+ if(['branding','cover','scene-picture','scene-stereo','view-stereo','background-panorama'].includes(kind))return 'images';
  if(kind==='html')return 'docs';
  const ext=extensionOf(ref);
  if(IMAGE.has(ext))return 'images';
@@ -93,6 +93,8 @@ function walkPlaces(p,hosting,emit){
   out(s.stereoThumbnail,{key:`scene:${s.id}:stereo`,kind:'scene-stereo',sceneId:s.id,field:'stereoThumbnail'},{set:v=>{s.stereoThumbnail=v;},clear:()=>{delete s.stereoThumbnail;}});
   out(s.audio?.source,{key:`scene:${s.id}:sound`,kind:'scene-sound',sceneId:s.id,field:'audio.source'},{set:v=>{s.audio={...s.audio,source:v};},clear:()=>{delete s.audio;}});
   for(const v of s.viewpoints){
+   // A view's stereo preview (issue #21): a picture file of its own, as the scene's; Clear leaves the view's card flat.
+   out(v.stereoThumbnail,{key:`view:${s.id}:${v.id}:stereo`,kind:'view-stereo',sceneId:s.id,viewpointId:v.id,field:'stereoThumbnail'},{set:x=>{v.stereoThumbnail=x;},clear:()=>{delete v.stereoThumbnail;}});
    out(v.audio?.source,{key:`view:${s.id}:${v.id}:sound`,kind:'view-sound',sceneId:s.id,viewpointId:v.id,field:'audio.source'},{set:x=>{v.audio={...v.audio,source:x};},clear:()=>{delete v.audio;}});
    if(v.extendedDescription)walkRichText(v.extendedDescription.richText,(ref,n,node,edit)=>out(ref,{key:`view:${s.id}:${v.id}:text:${n}`,kind:'view-text',node,sceneId:s.id,viewpointId:v.id,field:'extendedDescription.richText'},edit));
   }

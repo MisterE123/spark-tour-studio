@@ -20,7 +20,8 @@
 // answers 404 and a 16:9 picture leave their cards mono, each said once in the console, with no page error. Only the
 // page shown asks for pairs, once each. The card is still what a controller ray hits. Leaving a page, and the end of
 // a load, release both textures of a stereo card. Outside a session the same material shows the left half. The wrist
-// menu's scene gallery (createWristPanel) the same per eye; its 404 and 16:9 pairs are not asked for again.
+// menu's scene gallery (createWristPanel) the same per eye; its 404 and 16:9 pairs are not asked for again. The wrist
+// dock's saved views (createWristDock) the same, read above the shade under their names.
 //   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/xr-stereo-cards-check.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -41,6 +42,7 @@ import {createRadixBackend} from '../../src/rendering/radix';
 import {blankProject,newScene,ProjectSchema} from '../../shared/project.mjs';
 import {stereoCardMaterial,stereoCardTexture} from '../../src/xr-stereo-card';
 import {createWristPanel} from '../../src/wrist-panel';
+import {createWristDock} from '../../src/wrist-dock';
 import {releaseUI} from '../../src/spatial-ui';
 const EYE=600;
 const state=window.test={layers:[],head:new THREE.Vector3(0,1.6,0),orientation:new THREE.Quaternion(),tan:1,ready:false,samples:[],disposed:[]};
@@ -114,7 +116,7 @@ const preview=()=>runtime.loadingCard.group.children.find(child=>child.userData.
 const FULL={u0:0,u1:1,v0:0,v1:1};
 const target=which=>{
  if(which==='loading')return {mesh:preview(),share:1,box:{left:0,top:0,width:1,height:1},crop:FULL};
- if(typeof which==='object')return state.wristTarget(which);
+ if(typeof which==='object')return which.dock?state.dockTarget(which):state.wristTarget(which);
  const mesh=card(which),model=runtime.xrHome.model.cards.find(c=>c.sceneId===which),share=model.imageHeight/model.h;return {mesh,share,box:{left:0,top:0,width:1,height:share},crop:FULL};
 };
 /** Where a picture point (u, v) of a target is on its mesh, in the mesh's own units. */
@@ -208,6 +210,25 @@ state.wristTarget=({wrist})=>{
  const ratio=Math.max(bw/640,bh/360),su=bw/ratio/640,sv=bh/ratio/360;
  return {mesh,box:{left:7/cw,top:7/ch,width:bw/cw,height:bh/ch},crop:{u0:(1-su)/2,u1:(1+su)/2,v0:(1-sv)/2,v1:(1+sv)/2}};
 };
+// The wrist dock's saved views (issue #21 follow-up C): two views a page, each with a plane over its card for the pair.
+state.dock=(views)=>{
+ runtime.setHomeVisible(false);
+ if(state.dockGroup)releaseUI(state.dockGroup);
+ const url=name=>new URL(name,location.href).href,group=new THREE.Group();group.name='wrist-dock-test';
+ createWristDock(group,{modes:[],menu:()=>{},sceneName:'Stereo cards',open:false,views:views.map(([label,stereo])=>({label,icon:'photo',thumbnail:url('mono.png'),stereo:stereo?url(stereo):undefined,action:()=>{}}))});
+ group.scale.setScalar(.5);group.position.set(0,1.6,-1.6);runtime.rig.add(group);state.dockGroup=group;state.tick(3);
+ return group.children.filter(child=>child.userData.viewCard).length;
+};
+const dockPlane=label=>state.dockGroup?.children.find(child=>child.userData.viewCard===label);
+state.dockStereo=label=>!!dockPlane(label)?.material?.userData?.stereo;
+state.watchDock=label=>state.watch(dockPlane(label));
+state.closeDock=()=>{releaseUI(state.dockGroup);state.dockGroup=undefined;state.tick(2);};
+// A saved view's picture covers its whole card (a stereo plane, or for a flat view its hit box, which has the card's size).
+state.dockTarget=({dock})=>{
+ const mesh=dockPlane(dock)??state.dockGroup.children.find(child=>child.name===dock),{width,height}=mesh.geometry.parameters,bw=width*400,bh=height*400;
+ const ratio=Math.max(bw/640,bh/360),su=bw/ratio/640,sv=bh/ratio/360;
+ return {mesh,box:{left:0,top:0,width:1,height:1},crop:{u0:(1-su)/2,u1:(1+su)/2,v0:(1-sv)/2,v1:(1+sv)/2}};
+};
 state.ready=true;
 `);
 await build({entryPoints:{harness:path.join(output,'harness.ts')},outdir:output,bundle:true,splitting:true,format:'esm',platform:'browser',target:'es2022',logLevel:'silent'});
@@ -235,6 +256,24 @@ function judge(label,[left,right],{fringe=false}={}){
  const shift=right.square.centre-left.square.centre;
  assert.ok(Math.abs(shift-DISPARITY)<=4,where+`the right eye sees the square ${DISPARITY} px of the pair further right: ${shift.toFixed(1)}`);
  return {boxPx:[left.box.width.toFixed(0),left.box.height.toFixed(0)].join('×'),letters:{left:[lL,lR,lU].map(fmt),right:[rL,rR,rU].map(fmt)},edges:{left:left.edges,right:right.edges,offsetPx:[left.found,right.found]},strip:[left.strip.join(' '),right.strip.join(' ')],square:[left.square,right.square].map(q=>`${q.width.toFixed(1)}×${q.height.toFixed(1)}`),disparity:+shift.toFixed(1)};
+}
+// A saved view's card has its name over a shade on its lower half: the letters and colours are read where the shade has
+// not begun (the R's top bar, which is white only in the right eye, and the background above the square), the square across
+// its middle (its size across and its shift), the edges on rows above the shade.
+const VIEW_POINTS=[POINTS.rOnly,[.8,.25],[.42,.15],[.95,.2],[.7,.12]];
+function judgeView(label,[left,right]){
+ const where=`${label}: `;
+ assert.ok(left.inside&&right.inside,where+'the whole picture is in view in both eyes');
+ const [lR,...lField]=left.samples,[rR,...rField]=right.samples;
+ assert.ok(isRed(lR)&&isWhite(rR),where+`the R's top bar: red in the left eye (${fmt(lR)}), white in the right (${fmt(rR)})`);
+ assert.ok(lField.every(isRed)&&rField.every(isBlue),where+'red across the left eye\'s picture, blue across the right\'s: '+JSON.stringify([lField,rField]));
+ // (the outermost column may blend with the dock's own flat card under the plane; it must have no more of the other eye's colour than of green)
+ for(const [eye,other] of [[left,2],[right,0]])for(const side of ['left','right'])for(const c of eye.edges[side])assert.ok(Math.abs(c[other]-c[1])<=20,where+`${eye===left?'left':'right'} eye, ${side} edge column: ${fmt(c)} has none of the other half`);
+ for(const eye of [left,right])assert.ok([...eye.found.left,...eye.found.right].length===4,where+'the picture\'s edges are where the box projects, within 3 px: '+JSON.stringify(eye.found));
+ for(const eye of [left,right])assert.ok(Math.abs(eye.square.width/SQUARE.size-1)<.1,where+`the square keeps its width: ${eye.square.width.toFixed(1)} of ${SQUARE.size}`);
+ const shift=right.square.centre-left.square.centre;
+ assert.ok(Math.abs(shift-DISPARITY)<=4,where+`the right eye sees the square ${DISPARITY} px of the pair further right: ${shift.toFixed(1)}`);
+ return {boxPx:[left.box.width.toFixed(0),left.box.height.toFixed(0)].join('×'),disparity:+shift.toFixed(1)};
 }
 const record=async(page,name)=>fs.writeFile(path.join(output,name+'.png'),Buffer.from((await page.evaluate(()=>test.picture())).split(',')[1],'base64'));
 const points=[POINTS.lOnly,POINTS.rOnly,POINTS.upright,...POINTS.field];
@@ -312,13 +351,31 @@ try{
   await page.evaluate(()=>{test.disposed.length=0;test.closeWrist();});
   assert.deepEqual(await page.evaluate(()=>test.disposed.sort()),['flat','pair'],'closing the wrist menu releases both textures of a stereo card');
   assert.equal(names(await page.evaluate(()=>test.requested())).filter(n=>n==='missing-pair.jpg'||n==='wide.png').length,2,'the 404 and the 16:9 pair are not asked for again by the wrist menu');
+  // the wrist dock's saved views: a stereo view per eye, a flat view the same in both eyes; a 404 and a 16:9 pair flat
+  assert.equal(await page.evaluate(()=>test.dock([['Stereo view','pair.png'],['Flat view']])),1,'one stereo plane, for the view with a pair');
+  await page.waitForFunction(()=>{test.tick(1);return test.dockStereo('Stereo view');},null,{timeout:30000,polling:100});
+  await page.waitForTimeout(300);await page.evaluate(()=>test.tick(5));
+  await page.evaluate(()=>test.look({dock:'Stereo view'},.13));
+  await record(page,`eyes-view-${multiview?'multiview':'per-eye'}`);
+  row.view=judgeView('saved view card, close up',await page.evaluate(([points,rows])=>test.eyes({dock:'Stereo view'},points,3,rows),[VIEW_POINTS,[.25,.35]]));
+  await page.evaluate(()=>test.look({dock:'Flat view'},.13));
+  const viewMono=await page.evaluate(points=>test.eyes({dock:'Flat view'},points),[[.25,.3],[.75,.3],[.1,.2],[.9,.2],[.4,.3],[.6,.3]]);row.viewMono=viewMono.map(e=>e.samples.map(fmt));
+  assert.ok(viewMono[0].samples.every((c,i)=>c.every((v,k)=>Math.abs(v-viewMono[1].samples[i][k])<=8)),'a flat saved view is the same in both eyes: '+JSON.stringify(row.viewMono));
+  assert.ok(viewMono[0].samples[0][1]>100&&viewMono[0].samples[0][0]<60&&viewMono[0].samples[1][0]>150,'and it is the mono picture, green then yellow: '+JSON.stringify(row.viewMono));
+  assert.equal(await page.evaluate(()=>test.watchDock('Stereo view')),true);
+  await page.evaluate(()=>{test.disposed.length=0;test.closeDock();});
+  assert.deepEqual(await page.evaluate(()=>test.disposed.sort()),['flat','pair'],'repainting the dock releases both textures of a stereo view card');
+  assert.equal(await page.evaluate(()=>test.dock([['Missing view','missing-pair.jpg'],['Wide view','wide.png']])),2);
+  await page.evaluate(async()=>{for(let i=0;i<20;i++){test.tick(1);await new Promise(r=>setTimeout(r,20));}});
+  assert.deepEqual(await page.evaluate(()=>[test.dockStereo('Missing view'),test.dockStereo('Wide view')]),[false,false],'a 404 and a 16:9 pair leave saved views flat');
+  await page.evaluate(()=>test.closeDock());
   row.warnings=warnings.filter(w=>/3D preview/.test(w));
   assert.equal(row.warnings.length,2,'the 404 and the 16:9 picture are each said once in the console: '+JSON.stringify(warnings));
   assert.deepEqual(errors,[],'no page errors');
   await page.close();
  }
  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
- for(const row of report.rows)console.log(`${row.multiview?'multiview (gl_ViewID_OVR)':'one pass per eye (cameraIndex)'}: card ${row.card.boxPx} px, square ${row.card.square.join(' / ')}, disparity ${row.card.disparity} px of ${DISPARITY}; loading preview ${row.loading.boxPx} px, disparity ${row.loading.disparity}; wrist card ${row.wrist.boxPx} px, disparity ${row.wrist.disparity}; letters L ${row.card.letters.left.join(' ')} | R ${row.card.letters.right.join(' ')}`);
+ for(const row of report.rows)console.log(`${row.multiview?'multiview (gl_ViewID_OVR)':'one pass per eye (cameraIndex)'}: card ${row.card.boxPx} px, square ${row.card.square.join(' / ')}, disparity ${row.card.disparity} px of ${DISPARITY}; loading preview ${row.loading.boxPx} px, disparity ${row.loading.disparity}; wrist card ${row.wrist.boxPx} px, disparity ${row.wrist.disparity}; saved view ${row.view.boxPx} px, disparity ${row.view.disparity}; letters L ${row.card.letters.left.join(' ')} | R ${row.card.letters.right.join(' ')}`);
  console.log(`PASS stereo cards: each eye its half on both paths. ${output}`);
 }catch(error){await fs.writeFile(path.join(output,'result.json'),JSON.stringify({...report,error:String(error?.stack||error)},null,2)).catch(()=>{});throw error;}
 finally{await browser?.close();server.close();}

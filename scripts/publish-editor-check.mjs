@@ -194,14 +194,14 @@ try{
  await fs.mkdir(movedWebsite);await setPick(movedWebsite);await button('Move…').click();
  await expect(page.getByText(/Space needed:/)).toBeVisible();
  await button('Move').click();
- await expect(page.getByText(/The original is still at/)).toBeVisible({timeout:60000});
+ await expect(page.getByText(/The old folder is still at/)).toBeVisible({timeout:60000});
  const movedMarker=async dir=>JSON.parse(await fs.readFile(path.join(dir,'config/site-publication.json'),'utf8'));
  assert.deepEqual(await movedMarker(renamedWebsite),second);assert.deepEqual(await movedMarker(movedWebsite),second);
  await fs.rename(movedWebsite,parkedWebsite);
  await page.keyboard.press('Escape');await button('Publish').click();
  await page.getByRole('button',{name:/Download it again|Set up this computer/}).click();
  await page.getByRole('button',{name:/Find the tour|Find/}).first().click();
- await expect(page.getByText(/Download estimate:/)).toBeVisible();
+ await expect(page.getByText(/Connecting downloads the published tour \(about /)).toBeVisible();
  await button('Connect').click();
  await openDetails(60000);await expect(button('Move…')).toBeVisible();
  assert.deepEqual(await movedMarker(website),second);

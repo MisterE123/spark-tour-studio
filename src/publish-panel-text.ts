@@ -221,5 +221,14 @@ export const checkingConnection = 'Checking the Cloudflare connection.';
 // builds the web page, where Stop only stops the waiting.
 export const cannotStop = (destination: PublishDestinationId) => slash(w.W12)[destination === 'local' ? 0 : destination === 'github' ? 1 : 2];
 export const stopWaitingNote = w.W13;
+// Lines the panel used to write itself (item 6): each now from a table.
+export const panelLines = {
+  cannotOpen: slash(w.M11)[0],
+  movedFrom: (to: string, from: string) => fill(w.M48, {new: to, old: from}).replace(/ Show old folder$/, ''), showOld: 'Show old folder',
+  moveFailed: (old: string) => fill(w.M49, {old}),
+  movePrepare: slash(w.W14)[0], choiceNotSaved: slash(w.W14)[1],
+  space: (needed: number, free: number) => {const parts = dot(w.M43); return [fill(parts[2], {size: formatPublishSize(needed)}), fill(parts[3].replace(' on {drive}', ''), {free: formatPublishSize(free)})].join(' · ');},
+  lastPublished: (date: string) => dot(w.M27)[2] + ' ' + formatPublishDate(date),
+};
 export const gettingReady = 'Getting ready to publish';
 export const gettingReadyNote = 'Checking the tour and the place it goes to. Nothing has been sent yet.';

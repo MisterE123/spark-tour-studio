@@ -186,7 +186,7 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
   const checking = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'checking'}}});
   let info = await inspect(checking, id + '-checking');
   assert.match(info.headline, /^Last sent /); assert.ok(info.text.includes('Checking what ' + name + ' has now.'), info.text); assert.doesNotMatch(info.text, upToDate);
-  assert.ok(await dialog(checking).locator('.publish-spinner').count() >= 1, 'a turning ring while it checks');
+  assert.ok(await dialog(checking).locator('.publish-loading .loading-ring').count() >= 1, 'a turning ring while it checks');
   await checking.close();
   const failed = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: 'failed'}}});
   info = await inspect(failed, id + '-could-not-check');
@@ -202,6 +202,20 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
   await elsewhere.waitForFunction(() => /somewhere else|changed outside|updated/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
   await inspect(elsewhere, id + '-checked-updated-elsewhere');
   await elsewhere.close();
+  // An earlier version put back, from the record: neutral words with the ring, never "An earlier version is …" (W10).
+  const earlier = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'earlier-published', check: 'checking'}}});
+  info = await inspect(earlier, id + '-earlier-checking');
+  assert.match(info.headline, /^Earlier version put back /); assert.doesNotMatch(info.text, /An earlier version is/);
+  assert.ok(await dialog(earlier).locator('.publish-loading .loading-ring').count() >= 1, 'a turning ring while it checks');
+  await earlier.close();
+  // Read, with nothing to compare (W11): its own sentence and Publish my project, never "could not check".
+  for (const [reason, words] of [['no-record', 'Studio has no note of which version'], ['no-live', name + ' has no version of this tour online.']]) {
+    const page = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: reason}}});
+    info = await inspect(page, id + '-' + reason);
+    assert.ok(info.text.includes(words), info.text); assert.doesNotMatch(info.text, /could not check|up to date/i);
+    await dialog(page).getByRole('button', {name: 'Publish my project', exact: true}).waitFor();
+    await page.close();
+  }
 }
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {
@@ -420,7 +434,7 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
 // they are hosted and are not sent, and how many are still sent because their files were not found there.
 {
   const fromAddress = '2 of 3 scenes load from where you host them and are not sent with the tour.';
-  const stillSent = '1 of 3 scenes set to load from where you host them are still sent with the tour, because Studio has not found their files there. Check them in Scene files.';
+  const stillSent = '1 of 3 scenes is set to load from where you host it, but is still sent with the tour, because Studio has not found its files there. Check it in Scene files.';
   const sceneFiles = {total: 3, fromAddress: 2, notFound: 1, hostedFiles: 2};
   for (const [id, state] of [['local', 'never'], ['github', 'never'], ['local', 'changes'], ['github', 'changes'], ['cloudflare', 'changes']]) {
     const status = state === 'never' ? {sceneFiles, ...(id === 'local' ? {size: {bytes: 4e8, hostedFiles: 2, hostedBytes: 0}} : {})} : {...published(id), state, sceneFiles};
@@ -469,8 +483,8 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
   }
   {
     const {page, text, done} = await screen('some-found', {found: ['a.sog', 'b.sog'], missing: ['c.sog'], bytesSaved: 2e8, scenes: {found: 2, total: 3}});
-    assert.ok(text.includes('Studio could not find 1 of 3 scene files there: c.sog. Check the address, or upload them first.'), 'D9');
-    assert.ok(text.includes('2 of 3 scenes are there. They will load from that address and are not sent with the tour (saves 200 MB). The other scenes are still sent with the tour.'), 'D14');
+    assert.ok(text.includes('Studio could not find 1 of 3 scene files there: c.sog. Check the address, or upload it first.'), 'D9');
+    assert.ok(text.includes('2 of 3 scenes are there. They will load from that address and are not sent with the tour (saves 200 MB). The other scene is still sent with the tour.'), 'D14');
     assert.ok(await done.isEnabled(), 'Done with some scenes found: the others are sent');
     await done.click();
     assert.deepEqual(await page.evaluate(() => window.harness.applied), {assetBaseUrl: 'https://files.example.com/tour/', sceneUrls: {}});
@@ -740,7 +754,9 @@ async function cloudflareChecks() {
     await page.locator('.publish-panel button.primary').click();
     await page.waitForSelector('.publish-running');
     await page.waitForFunction(() => document.querySelector('.publish-running')?.textContent.includes('Putting it online'));
-    await check(page, 'cf-16b-putting-online', {has: ['Putting it online'], not: ['GitHub']});
+    await check(page, 'cf-16b-putting-online', {has: ['Putting it online', 'Stop is not available now: Cloudflare may already be showing the new version.'], not: ['GitHub', 'Stopping is safe']});
+    // A Stop that can't be used says why on screen, not only in a tooltip (item 5).
+    assert.ok(await page.getByRole('button', {name: 'Stop', exact: true}).isDisabled(), 'Stop is disabled while it goes online');
     await page.evaluate(() => window.harness.release());
     await page.waitForSelector('[data-cf-view=synced]');
     await check(page, 'cf-17-synced', {view: 'synced', has: ['Online and up to date', 'Cloudflare is showing the same tour you have here.', addr('harbour-tour'), 'Copy link', 'Open tour']});
@@ -977,7 +993,7 @@ async function cloudflareChecks() {
     await page.waitForSelector('[data-cf-view=synced]');
     await page.locator('summary', {hasText: /^Details$/}).click();
     await button(page, 'Your tours on Cloudflare…').click();
-    await check(page, 'cf-50-tours', {view: 'tours', has: ['Your tours on Cloudflare', 'Tern Studio', '5 of 100 Workers used, 3 by tours from Studio', '1 tours need the paid plan', 'Estimated: about $5 a month', 'Cloudflare does not tell Studio about visits', 'Harbour tour', 'This project', '6,480 files', '3 earlier versions kept', 'Taken down', 'Put it back online', 'See what Cloudflare charges ↗', 'Stop paying…']});
+    await check(page, 'cf-50-tours', {view: 'tours', has: ['Your tours on Cloudflare', 'Tern Studio', '5 of 100 Workers used, 3 by tours from Studio', '1 tour needs the paid plan', 'Estimated: about $5 a month', 'Cloudflare does not tell Studio about visits', 'Harbour tour', 'This project', '6,480 files', '3 earlier versions kept', 'Taken down', 'Put it back online', 'See what Cloudflare charges ↗', 'Stop paying…']});
     await button(page, 'See what Cloudflare charges ↗').click();
     assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'billable-usage');
     const harbour = page.locator('.cf-tour', {hasText: 'Harbour tour'});

@@ -12,6 +12,7 @@ import * as text from './publish-panel-text';
 import {cloudflareProblemKey, cloudflareSignUp} from './publish-wording';
 import {estimate, recommend, type Answers, type CardKind} from './cloudflare-recommend';
 import {SceneFilesLines} from './publish-scene-lines';
+import {LoadingLine} from './loading-line';
 
 // The Cloudflare destination inside the publish panel (specs/publishing/cloudflare/README.md 5.2 to 5.7; plan CF9 and CF10).
 // It talks only to the PublishBridge's Cloudflare calls. The pasted token is read from the field once, at the moment of
@@ -109,7 +110,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   const key = [view, confirm?.kind, showConnect, showNotice, status.state, status.problem?.code, guideDone, answer?.state].join(':');
   useEffect(() => { if (view !== 'tours') headline.current?.focus(); }, [key]);
 
-  if (!conn && has) return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{text.checkingConnection}</p>;
+  if (!conn && has) return <LoadingLine className="publish-loading" label={text.checkingConnection}/>;
   const head = (title: string, sentence?: string) => <><h2 className="publish-headline" tabIndex={-1} ref={headline}>{title}</h2>{sentence && <p className="publish-sentence">{sentence}</p>}</>;
   const actions = (list: {label: string; run: () => void | Promise<void>; primary?: boolean; disabled?: boolean}[]) =>
     <div className="publish-actions">{list.map(item => <Button key={item.label} primary={item.primary} disabled={busy || item.disabled} onClick={() => { void item.run(); }}>{item.label}</Button>)}</div>;
@@ -335,14 +336,15 @@ export function CloudflareBody(props: CloudflareBodyProps) {
   if (s.state === 'not-set-up-here') return <div className="cf-view" data-cf-view="not-set-up-here">{head(cf.notHere.headline, cf.notHere.sentence)}{actions([{label: cf.notHere.connect, primary: true, run: () => setView('connect')}, {label: cf.notHere.elsewhere, run: chooseElsewhere}])}</div>;
   if (s.state === 'updated-elsewhere' && !dismissed) return <div className="cf-view" data-cf-view="updated-elsewhere">{head(cf.elsewhere.headline, cf.elsewhere.sentence(date ?? ''))}<p className="publish-muted">{cf.elsewhere.note}</p>
     {actions([{label: cf.elsewhere.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer'})}, {label: cf.elsewhere.buttons[1], run: () => setDismissed(true)}])}{linkRow}{extras}</div>;
+  // Up to date, or an earlier version online, only once Cloudflare's live version was read and is the one this computer
+  // last put online (issue #48). Read with nothing to compare (W11): its own sentence and Publish.
+  if (s.check && (s.state === 'in-sync' || s.state === 'earlier-published')) return <div className="cf-view" data-cf-view={s.check === 'checking' ? 'checking' : 'unchecked'}>{head(s.state === 'earlier-published' ? text.unchecked.putBack(date) : text.unchecked.headline(date), s.check === 'failed' ? text.unchecked.failed(text.placeName.cloudflare) : s.check === 'checking' ? undefined : text.unchecked.nothing(s.check, text.placeName.cloudflare))}
+    {s.check === 'checking' && <LoadingLine className="publish-loading" label={text.unchecked.checking(text.placeName.cloudflare)}/>}{linkRow}
+    {actions(s.check === 'failed' ? [{label: text.unchecked.again, primary: true, run: () => load()}] : s.check === 'checking' ? [] : [{label: text.unchecked.publish, primary: true, run: () => publishWith()}])}{extras}</div>;
   if (s.state === 'earlier-published') return <div className="cf-view" data-cf-view="earlier">{head(cf.versions.earlierHeadline, cf.earlier.sentence(date))}<p className="publish-muted">{cf.earlier.restoreNote}</p>
     {actions([{label: cf.earlier.publishMine, primary: true, run: () => publishWith()}])}{linkRow}{extras}</div>;
   if (s.state === 'changes' || dismissed || s.state === 'folder-missing' || s.state === 'problem') return <div className="cf-view" data-cf-view="changes">{head(cf.changes.headline, cf.changes.sentence(date))}{noExpiry}{linkRow}
     <SceneFilesLines status={s} />{actions([{label: cf.changes.publish, primary: true, run: () => publishWith()}])}{extras}</div>;
-  // Up to date only once Cloudflare's live version was read and is the one this computer last put online (issue #48).
-  if (s.check) return <div className="cf-view" data-cf-view={s.check === 'checking' ? 'checking' : 'unchecked'}>{head(text.unchecked.headline(date), s.check === 'failed' ? text.unchecked.failed(text.placeName.cloudflare) : undefined)}
-    {s.check === 'checking' && <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{text.unchecked.checking(text.placeName.cloudflare)}</p>}{linkRow}
-    {actions(s.check === 'failed' ? [{label: text.unchecked.again, primary: true, run: () => load()}] : [])}{extras}</div>;
   return <div className="cf-view" data-cf-view="synced"><div className="publish-done"><Icon name="check_circle" size={28} /><div>{head(cf.synced.headline, cf.synced.sentence(date))}</div></div>{noExpiry}{linkRow}
     {actions(webAddress ? [{label: cf.synced.open, primary: true, run: () => openExternal(webAddress)}] : [])}{extras}</div>;
 }

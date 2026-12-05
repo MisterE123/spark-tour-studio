@@ -7,7 +7,7 @@ const remote=ref=>/^https?:\/\//i.test(ref);
 const ignored=name=>privateStateFile(name)||name.split(/[\\/]/).some(part=>part.startsWith('.')||['node_modules','collision-logs','conversion-logs'].includes(part))||/\.(exe|zip|ply|ckpt|safetensors|log|pem|key|pfx|p12)$/i.test(name);
 function assetPath(root,name){if(!name||name.includes('\0')||name.includes('\\')||name.split('/').some(p=>p==='..'||p==='.git'))throw Error('Invalid tour asset path.');const target=path.resolve(root,name);if(!contained(root,target)||ignored(name))throw Error('Asset cannot be included in tour history: '+name);return target;}
 async function safeParents(root,file){let current=file;while(contained(root,current)&&current!==root){try{if((await fs.lstat(current)).isSymbolicLink())throw Error('Symbolic links cannot be used for versioned tour files.');}catch(error){if(error.code!=='ENOENT')throw error;}current=path.dirname(current);}}
-async function collectTourFiles({projectRoot,project,hosting={},sources={},resolveHosting=false,includeDormantObjects=false,virtualTextures,signal}){
+async function collectTourFiles({projectRoot,project,hosting={},sources={},resolveHosting=false,includeDormantObjects=false,virtualTextures,signal,onFile}){
  signal?.throwIfAborted();
  const {allReferences,splatReference,collisionReference,objectSogReference}=await import('../shared/project.mjs');const root=path.resolve(projectRoot),files=new Map(),missing=[],failed=[],remoteRefs=new Set(),prefixes=new Set();
  const delivery=resolveHosting?hosting:{},radRefs=new Set(project.scenes.flatMap(s=>[splatReference(resolveHosting&&hosting.sceneUrls?.[s.id]||s.source,delivery,resolveHosting&&!!hosting.sceneUrls?.[s.id]),s.background?.type==='splat'?splatReference(s.background.source,delivery):'']).filter(Boolean));
@@ -25,7 +25,7 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
  const collisionRefs=new Set(project.scenes.map(s=>collisionReference(s.collider,delivery)).filter(ref=>/\.collision\.json(?:[?#]|$)/i.test(ref)));
  // A voxel collider is a pair of files; the reference names the JSON and the binary sits beside it.
  const voxelRefs=new Set(project.scenes.map(s=>collisionReference(s.collider,delivery)).filter(ref=>/\.voxel\.json(?:[?#]|$)/i.test(ref)));
- const put=async(name,source)=>{signal?.throwIfAborted();assetPath(root,name);await safeParents(root,path.resolve(root,name));const virtual=virtualTextures?.get(source);if(virtual!==undefined){if(!/\.(?:radc|webp|jpe?g|png|avif|gif|mp4|webm|mp3|ogg|wav|glb)$/i.test(name)||!Number.isSafeInteger(virtual)||virtual<1)throw Error('Invalid retained SOG texture.');files.set(name,{path:name,source,bytes:virtual});return;}const stat=await fs.stat(source);if(!stat.isFile())throw Error('Asset is not a file: '+name);files.set(name,{path:name,source,bytes:stat.size});};
+ const put=async(name,source)=>{signal?.throwIfAborted();assetPath(root,name);await safeParents(root,path.resolve(root,name));const virtual=virtualTextures?.get(source);if(virtual!==undefined){if(!/\.(?:radc|webp|jpe?g|png|avif|gif|mp4|webm|mp3|ogg|wav|glb)$/i.test(name)||!Number.isSafeInteger(virtual)||virtual<1)throw Error('Invalid retained SOG texture.');files.set(name,{path:name,source,bytes:virtual});return;}const stat=await fs.stat(source);if(!stat.isFile())throw Error('Asset is not a file: '+name);files.set(name,{path:name,source,bytes:stat.size});onFile?.(files.size);};
  const walk=async(dir,target)=>{for(const entry of await fs.readdir(dir,{withFileTypes:true})){const name=path.posix.join(target,entry.name);if(ignored(name))continue;const from=path.join(dir,entry.name);if(entry.isSymbolicLink())throw Error('Custom content contains a symbolic link: '+name);if(entry.isDirectory())await walk(from,name);else if(entry.isFile())await put(name,from);}};
  for(const ref of references){
   signal?.throwIfAborted();
@@ -44,7 +44,17 @@ async function collectTourFiles({projectRoot,project,hosting={},sources={},resol
   }catch(error){signal?.throwIfAborted();if(required.has(ref)){missing.push(name+': '+error.message);failed.push({ref,name,error});}}
  }
  // `failed`: the same entries as `missing`, with the reference and the error, for the publish warnings (issue #44).
+ lastCounts.set(root,files.size);
  return {files:[...files.values()],missing,failed,remoteCount:remoteRefs.size,prefixes:[...prefixes]};
+}
+// How many files the last full read of each project's tour found: the total a later read counts towards, so a
+// long check shows "{done} of {total} files" (README 5.2). Kept in memory only.
+const lastCounts=new Map();
+/** A counter for a read of the tour's files: calls `progress({text, checked, toCheck})` at most four times a second,
+ *  never above the total and never lower than before. No total known yet (the first read): nothing is said. */
+function fileCounter(projectRoot,progress,text,total=lastCounts.get(path.resolve(projectRoot))||0){
+ let shown=0,last=0;
+ return done=>{if(!total||!progress)return;const now=Date.now(),value=Math.min(done,total);if(value<=last||now-shown<250&&value<total)return;shown=now;last=value;progress({text,checked:value,toCheck:total});};
 }
 async function viewerBytes(dist){
  const entries=new Set(['index.html']),manifest=JSON.parse(await fs.readFile(path.join(dist,'.vite/manifest.json'),'utf8')),visited=new Set();
@@ -62,12 +72,12 @@ function createHashCache(){
  const entries=new Map(),stats={reads:0,reuses:0};
  return {stats,entries,async hash(file){const stat=await fs.stat(file),known=entries.get(file);if(known&&known.bytes===stat.size&&known.mtimeMs===stat.mtimeMs){stats.reuses++;return known.hash;}const hash=crypto.createHash('sha256');await new Promise((ok,fail)=>{require('node:fs').createReadStream(file).on('data',chunk=>hash.update(chunk)).on('error',fail).on('end',ok);});stats.reads++;const value=hash.digest('hex');entries.set(file,{bytes:stat.size,mtimeMs:stat.mtimeMs,hash:value});return value;}};
 }
-async function usedFiles(options){const {projectRoot,project,hosting={},sources={},signal}=options;return collectTourFiles({projectRoot,project,hosting,sources,resolveHosting:true,signal});}
+async function usedFiles(options){const {projectRoot,project,hosting={},sources={},signal,inventory,onFile}=options;return inventory||collectTourFiles({projectRoot,project,hosting,sources,resolveHosting:true,signal,onFile});}
 // Same on two computers for the same tour and files: the tour and hosting data and the sorted list of used local
 // files by published path and size. No folder outside the project, no times. With `hashes`, content hashes are
 // added (reused through the cache while size and time match); by default no file is read.
 async function fingerprint(options){
- const {project,hosting={},hashes=null,inventory:knownInventory}=options,inventory=knownInventory||await usedFiles(options);
+ const {project,hosting={},hashes=null}=options,inventory=await usedFiles(options);
  const files=inventory.files.map(file=>({path:file.path,bytes:file.bytes,source:file.source})).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
  const list=[];for(const file of files)list.push(hashes?[file.path,file.bytes,await hashes.hash(file.source)]:[file.path,file.bytes]);
  const value=crypto.createHash('sha256').update(stable({tour:project,hosting,files:list,missing:inventory.missing.length?inventory.missing.map(name=>name.split(':')[0]).sort():undefined})).digest('hex');
@@ -81,4 +91,4 @@ async function changedSince(options){
  for(const file of inventory.files){try{if((await fs.stat(file.source)).mtimeMs>limit)return true;}catch{return true;}}
  return false;
 }
-module.exports={collectTourFiles,estimateWebsite,assetPath,safeParents,ignored,fingerprint,changedSince,createHashCache};
+module.exports={collectTourFiles,estimateWebsite,assetPath,safeParents,ignored,fingerprint,changedSince,createHashCache,fileCounter,usedFiles};

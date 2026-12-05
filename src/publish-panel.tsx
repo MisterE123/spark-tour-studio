@@ -11,6 +11,8 @@ import * as text from './publish-panel-text';
 import * as cfText from './cloudflare-panel-text';
 import {CloudflareBody} from './cloudflare-panel';
 import {SceneFilesLines} from './publish-scene-lines';
+import {LoadingLine} from './loading-line';
+import {forwardProgress} from './editor-publish-map';
 import './publish-panel.css';
 
 // The publish panel of specs/publishing/README.md section 5. It talks only to a PublishBridge, so the stand-in or the real bridge
@@ -114,10 +116,13 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   }, [githubPages,status,busy,load]);
   // Shown from Studio's record only (issue #48): ask the place what it has now, at once.
   useEffect(() => { if (status?.check === 'checking' && !busy) void load(); }, [status?.check, busy, load]);
-  useEffect(() => bridge.onPublishProgress(setProgress), [bridge]);
+  // The visible step only moves forward within a run (run() clears it at the end).
+  useEffect(() => bridge.onPublishProgress(next => setProgress(shown => forwardProgress(shown, next))), [bridge]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busyRef.current) onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   useEffect(() => { if (stateKey) headline.current?.focus(); }, [stateKey]);
   useEffect(() => { setRecovery(value => value && value.destination !== (status?.current ?? undefined) ? null : value); }, [status?.current]);
+  // "The old folder is still at …" belongs to the move just made: another destination or a new publish ends it.
+  useEffect(() => { setMovedFrom(''); }, [status?.current, status?.last?.id]);
   // A folder chosen for the setup, or another view, replaces the refusal: the field then names the folder in question.
   useEffect(() => { setRecovery(null); }, [draft.folder, rewriteLocal, status?.state]);
   useEffect(() => { if (status?.current === 'local') setDraft(value => ({...value, folder: status.folder ?? '', includeHosted: status.includeHosted ?? false})); }, [status?.current, status?.folder, status?.includeHosted]);
@@ -175,13 +180,13 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       // A folder on this computer that is empty, or holds this tour's unfinished publish, is the folder to publish to:
       // it goes into the folder field and the setup checks it there (issue #46).
       else if (statusRef.current?.current === 'local' && result.folder && (result.why === 'empty' || result.why === 'unfinished-this-tour')) { setCheck(null); setDraft(value => ({...value, folder: result.folder!})); setRewriteLocal(true); }
-      else if(result.reason!=='cancelled')setRecoveryMessage(result.message||'Studio could not open that website folder.', result.folder);
-    }catch{setRecoveryMessage('Studio could not open that website folder.');}
+      else if(result.reason!=='cancelled')setRecoveryMessage(result.message||text.panelLines.cannotOpen, result.folder);
+    }catch{setRecoveryMessage(text.panelLines.cannotOpen);}
   });
   const planMove=()=>run(async()=>{
     setRecoveryMessage('');
     try{const plan=await bridge.planMovePublishFolder();if(plan)setCard({kind:'move',plan});}
-    catch{setRecoveryMessage('Studio could not prepare that move.');}
+    catch{setRecoveryMessage(text.panelLines.movePrepare);}
   });
   const webAddress = status?.links.find(link => link.kind === 'web')?.address ?? status?.webPage?.address ?? '';
   const repoAddress = status?.links.find(link => link.kind === 'repository')?.address ?? '';
@@ -198,7 +203,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   const showTiles = choosing || !current;
   const place = current ? status.destinations[current] : null;
   const copyBanner = status.copyOf && !dismissed
-    ? <div className="publish-note publish-copy"><p>{text.copyOf(status.copyOf.place).line}</p><div className="publish-actions"><Button disabled={busy} onClick={() => decideCopy('new')}>{text.copyChoices.publishElsewhere}</Button><Button disabled={busy} onClick={() => decideCopy('keep')}>{text.copyChoices.keepPublishing}</Button></div>{copyError&&<p role="alert">Studio could not save that choice. No publication was changed.</p>}</div> : null;
+    ? <div className="publish-note publish-copy"><p>{text.copyOf(status.copyOf.place).line}</p><div className="publish-actions"><Button disabled={busy} onClick={() => decideCopy('new')}>{text.copyChoices.publishElsewhere}</Button><Button disabled={busy} onClick={() => decideCopy('keep')}>{text.copyChoices.keepPublishing}</Button></div>{copyError&&<p role="alert">{text.panelLines.choiceNotSaved}</p>}</div> : null;
   const decideCopy=(choice:'new'|'keep')=>{
     if(!onCopyDecision){if(choice==='new')setChoosing(true);else setDismissed(true);return;}
     setCopyError(false);
@@ -208,7 +213,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   const body = (() => {
     if (readiness) return <SceneReadiness lines={readiness.lines} headlineRef={headline} onDecide={readiness.decide}
       onShowScene={onShowScene ? id => { readiness.decide(false); onShowScene(id); } : undefined} />;
-    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={current === 'github' && progress.step==='waiting-for-web-page'?'The files are already on GitHub. Stopping only stops waiting for the web page.':current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
+    if (busy && progress && current) return <Running destination={current} progress={progress} onStop={() => { void bridge.stopPublish(); }} note={progress.canStop === false ? text.cannotStop(current) : current === 'github' && progress.step==='waiting-for-web-page'?text.stopWaitingNote:current === 'local' ? text.local.stopNote : current === 'github' ? text.github.stopNote : cfText.stopNote} headlineRef={headline} />;
     if (busy && current && !progress) return <Running destination={current} progress={null} onStop={() => { void bridge.stopPublish(); }} note="" headlineRef={headline} />;
     if (showTiles) return <>
       <h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.chooser.title}</h2><p className="publish-muted">{text.chooser.intro}</p>{tiles}<p className="publish-muted">{text.chooser.eachOwnSetup}</p>
@@ -219,7 +224,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       {copyBanner}
       {recoveryMessage&&<div className="publish-recovery"><p className="publish-problem-line" role="alert">{recoveryMessage}</p>{recovery?.folder&&<p className="publish-muted publish-recovery-folder">{recovery.folder}</p>}</div>}
       {notice&&<p className="publish-muted" role="status">{notice}</p>}
-      {movedFrom&&<p className="publish-muted" role="status">The original is still at {movedFrom}. <button className="publish-link" onClick={()=>void bridge.openPublishFolder('old')}>Show old folder</button></p>}
+      {movedFrom&&<p className="publish-muted" role="status">{text.panelLines.movedFrom(status.folder ?? '', movedFrom)} <button className="publish-link" onClick={()=>void bridge.openPublishFolder('old')}>{text.panelLines.showOld}</button></p>}
       {onCopyDecision && copyBanner ? null : current === 'cloudflare' ? <CloudflareBody bridge={bridge} status={status} project={project} hosting={hosting} busy={busy} versions={versions} reloadVersions={() => setVersionsKey(n => n + 1)}
         run={run} load={load} chooseElsewhere={showChoices} openExternal={openExternal} copy={copy} copied={copied} />
         : confirm ? renderConfirm() : card ? renderCard() : renderState()}
@@ -229,11 +234,11 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   function renderCard() {
     if (!card) return null;
     if (card.kind === 'found') return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.found.headline}</h2><p>{text.found.sentence(card.title, status!.last?.publishedAt ?? '')}</p><p className="publish-muted">{card.folder} · {text.versions.heading(card.versions)}</p>
-      <div className="publish-actions"><Button primary onClick={() => run(async () => { try{const next = await bridge.usePublishFolder(card.folder); setCard(null); return next;}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not use that folder.');} })}>{text.found.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.found.buttons[1]}</Button></div></div>;
+      <div className="publish-actions"><Button primary onClick={() => run(async () => { try{const next = await bridge.usePublishFolder(card.folder); setCard(null); return next;}catch(error){setRecoveryMessage(error instanceof Error?error.message:text.panelLines.cannotOpen);} })}>{text.found.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.found.buttons[1]}</Button></div></div>;
     if (card.kind === 'move') return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.moved.headline}</h2><p>{text.moved.sentence}</p>
       <p className="publish-muted">{card.plan.from} → {card.plan.to}</p><p className={card.plan.ok ? 'publish-muted' : 'publish-problem-line'}>{card.plan.ok ? text.moved.ok : card.plan.message||text.moved.notEmpty[0]}</p>
-      {card.plan.ok&&<p className="publish-muted">Space needed: {Math.ceil(card.plan.neededBytes/1048576)} MB. Free space: {Math.floor(card.plan.freeBytes/1048576)} MB.</p>}
-      <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { try{const moved=await bridge.movePublishFolder(card.plan.to); setMovedFrom(moved.from);setCard(null);return bridge.getPublishStatus(project, hosting, {online: false});}catch(error){setRecoveryMessage(error instanceof Error?error.message:'Studio could not move that website.');} })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
+      {card.plan.ok&&<p className="publish-muted">{text.panelLines.space(card.plan.neededBytes, card.plan.freeBytes)}</p>}
+      <div className="publish-actions"><Button primary disabled={!card.plan.ok} onClick={() => run(async () => { try{const moved=await bridge.movePublishFolder(card.plan.to); setMovedFrom(moved.from);setCard(null);return bridge.getPublishStatus(project, hosting, {online: false});}catch(error){setRecoveryMessage(error instanceof Error?error.message:text.panelLines.moveFailed(card.plan.from));} })}>{text.moved.buttons[0]}</Button><Button onClick={() => setCard(null)}>{text.moved.buttons[1]}</Button></div><p className="publish-muted">{text.moved.note}</p></div>;
     const c = card;
     // Issue #47: this tour, an empty project to put it in, or another tour (never connected without an explicit choice).
     const relation = c.found?.relation ?? (c.found?.sameTour ? 'same' : 'different');
@@ -242,7 +247,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     return <div className="publish-card"><h2 className="publish-headline" tabIndex={-1} ref={headline}>{text.connect.headline}</h2><p className="publish-muted">{text.connect.sentence}</p>
       <Field label={text.connect.find[0]}><input value={c.address} placeholder={text.connect.hint} onChange={event => setCard({...c, address: event.target.value, found: undefined, error: undefined})} /></Field>
       {c.error && <p className="publish-problem-line" role="alert">{c.error}</p>}
-      {c.found && <p role="status">{text.connect.found(c.found.title)} {relation === 'same' ? text.connect.matches : relation === 'empty' ? text.connect.empty(c.found.title) : text.connect.different(c.found.projectTitle || project.title || '', c.found.title)}{c.found.publishedAt&&<> Last published {new Date(c.found.publishedAt).toLocaleDateString()}.</>}{c.found.bytes>0&&<> Download estimate: {Math.ceil(c.found.bytes/1048576)} MB.</>}</p>}
+      {c.found && <p role="status">{text.connect.found(c.found.title)} {relation === 'same' ? text.connect.matches : relation === 'empty' ? text.connect.empty(c.found.title) : text.connect.different(c.found.projectTitle || project.title || '', c.found.title)}{c.found.publishedAt&&<> {text.panelLines.lastPublished(c.found.publishedAt)}.</>}{c.found.bytes>0&&<> {text.connect.size(c.found.bytes)}</>}</p>}
       <div className="publish-actions">{c.found
         ? <>{(relation === 'same' ? [['connect', text.connect.buttons[0]]] : relation === 'empty' ? [['open-here', text.connect.emptyButtons[0]]] : [['open-new', text.connect.differentButtons[0]], ['connect-anyway', text.connect.differentButtons[1]]] as [AttachChoice, string][]).map(([choice, label], index) =>
             <Button key={choice} primary={index === 0} onClick={() => run(async () => { try{const next = await bridge.attachPublished({address: c.address, folder: status!.folder ?? '', confirm: choice as AttachChoice}); setCard(null); return next;}catch(error){setCard({...c,found:undefined,error:error instanceof Error?error.message:text.connect.notFound});} })}>{label}</Button>)}
@@ -295,17 +300,19 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       {id: 'setup', label: text.notHere.buttons[0], primary: true, run: () => setCard({kind:'connect',address:repoAddress})}, {id: 'else', label: text.notHere.buttons[1], run: () => setChoosing(true)}])}</>;
     if (state === 'updated-elsewhere') return <>{s.outside ? head(text.outside.headline, text.outside.sentence(s.outside.files, s.outside.count || s.outside.files.length)) : head(text.ahead.headline, text.ahead.sentence(remoteDate(s)))}<p className="publish-muted">{text.ahead.note}</p>{buttons([
       {id: 'mine', label: text.ahead.buttons[0], primary: true, run: () => setConfirm({kind: 'replace-newer',remoteHead:s.remoteHead})}, {id: 'leave', label: text.ahead.buttons[1], run: () => setDismissed(true)}])}</>;
+    // GitHub: "up to date" and "An earlier version is on GitHub" only once GitHub's own version was read (issue #48).
+    if (!isLocal && s.check && (state === 'in-sync' || state === 'earlier-published')) return <>{head(state === 'earlier-published' ? text.unchecked.putBack(asDate(s)) : text.unchecked.headline(asDate(s)), s.check === 'failed' ? text.unchecked.failed(name) : s.check === 'checking' ? undefined : text.unchecked.nothing(s.check, name))}
+      {s.check === 'checking' && <PublishLoading label={text.unchecked.checking(name)}/>}{linkRows()}
+      {buttons(s.check === 'failed' ? [{id: 'check', label: text.unchecked.again, primary: true, run: () => load()}] : s.check === 'checking' ? [] : [{id: 'publish', label: text.unchecked.publish, primary: true, run: () => publish()}])}{extras()}</>;
     if (state === 'earlier-published') return <>{head(text.versions.earlierHeadline(id), text.versions.earlier(asDate(s)))}<p className="publish-muted">{text.versions.restoreNote}</p>{buttons([{id: 'mine', label: text.versions.publishMine, primary: true, run: () => publish()}])}</>;
     if (state === 'changes' || dismissed) return <>{head(isLocal ? text.local.changesHeadline : id === 'github' ? text.github.changesHeadline : text.github.changesHeadline.replace('GitHub', name), isLocal ? text.local.changes(asDate(s)) : text.github.changes(asDate(s)).replace('GitHub', name))}{linkRows()}<SceneFilesLines status={s} everything={isLocal && !!s.includeHosted} />{buttons([{id: 'publish', label: text.github.publishChanges, primary: true, run: () => publish()}])}{extras()}</>;
-    // in-sync: said only once GitHub's own newest version was read and is the one this project last sent (issue #48).
-    if (!isLocal && s.check) return <>{head(text.unchecked.headline(asDate(s)), s.check === 'failed' ? text.unchecked.failed(name) : undefined)}{s.check === 'checking' && <PublishLoading label={text.unchecked.checking(name)}/>}{linkRows()}{buttons(s.check === 'failed' ? [{id: 'check', label: text.unchecked.again, primary: true, run: () => load()}] : [])}{extras()}</>;
     const pagesState = s.webPage?.state;
     if (id === 'github' && pagesState === 'behind') return <>{problemView({code: 'web-page-behind', values: {}}, head, buttons)}{linkRows()}{extras()}</>;
     if (id === 'github' && pagesState === 'refused') return <>{problemView({code: 'web-page-refused', values: {}}, head, buttons)}{extras()}</>;
     if (id === 'github' && pagesState === 'failed') return <>{problemView({code: 'web-page-failed', values: {date: asDate(s) ?? ''}}, head, buttons)}{extras()}</>;
     const synced = isLocal ? [text.local.syncedHeadline, text.local.synced(asDate(s))] : id === 'github' ? [text.github.syncedHeadline, text.github.synced(asDate(s))] : [text.cloudflare.synced[0], text.cloudflare.synced[1].replace('{when}', asDate(s) ?? '')];
     const openTour = id !== 'local' && webAddress ? [{id: 'open', label: text.github.openTour, primary: true, run: () => openExternal(webAddress)}] : [];
-    return <><div className="publish-done"><Icon name="check_circle" size={28} /><div>{head(synced[0], synced[1])}</div></div>{linkRows()}{isLocal && <p className="publish-muted">{text.local.launch}</p>}{!isLocal && <p className="publish-muted">{text.github.webRow.note && webAddress ? '' : ''}</p>}{buttons(openTour)}{extras()}</>;
+    return <><div className="publish-done"><Icon name="check_circle" size={28} /><div>{head(synced[0], synced[1])}</div></div>{linkRows()}{isLocal && <p className="publish-muted">{text.local.launch}</p>}{buttons(openTour)}{extras()}</>;
   }
 
   function problemView(problem: PublishProblem, head: (headlineText: string, sentence?: string) => React.ReactNode, buttons: (actions: Action[]) => React.ReactNode) {
@@ -348,7 +355,7 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
       const trackedLine = result?.tracked === 'tracked' ? text.local.tracked : result?.tracked === 'inside-larger-repository' ? text.local.inside : result?.tracked === 'tracked-no-git' ? text.local.noGit : '';
       return <>{head(text.local.publish)}<div className="publish-folder-row"><Field label={text.local.folderLabel}><input value={draft.folder} readOnly aria-label={text.local.folderLabel} /></Field><Button onClick={chooseLocalFolder ? async () => { const folder=await chooseLocalFolder(); if(folder){setCheck(null);setDraft(value=>({...value,folder}));} } : findFolder}>{text.local.change}</Button></div>
         {error && <p className="publish-problem-line" role="alert">{error}</p>}{trackedLine && <p className="publish-muted">{trackedLine}</p>}
-        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{s.size!.hostedBytes?text.local.hosted(s.size!.hostedFiles,s.size!.hostedBytes):'Also download hosted scene files so the folder works offline'}</label>}
+        {(s.size?.hostedFiles ?? 0) > 0 && <label className="publish-check"><input type="checkbox" checked={draft.includeHosted} onChange={event => setDraft({...draft, includeHosted: event.target.checked})} />{text.local.hosted(s.size!.hostedFiles, s.size!.hostedBytes)}</label>}
         <p className="publish-muted">{text.local.note}</p><SceneFilesLines status={s} everything={draft.includeHosted} />{publishButton(text.local.publish, text.local.about(size), !!error || !draft.folder || !!chooseLocalFolder && !result)}</>;
     }
     if (id === 'github' && !s.account) return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signInNote}</p><div className="publish-actions"><Button primary onClick={() => { void signInThenCheck(); }}>{text.github.signIn}</Button></div></>;
@@ -357,9 +364,6 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
     const message = !validName(draft.name) ? text.github.nameRule : name?.state === 'free' ? text.github.free(place) : name?.state === 'holds-something-else' ? text.github.somethingElse(place) : name?.state === 'not-allowed' ? text.github.accountPage : '';
     const taken = name?.state === 'holds-this-tour' ? text.github.taken(place, name.title ?? '', name.date ?? '', name.private !== false) : null;
     const web = name?.webPage, webBlocked = web && !web.available, reasonIndex = web?.reason === 'size' ? 0 : web?.reason === 'permission' ? 1 : 2;
-    if (id === 'cloudflare') return <>{head(text.chooser.title)}<p className="publish-muted">{text.cloudflare.signInNote}</p>
-      <Field label={text.cloudflare.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} /></Field><p className="publish-muted">{text.cloudflare.link(draft.name)}</p>
-      <p className="publish-muted">{text.cloudflare.note(s.size?.hostedFiles ?? 0, s.size?.hostedBytes ?? 0, size)}</p><SceneFilesLines status={s} />{publishButton(text.local.publish, text.local.about(size))}</>;
     return <>{head(text.chooser.title)}<p className="publish-muted">{text.github.signedIn(s.account ?? '').split(' · ')[0]}</p>
       <Field label={text.github.nameLabel}><input value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} aria-invalid={!!message && !name?.state?.startsWith('free')} /></Field>
       {taken ? <div className="publish-note"><p role="status">{taken.sentence}</p>{<Button primary onClick={() => setCard({kind: 'connect', address: 'https://github.com/' + place + '.git'})}>{taken.connect}</Button>} <span className="publish-muted">{taken.other}</span></div> : message && <p className={name?.state === 'free' ? 'publish-muted' : 'publish-problem-line'} role="status">{message}</p>}
@@ -376,9 +380,9 @@ export function PublishPanel({bridge: plainBridge, onShowScene, project, hosting
   return <PanelFrame onClose={onClose} busy={busy}>{body}{onSceneFiles && !busy && <p className="publish-muted"><button className="publish-link" onClick={onSceneFiles}>Scene files</button></p>}</PanelFrame>;
 }
 
-/** Work that takes a moment and has no count to show: a turning ring and a sentence, never bare dots. */
+/** Work that takes a moment and has no count to show: the shared ring and sentence (src/loading-line.tsx), at the panel's size. */
 export function PublishLoading({label}: {label: string}) {
-  return <p className="publish-loading" role="status"><span className="publish-spinner" aria-hidden="true"/>{label}</p>;
+  return <LoadingLine className="publish-loading" label={label}/>;
 }
 
 function PanelFrame({children, onClose, busy}: React.PropsWithChildren<{onClose: () => void; busy: boolean}>) {
@@ -413,7 +417,7 @@ function Running({destination, progress, onStop, note, headlineRef}: {destinatio
   // Before the first stage reports, say that work has begun; never a panel with only Stop in it.
   if (!progress) return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{text.gettingReady}</h2><PublishLoading label={text.gettingReadyNote}/><div className="publish-actions"><Button onClick={onStop}>{text.stopLabel}</Button></div></div>;
   return <div className="publish-running"><h2 className="publish-headline" tabIndex={-1} ref={headlineRef} role="status">{label}</h2>
-    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{destination === 'cloudflare' && progress?.waitSeconds ? <p className="publish-muted" role="status">{progress.waitReason === 'retry' ? cfText.retryWait(progress.waitSeconds) : progress.waitReason === 'storage' ? cfText.storageReady(progress.waitSeconds) : cfText.slowDown(progress.waitSeconds)}</p> : null}{note && <p className="publish-muted">{note}</p>}<div className="publish-actions"><Button disabled={progress?.canStop === false} onClick={onStop}>{text.stopLabel}</Button></div></div>;
+    {progress && <progress max={progress.of} value={progress.index} aria-label={label} />}{destination === 'cloudflare' && progress?.waitSeconds ? <p className="publish-muted" role="status">{progress.waitReason === 'retry' ? cfText.retryWait(progress.waitSeconds) : progress.waitReason === 'storage' ? cfText.storageReady(progress.waitSeconds) : cfText.slowDown(progress.waitSeconds)}</p> : null}{note && <p className="publish-muted" id="publish-stop-note">{note}</p>}<div className="publish-actions"><button disabled={progress?.canStop === false} aria-describedby={note ? 'publish-stop-note' : undefined} onClick={onStop}>{text.stopLabel}</button></div></div>;
 }
 function VersionList({destination, versions, onPutBack}: {destination: Destination; versions: PublishedVersion[]; onPutBack: (version: PublishedVersion) => void}) {
   return <details className="publish-fold"><summary>{text.versions.heading(versions.length)}</summary><p className="publish-muted">{text.versions.note}</p>

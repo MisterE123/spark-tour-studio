@@ -257,10 +257,10 @@ function githubMethod({ git, gh, client, publisher, documents, userData, run = r
   const top=await run(git.executable,parent,['rev-parse','--show-toplevel'],{allowFailure:true});
   return !top.code&&top.output.trim()?path.resolve(top.output.trim()):'';
  }
- async function preflight(tour, { setup, place, signal }={}) {
+ async function preflight(tour, { setup, place, signal, progress }={}) {
   const options={projectRoot:tour.root,...tour,resolveHosting:true,signal};
   const problems=[];
-  const assets=await tourFiles.collectTourFiles(options).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;});
+  const assets=await tourFiles.collectTourFiles({...options,onFile:tourFiles.fileCounter(tour.root,progress,'Checking the tour.')}).catch(error=>{signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;});
   const target=assets?await tourFiles.fingerprint({...options,inventory:assets}).catch(()=>{signal?.throwIfAborted();return null;}):null;
   if(assets){
    if(assets.missing.length)problems.push(problem('files-missing',null,{files:assets.missing}));

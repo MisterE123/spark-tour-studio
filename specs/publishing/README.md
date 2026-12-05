@@ -836,10 +836,10 @@ Rules: sentence case; a button says what happens; no "branch", "remote", "push",
 | L3 | Folder tracked by Git | This folder is tracked by Git. Studio will save a version in it each time you publish, and you can put an earlier one back. |
 | L4 | Folder inside a larger Git repository | This folder is part of a larger folder tracked by Git. Studio will update the files here and leave saving versions to you. |
 | L5 | Tracked, but Git not installed | This folder is tracked by Git, but Git is not installed on this computer, so Studio will only update the files. |
-| L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) |
+| L6 | Tick box, only when the tour has hosted files | Also download the {n} scene files this tour loads from the internet, so the folder works offline (about {size} more) / Also download the scene file this tour loads from the internet, so the folder works offline (about {size} more) |
 | L7 | Main button | Publish · About {size} |
 | L8 | Under it | The folder gets the whole tour and Launch Tour.exe, which runs it on a Windows PC without internet. |
-| L9 | Steps | Checking the tour · Building the website · Writing the folder · Checking the folder · {done} of {total} files · {sent} of {total} |
+| L9 | Steps | Checking the tour · Building the website · Writing the folder · Checking the folder · {done} of {total} files / {done} of 1 file · {sent} of {total} |
 | L10 | Beside Stop | Stopping is safe. Studio finishes or undoes the file it is writing. |
 | L11 | Finished, headline | The folder is up to date |
 | L12 | Its sentence | Written {when}. It has the same tour you have here. |
@@ -929,9 +929,9 @@ Each problem has a code, so the same wording is used whichever destination repor
 
 | Code | Headline | Sentence | Buttons |
 | --- | --- | --- | --- |
-| `upload-interrupted` | The upload did not finish | {sent} of {total} were sent before the connection dropped. {place unchanged} | Continue upload · Not now |
-| `upload-stopped` | The upload was stopped | {sent} of {total} were sent. {place unchanged} | Continue upload · Not now |
-| `files-missing` | {count} files this tour needs are missing | Nothing was published. Put the files back, or choose them again in the scene, then try again. | Check again |
+| `upload-interrupted` | The upload did not finish | {sent} of {total} were sent before the connection dropped. {place unchanged} / {sent} of {total} was sent before the connection dropped. {place unchanged} | Continue upload · Not now |
+| `upload-stopped` | The upload was stopped | {sent} of {total} were sent. {place unchanged} / {sent} of {total} was sent. {place unchanged} | Continue upload · Not now |
+| `files-missing` | {count} files this tour needs are missing / 1 file this tour needs is missing | Nothing was published. Put the files back, or choose them again in the scene, then try again. / Nothing was published. Put the file back, or choose it again in the scene, then try again. | Check again |
 | `file-too-large` | One file is too large for GitHub | GitHub accepts files up to 100 MB. Nothing was sent. (The files, scene name first, with sizes) | Host the scene files somewhere else… · Publish somewhere else… |
 | `web-page-behind` | On GitHub. The web page is not showing it yet | GitHub has the new version and normally updates the web page within a minute or two. Studio keeps checking. | Check again · Open tour |
 | `service-says` | (line inside a problem) | GitHub says: {message} | |
@@ -1035,16 +1035,16 @@ Each problem has a code, so the same wording is used whichever destination repor
 | D5 | Scene files, headline | Host the scene files somewhere else |
 | D6 | Sentence | For large tours. Upload the scene files to your own storage, then tell Studio where they are. The rest of the tour still goes where you publish it. |
 | D7 | Field | Web address of the folder that holds the scene files |
-| D8 | Found | Studio found all {count} scene files there. They will not be sent with the tour (saves {size}). |
-| D9 | Not found | Studio could not find {count} of {total} scene files there: {names}. Check the address, or upload them first. |
+| D8 | Found | Studio found all {count} scene files there. They will not be sent with the tour (saves {size}). / Studio found the scene file there. It will not be sent with the tour (saves {size}). |
+| D9 | Not found | Studio could not find {count} of {total} scene files there: {names}. Check the address, or upload them first. / Studio could not find 1 of {total} scene files there: {names}. Check the address, or upload it first. / Studio could not find the scene file there: {names}. Check the address, or upload it first. |
 | D10 | Not https | The address must start with https:// |
 | D11 | Collapsed row | Collision files or one scene somewhere different |
 | D12 | Fields in it | Web address of the folder that holds the collision files · {scene} · web address of this scene's file |
 | D13 | Buttons | Done · Put them back with the tour |
-| D14 | Some found | {found} of {total} scenes are there. They will load from that address and are not sent with the tour (saves {size}). The other scenes are still sent with the tour. |
+| D14 | Some found | {found} of {total} scenes are there. They will load from that address and are not sent with the tour (saves {size}). The other scenes are still sent with the tour. / 1 of {total} scenes is there. It will load from that address and is not sent with the tour (saves {size}). / The other scene is still sent with the tour. |
 | D15 | Where the files are | The scene files are in the project folder, in its imports folder. Upload that folder as it is into the folder at the address, so every file keeps its place. |
-| D16 | Panel, before publishing | {n} of {total} scenes load from where you host them and are not sent with the tour. |
-| D17 | Panel, before publishing | {n} of {total} scenes set to load from where you host them are still sent with the tour, because Studio has not found their files there. Check them in Scene files. |
+| D16 | Panel, before publishing | {n} of {total} scenes load from where you host them and are not sent with the tour. / 1 of {total} scenes loads from where you host it and is not sent with the tour. / The scene loads from where you host it and is not sent with the tour. |
+| D17 | Panel, before publishing | {n} of {total} scenes set to load from where you host them are still sent with the tour, because Studio has not found their files there. Check them in Scene files. / 1 of {total} scenes is set to load from where you host it, but is still sent with the tour, because Studio has not found its files there. Check it in Scene files. / The scene set to load from where you host it is still sent with the tour, because Studio has not found its files there. Check it in Scene files. |
 | H1 | Tour history, eyebrow and title | TOUR HISTORY · Saved versions of this project |
 | H2 | Save row and list | Name for this version · What changed? · Save version · Compare · Restore… |
 | H3 | Backup card | **Online backup of the project** — Keeps the editable project and its saved versions on GitHub, separately from the published tour. Backed up {date} to {place} ↗ · Back up now |
@@ -1074,6 +1074,11 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W7 | Headline of the publishing view before its first stage reports | Getting ready to publish |
 | W8 | Beside a turning ring under W7 | Checking the tour and the place it goes to. Nothing has been sent yet. |
 | W9 | Instead of "up to date" until Studio has read what is there now and found the version this project last sent (GitHub, Cloudflare; issue #48): while it checks, with a turning ring / when it could not check | Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again |
+| W10 | Instead of "An earlier version is on GitHub / online" until Studio has read the place's current version (issue #48 rule, with W9's checking and could-not-check lines) | Earlier version put back {when} |
+| W11 | Instead of "could not check" when there is nothing to compare: the record names no version (an old record, or a tour connected from its link) / the place has no version online | Studio has no note of which version this project last sent, so it cannot compare it with what {destination} has now. Publishing again lets it check from then on. / {destination} has no version of this tour online. Publishing puts this project's tour there. |
+| W12 | Under a Stop that is not available, in place of the stopping note (folder / GitHub / Cloudflare): the last part of a publish, when the place may already have changed | Stop is not available now: the folder may already have the new version. / Stop is not available now: GitHub may already have the new version. / Stop is not available now: Cloudflare may already be showing the new version. |
+| W13 | Under Stop while GitHub builds the web page | The files are already on GitHub. Stopping only stops waiting for the web page. |
+| W14 | When preparing a move of the website folder failed / when the choice for a copied project could not be saved | Studio could not prepare that move. Nothing was moved. / Studio could not save that choice. No publication was changed. |
 
 ## 7. What is stored where
 

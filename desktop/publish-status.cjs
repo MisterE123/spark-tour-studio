@@ -54,9 +54,11 @@ async function status(options){
    // Compared as it is published: scene pictures and collision that cannot be used are left out (issue #44), so they
    // are not counted as missing files and a publish that left them out is up to date.
    const published=(await require('./publish-readiness.cjs').publishedTour({projectRoot,project,hosting,sources}).catch(()=>({project}))).project;
-   const print=await tourFiles.fingerprint({projectRoot,project:published,hosting,sources,hashes});
+   // One read of the tour's files for both comparisons; `onFile` counts it (right after a publish, README 5.2).
+   const inventory=await tourFiles.usedFiles({projectRoot,project:published,hosting,sources,onFile:options.onFile});
+   const print=await tourFiles.fingerprint({projectRoot,project:published,hosting,sources,hashes,inventory});
    if(print.missing.length){out.problem={code:'files-missing',values:{count:print.missing.length}};state='problem';}
-   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project:published,hosting,sources,time:last.builtAt||last.publishedAt}):true);
+   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project:published,hosting,sources,inventory,time:last.builtAt||last.publishedAt}):true);
    if(state!=='problem')state=changed?'changes':'in-sync';
    if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
   }
@@ -94,7 +96,9 @@ async function status(options){
     const remote=await withTimeout(destinationStatus({destination:name,place}),timeoutMs);
     // Issue #45: only a real "signed out" asks to sign in; a sign-in Studio cannot use, or an account that cannot
     // open the tour, is its own problem with the tool's message as Technical details.
-    if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';out.checked=true;if(remote.account)out.account=remote.account;}
+    // GitHub not reached while checking the sign-in is not a sign-in problem: Studio could not check (W9, Try again).
+    if(remote?.problem&&name==='github'&&(remote.problem.code==='sign-in-unreachable'||remote.problem.code==='no-answer')){}
+    else if(remote?.problem&&name==='github'){out.problem=remote.problem;state='problem';out.checked=true;if(remote.account)out.account=remote.account;}
     else if(remote?.signedIn===false){state='sign-in-needed';out.checked=true;}
     else{
      if(typeof remote?.private==='boolean')out.private=remote.private;if(remote?.account)out.account=remote.account;
@@ -104,6 +108,8 @@ async function status(options){
       if(remote?.missing){out.problem={code:'published-missing',values:{place:place.repository||''}};state='problem';out.checked=true;}
       else if(remote?.commit)out.checked=true;
      }
+     // GitHub answered, but an old record names no version it sent: nothing to compare (W11), not "could not check".
+     else if(name==='github'&&state!=='problem'&&remote?.commit)out.checkReason='no-record';
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;
       // Issue #48: changed outside Studio (a file added or edited on GitHub), with the files GitHub names.
       if(remote.outside)out.outside={files:Array.isArray(remote.outside.files)?remote.outside.files.slice(0,20):[],count:Number(remote.outside.count)||0};}
@@ -114,6 +120,8 @@ async function status(options){
       if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';out.checked=true;}
       else if(remote?.versionId&&mine&&remote.versionId!==mine){state='updated-elsewhere';out.checked=true;}
       else if(remote?.versionId&&mine){out.checked=true;if(place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';}
+      // Cloudflare answered with nothing to compare (W11): no version online, or a record that names none (connected from its link).
+      else if(remote&&!remote.gone&&remote.signedIn!==false&&place.name&&place.siteId)out.checkReason=remote.versionId?'no-record':'no-live';
      }
     }
     // Issue #48: the web page as GitHub serves it now, which can differ from Studio's record (switched outside Studio).
@@ -130,7 +138,7 @@ async function status(options){
     }
    }catch{/* checked only if the version was already compared */}
    // Asked and not answered (no answer in time, no network, an answer without the version): Studio could not check.
-   if(!out.checked)out.checkFailed=true;
+   if(!out.checked&&!out.checkReason)out.checkFailed=true;
   }
   // An earlier version is online (put back): its own time, not the newest publish's.
   if((name==='cloudflare'||name==='github')&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};

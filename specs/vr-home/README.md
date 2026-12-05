@@ -625,10 +625,14 @@ on a grid card) and 20° of tilt that is 0.16°, which is tolerable.
 **Pairs captured by the first build** (`media/stereo-capture-<id>.jpg`)
 are captured again by the Studio on its own: when a scene with such a pair
 is opened (thumbnail source "Starting viewpoint screenshot"), once it has
-been drawn, from its starting view, in any navigation mode (Free fly and
-Walk leave the view behind, so the Studio counts the starting view as shown
-while the camera has not moved from where the scene opened it); a view's
-old pair when the view is shown. The new file is named
+been drawn, from its starting view, while the camera still stands there
+(Free fly leaves the view behind without moving, so the Studio counts the
+starting view as shown while the camera has not moved from where the scene
+opened it). A scene that opens in Walk is not captured on its own: Walk
+puts the camera at the walking start, away from the starting view (found on
+a real tour on Windows). **Refresh starting screenshot** captures it in
+every mode, and that is what the readiness line names. A view's old pair is
+captured again when the view is shown. The new file is named
 `media/stereo-capture-eyes-<id>.jpg`, and the name is how the Studio tells
 the two apart (`isOutdatedCapture`). It goes in as an automatic view
 picture does: no Undo step, the project unsaved as after a new view picture,
@@ -642,8 +646,8 @@ picture. Flat rather than the old depth: the owner judged the old pairs far
 too deep in the headset (up to nine times a visitor's depth on far views),
 and a flat card is what every tour had before stereo previews. Before
 publishing, the readiness list names each scene and view whose pair was made
-by an earlier version, with what to do (open the scene, or show the view, in
-the Studio); a warning, never a refusal.
+by an earlier version, with what to do (Refresh starting screenshot for a
+scene, show the view for a view); a warning, never a refusal.
 
 ### Capturing it in the Studio
 

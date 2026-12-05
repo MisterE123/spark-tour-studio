@@ -56,8 +56,8 @@ try{
  await page.screenshot({path:path.join(out,'reading.png')});
  // State audit: the inspector says the size is being read, with a ring, never a bare "…".
  await row('lighthouse-lens').click();
- await expect(inspector.locator('.asset-facts')).toContainText(assetText.reading.line);
- await expect(inspector.locator('.asset-facts .loading-ring').first()).toBeVisible();
+ // One look for the line and its ring together: on a slow machine the size arrived between two separate looks.
+ await expect(inspector.locator('.asset-facts').filter({has:page.locator('.loading-ring')})).toContainText(assetText.reading.line);
  assert.doesNotMatch(await inspector.locator('.asset-facts').innerText(),/^…$/m);
  await inspector.screenshot({path:path.join(out,'inspector-reading.png')});
  // The answer: the line clears, the count is no longer busy, the chips have their numbers.

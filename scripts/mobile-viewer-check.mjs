@@ -435,8 +435,7 @@ try{
    checks.push('Visitor mode preference, Walk fallback, and explicit Free fly across scenes');
   }finally{await context.close();}
  }
- // TEMPORARY (claude/start-hang): SPARK_VR_PHONE_REPEAT repeats the phone with supported WebXR, for more samples per CI run.
- for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],...Array.from({length:Number(process.env.SPARK_VR_PHONE_REPEAT||0)},()=>['supported',true]),['unsupported',true]]){
+ for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],['unsupported',true]]){
   const context=await browser.newContext(mobile?{viewport:{width:390,height:844},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}});
   await context.addInitScript(configuration=>{
    window.xrChecks=[];

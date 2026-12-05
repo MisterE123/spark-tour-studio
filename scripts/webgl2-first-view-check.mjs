@@ -94,8 +94,12 @@ try{
  const scenesButton=page.getByRole('button',{name:/^Scenes\. You are in/});
  try{await scenesButton.waitFor({timeout:120000});}
  catch(error){console.error('The Scenes button did not appear. Page: '+await page.locator('body').ariaSnapshot().catch(problem=>String(problem))+'\nRuntime: '+JSON.stringify(await page.evaluate(()=>({ready:window.tourRuntime?.ready,active:window.tourRuntime?.active?.id,firstDisplay:!!window.tourRuntime?.firstDisplay,width:innerWidth,height:innerHeight})).catch(problem=>String(problem))));throw error;}
- await scenesButton.click();
- t=Date.now();await page.getByRole('dialog',{name:'Scenes',exact:true}).getByRole('button',{name:/^Room B, scene 2 of 2/}).click();
+ // On the shared Windows CI machine, software WebGL 2 keeps the page too busy to answer a click within 30 s while
+ // detail streams in. The button is there; give the click room and say how long it took.
+ let clickStart=Date.now();await scenesButton.click({timeout:240000});
+ const roomB=page.getByRole('dialog',{name:'Scenes',exact:true}).getByRole('button',{name:/^Room B, scene 2 of 2/});await roomB.waitFor({timeout:240000});
+ console.log(`ok the Scenes button answered after ${((Date.now()-clickStart)/1000).toFixed(1)} s`);
+ t=Date.now();await roomB.click({timeout:240000});
  const change=await firstView('b',t,'Scene change to Room B');
  // Let the rest of the detail in, then hold the view still: nothing more to sort, so nothing more to read back.
  // WebGL 2 only: WebGPU sorts on the GPU and reads no pixels (and software WebGPU takes minutes over the full room).

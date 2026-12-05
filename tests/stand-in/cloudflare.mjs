@@ -178,7 +178,9 @@ function parseRange(header, size) {
   return { start, end };
 }
 
-const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings'];
+// workers_routes: Zone > Workers Routes > Edit. Cloudflare's Workers authorization page (read 5 December 2026) asks
+// for it, on the zone, to add or remove a Custom Domain; tokens made by Studio 1.27.0 do not have it.
+const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings', 'workers_routes'];
 
 // ---------------------------------------------------------------------------
 
@@ -188,7 +190,12 @@ const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings'];
  *   options.bucketFiles   most hashes per upload bucket in an upload session (default 10)
  *
  * standIn.network        pass to createClient / createS3 as `network`
- * standIn.addAccount({ id, name, subdomain, r2Enabled, plan, workerLimit, fileLimit, zones, requireModule })
+ * standIn.addAccount({ id, name, subdomain, r2Enabled, plan, workerLimit, fileLimit, zones, dnsRecords, requireModule })
+ *                        zones: domain names on Cloudflare in this account; dnsRecords: hostnames that already
+ *                        have a DNS record of the owner's (an attach there is refused, as Cloudflare documents
+ *                        for a CNAME record)
+ * standIn.ownAddressesWait  true: an attached own address answers 525 until standIn.readyDomain(hostname),
+ *                        as a hostname whose certificate Cloudflare is still issuing (K25). Default false.
  * standIn.addToken({ value, id, kind: 'account'|'user', accounts: [id], permissions, status })
  * standIn.accounts, standIn.tokens        the state, readable and changeable by tests
  * standIn.requests       every request: { method, host, path, query, authorization, status }
@@ -209,6 +216,8 @@ export async function startStandIn(options = {}) {
   const now = () => Date.now() + clockOffset;
 
   const accounts = new Map();
+  const domainReady = new Map(); // domain id -> whether its address answers yet
+  const ownWait = { on: false };
   const tokens = new Map(); // value -> token
   const sessions = new Map(); // upload session jwt -> session
   const completions = new Map(); // completion jwt -> { accountId, script, manifest, expires }
@@ -232,6 +241,7 @@ export async function startStandIn(options = {}) {
       fileLimit: spec.fileLimit ?? (spec.plan === 'paid' ? 100_000 : 20_000),
       requireModule: spec.requireModule ?? false,
       zones: (spec.zones || []).map((z) => ({ id: hex(16), name: z })),
+      dnsRecords: new Set((spec.dnsRecords || []).map((h) => h.toLowerCase())),
       scripts: new Map(),
       assetStores: new Map(), // worker name -> Map(hash -> { body, contentType })
       // Files uploaded through a session for a name that holds no Worker yet. The trial made a session
@@ -856,24 +866,39 @@ export async function startStandIn(options = {}) {
     }
     ok(ctx.res, list);
   });
+  // Adding or removing a Custom Domain needs Workers Routes on the zone as well as the Worker permission
+  // (Workers authorization page, 5 December 2026). The refusal's code and words are invented.
+  // A domain attached to, or detached from, a Worker without Studio's tag is a foreign write too.
+  const noteForeignDomain = (ctx, service) => {
+    const s = ctx.account.scripts.get(service);
+    if (!s || !s.tags.includes('3dgs-studio')) foreignWrites.push({ method: ctx.req.method, path: ctx.url.pathname, name: service });
+  };
+  const routesAllowed = (ctx) => ctx.token.permissions.has('workers_routes');
   on('PUT', /^\/accounts\/([^/]+)\/workers\/domains$/, 'workers_scripts', (ctx) => {
     const wanted = json(ctx);
     const hostname = String(wanted?.hostname || '').toLowerCase();
     if (!script(ctx, wanted?.service)) return err(ctx.res, 404, 10007, 'This Worker does not exist on your account.');
     const zone = ctx.account.zones.find((z) => hostname === z.name || hostname.endsWith('.' + z.name));
     if (!zone) return err(ctx.res, 400, 100117, `Hostname ${hostname} is not in a zone on this account.`); // invented
+    if (!routesAllowed(ctx)) return err(ctx.res, 403, 10000, 'Authentication error');
+    noteForeignDomain(ctx, wanted.service);
     for (const a of accounts.values()) {
       for (const d of a.domains.values()) {
         if (d.hostname === hostname && d.service !== wanted.service) return err(ctx.res, 409, 100116, 'Hostname already has a Worker attached.'); // invented
       }
     }
+    if (ctx.account.dnsRecords.has(hostname)) return err(ctx.res, 409, 100116, `Hostname ${hostname} already has an existing CNAME DNS record.`); // invented
     const existing = [...ctx.account.domains.values()].find((d) => d.hostname === hostname);
-    const domain = existing || { id: hex(16), hostname, service: wanted.service, environment: 'production', zone_id: zone.id, zone_name: zone.name };
+    const domain = existing || { id: hex(16), hostname, service: wanted.service, environment: 'production', zone_id: zone.id, zone_name: zone.name, cert_id: crypto.randomUUID(), previews_enabled: wanted.previews_enabled !== false };
+    if (!existing) domainReady.set(domain.id, !ownWait.on);
     ctx.account.domains.set(domain.id, domain);
     ok(ctx.res, domain);
   });
   on('DELETE', /^\/accounts\/([^/]+)\/workers\/domains\/([^/]+)$/, 'workers_scripts', (ctx) => {
-    if (!ctx.account.domains.delete(ctx.params[1])) return err(ctx.res, 404, 100114, 'Domain not found.'); // invented
+    if (!ctx.account.domains.has(ctx.params[1])) return err(ctx.res, 404, 100114, 'Domain not found.'); // invented
+    if (!routesAllowed(ctx)) return err(ctx.res, 403, 10000, 'Authentication error');
+    noteForeignDomain(ctx, ctx.account.domains.get(ctx.params[1]).service);
+    ctx.account.domains.delete(ctx.params[1]);
     ok(ctx.res, null);
   });
 
@@ -1083,7 +1108,7 @@ export async function startStandIn(options = {}) {
 
   function findTour(host) {
     for (const account of accounts.values()) {
-      for (const d of account.domains.values()) if (d.hostname === host) return { account, script: account.scripts.get(d.service) };
+      for (const d of account.domains.values()) if (d.hostname === host) return { account, script: account.scripts.get(d.service), pending: domainReady.get(d.id) === false };
       if (account.subdomain && host.endsWith(`.${account.subdomain}.workers.dev`)) {
         const name = host.slice(0, -`.${account.subdomain}.workers.dev`.length);
         const s = account.scripts.get(name);
@@ -1095,6 +1120,8 @@ export async function startStandIn(options = {}) {
 
   function tour(req, res, url, host) {
     const found = findTour(host);
+    // An own address whose certificate is not issued yet (invented status; a real one may not answer at all).
+    if (found?.pending) return finish(res, 525, { 'content-type': 'text/plain' }, 'SSL handshake failed');
     const notFound = () => finish(res, 404, { 'content-type': 'text/plain' }, req.method === 'HEAD' ? undefined : 'Not found');
     if (!found?.script) return finish(res, 404, { 'content-type': 'text/plain' }, 'There is nothing here yet');
     const version = liveVersion(found.script);
@@ -1250,6 +1277,16 @@ export async function startStandIn(options = {}) {
       return signaturesChecked;
     },
     r2Reads,
+    get ownAddressesWait() {
+      return ownWait.on;
+    },
+    set ownAddressesWait(value) {
+      ownWait.on = !!value;
+    },
+    // Cloudflare has finished setting up an own address: it serves the tour from now on.
+    readyDomain: (hostname) => {
+      for (const account of accounts.values()) for (const d of account.domains.values()) if (d.hostname === hostname.toLowerCase()) domainReady.set(d.id, true);
+    },
     tourHost: (accountId, worker) => `${worker}.${accounts.get(accountId).subdomain}.workers.dev`,
     liveVersion: (accountId, worker) => liveVersion(accounts.get(accountId).scripts.get(worker)),
     close: () => new Promise((resolve) => {

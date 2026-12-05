@@ -10,6 +10,8 @@
 //                 program), and Electron's shell.openPath
 //   checkLive()   the destination's Check again (README 5.3 K21, 5.4 K37)
 //   inventory     Your tours on Cloudflare (inventory.cjs); made from the connection when not given
+//   takenDownFile where take down remembers the own addresses it detached (taken-down.cjs)
+//   ownAddress    { set({ address, replace }), remove({ address }) }: the open project's own address (CF12)
 //
 // What crosses to the renderer:
 //   - A pasted token crosses once, inward, as the argument of `cloudflare:connect`. Nothing
@@ -26,6 +28,7 @@ const { redact, redactValue } = require('./redact.cjs');
 const links = require('./links.cjs');
 const { NOTICE, NOTICE_VERSION } = require('./notice.cjs');
 const { createInventory } = require('./inventory.cjs');
+const { createTakenDown } = require('./taken-down.cjs');
 
 const ACCOUNT_ID = /^[0-9a-f]{32}$/;
 const MAX_PASTE = 4096;
@@ -38,7 +41,7 @@ function connectOptions(options) {
 }
 const expected = (options) => ({ expectedAccountId: accountIdOf(options?.expectedAccountId) });
 
-function cloudflareHandlers({ connection, openExternal, licence, checkLive, leftovers, versionShape, inventory = connection && createInventory({ connection }) } = {}) {
+function cloudflareHandlers({ connection, openExternal, licence, checkLive, leftovers, versionShape, ownAddress, takenDownFile, inventory = connection && createInventory({ connection, takenDown: createTakenDown(takenDownFile) }) } = {}) {
   if (!connection) throw new Error('The Cloudflare bridge needs the connection.');
 
   // Wraps a handler: its value is redacted against `secrets`, and so is any error, which leaves
@@ -119,6 +122,16 @@ function cloudflareHandlers({ connection, openExternal, licence, checkLive, left
       { confirmName: typeof options?.confirmName === 'string' ? options.confirmName : undefined },
     )),
     // ---- Your tours on Cloudflare end ----
+    // ---- Own address (CF12; README 5.3): only what the author typed in the dialog, as text ----
+    'publish:own-address': guarded(async (_secrets, options) => {
+      if (!ownAddress) throw new Error('Not available.');
+      const text = (v) => (typeof v === 'string' && v.length <= 300 ? v : '');
+      return ownAddress.set({ address: text(options?.address), replace: text(options?.replace) });
+    }),
+    'publish:remove-own-address': guarded(async (_secrets, options) => {
+      if (!ownAddress) throw new Error('Not available.');
+      return ownAddress.remove({ address: typeof options?.address === 'string' && options.address.length <= 300 ? options.address : '' });
+    }),
     // Check again, after `not-showing`: looks at the live tour once more; sends nothing.
     'publish:check-live': guarded(async () => {
       if (!checkLive) throw new Error('Not available.');

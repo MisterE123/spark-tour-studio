@@ -16,6 +16,8 @@ async function detectTracked({folder,git,run}){
  try{run=run||require('./git.cjs').runGit;const top=await run(git.executable,folder,['rev-parse','--show-toplevel'],{allowFailure:true});if(!top.code&&top.output.trim())return 'inside-larger-repository';}catch{}
  return 'plain';
 }
+// The hostname of a recorded own address (https://tour.example.com/ -> tour.example.com), or ''.
+const ownHostname=address=>{try{const u=new URL(String(address||''));return u.protocol==='https:'?u.hostname:'';}catch{return '';}};
 const failed={'upload-failed':'upload-interrupted','setup-needed':'web-page-refused'};
 
 async function status(options){
@@ -41,7 +43,7 @@ async function status(options){
    if(place.webPage&&place.webAddress)out.links.push({kind:'web',address:place.webAddress,button:'copy-link'});
   }
   if(name==='local'&&place.folder)out.links.push({kind:'folder',address:found.folder||place.folder,button:'open-folder'});
-  if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(Array.isArray(place.unfinished)&&place.unfinished.length)out.unfinished=place.unfinished.map(u=>({name:u.name,...(u.bucket?{bucket:u.bucket}:{})}));if(place.pending?.name&&place.pending.name!==place.name)out.pendingName=place.pending.name;}
+  if(name==='cloudflare'){if(place.ownAddress||place.address)out.links.push({kind:'web',address:place.ownAddress||place.address,button:'copy-link'});if(place.address)out.workersAddress=place.address;{const own=ownHostname(place.ownAddress);if(own)out.ownAddresses=[{hostname:own}];}if(Array.isArray(place.unfinished)&&place.unfinished.length)out.unfinished=place.unfinished.map(u=>({name:u.name,...(u.bucket?{bucket:u.bucket}:{})}));if(place.pending?.name&&place.pending.name!==place.name)out.pendingName=place.pending.name;}
   const last=place.last;
   // Cloudflare: the size and file count of the last published version, from the listing it was sent from.
   // Records from before storageBytes counted storage in bytes; they show no storage part.
@@ -118,6 +120,17 @@ async function status(options){
       // The version Cloudflare shows against the one this computer last put online; none to compare is not checked.
       const mine=place.live||last.versionId;
       if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';out.checked=true;}
+      // CF12: the own addresses Cloudflare lists for the Worker replace the record's (README 4.1): the first one shown
+      // (the recorded one when listed) is the tour's link, even while Cloudflare is still setting it up (K25).
+      if(!remote?.gone&&Array.isArray(remote?.ownAddresses)){
+       const listed=remote.ownAddresses.filter(a=>a&&typeof a.hostname==='string');
+       const shown=listed.find(a=>a.ready!==undefined)||listed[0];
+       out.ownAddresses=shown?[shown,...listed.filter(a=>a!==shown)]:[];
+       out.links=out.links.filter(link=>link.kind!=='web');
+       const address=shown?'https://'+shown.hostname+'/':place.address;
+       if(address)out.links.push({kind:'web',address,button:'copy-link'});
+      }
+      if(remote?.gone){}
       else if(remote?.versionId&&mine&&remote.versionId!==mine){state='updated-elsewhere';out.checked=true;}
       else if(remote?.versionId&&mine){out.checked=true;if(place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';}
       // Cloudflare answered with nothing to compare (W11): no version online, or a record that names none (connected from its link).

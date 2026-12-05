@@ -13,11 +13,15 @@
 //     holds files Studio recorded, and the list carries storage: { bytes }, Cloudflare's figure for
 //     the account's storage (K49, K51, K53).
 //   act(name, how, { confirmName }) -> { done: true, how, storage? } | { done: false, reason } | connection state
-//     how: 'take-down'  the workers.dev address off; the Worker, its versions and files stay (K52)
-//          'online'     the address on again ("Put it back online")
+//     how: 'take-down'  every own address detached (remembered on this computer, taken-down.cjs), then the
+//                       workers.dev address off; the Worker, its versions and files stay (K52)
+//          'online'     the address on again, and the own addresses detached by take-down attached again when
+//                       Cloudflare lists them for no other Worker ("Put it back online"); those that could not
+//                       be come back in `notAttached` (K61)
 //          'delete-versions'  every version but the live one (K53), then the files in the tour's bucket
 //                       that only those versions used (storage.cjs afterDeleteVersions)
-//          'delete'     the Worker with every version (K54); only when confirmName is the name; then
+//          'delete'     its own addresses detached first (their certificates stay, K60), then
+//                       the Worker with every version (K54); only when confirmName is the name; then
 //                       every file Studio recorded in the tour's bucket, and the bucket if nothing
 //                       else is in it (storage.cjs removeAll). Nothing Studio did not create is touched.
 //     The marks are checked again inside the same call, just before the write; the host checks the
@@ -28,6 +32,7 @@
 
 const { createWorkersHost, TAG, WORKER_LIMITS } = require('./workers-host.cjs');
 const storageModule = require('./storage.cjs');
+const { createTakenDown } = require('./taken-down.cjs');
 
 const NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const SITE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/;
@@ -41,7 +46,7 @@ function siteIdOf(tags) {
   return sites.length === 1 && SITE_ID.test(sites[0]) ? sites[0] : '';
 }
 
-function createInventory({ connection, createHost = createWorkersHost, createStorage = storageModule.createStorage } = {}) {
+function createInventory({ connection, createHost = createWorkersHost, createStorage = storageModule.createStorage, takenDown = createTakenDown() } = {}) {
   if (!connection) throw new Error('The list of tours needs the Cloudflare connection.');
 
   // The Worker `name` with its marks checked: { siteId, versions, live } or null.
@@ -96,6 +101,8 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
       const all = await client.request('GET', `${a}/workers/scripts`);
       const tagged = await client.request('GET', `${a}/workers/scripts?tags=${encodeURIComponent(`${TAG}:yes`)}`);
       const subdomain = await host.accountAddress();
+      // CF12: every own address on the account in one call; a token that cannot list them shows none.
+      const owned = await host.ownAddresses.all().catch(() => new Map());
       const tours = [];
       for (const script of Array.isArray(tagged) ? tagged : []) {
         // The list may not carry each Worker's tags (the API reference does not say it does): the
@@ -113,6 +120,7 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
         tours.push({
           name, siteId: found.siteId, online: !!sub?.enabled,
           address: subdomain ? host.addressOf(name, subdomain) : '',
+          ownAddresses: owned.get(name) || [],
           publishedAt: found.live.createdOn || '', earlierVersions: Math.max(0, found.versions.length - 1), ...(newer > 0 ? { newerVersions: newer } : {}),
           ...(kept ? { storageBytes: kept.bytes, earlierStorageBytes: kept.earlierBytes } : {}),
         });
@@ -144,7 +152,7 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
       const file = read.get(tour.address);
       if (file && (file.format !== 'spark-tour-site' || file.siteId !== tour.siteId)) continue; // a forged tag: not Studio's tour
       shown.push({
-        name: tour.name, address: tour.address, online: tour.online,
+        name: tour.name, address: tour.address, online: tour.online, ...(tour.ownAddresses.length ? { ownAddresses: tour.ownAddresses } : {}),
         title: typeof file?.title === 'string' && file.title ? file.title : tour.name,
         publishedAt: typeof file?.publishedAt === 'string' ? file.publishedAt : tour.publishedAt,
         earlierVersions: tour.earlierVersions, ...(tour.newerVersions ? { newerVersions: tour.newerVersions } : {}),
@@ -173,13 +181,37 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
         const stored = bucket ? await storage.afterDeleteVersions(bucket, { siteId: found.siteId, name, remaining: [out.kept, ...(out.skipped || [])], bindsBucket: binds }) : null;
         return { done: true, how, ...(stored ? { storage: { deleted: stored.deleted.length, bytes: stored.bytes, ...(stored.skipped ? { skipped: stored.skipped } : {}) } } : {}) };
       }
+      const key = `${who.accountId}/${name}/${found.siteId}`;
+      // An own address keeps serving the tour when workers.dev is switched off: take down and delete detach them
+      // first (README 5.6, 8). Take down remembers them for Put it back online.
+      let ownDetached = [];
+      if (how === 'take-down' || how === 'delete') {
+        ownDetached = await host.ownAddresses.detachAll(name, found.siteId);
+        if (how === 'take-down' && ownDetached.length) takenDown.set(key, [...new Set([...takenDown.get(key), ...ownDetached])]);
+      }
       await host.remove(name, found.siteId, { how });
+      if (how === 'delete') takenDown.clear(key);
+      if (how === 'online') {
+        const attached = [];
+        const notAttached = [];
+        for (const hostname of takenDown.get(key)) {
+          try {
+            if (await host.ownAddresses.inUse(hostname, name)) notAttached.push(hostname);
+            else { await host.ownAddresses.attach(name, found.siteId, hostname); attached.push(hostname); }
+          } catch (error) {
+            if (error?.code === 'sign-in-needed') throw error;
+            notAttached.push(hostname);
+          }
+        }
+        takenDown.clear(key);
+        return { done: true, how, ...(attached.length ? { ownAddresses: attached } : {}), ...(notAttached.length ? { notAttached } : {}) };
+      }
       // K54: the Worker is gone; then every file Studio recorded in its bucket, and the bucket if nothing else is in it.
       if (how === 'delete' && bucket) {
         const stored = await storage.removeAll(bucket, { siteId: found.siteId, name });
-        return { done: true, how, storage: { deleted: stored.deleted.length, bytes: stored.bytes, bucketDeleted: stored.bucketDeleted, ...(stored.kept ? { kept: stored.kept } : {}) } };
+        return { done: true, how, ...(ownDetached.length ? { ownAddresses: ownDetached } : {}), storage: { deleted: stored.deleted.length, bytes: stored.bytes, bucketDeleted: stored.bucketDeleted, ...(stored.kept ? { kept: stored.kept } : {}) } };
       }
-      return { done: true, how };
+      return { done: true, how, ...(ownDetached.length ? { ownAddresses: ownDetached } : {}) };
     });
     return outcome.state === 'connected' ? outcome.value : outcome;
   }

@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {chromium,expect} from '@playwright/test';
+import {launchWithRenderer,checkRenderer} from './test-renderer.mjs';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {radFixture} from '../tests/fixtures.mjs';
 
@@ -34,7 +35,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}/`;
-const browser=await chromium.launch({...(process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?{}:{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge'}),headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+const browser=await launchWithRenderer(chromium,{...(process.env.SPARK_TEST_BROWSER_CHANNEL==='bundled'?{}:{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge'}),headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 const placeholder=/A new perspective\.|Explore places as if you were there\./;
 try{
  const blocked=await browser.newContext({javaScriptEnabled:false,viewport:{width:1200,height:850}});
@@ -80,6 +81,7 @@ try{
   assert.equal(ready.overShell,false,'static welcome is not hit-testable at the canvas centre after takeover');
   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.title-screen')===null);
+  await page.waitForFunction(()=>document.querySelector('canvas'));await checkRenderer(page,'viewer after the welcome');
   const entered=await hit();
   assert.equal(entered.present,false,'static #tour-welcome stays gone after Enter tour');
   assert.equal(entered.overShell,false);

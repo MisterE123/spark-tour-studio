@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {chromium,expect} from '@playwright/test';
+import {launchWithRenderer,checkRenderer,testRenderer} from './test-renderer.mjs';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {plainTextDocument} from '../shared/rich-text.mjs';
 import {floorVoxels} from './voxel-runtime-harness.mjs';
@@ -19,8 +20,8 @@ first.collider='floor.voxel.json';first.modes=['jumps','fly','explore'];
 for(const view of first.viewpoints)view.extendedDescription={enabled:true,richText:plainTextDocument(('The church and its grounds have a long history.\n\n').repeat(12)),links:[{id:'interior',label:'Explore the interior',sceneId:'b'}]};
 project.scenes=[first,second];
 const {files}=sogLodFixture();
-const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),server=await startServer({root:path.resolve(process.env.SPARK_TEST_VIEWER_ROOT||'dist')}),url=server.url+'?diagnostics=1&radixBackend=webgpu-gl';
-const browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),server=await startServer({root:path.resolve(process.env.SPARK_TEST_VIEWER_ROOT||'dist')}),url=server.url+'?diagnostics=1'+(testRenderer==='webgpu'?'':'&radixBackend=webgpu-gl');
+const browser=await launchWithRenderer(chromium,{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 const checks=[];
 async function serveFixture(page,tour=project){
  await page.route('**/config/tour.json',route=>route.fulfill({json:tour}));
@@ -49,6 +50,7 @@ try{
   await page.screenshot({path:path.join(output,name+'-title.png')});
   await page.getByRole('button',{name:'Enter tour',exact:true}).click();
   await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
+  await checkRenderer(page,name);
   await page.getByRole('button',{name:'About this view',exact:true}).waitFor();
   const toggle=page.getByRole('button',{name:'More',exact:true}),toggleBox=await toggle.boundingBox(),glyphBox=await toggle.locator('svg').boundingBox();assert.ok(Math.abs(toggleBox.x+toggleBox.width/2-glyphBox.x-glyphBox.width/2)<.5);assert.ok(Math.abs(toggleBox.y+toggleBox.height/2-glyphBox.y-glyphBox.height/2)<.5);
   assert.equal(await page.locator('.viewer-header,.pointer-help,.viewer-bottom').count(),0);
@@ -446,7 +448,9 @@ try{
   const vr=page.getByRole('button',{name:'Enter VR',exact:true});
   if(configuration==='supported')await expect(vr).toBeVisible();else await expect(vr).toHaveCount(0);
   const queries=await page.evaluate(()=>window.xrChecks);
-  assert.deepEqual(queries,['missing','insecure'].includes(configuration)?[]:['immersive-vr']);
+  // Without ?radixBackend (SPARK_TEST_RENDERER=webgpu) the renderer start asks once itself, to choose WebGL 2 for a headset without XRGPUBinding.
+  const asked=['missing','insecure'].includes(configuration)?[]:['immersive-vr'];
+  assert.deepEqual(queries,[...(testRenderer==='webgpu'&&configuration!=='missing'?['immersive-vr']:[]),...asked]);
   if(configuration==='supported'&&mobile)await page.screenshot({path:path.join(output,'portrait-vr-supported.png')});
   if(configuration==='supported'){
    if(mobile)await page.getByRole('button',{name:'Close',exact:true}).click();

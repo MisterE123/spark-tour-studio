@@ -31,8 +31,13 @@ export async function launchWithRenderer(chromium,options={},renderer=testRender
  return browser;
 }
 
-// Needs the viewer opened with ?diagnostics=1, which exposes window.tourRuntime.
-export const rendererOf=page=>page.evaluate(()=>{const backend=window.tourRuntime?.renderer?.backend;return !backend?'no viewer':backend.isWebGPUBackend?'WebGPU':'WebGL 2';});
+// From window.tourRuntime where the page exposes it (?diagnostics=1), otherwise from the viewer's canvas: a canvas
+// that already has a WebGPU context answers null when asked for WebGL 2, and one with WebGL 2 returns that context.
+export const rendererOf=page=>page.evaluate(()=>{
+ const backend=window.tourRuntime?.renderer?.backend;if(backend)return backend.isWebGPUBackend?'WebGPU':'WebGL 2';
+ const canvas=[...document.querySelectorAll('canvas')].sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+ return !canvas?'no viewer':canvas.getContext('webgl2')?'WebGL 2':'WebGPU';
+});
 
 /** Print the renderer the page's viewer runs on, and fail if a renderer was asked for and this is another. */
 export async function checkRenderer(page,label='viewer',renderer=testRenderer){

@@ -108,6 +108,8 @@ async function status(options){
       if(remote?.missing){out.problem={code:'published-missing',values:{place:place.repository||''}};state='problem';out.checked=true;}
       else if(remote?.commit)out.checked=true;
      }
+     // GitHub answered, but an old record names no version it sent: nothing to compare (W11), not "could not check".
+     else if(name==='github'&&state!=='problem'&&remote?.commit)out.checkReason='no-record';
      if(remote?.commit&&last.commit&&remote.commit!==last.commit&&state!=='problem'){state='updated-elsewhere';out.remoteHead=remote.commit;if(remote.updatedAt)out.updatedAt=remote.updatedAt;
       // Issue #48: changed outside Studio (a file added or edited on GitHub), with the files GitHub names.
       if(remote.outside)out.outside={files:Array.isArray(remote.outside.files)?remote.outside.files.slice(0,20):[],count:Number(remote.outside.count)||0};}
@@ -118,6 +120,8 @@ async function status(options){
       if(remote?.gone){out.problem={code:'place-gone',values:{name:place.name,...(remote.taken?{taken:'yes'}:{})}};state='problem';out.checked=true;}
       else if(remote?.versionId&&mine&&remote.versionId!==mine){state='updated-elsewhere';out.checked=true;}
       else if(remote?.versionId&&mine){out.checked=true;if(place.live&&place.live!==last.versionId&&state==='in-sync')state='earlier-published';}
+      // Cloudflare answered with nothing to compare (W11): no version online, or a record that names none (connected from its link).
+      else if(remote&&!remote.gone&&remote.signedIn!==false&&place.name&&place.siteId)out.checkReason=remote.versionId?'no-record':'no-live';
      }
     }
     // Issue #48: the web page as GitHub serves it now, which can differ from Studio's record (switched outside Studio).
@@ -134,7 +138,7 @@ async function status(options){
     }
    }catch{/* checked only if the version was already compared */}
    // Asked and not answered (no answer in time, no network, an answer without the version): Studio could not check.
-   if(!out.checked)out.checkFailed=true;
+   if(!out.checked&&!out.checkReason)out.checkFailed=true;
   }
   // An earlier version is online (put back): its own time, not the newest publish's.
   if((name==='cloudflare'||name==='github')&&state==='earlier-published'&&place.liveAt&&out.last)out.last={...out.last,publishedAt:place.liveAt};

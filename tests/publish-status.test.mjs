@@ -242,7 +242,8 @@ test('status: up to date only after the place\'s own version was read and matche
  f=await setup('cloudflare',{place:{name:'my-tour',live:'v1'},last:{versionId:'v1'}});
  s=await ask({signedIn:true,versionId:'v1'});assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
  s=await ask({signedIn:true,versionId:'v2'});assert.equal(s.state,'updated-elsewhere');
- s=await ask({signedIn:true});assert.equal(s.state,'in-sync');assert.equal(s.checkFailed,true);
+ // Cloudflare answered that it has no version online: its own sentence (W11), not "could not check".
+ s=await ask({signedIn:true});assert.equal(s.state,'in-sync');assert.equal(s.checkReason,'no-live');assert.equal(s.checkFailed,undefined);
  s=await ask(()=>new Promise(()=>{}));assert.equal(s.checkFailed,true);
  // A folder on this computer is read every time: up to date only with the version this project last wrote there.
  f=await setup('local');s=await publishStatus.status(f.args());assert.equal(s.state,'in-sync');assert.equal(s.checked,true);
@@ -254,4 +255,20 @@ test('status: one read of the tour\'s files, counted through onFile (the check r
  const s=await publishStatus.status(f.args({onFile:n=>counts.push(n)}));
  assert.equal(s.state,'in-sync');assert.ok(counts.length>0,'counted');
  for(let i=1;i<counts.length;i++)assert.ok(counts[i]>counts[i-1],'only forward');
+});
+test('status: GitHub read, with nothing to compare: an old record without the version it sent is its own state, not "could not check"',async()=>{
+ const f=await setup('github',{last:{commit:''}});
+ const s=await publishStatus.status(f.args({online:true,destinationStatus:async()=>({signedIn:true,account:'tour-author',commit:'b'.repeat(40)})}));
+ assert.equal(s.state,'in-sync');assert.equal(s.checked,false);assert.equal(s.checkReason,'no-record');assert.equal(s.checkFailed,undefined);
+});
+test('status: Cloudflare read with no version online, or a record that names none, is its own state',async()=>{
+ const f=await setup('cloudflare',{place:{name:'my-tour',accountId:'acc'},last:{commit:'',versionId:''}});
+ const localStatus=async()=>({connected:true,publishedHere:true});
+ let s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>({signedIn:true,account:'x'})}));
+ assert.equal(s.checkReason,'no-live');assert.equal(s.checkFailed,undefined);
+ s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>({signedIn:true,account:'x',versionId:'v-9'})}));
+ assert.equal(s.checkReason,'no-record');assert.equal(s.checkFailed,undefined);
+ // Unreachable stays "could not check".
+ s=await publishStatus.status(f.args({online:true,localStatus,destinationStatus:async()=>{throw Error('ENOTFOUND');}}));
+ assert.equal(s.checkReason,undefined);assert.equal(s.checkFailed,true);
 });

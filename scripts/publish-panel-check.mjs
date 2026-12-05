@@ -202,6 +202,20 @@ for (const [id, name] of [['github', 'GitHub'], ['cloudflare', 'Cloudflare']]) {
   await elsewhere.waitForFunction(() => /somewhere else|changed outside|updated/i.test(document.querySelector('.publish-panel h2')?.textContent ?? ''));
   await inspect(elsewhere, id + '-checked-updated-elsewhere');
   await elsewhere.close();
+  // An earlier version put back, from the record: neutral words with the ring, never "An earlier version is …" (W10).
+  const earlier = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'earlier-published', check: 'checking'}}});
+  info = await inspect(earlier, id + '-earlier-checking');
+  assert.match(info.headline, /^Earlier version put back /); assert.doesNotMatch(info.text, /An earlier version is/);
+  assert.ok(await dialog(earlier).locator('.publish-loading .loading-ring').count() >= 1, 'a turning ring while it checks');
+  await earlier.close();
+  // Read, with nothing to compare (W11): its own sentence and Publish my project, never "could not check".
+  for (const [reason, words] of [['no-record', 'Studio has no note of which version'], ['no-live', name + ' has no version of this tour online.']]) {
+    const page = await open({current: id, cloudflareAvailable: true, statuses: {[id]: {...published(id), state: 'in-sync', check: reason}}});
+    info = await inspect(page, id + '-' + reason);
+    assert.ok(info.text.includes(words), info.text); assert.doesNotMatch(info.text, /could not check|up to date/i);
+    await dialog(page).getByRole('button', {name: 'Publish my project', exact: true}).waitFor();
+    await page.close();
+  }
 }
 // Issue #45: signing in moves the panel on without reopening it: from "Sign in to GitHub to publish", and from the setup's Sign in.
 {

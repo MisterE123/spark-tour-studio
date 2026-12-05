@@ -323,7 +323,8 @@ function localMethod(options={}){
 
  async function verify(site,result){
   const marker=await readMarker(site.destination);
-  if(!marker||marker.siteId!==site.identity.siteId)throw blocked('upload-interrupted','The folder does not have the new version.');
+  // The version file now in the folder, read back: this tour, and the version just written (README 5.7).
+  if(!marker||marker.siteId!==site.identity.siteId||site.identity.revision&&marker.revision!==site.identity.revision)throw blocked('upload-interrupted','The folder does not have the new version.');
   try{await fs.access(path.join(site.destination,INCOMPLETE));throw blocked('upload-interrupted','The folder was not finished.');}
   catch(error){if(error.publishCode)throw error;}
   const unchanged=!!(site.config.marker&&site.identity.revision===site.config.marker.revision);

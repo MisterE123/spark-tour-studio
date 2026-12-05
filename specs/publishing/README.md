@@ -1074,6 +1074,8 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W7 | Headline of the publishing view before its first stage reports | Getting ready to publish |
 | W8 | Beside a turning ring under W7 | Checking the tour and the place it goes to. Nothing has been sent yet. |
 | W9 | Instead of "up to date" until Studio has read what is there now and found the version this project last sent (GitHub, Cloudflare; issue #48): while it checks, with a turning ring / when it could not check | Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again |
+| W10 | Instead of "An earlier version is on GitHub / online" until Studio has read the place's current version (issue #48 rule, with W9's checking and could-not-check lines) | Earlier version put back {when} |
+| W11 | Instead of "could not check" when there is nothing to compare: the record names no version (an old record, or a tour connected from its link) / the place has no version online | Studio has no note of which version this project last sent, so it cannot compare it with what {destination} has now. Publishing again lets it check from then on. / {destination} has no version of this tour online. Publishing puts this project's tour there. |
 
 ## 7. What is stored where
 

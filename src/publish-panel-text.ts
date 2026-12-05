@@ -27,6 +27,11 @@ export const unchecked = {
   checking: (destination: string) => fill(slash(w9[1])[0], {destination}),
   failed: (destination: string) => fill(slash(w9[1])[1], {destination}),
   again: w9[2],
+  // An earlier version put back, before Studio has read the place's current version (W10).
+  putBack: (date?: string) => fill(w.W10, {when: date ? formatPublishDate(date) : ''}).trim(),
+  // Read, with nothing to compare (W11): the record names no version, or the place has none online.
+  nothing: (reason: 'no-record' | 'no-live', destination: string) => fill(slash(w.W11)[reason === 'no-live' ? 1 : 0], {destination}),
+  publish: w.V10,
 };
 
 // Tiles

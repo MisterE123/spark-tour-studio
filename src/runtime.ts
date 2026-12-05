@@ -112,7 +112,7 @@ function drawWithTransparentList(object:THREE.Object3D){
 export class TourRuntime {
  readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walker=new VoxelWalker(null);private readonly flyer=new VoxelFlyer(null);private readonly walkNudge=new THREE.Vector2();onViewPickCancel=()=>{};
  onCollisionVolume=(volume:CollisionVolume)=>{};onCollisionSelect=(id:string)=>{};onCollisionPlace=(point:Vec3,type:'ball'|'box',operation:'add'|'remove',distance:number)=>{};onCollisionPickCancel=()=>{};
- readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};private stereoPending?:{sceneId:string;id:string;target:'scene'|'view';pose?:string};/** What the last stereo capture measured, for checks and diagnostics. */stereoMeasure?:{near:number;far:number;hfov:number;base:number;shift:number;cropWidth:number;unit:number};/** A new stereo preview of the active scene's starting view (issue #21): a JPEG data address, null when nothing was near enough to measure, undefined when the capture gave way to a move. */onSceneStereoThumbnail=(sceneId:string,data:Promise<string|null|undefined>)=>{};/** The same for a view other than the scene's captured starting view (issue #21): its own stereo preview, captured with its picture. */onViewStereoThumbnail=(sceneId:string,viewId:string,data:Promise<string|null|undefined>)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
+ readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};private stereoPending?:{sceneId:string;id:string;target:'scene'|'view';pose?:string};/** What the last stereo capture measured, for checks and diagnostics. */stereoMeasure?:{near:number;far:number;hfov:number;base:number;shift:number;cropWidth:number;unit:number};/** A new stereo preview of the active scene's starting view (issue #21): a JPEG data address, null when nothing was near enough to measure, undefined when the capture gave way to a move. */onSceneStereoThumbnail=(sceneId:string,data:Promise<string|null|undefined>)=>{};/** The same for a view other than the scene's captured starting view (issue #21): its own stereo preview, captured with its picture. */onViewStereoThumbnail=(sceneId:string,viewId:string,data:Promise<string|null|undefined>)=>{};/** Whether a capture would be kept (the editor's answer: not over a picture the author chose); the two renders are skipped when not. */stereoWanted=(sceneId:string,viewId:string,target:'scene'|'view')=>true;onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
  readonly audio=new TourAudio();private flight?:{start?:number;duration:number;from:THREE.Vector3;to:THREE.Vector3;fromYaw:THREE.Quaternion;toYaw:THREE.Quaternion;pitch:number;targetPitch:number};private descriptionLabel?:THREE.Mesh;
  readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkRoute(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
  performanceTransition:Promise<void>=Promise.resolve();
@@ -1057,7 +1057,7 @@ export class TourRuntime {
  setGeometryTool(mode:'translate'|'rotate'){this.geometryTool=mode;const primary=this.viewGeometry.primary();if(primary)this.attachGizmo(primary,mode);}
  private turnXR(angle:number){this.navigator?.takeControl();const head=this.trackedHeadPosition();const offset=head.clone().sub(this.rig.position);const delta=offset.clone().sub(offset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle));this.rig.position.add(delta);this.rig.rotation.y+=angle;this.rig.updateMatrixWorld(true);/* Turning around the tracked head leaves the world-space feet unchanged. */}
  capture():Viewpoint{this.scene.updateMatrixWorld(true);const p=this.content.worldToLocal(this.camera.getWorldPosition(new THREE.Vector3()));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(this.camera.getWorldQuaternion(new THREE.Quaternion()));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');return {thumbnail:this.thumbnail(),id:crypto.randomUUID(),name:'New viewpoint',position:p.toArray() as Vec3,rotation:[e.x,e.y,e.z]};}
- thumbnail(){if(!this.renderer.xr.isPresenting){const helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];helper.visible=false;geo.visible=false;collision.visible=false;this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;}const source=this.renderer.domElement,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const context=canvas.getContext('2d')!;const scale=Math.max(320/source.width,180/source.height);context.drawImage(source,(320-source.width*scale)/2,(180-source.height*scale)/2,source.width*scale,source.height*scale);return canvas.toDataURL('image/jpeg',.7);}
+ thumbnail(){performance.mark('stereo:thumb-start');if(!this.renderer.xr.isPresenting){const helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];helper.visible=false;geo.visible=false;collision.visible=false;this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;}const source=this.renderer.domElement,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const context=canvas.getContext('2d')!;const scale=Math.max(320/source.width,180/source.height);context.drawImage(source,(320-source.width*scale)/2,(180-source.height*scale)/2,source.width*scale,source.height*scale);const out=canvas.toDataURL('image/jpeg',.7);performance.mark('stereo:thumb-end');return out;}
  /**
   * The stereo preview of the view as it stands (issue #21, specs/vr-home README section 6, plan T12): the depth of the
   * view from 7 × 5 rays against the splats' pick proxy (depth along the view axis), the stereo base (one interpupillary
@@ -1065,11 +1065,13 @@ export class TourRuntime {
   * shared/stereo-preview.mjs, then each eye rendered as `thumbnail()` renders (editor helpers hidden), the camera moved
   * half the base along its own right, the picture shifted so the nearest thing sits on the card's surface. The two
   * eyes are rendered on two frames so no frame carries more than the thumbnail's one extra render; the camera is
-  * put back exactly after each. The JPEG is encoded off the frame. null: fewer than six rays hit anything. undefined:
-  * the scene was closed or left before the second eye, so there is nothing to keep.
+  * put back exactly after each. Each eye is copied out as an ImageBitmap (no wait for the GPU on the editor's thread)
+  * and the JPEG is encoded off the frame. null: fewer than six rays hit anything. undefined: the scene was closed or
+  * left before the second eye, so there is nothing to keep. Performance marks `stereo:*` (and `stereo:thumb-*` in
+  * `thumbnail()`) time the steps for scripts/stereo-capture-timing.mjs.
   */
  async stereoThumbnail(viewId=this.currentViewpoint):Promise<string|null|undefined>{
-  const mesh=this.mesh;if(this.renderer.xr.isPresenting||!this.editing||!mesh)return undefined;
+  const mesh=this.mesh;if(this.renderer.xr.isPresenting||!this.editing||!mesh)return undefined;performance.mark('stereo:start');
   const camera=this.camera,source=this.renderer.domElement,width=source.width,height=source.height,aspect=STEREO_SIZE.width/2/STEREO_SIZE.height;
   // The 16:9 middle of the picture, as thumbnail() crops it.
   const cropWidth=Math.min(width,height*aspect),cropHeight=cropWidth/aspect,cropX=(width-cropWidth)/2,cropY=(height-cropHeight)/2;
@@ -1078,15 +1080,19 @@ export class TourRuntime {
   const tanHalf=Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*cropHeight/height,hfov=2*Math.atan(tanHalf*aspect);
   const depths:number[]=[];
   for(const [x,y] of rayGrid()){this.ray.setFromCamera(new THREE.Vector2(x*cropWidth/width,y*cropHeight/height),camera);const hit=this.ray.intersectObject(mesh)[0];if(hit)depths.push(hit.point.clone().sub(eye).dot(forward));}
-  const range=depthRange(depths);if(!range)return null;
+  performance.mark('stereo:rays');const range=depthRange(depths);if(!range)return null;
   // One interpupillary distance in the visitor's metres at this view (its VR scale), under the comfort ceiling (shared/stereo-preview.mjs).
   const unit=vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)),base=stereoBase({near:range.near,far:range.far,hfov,ipd:STEREO_IPD,unit}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth,unit};
   const canvas=document.createElement('canvas');canvas.width=STEREO_SIZE.width;canvas.height=STEREO_SIZE.height;const context=canvas.getContext('2d')!;
   const half=STEREO_SIZE.width/2,scale=new THREE.Vector3(),local=new THREE.Matrix4();
+  // Each eye's picture is taken from the canvas as an ImageBitmap straight after its render: the copy stays on the
+  // GPU, and the editor's thread does not wait for the frame to finish as a canvas-to-canvas drawImage would.
+  const gone=()=>this.dead||this.mesh!==mesh||!this.editing||this.renderer.xr.isPresenting;
   for(const side of [-1,1]){
    // The second eye is drawn on the next frame, from the same pose as the first even if the editor's view has moved on since.
-   if(side>0){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));if(this.dead||this.mesh!==mesh||!this.editing||this.renderer.xr.isPresenting)return undefined;}
+   if(side>0){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));if(gone())return undefined;performance.mark('stereo:raf');}
    const position=camera.position.clone(),quaternion=camera.quaternion.clone(),size=camera.scale.clone(),view=camera.view?.enabled?{...camera.view}:null,helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];
+   let picture:Promise<ImageBitmap>;
    try{
     helper.visible=false;geo.visible=false;collision.visible=false;
     camera.parent?.updateMatrixWorld();
@@ -1094,15 +1100,17 @@ export class TourRuntime {
     local.decompose(camera.position,camera.quaternion,camera.scale);
     // The left eye (moved left) sees the near point right of the middle: its picture moves right by `shift`.
     camera.setViewOffset(width,height,-side*shift,0,width,height);camera.updateMatrixWorld();
-    this.renderer.autoClear=true;this.renderer.render(this.scene,camera);
-    context.drawImage(source,cropX,cropY,cropWidth,cropHeight,side<0?0:half,0,half,STEREO_SIZE.height);
+    this.renderer.autoClear=true;this.renderer.render(this.scene,camera);performance.mark('stereo:render');
+    picture=createImageBitmap(source,cropX,cropY,cropWidth,cropHeight,{resizeWidth:half,resizeHeight:STEREO_SIZE.height,resizeQuality:'high'});
    }finally{
     helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;
     camera.position.copy(position);camera.quaternion.copy(quaternion);camera.scale.copy(size);
     if(view)camera.setViewOffset(view.fullWidth,view.fullHeight,view.offsetX,view.offsetY,view.width,view.height);else camera.clearViewOffset();camera.updateMatrixWorld();
    }
+   const bitmap=await picture;performance.mark('stereo:draw');
+   try{if(gone())return undefined;context.drawImage(bitmap,side<0?0:half,0);}finally{bitmap.close();}
   }
-  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',STEREO_QUALITY));if(!blob)return undefined;
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',STEREO_QUALITY));performance.mark('stereo:blob');if(!blob)return undefined;
   return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
  }
  private attachGizmo(object:THREE.Object3D,mode:'translate'|'rotate'|'scale',axis?:number){this.selected=object;this.gizmo.setSpace(axis!==undefined||mode==='rotate'?'local':'world');this.gizmo.showX=axis===undefined||axis===0;this.gizmo.showY=axis===undefined||axis===1;this.gizmo.showZ=axis===undefined||axis===2;this.gizmo.setMode(mode);this.gizmo.attach(object);}
@@ -1113,7 +1121,7 @@ export class TourRuntime {
  private cameraKey(){this.camera.updateMatrixWorld();return this.camera.matrixWorld.elements.map(v=>v.toFixed(5)).join();}
  updateViewFromCamera(view:Viewpoint):Partial<Viewpoint>{this.stopFlight();const camera=this.capture();
   // The view's new picture brings a new stereo preview, from this pose, a frame later (only while the camera stays put).
-  const scene=this.active,target=scene&&this.stereoTarget(scene,view.id);if(scene&&target&&this.editing&&this.mesh)this.stereoPending={sceneId:scene.id,id:view.id,target,pose:this.cameraKey()};this.navigator=undefined;this.thumbnailPending=undefined;this.currentViewpoint='';this.onViewpoint('');return viewFromCamera(view,camera,this.orbitFrame()) as Partial<Viewpoint>;}
+  const scene=this.active,target=scene&&this.stereoTarget(scene,view.id);if(scene&&target&&this.editing&&this.mesh&&this.stereoWanted(scene.id,view.id,target))this.stereoPending={sceneId:scene.id,id:view.id,target,pose:this.cameraKey()};this.navigator=undefined;this.thumbnailPending=undefined;this.currentViewpoint='';this.onViewpoint('');return viewFromCamera(view,camera,this.orbitFrame()) as Partial<Viewpoint>;}
  pointInFront():Vec3{const p=this.camera.getWorldPosition(new THREE.Vector3()).add(this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(3));return this.content.worldToLocal(p).toArray() as Vec3;}
  setCollisionSelection(sceneId:string,volumes:CollisionVolume[],selected:string,mode:'translate'|'rotate'|'scale'='translate'){if(this.selectionRequest?.mode!==mode&&this.selected?.userData.collisionFace){this.gizmo.detach();this.selected=undefined;}this.selectionRequest={sceneId,volumes,selected,mode};this.refreshCollisionSelection();}
  getSelectedCollisionVolume():CollisionVolume|undefined{return this.selected?.userData.collisionVolume;}
@@ -1821,7 +1829,7 @@ export class TourRuntime {
     // A view's own stereo preview follows its new thumbnail in the same way (or a captured one made with the old base): every view but a starting view whose scene pair is captured.
     const view=scene?.viewpoints.find(v=>v.id===id),target=scene?this.stereoTarget(scene,id):undefined;
     const fresh=!!scene&&!!target&&(!view?.thumbnail||isOutdatedCapture(target==='scene'?scene.stereoThumbnail:view?.stereoThumbnail));
-    this.onViewpointThumbnail(id,this.thumbnail());if(fresh)this.stereoPending={sceneId:scene!.id,id,target:target!};}}
+    this.onViewpointThumbnail(id,this.thumbnail());if(fresh&&this.stereoWanted(scene!.id,id,target!))this.stereoPending={sceneId:scene!.id,id,target:target!};}}
   else if(this.stereoPending){const pending=this.stereoPending;this.stereoPending=undefined;if(!this.flight&&this.editing&&this.mesh&&this.active?.id===pending.sceneId&&(pending.pose?pending.pose===this.cameraKey():this.currentViewpoint===pending.id)){const data=this.stereoThumbnail(pending.id);if(pending.target==='scene')this.onSceneStereoThumbnail(pending.sceneId,data);else this.onViewStereoThumbnail(pending.sceneId,pending.id,data);}}
  }
  private comfortTranslationSpeed(dt:number){return this.comfortPosition.distanceTo(this.rig.position)/(this.xrUnit*dt);}

@@ -147,6 +147,17 @@ try{
   await shot(page,'desktop-settings-raised');
   await close.click();
   await page.keyboard.press('f');await waitFull(page,false);
+  // Mouse look (pointer lock on the canvas) and full screen together.
+  await page.getByRole('button',{name:'Free fly',exact:true}).click();
+  const look=page.getByRole('group',{name:'Pointer and help'}).getByRole('button',{name:'Mouse look'});
+  await look.click();await page.waitForFunction(()=>!!document.pointerLockElement);
+  await page.keyboard.press('f');await waitFull(page,true);
+  const locked=await page.evaluate(()=>!!document.pointerLockElement);
+  await page.evaluate(()=>document.exitPointerLock());await page.waitForFunction(()=>!document.pointerLockElement);
+  await tools.getByRole('button',{name:'Exit full screen',exact:true}).click();await waitFull(page,false);
+  await look.click();await page.waitForFunction(()=>!!document.pointerLockElement);
+  await page.evaluate(()=>document.exitPointerLock());await page.waitForFunction(()=>!document.pointerLockElement);
+  console.log('ok mouse look: F during mouse look goes full screen ('+(locked?'mouse look kept':'mouse look released')+'); mouse look starts again after');
   assert.deepEqual(errors,[],'desktop: no page errors');
   await context.close();
   console.log('ok desktop: tools and welcome page, toggles, follows an outside exit, F, Scenes, Settings and a bubble page on top');

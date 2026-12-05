@@ -240,6 +240,7 @@ export type CloudflareOwnAddressResult =
   | {state: 'removed'; hostname: string; address: string}
   | {state: 'not-valid'}
   | {state: 'in-use' | 'not-in-account' | 'not-allowed'; hostname: string; domain: string; technical?: string; lacks?: CloudflarePermission[]}
+  | {state: 'no-answer' | 'unexpected'; technical?: string}
   | {state: 'sign-in-needed'};
 export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';
 export interface CloudflareTour {

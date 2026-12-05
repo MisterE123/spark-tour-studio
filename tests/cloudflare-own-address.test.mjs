@@ -196,8 +196,8 @@ test('never detaches or changes a domain of a Worker without this tour\'s marks'
   const tags = worker.tags;
   worker.tags = ['production'];
   const before = s.writes().length;
-  await assert.rejects(s.method.setOwnAddress({ root: s.t.root, address: 'other.example.com' }), (e) => e.publishCode === 'holds-something-else');
-  await assert.rejects(s.method.removeOwnAddress({ root: s.t.root, address: 'tour.example.com' }), (e) => e.publishCode === 'holds-something-else');
+  assert.equal((await s.method.setOwnAddress({ root: s.t.root, address: 'other.example.com' })).state, 'unexpected');
+  assert.equal((await s.method.removeOwnAddress({ root: s.t.root, address: 'tour.example.com' })).state, 'unexpected');
   assert.equal(s.writes().length, before);
   worker.tags = tags;
   // Ownership is proved again before every write: one settings read right before each PUT and DELETE.

@@ -303,6 +303,9 @@ function cloudflareMethod(options = {}) {
       return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(lacks ? { lacks } : {}), ...(error.technical ? { technical: redact(error.technical) } : {}) };
     }
     if (error?.publishCode === 'sign-in-needed') return { state: 'sign-in-needed' };
+    // Any other answer (no answer, a refusal Studio does not recognise, the Worker's marks gone): said as such,
+    // with what Cloudflare said in Technical details. Nothing was attached or removed by Studio after it.
+    if (error?.publishCode && error.publishCode !== 'stopped') return { state: error.publishCode === 'no-answer' ? 'no-answer' : 'unexpected', ...(error.technical ? { technical: redact(error.technical) } : {}) };
     throw error;
   }
 

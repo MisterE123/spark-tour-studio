@@ -329,7 +329,8 @@ try{
    assert.equal(await p.evaluate(()=>matchMedia('(hover: none)').matches),true);
    {const glass=await p.getByRole('button',{name:/^Scenes\. You are in/}).evaluate(el=>getComputedStyle(el).backgroundColor);
     const tapped=row.getByRole('button',{name:/ all views$/});await tapped.tap();await tapped.tap();
-    await p.waitForTimeout(400);assert.equal(await tapped.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','a tapped row button keeps no hover look on a touch screen');
+    // The pressed look fades out; a slow machine was still mid-fade after a fixed 400 ms. Wait for the end state.
+    await expect.poll(()=>tapped.evaluate(el=>getComputedStyle(el).backgroundColor),{timeout:15000,message:'a tapped row button keeps no hover look on a touch screen'}).toBe('rgba(0, 0, 0, 0)');
     await handle.tap();await handle.tap();await expect(walk).toBeVisible();
     await p.waitForTimeout(400);assert.equal(await handle.evaluate(el=>getComputedStyle(el).backgroundColor),glass,'the tapped handle keeps its glass');}
    if(width===375){await expect(row.getByRole('button',{name:'Next view'})).toHaveCount(0);assert.ok((await row.boundingBox()).x>=12);}

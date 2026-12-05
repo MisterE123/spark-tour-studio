@@ -562,28 +562,72 @@ eye's picture never bleeds in at the middle.
 | VR home card, hero card, loading card, and the scene has a stereo preview that has loaded | stereo |
 | The stereo file is still loading, failed, or is not a 2.6:1 to 4:1 image | the mono thumbnail, without a message |
 | The scene has no stereo preview (every tour made before this) | the mono thumbnail |
-| The wrist menu's small gallery inside a scene | mono, as today: at 0.4 m a window with depth behind it is hard on the eyes |
+| The wrist menu's scene gallery inside a scene, and the scene has a stereo preview that has loaded | stereo (the owner's request after the Quest 3 look). With the depth of a visitor's own eyes ("How much depth" below) a card's disparity scales with its size, so the small card near the hand has little |
 | The flat page, the Studio | mono |
 
 There is no visitor setting for it. The depth is small (below) and sits
 behind the card, like a shallow box.
 
-### Comfort limits
+### How much depth: a visitor's own eyes, the card as a window
 
-The card's surface is the stereo window. Everything in the picture is at the
-window or behind it; nothing comes out towards the visitor, so nothing is cut
-off by the card's edge in one eye only.
+The owner's judgement in the Quest 3 on the first build: too much parallax.
+That build fitted the distance between the two cameras to the view, so that
+the farthest thing always reached one thirtieth of the picture's width; for a
+scene whose nearest thing is 10 m away that was 55 cm between the cameras,
+nearly nine times a person's eyes. The depth is now the visitor's own:
 
-- **Total disparity is at most one thirtieth of the picture's width**
-  (3.3 %), the stereographers' rule of thumb. On a grid card (13.7° wide)
-  that is 0.46°; on the loading card the same; on the one-scene card 0.85°. All
-  are under the 1° that is comfortable to look at for long, and far under
-  the 2.3° at which eyes 63 mm apart would have to turn outwards for a
-  picture at 1.6 m.
-- **The nearest thing in view is placed at the window** (zero disparity),
-  with a tolerance of 0.2 % of the width in front.
-- Head tilt turns part of the disparity vertical; at 20° of tilt and 0.5°
-  that is 0.17°, which is tolerable.
+- **The two cameras are one interpupillary distance apart**, in the
+  visitor's metres at that view: `base = ipd × unit`, `ipd` 63 mm (a
+  standard adult; every capture is made in the Studio, outside a session,
+  so there is no headset to read one from), `unit` the world units in one of
+  the visitor's metres there, the scene's and the view's VR scale
+  (`vrWorldScale`). Distances are measured in world units, so the scene's
+  own transform is already in them.
+- **The card is a window.** A card `α` wide (the angle it subtends; 13.7°
+  for a grid card at 1.6 m) shows a picture `hfov` wide (the capture's
+  horizontal field of view, one eye). At its middle it magnifies angles by
+  `m = α / (2·tan(hfov/2))`. A point at depth `z` has, on the card, the
+  angular disparity relative to the window (the nearest point, `near`, sits
+  on it)
+
+  `δcard(z) = α · base / (2·tan(hfov/2)) · (1/near − 1/z) = m · δeyes(z)`,
+  with `δeyes(z) = ipd·unit·(1/near − 1/z)`
+
+  the disparity the visitor's own eyes would see standing at the view.
+  Sizes on the card are multiplied by the same `m`, so every object has, for
+  its size, the depth it has from the starting view, on a card of any size
+  (grid card, hero card, loading card, wrist menu): one pair serves them
+  all. Taking a base of `ipd / m` instead would give the full disparity of
+  standing there (`δcard = δeyes`) on a picture shown at a seventh of its
+  size, which is the over-deep "toy" look the owner saw, and more.
+- **Nothing comes out of the window.** The nearest thing (the 5th percentile
+  of the rays) is on the card's surface, everything else behind it, so
+  nothing is cut off by the card's edge in one eye only.
+- **One comfort ceiling remains**: the farthest thing is never more than
+  one thirtieth of the picture's width behind the window (the
+  stereographers' rule of thumb). With open sky behind, it binds only when
+  the nearest thing is nearer than `ipd / (2·tan(hfov/2) / 30)`, 1.14 m for
+  a view 79° wide; there the cameras come closer than the eyes.
+
+Worked numbers (a view 80° wide, `m` = 0.1425 on a grid card, both in
+`tests/stereo-preview.test.mjs`):
+
+| View | Visitor's eyes there, `δeyes` | Grid card, `δcard` | The first build |
+| --- | --- | --- | --- |
+| walls at 2 m and 12 m | 1.50° | 0.214° (1.56 % of the width, 10 px of 640) | 0.457°, 2.1 × |
+| 10 m to open sky | 0.36° | 0.051° | 0.457°, 8.8 × |
+
+A far view thus has little depth on a card, as it has to a visitor standing
+there. Head tilt turns part of the disparity vertical; at the ceiling (0.46°
+on a grid card) and 20° of tilt that is 0.16°, which is tolerable.
+
+**Pairs captured by the first build** (`media/stereo-capture-<id>.jpg`)
+are captured again by the Studio the next time the scene's starting view is
+shown there with its thumbnail source "Starting viewpoint screenshot"; the
+new file is named `media/stereo-capture-eyes-<id>.jpg`, and the name is how
+the Studio tells the two apart (`isOutdatedCapture`). Until then a
+published tour shows the old pair. A chosen (custom) picture is shown as it
+was supplied.
 
 ### Capturing it in the Studio
 
@@ -598,12 +642,9 @@ the same moment:
    picking already uses) and take the distances of the hits: `near` is the
    5th percentile, `far` the 95th, or infinity when fewer than three
    quarters of the rays hit anything.
-2. **Choose the distance between the two cameras** so that `near` lands on
-   the window and `far` at one thirtieth of the width:
-   `base = (2·tan(hfov/2) / 30) / (1/near − 1/far)`, never more than
-   `0.2 × near`. With a view 80° wide and open sky behind, that is
-   `0.055 × near`: 63 mm when the nearest thing is 1.15 m away, 55 cm when
-   it is 10 m away.
+2. **Choose the distance between the two cameras**: one interpupillary
+   distance in the visitor's metres, `0.063 × unit`, under the comfort
+   ceiling (above).
 3. **Render twice**, the camera moved half the base to the left and to the
    right along its own right-hand direction, both looking the same way, each
    picture shifted sideways (`camera.setViewOffset`) so that `near` falls on
@@ -611,12 +652,6 @@ the same moment:
 4. **Save** the 1280 × 360 JPEG through a new handler,
    `asset:preview-save`, which writes it into `media/` and returns the
    reference for `scene.stereoThumbnail`.
-
-"Two cameras 63 mm apart" is what step 2 gives for a view whose nearest
-content is about a metre away. For anything farther, 63 mm gives no visible
-depth on a card: at 10 m the whole scene would differ by 0.04°. Fitting the
-base to the view makes a courtyard, a hall and an aerial view all read as a
-shallow model in a box. This is decision 5.
 
 If fewer than six rays hit anything (a view of open sky), no stereo preview
 is made and the card stays mono.
@@ -955,7 +990,7 @@ preview. An author checks the home in a headset, from an export.
 | 2 | What surrounds the visitor while a scene loads | (a) Always the plain gradient: one waiting place, the move to the new scene cannot be seen, the home's photo or splat is released before the scene needs the memory. (b) Keep the home's photo or splat until the scene is ready when coming from home | (a) |
 | 3 | Views in the VR home | (a) Scenes only; a scene's views stay on the wrist dock inside it. (b) A card opens a second page with that scene's views as cards | (a) now; (b) is cheap to add later on the same grid |
 | 4 | Home from inside a scene | (a) Goes to the VR home at once; the scene stays ready and "Back to {scene}" returns to it. (b) Ask first, as today | (a) |
-| 5 | How strong the 3D of a preview is | (a) Fitted to each view so the nearest thing is at the card's surface and the farthest one thirtieth of its width behind. (b) Always two cameras 63 mm apart: true to life, and flat for anything more than a few metres away | (a) |
+| 5 | How strong the 3D of a preview is | (a) Fitted to each view so the nearest thing is at the card's surface and the farthest one thirtieth of its width behind. (b) Always two cameras 63 mm apart: true to life, and flat for anything more than a few metres away | (a) at first; **changed to (b)** after the owner saw (a) in the Quest 3 ("too much parallax"), with the card as a window and the one-thirtieth rule as a ceiling only (section 6, "How much depth") |
 | 6 | 3D previews for scenes that already have thumbnails | (a) The author retakes a scene's thumbnail to get one. (b) Add one menu entry, "Capture 3D previews for all scenes", which visits each scene's starting view in turn | (b) if the owner's tours are to get them soon; otherwise (a) |
 | 7 | Which button leads on the welcome screen in a headset's browser | (a) Enter tour stays the main button; Enter VR sits beside it. (b) Enter VR becomes the main button when the browser reports VR | (a): the report is also true on a desktop with a headset attached, and guessing the device from its name is the kind of special case this project avoids |
 
@@ -986,9 +1021,11 @@ Not verified:
 - Whether taking the headset off ends the session on a Quest or only hides
   it (`visibilitychange`). Section 8 describes both outcomes as today's code
   handles them; which one happens was not observed.
-- Stereo comfort: the one-thirtieth rule on cards of these sizes; that the
+- Stereo comfort: the one-thirtieth ceiling on cards of these sizes; that the
   depth-from-rays measurement is good enough to put the nearest thing at the
-  window; how a fitted base looks for very large scenes.
+  window. The first build's base fitted to the view was judged in the Quest 3
+  as too much parallax; the base of one interpupillary distance (section 6,
+  "How much depth") replaces it and is to be judged there again.
 - That the splat pick proxy (`intersectObject(this.mesh)`) gives usable
   depths over a 7 × 5 grid. It is approximate by design (at most 12,000
   proxy splats per asset).

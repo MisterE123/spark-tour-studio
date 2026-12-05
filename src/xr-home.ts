@@ -48,7 +48,9 @@ export class XRHome {
  private thumb?:THREE.Mesh;
  private lastPainted=-1;
  private context:XRHomeContext={diagnostics:false,base:'',visited:false};
- /** The scenes' stereo previews (issue #21): fetched for the cards on the page shown, once each while the page is open. */
+ /** Whether the panel has been shown since it was last hidden: the next sync after a hide is a new showing. */
+ private shownSince=false;
+ /** The scenes' stereo previews (issue #21): fetched for the cards on the page shown; a pair that failed in passing is asked for again when its page is shown again. */
  readonly stereoPictures=stereoPictures;
  constructor(){
   this.group.name='xr-home';this.group.renderOrder=1;this.group.visible=false;
@@ -107,7 +109,9 @@ export class XRHome {
   if(scenes!==this.scenesKey){this.scenesKey=scenes;this.page=pageOf(project.scenes.map(scene=>scene.id),context.left,project.startScene);}
   const brand=resolveBranding(project),glassShade=project.appearance?.glassShade;
   const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),project.scenes.map(scene=>sceneStereoPicture(scene)),scenes,this.page]);
-  if(key===this.key&&this.group.children.length)return true;
+  // A new showing: the panel was hidden (the visitor left the home, or a session began) since it was last shown.
+  const again=this.shownSince&&!this.group.visible;if(again)this.shownSince=false;
+  if(key===this.key&&this.group.children.length){if(again)this.retryStereo();return true;}
   this.key=key;this.rebuild();
   return true;
  }
@@ -238,13 +242,21 @@ export class XRHome {
   if(url)loadThumbnail(url,{x:0,y:0,w,h:imageH},surface.ctx,surface.map,()=>overlay(surface.ctx));
   // The stereo preview (README section 6): the flat card at once, the pair when it has arrived, each eye its half.
   const scene=this.project?.scenes.find(item=>item.id===card.sceneId),stereo=sceneStereoPictureUrl(scene,this.context.base);
-  if(stereo)void this.stereoPictures.get(stereo).then(image=>{
-   if(!image||!surface.mesh.parent)return;
-   const pair=stereoCardTexture(image,{w,h,imageH,radius:8},paint,overlay),flat=surface.mesh.material as THREE.MeshBasicMaterial;
-   (surface.mesh as THREE.Mesh).material=stereoCardMaterial(surface.map,pair.map,pair.width);surface.mesh.userData.stereo=stereo;
-   flat.map=null;flat.dispose();
-  });
+  if(!stereo)return;
+  const mesh=surface.mesh,load=()=>{
+   mesh.userData.stereoPending=true;
+   void this.stereoPictures.get(stereo).then(image=>{
+    mesh.userData.stereoPending=false;
+    if(!image||!mesh.parent||mesh.userData.stereo)return;
+    const pair=stereoCardTexture(image,{w,h,imageH,radius:8},paint,overlay),flat=mesh.material as THREE.MeshBasicMaterial;
+    (mesh as THREE.Mesh).material=stereoCardMaterial(surface.map,pair.map,pair.width);mesh.userData.stereo=stereo;
+    flat.map=null;flat.dispose();
+   });
+  };
+  mesh.userData.loadStereo=load;load();
  }
+ /** The page is shown again: a card still flat asks for its pair again (StereoPictures answers a missing file from memory and fetches only what failed in passing). */
+ private retryStereo(){for(const child of this.group.children)if(child.userData.loadStereo&&!child.userData.stereo&&!child.userData.stereoPending)(child.userData.loadStereo as ()=>void)();}
  /** The same sentence at four sizes under the panel, each labelled with its size, for judging legibility in the headset. */
  private legibilitySample(panelHeight:number){
   const ppm=HOME_PANEL.pixelsPerMetre,w=Math.round(1.0*ppm),step=Math.round(.062*ppm),h=step*HOME_SAMPLE_SIZES.length+Math.round(.03*ppm);
@@ -271,6 +283,7 @@ export class XRHome {
 
  /** Animate the cards toward their hover state; call once a frame with the clock in milliseconds. */
  tick(now:number){
+  if(this.group.visible)this.shownSince=true;
   const dt=this.tickedAt?Math.min(.1,Math.max(0,(now-this.tickedAt)/1000)):0;this.tickedAt=now;
   const step=dt/CARD_HOVER.seconds;
   this.tickDescription(dt);

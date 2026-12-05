@@ -5,8 +5,15 @@
 // What a stereo preview is: one side-by-side picture, the left eye's view in the left half, saved at
 // STEREO_SIZE (each eye 640 × 360, 16:9) as a JPEG at quality 0.8, kept as a file in `media/` and named by
 // `scene.stereoThumbnail`. The card's surface is the stereo window: the nearest thing in view sits on it
-// (no disparity) and everything else is behind it, at most `budget` (one thirtieth of the picture's width)
-// at infinity.
+// (no disparity) and everything else is behind it.
+//
+// The depth is a visitor's own (README section 6, "How much depth"): the two cameras are one interpupillary
+// distance apart (STEREO_IPD, 63 mm, in the visitor's metres: the scene's VR scale applies), so the card shows the
+// starting view as the visitor's own eyes would see it from there, made smaller to fit the card. A card that
+// shows a picture `hfov` wide in `cardAngle` magnifies angles by `m = cardAngle / (2·tan(hfov/2))` at its middle;
+// sizes and disparities are both multiplied by `m`, so every object has the depth for its size that it has to
+// a visitor standing at the starting view, on a card of any size. One comfort ceiling remains: the disparity
+// at the farthest point is never more than `budget` of the picture's width.
 //
 // Conventions. Distances are metres from the camera along the rays. `hfov` is the horizontal field of view
 // of one eye's picture, in radians (`horizontalFov` turns three's vertical `camera.fov` in degrees into it).
@@ -17,8 +24,10 @@
 export const STEREO_SIZE = Object.freeze({width: 1280, height: 360});
 /** JPEG quality of a saved preview. */
 export const STEREO_QUALITY = 0.8;
-/** Total disparity at infinity, as a fraction of the picture's width: the stereographers' one thirtieth. */
+/** The comfort ceiling: total disparity at the farthest point, as a fraction of the picture's width (the stereographers' one thirtieth). */
 export const STEREO_BUDGET = 1 / 30;
+/** The distance between a standard adult's eyes, in metres: the cameras' distance for a capture made in Studio. */
+export const STEREO_IPD = 0.063;
 /** The distance between the cameras is never more than this times the nearest distance. */
 export const STEREO_MAX_RATIO = 0.2;
 /** Width to height of a side-by-side picture that is accepted (the whole picture, both halves). */
@@ -65,17 +74,55 @@ export function depthRange(distances, rays = STEREO_RAYS.columns * STEREO_RAYS.r
 }
 
 /**
- * Metres between the two cameras, so that `near` lands on the window and `far` at `budget` of the width:
- * `(2·tan(hfov/2)·budget) / (1/near − 1/far)`, at most `maxRatio × near`. When `far` is not beyond `near`
- * (everything at one distance) the cap is the answer. 0 when `near` or `hfov` is not usable.
- * @param {{near:number, far:number, hfov:number, budget?:number, maxRatio?:number}} options
+ * Distance between the two cameras, in the scene's world units: one interpupillary distance (`ipd` metres, 63 mm
+ * by default) times `unit`, the world units in one of the visitor's metres at that view (the scene's and the
+ * view's VR scale, `vrWorldScale`). Never more than the comfort ceiling, the base that puts `far` at `budget` of
+ * the width with `near` on the window, `(2·tan(hfov/2)·budget) / (1/near − 1/far)`, nor than `maxRatio × near`.
+ * The ceiling binds only for views whose nearest thing is close (with open sky behind, nearer than
+ * `ipd / (2·tan(hfov/2)·budget)`, 1.13 m for a view 79° wide). 0 when `near` or `hfov` is not usable.
+ * @param {{near:number, far:number, hfov:number, ipd?:number, unit?:number, budget?:number, maxRatio?:number}} options
  */
-export function stereoBase({near, far, hfov, budget = STEREO_BUDGET, maxRatio = STEREO_MAX_RATIO}) {
+export function stereoBase({near, far, hfov, ipd = STEREO_IPD, unit = 1, budget = STEREO_BUDGET, maxRatio = STEREO_MAX_RATIO}) {
  if (!(near > 0) || !Number.isFinite(near) || !(hfov > 0) || !(hfov < Math.PI)) return 0;
- const cap = maxRatio * near;
+ const eyes = ipd > 0 && unit > 0 && Number.isFinite(ipd * unit) ? ipd * unit : STEREO_IPD;
+ const cap = Math.min(eyes, maxRatio * near);
  const spread = 1 / near - (far > 0 ? 1 / far : 0);
  if (!(spread > 0)) return cap;
  return Math.min(cap, (2 * Math.tan(hfov / 2) * budget) / spread);
+}
+
+/**
+ * How much a card magnifies angles at its middle: a picture `hfov` wide shown `cardAngle` wide (both radians).
+ * `cardAngle / (2·tan(hfov/2))`: one radian of the scene at the middle of the picture is this many on the card.
+ * @param {number} cardAngle
+ * @param {number} hfov
+ */
+export function cardMagnification(cardAngle, hfov) {
+ if (!(cardAngle > 0) || !(hfov > 0) || !(hfov < Math.PI)) return 0;
+ return cardAngle / (2 * Math.tan(hfov / 2));
+}
+
+/**
+ * The angle (radians) between what the two eyes see of a point at depth `z` on a card `cardAngle` wide, relative
+ * to the window (the point at `near`): `disparity × cardAngle`. With the base of one interpupillary distance this
+ * is `cardMagnification × ipd·unit·(1/near − 1/z)`, the visitor's own disparity at the starting view times the
+ * card's magnification (`eyeDisparity`).
+ * @param {number} z
+ * @param {{base:number, near:number, hfov:number, cardAngle:number}} options
+ */
+export function cardDisparity(z, {base, near, hfov, cardAngle}) {
+ return disparity(z, {base, near, hfov}) * cardAngle;
+}
+
+/**
+ * The angle (radians) between what a visitor's eyes, `ipd` metres apart, see of a point at depth `z` (world units,
+ * `unit` of them to the visitor's metre) relative to a point at `near`, looking straight ahead: `ipd·unit·(1/near − 1/z)`.
+ * @param {number} z
+ * @param {{near:number, ipd?:number, unit?:number}} options
+ */
+export function eyeDisparity(z, {near, ipd = STEREO_IPD, unit = 1}) {
+ const inverse = z === Infinity ? 0 : 1 / z;
+ return ipd * unit * (1 / near - inverse);
 }
 
 /**
@@ -93,8 +140,8 @@ export function eyeShift({base, near, hfov, width}) {
 
 /**
  * The disparity of a point at depth `z` after the shift, as a fraction of one eye's picture width:
- * `base / (2·tan(hfov/2)) · (1/near − 1/z)`. 0 at `near`, `budget` at `Infinity` when `far` is infinite;
- * negative in front of the window.
+ * `base / (2·tan(hfov/2)) · (1/near − 1/z)`. 0 at `near`, at most `budget` at `far`; negative in front of the
+ * window.
  * @param {number} z metres
  * @param {{base:number, near:number, hfov:number}} options
  */
@@ -165,17 +212,23 @@ export function eyeCrops(width, height) {
 }
 
 /**
- * The project file a saved preview gets (plan T12, `asset:preview-save`): `media/stereo-capture-<id>.jpg` when
- * Studio captured it from the starting view, `media/stereo-<id>.jpg` when the author chose the picture. The
- * name is how the Scene inspector tells "Captured from the starting view." from "Custom image." and how a new
- * capture knows it may replace the one before (a custom picture stays until Refresh starting screenshot).
+ * The project file a saved preview gets (plan T12, `asset:preview-save`): `media/stereo-capture-eyes-<id>.jpg` when
+ * Studio captured it from the view, `media/stereo-<id>.jpg` when the author chose the picture. The name is how the
+ * inspector tells "Captured from the starting view." from "Custom image.", how a new capture knows it may replace
+ * the one before (a custom picture stays until Refresh starting screenshot), and how Studio knows a capture was
+ * made with the base of one interpupillary distance (`-eyes-`): one captured before (`stereo-capture-<id>.jpg`,
+ * whose base was fitted to the view and gave far scenes several times a visitor's depth) is captured again.
  * @param {boolean} captured
  * @param {string} id a fresh unique id (a UUID)
  */
 export function previewReference(captured, id) {
- return `media/stereo-${captured ? 'capture-' : ''}${id}.jpg`;
+ return `media/stereo-${captured ? 'capture-eyes-' : ''}${id}.jpg`;
 }
-/** Whether a stereo preview reference names a picture Studio captured (see `previewReference`). */
+/** Whether a stereo preview reference names a picture Studio captured (see `previewReference`), of either kind. */
 export function isCapturedPreview(ref) {
  return /(?:^|\/)stereo-capture-[0-9a-z-]+\.jpg$/i.test(String(ref || ''));
+}
+/** Whether a captured preview was made before the base of one interpupillary distance, and is to be captured again. */
+export function isOutdatedCapture(ref) {
+ return isCapturedPreview(ref) && !/(?:^|\/)stereo-capture-eyes-[0-9a-z-]+\.jpg$/i.test(String(ref || ''));
 }

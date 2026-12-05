@@ -3,7 +3,7 @@ import type {Mode} from './model';
 import type {WristControl,WristPanelModel,WristRow} from './wrist-panel';
 import {getWristSettingsPages} from './wrist-settings';
 import {modeName,tourSections,tourThumbnailUrl} from './tour-navigation';
-import {scenePictureUrl} from '../shared/viewpoints.mjs';
+import {scenePictureUrl,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
 
 type Tab = 'scenes'|'options'|'help';
 const sections = {
@@ -69,7 +69,7 @@ export class WristNavigation {
   if(this.tab==='scenes'){
    const scenes=rt.project?.scenes??[];
    model.gallery=true;
-   paginate(scenes.map(scene=>({label:scene.name,icon:'image_arrow_up',thumbnail:scenePictureUrl(scene,rt.base),active:scene.id===active?.id,action:()=>actions.selectScene(scene.id)})));
+   paginate(scenes.map(scene=>({label:scene.name,icon:'image_arrow_up',thumbnail:scenePictureUrl(scene,rt.base),stereo:sceneStereoPictureUrl(scene,rt.base)||undefined,active:scene.id===active?.id,action:()=>actions.selectScene(scene.id)})));
    if(status){
     model.message=status;
     if(statusKind==='scene'){

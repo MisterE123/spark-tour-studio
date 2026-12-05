@@ -41,8 +41,8 @@ export function scenePictureUrl(scene, base) {
 }
 /**
  * A scene's stereo preview (issue #21, specs/vr-home README section 6; plan T10 calls it sceneStereoThumbnail):
- * the side-by-side picture file only the VR home's cards ask for, else ''. Every other surface (the welcome
- * page, the Scenes panel, the wrist gallery, the Studio) keeps `scenePicture`; a VR card without a stereo
+ * the side-by-side picture file only VR cards ask for (the home, the loading card, the wrist menu's gallery), else ''.
+ * Every other surface (the welcome page, the Scenes panel, the Studio) keeps `scenePicture`; a VR card without a stereo
  * preview, or whose file fails or is not side by side (`isSideBySide` in shared/stereo-preview.mjs), shows
  * `scenePicture` instead.
  * @param {{stereoThumbnail?:string}|null|undefined} scene

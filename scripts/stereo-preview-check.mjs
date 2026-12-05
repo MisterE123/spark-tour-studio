@@ -1,0 +1,185 @@
+// Editor in a browser with a stand-in desktop bridge (no Electron): the 3D preview for VR of issue #21
+// (specs/vr-home README section 6, plan T12). An invented scene of two coloured walls, a red one 2 m in front of the
+// starting view and a blue one 12 m away. Arriving at the starting view takes its thumbnail and then its stereo
+// preview: a 1280 × 360 JPEG in media/ whose near wall sits on the card's surface (the same place in both halves)
+// and whose far wall is further right in the right half; the editor's camera is put back exactly. A view of empty
+// space gets no preview and says so; Custom image captures nothing; a chosen 3840 × 1080 pair is saved at
+// 1280 × 360, a 1920 × 1080 picture is refused with the sentence, ✕ removes the field and Undo brings it back.
+//   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/stereo-preview-check.mjs   (on Linux without a display: xvfb-run -a)
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {chromium,expect} from '@playwright/test';
+import {createServer} from 'vite';
+import {assetText} from '../src/asset-text.ts';
+import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
+import {isCapturedPreview,stereoBase,disparity,STEREO_SIZE} from '../shared/stereo-preview.mjs';
+
+const stamp=Date.now(),out=path.resolve('test-output','stereo-preview-'+stamp),projectRoot=path.join(out,'project');
+await fs.mkdir(path.join(projectRoot,'media'),{recursive:true});
+const t=assetText.field.stereo;
+
+// Two walls of splats facing the starting view at [0, 1.7, 3], which looks along −z.
+async function walls(){
+ const {readFile,createChunkDataPool,writeSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger}=await import('@playcanvas/splat-transform');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const rows=[],C0=.28209479177387814,dc=v=>(v-.5)/C0;
+ const wall=(x0,x1,y0,y1,z,step,[r,g,b])=>{for(let x=x0;x<=x1+1e-9;x+=step)for(let y=y0;y<=y1+1e-9;y+=step)rows.push([x,y,z,dc(r),dc(g),dc(b),6,Math.log(step*1.2),Math.log(step*1.2),Math.log(.005),1,0,0,0]);};
+ // At most 256 splats in all: the editor's pick proxy then reads every one (src/rendering/radix/surface-proxy.ts).
+ wall(-1.65,-.45,.95,2.45,1,.15,[1,0,0]);    // red, 2 m away, left of the middle: 9 × 11
+ wall(1,5.8,-3.4,6.2,-9,.6,[0,0,1]);         // blue, 12 m away, right of the middle: 9 × 17
+ if(rows.length>256)throw Error(rows.length+' splats');
+ const fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2','opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ const header=Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${rows.length}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`);
+ const data=Buffer.alloc(rows.length*fields.length*4);rows.flat().forEach((v,i)=>data.writeFloatLE(v,i*4));
+ const readFs=new MemoryReadFileSystem();readFs.set('walls.ply',new Uint8Array(Buffer.concat([header,data])));
+ const source=(await readFile({filename:'walls.ply',inputFormat:'ply',fileSystem:readFs}))[0],bundle=new MemoryFileSystem();
+ await writeSource({filename:'walls.sog',source,pool:createChunkDataPool(),outputFormat:'sog-bundle',options:{iterations:2}},bundle);
+ return [...bundle.results.values()][0];
+}
+await fs.writeFile(path.join(projectRoot,'walls.sog'),await walls());
+
+const p=blankProject();p.title='Stereo walls';
+const near=newScene('near','Two walls','walls.sog'),empty=newScene('empty','Open sky','walls.sog'),flat=newScene('flat','Flat card','walls.sog');
+for(const s of [near,empty,flat]){s.thumbnailMode='starting-view';s.background={type:'solid',color:'#000000'};}
+empty.viewpoints[0].rotation=[0,Math.PI,0];   // looks away from both walls
+flat.thumbnailMode='custom';flat.thumbnail='media/flat.png';
+p.scenes=[near,empty,flat];p.startScene='near';
+const project=ProjectSchema.parse(p);
+
+const server=await createServer({server:{host:'127.0.0.1',port:0,watch:{ignored:['**/test-output/**','**/release*/**']}},logLevel:'error'});
+let browser;
+try{
+ await server.listen();
+ const origin='http://127.0.0.1:'+server.httpServer.address().port,base=origin+'/test-output/'+path.basename(out)+'/project/';
+ browser=await chromium.launch({channel:process.env.SPARK_TEST_BROWSER_CHANNEL||undefined,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const page=await (await browser.newContext({viewport:{width:1280,height:800}})).newPage(),errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ page.on('dialog',dialog=>void dialog.accept());
+ // asset:preview-save as the desktop does it: a JPEG data address becomes a new file in media/.
+ const saved=[];
+ await page.exposeFunction('__savePreview',async(data,captured)=>{
+  const match=/^data:image\/jpeg;base64,(.+)$/.exec(data);if(!match)throw Error('Studio could not save the 3D preview.');
+  const ref=`media/stereo-${captured?'capture-':''}${String(saved.length).padStart(8,'0')}-0000-4000-8000-000000000000.jpg`;
+  await fs.writeFile(path.join(projectRoot,ref),Buffer.from(match[1],'base64'));saved.push({ref,captured});return {ref};
+ });
+ await page.exposeFunction('__writeFile',async(ref,data)=>{await fs.writeFile(path.join(projectRoot,ref),Buffer.from(data.split(',')[1],'base64'));});
+ await page.addInitScript(({project,base})=>{
+  const hosting={assetBaseUrl:'./',sceneUrls:{}};
+  window.__pictures=[];
+  const known={
+   onImportQueue:()=>()=>{},getImportQueue:async()=>({revision:0,paused:false,activeId:null,jobs:[]}),onProgress:()=>()=>{},listRecentProjects:async()=>[],
+   openProject:async()=>({project,hosting,path:'C:\\Tours\\Stereo walls',base}),
+   getPublishStatus:async()=>({current:'local',state:'in-sync',links:[]}),
+   assetFacts:async()=>({refs:{},notUsed:window.__pictures.map(ref=>({ref,unit:ref,bytes:1e5,missing:false,where:'project'}))}),
+   savePreview:(data,captured)=>window.__savePreview(data,captured),
+  };
+  window.studio=new Proxy(known,{get:(target,key)=>key in target?target[key]:typeof key==='string'&&/^on[A-Z]/.test(key)?()=>()=>{}:async()=>undefined});
+ },{project,base});
+ await page.goto(origin+'/editor.html?radixBackend=webgpu-gl&diagnostics=1');
+ await page.getByRole('navigation',{name:'Editor menu',exact:true}).getByRole('button',{name:'File',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Open project',exact:true}).click();
+ await expect(page.locator('.project-name')).toContainText('Saved project');
+ const tour=()=>page.evaluate(()=>structuredClone(window.__studioCloseState().project));
+ const sceneOf=async id=>(await tour()).scenes.find(s=>s.id===id);
+ const inspector=page.locator('aside.inspector'),field=inspector.locator('.stereo-preview-field'),status=field.locator('.stereo-preview-status');
+ const openThumbnail=async()=>{const details=inspector.locator('details').filter({has:page.locator('summary',{hasText:'Scene thumbnail'})});if(!await details.evaluate(d=>d.open))await details.locator('summary').click();};
+
+ // 1. Arriving at the starting view: the thumbnail, then the stereo preview.
+ await expect.poll(async()=>(await sceneOf('near')).stereoThumbnail||'',{timeout:120000}).toMatch(/^media\/stereo-capture-/);
+ const captured=(await sceneOf('near')).stereoThumbnail;
+ assert.ok(isCapturedPreview(captured));
+ assert.ok((await sceneOf('near')).viewpoints[0].thumbnail?.startsWith('data:image/jpeg'),'the flat thumbnail was taken too');
+ await openThumbnail();
+ await expect(status).toHaveText(t.captured);
+ const bytes=await fs.readFile(path.join(projectRoot,captured));
+ assert.ok(bytes.length<300e3,`${bytes.length} bytes`);
+ assert.deepEqual([...bytes.subarray(0,3)],[0xff,0xd8,0xff],'a JPEG');
+ // Where each wall is in each half: the mean column of its red or blue pixels.
+ const measure=ref=>page.evaluate(async url=>{
+  const image=new Image();image.src=url;await image.decode();
+  const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const c=canvas.getContext('2d');c.drawImage(image,0,0);
+  const {data,width,height}=c.getImageData(0,0,canvas.width,canvas.height),half=width/2,sums={};
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4,r=data[i],b=data[i+2],g=data[i+1];const colour=r>120&&r>2*b&&r>2*g?'red':b>120&&b>2*r&&b>2*g?'blue':'';if(!colour)continue;const key=colour+(x<half?'L':'R'),s=sums[key]??={x:0,n:0};s.x+=x<half?x:x-half;s.n++;}
+  return {width,height,centre:Object.fromEntries(Object.entries(sums).map(([k,s])=>[k,{x:s.x/s.n,n:s.n}]))};
+ },base+ref);
+ const pair=await measure(captured);
+ console.log('captured pair',JSON.stringify(pair));
+ assert.deepEqual([pair.width,pair.height],[1280,360]);
+ for(const key of ['redL','redR','blueL','blueR'])assert.ok(pair.centre[key]?.n>50,key+' is in the picture');
+ // A true pair, not swapped: the nearest thing (the red wall, 2 m) on the card's surface, the far wall (12 m) further
+ // right in the right eye's half, i.e. behind the surface, by what T10's maths gives for the base Studio measured.
+ const measured=await page.evaluate(()=>window.tourRuntime.stereoMeasure);
+ console.log('measured',JSON.stringify(measured));
+ assert.ok(Math.abs(measured.near-2)<.15,`near ${measured.near}`);assert.ok(measured.far===Infinity||Math.abs(measured.far-12)<.5,`far ${measured.far}: the far wall, or infinite when too few rays hit`);
+ assert.ok(Math.abs(measured.base-stereoBase({near:measured.near,far:measured.far,hfov:measured.hfov}))<1e-9,'the base is T10\'s');
+ const eyeWidth=STEREO_SIZE.width/2,expected=z=>disparity(z,{base:measured.base,near:measured.near,hfov:measured.hfov})*eyeWidth;
+ const nearShift=pair.centre.redR.x-pair.centre.redL.x,farShift=pair.centre.blueR.x-pair.centre.blueL.x;
+ console.log(`disparity: near ${nearShift.toFixed(2)} px (expected ${expected(2).toFixed(2)}), far ${farShift.toFixed(2)} px (expected ${expected(12).toFixed(2)})`);
+ assert.ok(Math.abs(nearShift-expected(2))<=3,`the near wall sits on the surface: ${nearShift.toFixed(2)} px`);
+ assert.ok(farShift>=5&&farShift<=24,`the far wall is behind it: ${farShift.toFixed(2)} px`);
+ assert.ok(Math.abs(farShift-expected(12))<=3,`the far wall's parallax is the base's: ${farShift.toFixed(2)} px, expected ${expected(12).toFixed(2)}`);
+ assert.ok(farShift-nearShift>=5,'farther things shift right in the right eye (not swapped)');
+ // Each half is one eye's picture at 16:9, not the side-by-side squeezed: the walls appear once per half, at the same height.
+ assert.ok(pair.centre.redL.x<eyeWidth/2&&pair.centre.blueL.x>eyeWidth/2,'left of the middle in each half, as in the view');
+ await page.screenshot({path:path.join(out,'captured.png')});
+
+ // 2. The editor's camera is where it was, and the first eye's frame is what the capture costs on this machine.
+ const camera=await page.evaluate(async()=>{
+  const rt=window.tourRuntime,c=rt.camera,before=[...c.matrixWorld.elements,...c.projectionMatrix.elements,c.view?.enabled?1:0];
+  const t0=performance.now(),capture=rt.stereoThumbnail(),firstEye=performance.now()-t0;const result=await capture;
+  const after=[...c.matrixWorld.elements,...c.projectionMatrix.elements,c.view?.enabled?1:0];
+  return {difference:Math.max(...before.map((v,i)=>Math.abs(v-after[i]))),firstEye,made:typeof result==='string'&&result.startsWith('data:image/jpeg')};
+ });
+ console.log('camera',JSON.stringify(camera));
+ assert.ok(camera.made,'a capture on demand makes a picture');
+ assert.ok(camera.difference<=1e-6,`the camera is put back: ${camera.difference}`);
+
+ // 3. A view of empty space: no preview, and the status says why.
+ await page.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^2\. Open sky/}).click();
+ await expect.poll(async()=>(await sceneOf('empty')).viewpoints[0].thumbnail||'',{timeout:120000}).toMatch(/^data:image/);
+ await openThumbnail();
+ await expect(status).toHaveText(t.noDepth,{timeout:30000});
+ assert.equal((await sceneOf('empty')).stereoThumbnail,undefined);
+
+ // 4. Custom image as the thumbnail source: nothing is captured.
+ const before=saved.length;
+ await page.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^3\. Flat card/}).click();
+ await expect.poll(async()=>(await page.evaluate(()=>window.tourRuntime.active?.id)),{timeout:60000}).toBe('flat');
+ await page.waitForTimeout(4000);
+ assert.equal(saved.length,before,'nothing saved');
+ assert.equal((await sceneOf('flat')).stereoThumbnail,undefined);
+ await openThumbnail();
+ await expect(status).toHaveText(t.none);
+
+ // 5. A chosen pair: 3840 × 1080 is cropped and saved at 1280 × 360; 1920 × 1080 is refused; ✕ clears; Undo restores.
+ await page.evaluate(async()=>{
+  const draw=async(ref,width,height)=>{const c=document.createElement('canvas');c.width=width;c.height=height;const x=c.getContext('2d');x.fillStyle='#d01010';x.fillRect(0,0,width/2,height);x.fillStyle='#1010d0';x.fillRect(width/2,0,width/2,height);await window.__writeFile(ref,c.toDataURL('image/png'));window.__pictures.push(ref);};
+  await draw('media/wide-pair.png',3840,1080);await draw('media/flat-photo.png',1920,1080);
+ });
+ const choose=async name=>{await field.getByRole('button',{name:assetText.field.choose,exact:true}).click();await page.locator('.asset-chooser').getByRole('option').filter({hasText:name}).click();};
+ await choose('wide-pair');
+ await expect.poll(async()=>(await sceneOf('flat')).stereoThumbnail||'',{timeout:30000}).toMatch(/^media\/stereo-(?!capture)/);
+ const chosen=(await sceneOf('flat')).stereoThumbnail;
+ await expect(status).toHaveText(t.custom);
+ const chosenPair=await measure(chosen);
+ assert.deepEqual([chosenPair.width,chosenPair.height],[1280,360]);
+ assert.ok(chosenPair.centre.redL?.n>200000&&!chosenPair.centre.redR&&chosenPair.centre.blueR?.n>200000&&!chosenPair.centre.blueL,'left half from the left, right half from the right');
+ await choose('flat-photo');
+ await expect(status).toHaveText(t.refused);
+ assert.equal((await sceneOf('flat')).stereoThumbnail,chosen,'a refused picture changes nothing');
+ await page.screenshot({path:path.join(out,'refused.png')});
+ await field.getByRole('button',{name:assetText.field.clear,exact:true}).click();
+ await expect.poll(async()=>'stereoThumbnail' in await sceneOf('flat')).toBe(false);
+ await expect(status).toHaveText(t.none);
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ await expect.poll(async()=>(await sceneOf('flat')).stereoThumbnail).toBe(chosen);
+ await expect(status).toHaveText(t.custom);
+ // The Assets tab lists the preview where it is used.
+ assert.equal(await field.locator('[data-asset-place]').getAttribute('data-asset-place'),'scene:flat:stereo');
+
+ assert.deepEqual(errors,[]);
+ console.log(`stereo preview check ok; first eye ${camera.firstEye.toFixed(1)} ms on this machine; pictures in ${out}`);
+}finally{
+ await browser?.close();await server.close();
+}

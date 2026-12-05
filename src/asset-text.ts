@@ -119,7 +119,7 @@ export const assetWording = {
   "D8": "Its files stay in the project folder, under Assets › Not used, until you delete them. Undo brings the scene back.",
   "D9": "Delete scene · Keep scene",
   "D10": "“{name}” deleted. Undo brings it back.",
-  "F1": "Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link",
+  "F1": "Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link · 3D preview for VR",
   "F2": "No {kind} chosen",
   "F3": "{size} · also used in {n} other places",
   "F4": "Choose…",
@@ -129,6 +129,10 @@ export const assetWording = {
   "F8": "Add a new {kind} file… · Convert from PLY… · Use a web address…",
   "F9": "Drop a file here to use it",
   "F10": "Show in Assets",
+  "F11": "Captured from the starting view. · None yet. Cards in VR show the flat thumbnail. · Custom image.",
+  "F12": "This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half.",
+  "F13": "No 3D preview: nothing in this view is near enough to measure. The card will be flat.",
+  "F14": "Making the 3D preview…",
 } as const;
 
 /** The shortcut or note column of README 8.3 (the asset menu). */
@@ -220,7 +224,7 @@ const a40 = /^(.*) \(The old file's row: “(.*)”\)$/.exec(w.A40)!;
 const fieldLabels = {
   object: part('F1', 0), image: part('F1', 1), cover: part('F1', 2), scenePicture: part('F1', 3), logo: part('F1', 4),
   favicon: part('F1', 5), socialImage: part('F1', 6), panorama: part('F1', 7), backgroundSplat: part('F1', 8),
-  sound: part('F1', 9), video: part('F1', 10), link: part('F1', 11),
+  sound: part('F1', 9), video: part('F1', 10), link: part('F1', 11), stereo: part('F1', 12),
 };
 
 export const assetText = {
@@ -463,5 +467,7 @@ export const assetText = {
     webAddress: part('F8', 2),
     drop: w.F9,
     showInAssets: w.F10,
+    /** F11–F14: the 3D preview for VR under Scene thumbnail (issue #21, specs/vr-home README sections 6 and 9). */
+    stereo: {captured: part('F11', 0), none: part('F11', 1), custom: part('F11', 2), refused: w.F12, noDepth: w.F13, making: w.F14},
   },
 };

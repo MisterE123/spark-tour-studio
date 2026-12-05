@@ -799,7 +799,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 
 | ID | Where | Text |
 | --- | --- | --- |
-| F1 | Field labels | Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link |
+| F1 | Field labels | Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link · 3D preview for VR |
 | F2 | Empty | No {kind} chosen |
 | F3 | Detail | {size} · also used in {n} other places |
 | F4 | Button | Choose… |
@@ -809,6 +809,10 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | F8 | Chooser items | Add a new {kind} file… · Convert from PLY… · Use a web address… |
 | F9 | Drop hint | Drop a file here to use it |
 | F10 | Name link | Show in Assets |
+| F11 | 3D preview for VR, status (issue #21; the field's Choose… and ✕ are the design's "Choose side-by-side image…" and "Clear") | Captured from the starting view. · None yet. Cards in VR show the flat thumbnail. · Custom image. |
+| F12 | 3D preview for VR, a chosen picture refused | This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half. |
+| F13 | 3D preview for VR, nothing to measure | No 3D preview: nothing in this view is near enough to measure. The card will be flat. |
+| F14 | 3D preview for VR, while it is made and saved (a turning ring beside it) | Making the 3D preview… |
 
 ## 9. Accessibility
 

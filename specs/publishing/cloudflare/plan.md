@@ -252,6 +252,8 @@ Optional after decision 2: CF12b Pages host for a CNAME subdomain
 
 **If the release gate shows the token needs a zone permission to attach**, the token link gains it and K12 names it.
 
+**Status (5 December 2026, issue #51): built against the stand-in.** Cloudflare's Workers authorization page asks for Workers Routes Write on the zone, so the token link already gains it and K12 names it; a token made by 1.27.0 is told so in the dialog. Changing an own address, the listing from Cloudflare on every status check, take down and put back online, and the release-gate steps are in README section 16. Not tried on a real account.
+
 ---
 
 ## CF12b. Optional, after decision 2: Pages host for a subdomain by CNAME

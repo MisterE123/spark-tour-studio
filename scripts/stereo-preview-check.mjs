@@ -10,6 +10,9 @@
 // with a visitor's own, smaller depth, with "Making the 3D preview…" meanwhile and no Undo step; an old view pair is captured
 // again when the view is shown, even when the author went to it while its scene was still opening; a chosen pair of another
 // scene is untouched. Refresh starting screenshot shows "Taking the starting screenshot…" from the click, then "Making the 3D preview…".
+// Issue #50: the same two walls in a scene shown small (scene VR scale 0.5 × starting view 0.5 = 0.25, so the visitor is
+// four times as large and the visitor's metre is 4 world units) are captured with the cameras 0.063 / 0.25 = 0.252 m apart
+// (here held by the comfort ceiling), not 0.063 × 0.25: the far wall is about twice as deep as at VR scale 1, not a quarter.
 //   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/stereo-preview-check.mjs   (on Linux without a display: xvfb-run -a)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -18,7 +21,7 @@ import {chromium,expect} from '@playwright/test';
 import {createServer} from 'vite';
 import {assetText} from '../src/asset-text.ts';
 import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
-import {isCapturedPreview,isOutdatedCapture,stereoBase,disparity,STEREO_SIZE,STEREO_BUDGET} from '../shared/stereo-preview.mjs';
+import {isCapturedPreview,isOutdatedCapture,stereoBase,visitorMetre,disparity,STEREO_SIZE,STEREO_BUDGET} from '../shared/stereo-preview.mjs';
 
 const stamp=Date.now(),out=path.resolve('test-output','stereo-preview-'+stamp),projectRoot=path.join(out,'project');
 await fs.mkdir(path.join(projectRoot,'media'),{recursive:true});
@@ -45,13 +48,15 @@ async function walls(){
 await fs.writeFile(path.join(projectRoot,'walls.sog'),await walls());
 
 const p=blankProject();p.title='Stereo walls';
-const near=newScene('near','Two walls','walls.sog'),empty=newScene('empty','Open sky','walls.sog'),flat=newScene('flat','Flat card','walls.sog');
-for(const s of [near,empty,flat]){s.thumbnailMode='starting-view';s.background={type:'solid',color:'#000000'};}
+const near=newScene('near','Two walls','walls.sog'),empty=newScene('empty','Open sky','walls.sog'),flat=newScene('flat','Flat card','walls.sog'),small=newScene('small','Shown small','walls.sog');
+for(const s of [near,empty,flat,small]){s.thumbnailMode='starting-view';s.background={type:'solid',color:'#000000'};}
 empty.viewpoints[0].rotation=[0,Math.PI,0];   // looks away from both walls
 // A second view of the two walls, a little to the left: it gets a stereo preview of its own (issue #21 follow-up C).
 near.viewpoints.push({id:'side',name:'Side view',position:[-.3,1.7,3],rotation:[0,.05,0]});
 flat.thumbnailMode='custom';flat.thumbnail='media/flat.png';
-p.scenes=[near,empty,flat];p.startScene='near';
+// Issue #50: shown small, the scene's VR scale times its starting view's is 0.25.
+small.vrScale=.5;small.viewpoints[0].vrScale=.5;
+p.scenes=[near,empty,flat,small];p.startScene='near';
 const project=ProjectSchema.parse(p);
 
 const server=await createServer({server:{host:'127.0.0.1',port:0,watch:{ignored:['**/test-output/**','**/release*/**']}},logLevel:'error'});
@@ -159,6 +164,23 @@ try{
  await openThumbnail();
  await expect(status).toHaveText(t.noDepth,{timeout:30000});
  assert.equal((await sceneOf('empty')).stereoThumbnail,undefined);
+
+ // 3b. Issue #50: a scene shown small (effective VR scale 0.25): the visitor's metre is 4 world units, so the cameras are
+ // 0.063 × 4 = 0.252 m apart, held here by the comfort ceiling, and the far wall is deeper than at VR scale 1.
+ await page.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^4\. Shown small/}).click();
+ await expect.poll(async()=>(await sceneOf('small')).stereoThumbnail||'',{timeout:120000}).toMatch(/^media\/stereo-capture-/);
+ const smallMeasured=await page.evaluate(()=>window.tourRuntime.stereoMeasure),smallPair=await measure((await sceneOf('small')).stereoThumbnail);
+ console.log('VR scale 0.25',JSON.stringify(smallMeasured),JSON.stringify(smallPair.centre));
+ assert.ok(Math.abs(smallMeasured.unit-4)<1e-9,`the visitor's metre at VR scale 0.25 is 4 world units, not ${smallMeasured.unit}`);
+ assert.equal(smallMeasured.unit,visitorMetre(.25));
+ assert.ok(Math.abs(smallMeasured.base-stereoBase({near:smallMeasured.near,far:smallMeasured.far,hfov:smallMeasured.hfov,unit:4}))<1e-9,'the base is one pair of the visitor\'s eyes, under the ceiling');
+ assert.ok(smallMeasured.base>1.8*measured.base,`a larger base than at VR scale 1: ${smallMeasured.base} m against ${measured.base} m`);
+ const smallNear=smallPair.centre.redR.x-smallPair.centre.redL.x,smallFar=smallPair.centre.blueR.x-smallPair.centre.blueL.x;
+ const smallExpected=disparity(12,{base:smallMeasured.base,near:smallMeasured.near,hfov:smallMeasured.hfov})*eyeWidth;
+ console.log(`VR scale 0.25 disparity: near ${smallNear.toFixed(2)} px, far ${smallFar.toFixed(2)} px (expected ${smallExpected.toFixed(2)}; ${farShift.toFixed(2)} px at VR scale 1)`);
+ assert.ok(Math.abs(smallNear)<=3,'the near wall on the window');
+ assert.ok(Math.abs(smallFar-smallExpected)<=3,`the far wall's parallax is the base's: ${smallFar.toFixed(2)} px`);
+ assert.ok(smallFar>1.5*farShift,`the far wall is deeper than at VR scale 1: ${smallFar.toFixed(2)} px against ${farShift.toFixed(2)} px`);
 
  // 4. Custom image as the thumbnail source: nothing is captured.
  const before=saved.length;

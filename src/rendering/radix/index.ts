@@ -253,6 +253,23 @@ export class RadixBackend implements SplatBackend {
    if(sortMode==='cpu'&&geometry.instanceCount===0&&collection.count>0&&order?.collection===collection&&order.visible===0)this.emptyCollection=collection;
   };
   this.head.matrixAutoUpdate=false;this.physicalView.matrixAutoUpdate=false;this.physicalView.matrixWorldAutoUpdate=false;this.applySettings(settings);
+  if(!sharedPool)this.watchLoss();
+ }
+ onLost?:(message:string)=>void;
+ private lostMessage?:string;
+ get lost(){return this.lostMessage!==undefined;}
+ // A lost device or context never comes back for this renderer (three.js marks it lost and stops drawing), so the
+ // loss is reported once and the owner replaces the renderer. The listeners only wait: nothing here runs per frame.
+ // A WebGPU device destroyed by anyone but this backend's own dispose() counts as lost too (three ignores that reason).
+ private watchLoss(){
+  const report=(message:string)=>{if(this.dead||this.lostMessage!==undefined)return;this.lostMessage=message;console.warn('The graphics device was lost:',message);this.onLost?.(message);};
+  const backend=this.renderer.backend as unknown as {isWebGPUBackend?:boolean;device?:GPUDevice;gl?:WebGL2RenderingContext};
+  if(backend.isWebGPUBackend)void backend.device?.lost?.then(info=>report(info.message||info.reason||'WebGPU device lost'),()=>{});
+  else{
+   this.renderer.domElement?.addEventListener?.('webglcontextlost',event=>report((event as WebGLContextEvent).statusMessage||'WebGL context lost'),{once:true});
+   // Lost while the renderer was starting, before this listener: report it as soon as someone can hear it.
+   if(backend.gl?.isContextLost?.())queueMicrotask(()=>report('WebGL context lost'));
+  }
  }
  createAsset(url:string,options:SplatAssetOptions={}){if(this.dead)throw new Error('The splat renderer is closed.');options.signal?.throwIfAborted();const asset=new RadixAsset(this,url,options);this.assets.add(asset);return asset;}
  createInspectionPass(onInvalidate:()=>void){

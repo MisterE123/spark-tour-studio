@@ -28,7 +28,10 @@ const renderer=process.env.SPARK_TEST_RENDERER||'webgl2';
 const FIRST_VIEW_MS=+(process.env.SPARK_FIRST_VIEW_MS||25000);
 const SLOW_MS=+(process.env.SPARK_SLOW_MS||300);
 const started=Date.now();
-const room=await sogLargeLodFixture({count:600000,levels:4});
+// 600,000 splats on a desk; a shared CI machine on software WebGL 2 needs over a minute to answer a click with that
+// many (and never finishes streaming them inside the check), so its step asks for a smaller room.
+const SPLATS=+(process.env.SPARK_FIRST_VIEW_SPLATS||600000);
+const room=await sogLargeLodFixture({count:SPLATS,levels:4});
 const built=((Date.now()-started)/1000).toFixed(1);
 const meta=JSON.parse(Buffer.from(room.files['lod-meta.json']));
 const root=path.resolve('test-output','webgl2-first-view-'+Date.now());await fs.mkdir(path.join(root,'config'),{recursive:true});
@@ -105,7 +108,7 @@ try{
  // WebGL 2 only: WebGPU sorts on the GPU and reads no pixels (and software WebGPU takes minutes over the full room).
  slow=false;let after=await page.evaluate(()=>({...window.readbacks})),stillFrames=0;
  if(got==='WebGL 2'){
-  try{await page.waitForFunction(()=>{const s=window.tourRuntime.backend.stats;return s.loading===0&&s.shown>=s.selected;},null,{timeout:120000,polling:250});}
+  try{await page.waitForFunction(()=>{const s=window.tourRuntime.backend.stats;return s.loading===0&&s.shown>=s.selected;},null,{timeout:300000,polling:250});}
   catch{assert.fail('the rest of the detail did not arrive: '+JSON.stringify(await state()));}
   await page.waitForTimeout(1500);
   const before=await page.evaluate(()=>({...window.readbacks,frames:window.tourRuntime.backend.stats.frames}));

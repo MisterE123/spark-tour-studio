@@ -581,9 +581,16 @@ nearly nine times a person's eyes. The depth is now the visitor's own:
   visitor's metres at that view: `base = ipd × unit`, `ipd` 63 mm (a
   standard adult; every capture is made in the Studio, outside a session,
   so there is no headset to read one from), `unit` the world units in one of
-  the visitor's metres there, the scene's and the view's VR scale
-  (`vrWorldScale`). Distances are measured in world units, so the scene's
-  own transform is already in them.
+  the visitor's metres there: `unit = 1 / vrWorldScale(scene, view)`, the
+  scene's VR scale times the view's (`visitorMetre`). VR scale 2× makes the
+  world feel twice as large, so the visitor's eyes are half as many world
+  units apart (NAVIGATION_SETTINGS.md): at VR scale 2.5 the base is
+  0.063 / 2.5 = 25 mm of world, and an aerial view shown small, at VR scale
+  0.02, has its cameras 0.063 / 0.02 = 3.15 m apart, as wide as the giant
+  visitor's eyes there. Distances are measured in world units, so the
+  scene's own transform is already in them. (Until issue #50 the base was
+  `ipd × vrScale`, the relation inverted: such an aerial view got 1.26 mm
+  and no depth.)
 - **The card is a window.** A card `α` wide (the angle it subtends; 13.7°
   for a grid card at 1.6 m) shows a picture `hfov` wide (the capture's
   horizontal field of view, one eye). At its middle it magnifies angles by
@@ -592,7 +599,7 @@ nearly nine times a person's eyes. The depth is now the visitor's own:
   on it)
 
   `δcard(z) = α · base / (2·tan(hfov/2)) · (1/near − 1/z) = m · δeyes(z)`,
-  with `δeyes(z) = ipd·unit·(1/near − 1/z)`
+  with `δeyes(z) = ipd·unit·(1/near − 1/z)`, `unit = 1 / vrWorldScale`
 
   the disparity the visitor's own eyes would see standing at the view.
   Sizes on the card are multiplied by the same `m`, so every object has, for
@@ -607,8 +614,10 @@ nearly nine times a person's eyes. The depth is now the visitor's own:
 - **One comfort ceiling remains**: the farthest thing is never more than
   one thirtieth of the picture's width behind the window (the
   stereographers' rule of thumb). With open sky behind, it binds only when
-  the nearest thing is nearer than `ipd / (2·tan(hfov/2) / 30)`, 1.14 m for
-  a view 79° wide; there the cameras come closer than the eyes.
+  the nearest thing is nearer than `ipd·unit / (2·tan(hfov/2) / 30)`, 1.14 m
+  for a view 79° wide at VR scale 1 (57 m at VR scale 0.02); there the
+  cameras come closer than the eyes. The cameras are also never more than
+  `0.2 × near` apart.
 
 Worked numbers (a view 80° wide, `m` = 0.1425 on a grid card, both in
 `tests/stereo-preview.test.mjs`):
@@ -640,6 +649,11 @@ picture does: no Undo step, the project unsaved as after a new view picture,
 (`media/stereo-<id>.jpg`) is never captured again and is shown as it was
 supplied.
 
+**Pairs captured before issue #50** at a VR scale other than 1 have the
+wrong base (`0.063 × vrScale` instead of `0.063 / vrScale`); they stay as
+they are, and **Refresh starting screenshot** (for a view, Update from
+camera) captures a correct one.
+
 Until then the old pair is in the tour but not shown: `sceneStereoPicture`
 and `viewStereoPicture` give nothing for it, so its VR cards show the flat
 picture. Flat rather than the old depth: the owner judged the old pairs far
@@ -663,8 +677,9 @@ the same moment:
    5th percentile, `far` the 95th, or infinity when fewer than three
    quarters of the rays hit anything.
 2. **Choose the distance between the two cameras**: one interpupillary
-   distance in the visitor's metres, `0.063 × unit`, under the comfort
-   ceiling (above).
+   distance in the visitor's metres, `0.063 × unit` with
+   `unit = 1 / vrWorldScale`, so `0.063 / vrScale` world units, under the
+   comfort ceiling (above).
 3. **Render twice**, the camera moved half the base to the left and to the
    right along its own right-hand direction, both looking the same way, each
    picture shifted sideways (`camera.setViewOffset`) so that `near` falls on

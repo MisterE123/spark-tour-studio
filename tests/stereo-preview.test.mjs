@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STEREO_SIZE,STEREO_BUDGET,STEREO_IPD,cardMagnification,cardDisparity,eyeDisparity,isOutdatedCapture,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops,previewReference,isCapturedPreview} from '../shared/stereo-preview.mjs';
+import {STEREO_SIZE,STEREO_BUDGET,STEREO_IPD,cardMagnification,cardDisparity,eyeDisparity,visitorMetre,isOutdatedCapture,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops,previewReference,isCapturedPreview} from '../shared/stereo-preview.mjs';
 import {ProjectSchema,blankProject,newScene,allReferences} from '../shared/project.mjs';
 import {scenePicture,sceneStereoPicture,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
 
@@ -42,7 +42,7 @@ test('stereo base: one interpupillary distance in the visitor\'s metres, under t
  const hfov=deg(79.3);
  close(stereoBase({near:2,far:12,hfov}),.063,1e-12,'2 m to 12 m: the eyes');
  close(stereoBase({near:10,far:Infinity,hfov}),.063,1e-12,'10 m to open sky: the eyes, not 0.55 m as before');
- close(stereoBase({near:4,far:24,hfov,unit:2.5}),.1575,1e-12,'a scene shown at VR scale 2.5: 2.5 world units to the visitor\'s metre');
+ close(stereoBase({near:4,far:24,hfov,unit:.4}),.0252,1e-12,'a visitor\'s metre of 0.4 world units: 0.063 × 0.4');
  close(stereoBase({near:2,far:12,hfov,ipd:.07}),.07,1e-12,'another IPD');
  // the comfort ceiling: open sky behind something 0.5 m away; it binds below ipd / (2·tan(hfov/2)·budget)
  const ceiling=2*Math.tan(hfov/2)/30/(1/.5);
@@ -51,6 +51,24 @@ test('stereo base: one interpupillary distance in the visitor\'s metres, under t
  close(stereoBase({near:.2,far:.2,hfov}),.04,1e-12,'one distance, 0.2 m: 0.2 × near');
  assert.equal(stereoBase({near:0,far:Infinity,hfov}),0);
  assert.equal(stereoBase({near:1,far:Infinity,hfov:0}),0);
+});
+
+test('stereo base at a VR scale: the visitor\'s metre is 1 / VR scale world units (issue #50)',()=>{
+ // NAVIGATION_SETTINGS.md: 2× makes the world feel twice as large; tracked movement and eye separation occupy half as many tour units.
+ close(visitorMetre(1),1,0,'VR scale 1: one world unit');
+ close(visitorMetre(2.5),.4,1e-12,'VR scale 2.5: 0.4 world units');
+ close(visitorMetre(.02),50,1e-9,'VR scale 0.02: 50 world units');
+ assert.equal(visitorMetre(0),1);assert.equal(visitorMetre(NaN),1);assert.equal(visitorMetre(-2),1);
+ const hfov=deg(79.3);
+ close(stereoBase({near:2,far:12,hfov,unit:visitorMetre(1)}),.063,1e-12,'VR scale 1, 2 m to 12 m: the eyes, 63 mm');
+ close(stereoBase({near:4,far:24,hfov,unit:visitorMetre(2.5)}),.0252,1e-12,'VR scale 2.5, the world feels larger: the eyes are 25.2 mm of world');
+ // An aerial view shown small (VR scale 0.02): the visitor is a giant, eyes 3.15 m apart in world units. The ceilings
+ // stay above it: maxRatio × near is 20 m, and the budget base with open sky behind 100 m is 5.5 m.
+ close(stereoBase({near:100,far:Infinity,hfov,unit:visitorMetre(.02)}),3.15,1e-9,'VR scale 0.02, 100 m to open sky: 0.063 / 0.02 = 3.15 m');
+ assert.ok((2*Math.tan(hfov/2)/30)/(1/100)>3.15&&.2*100>3.15,'neither ceiling binds');
+ assert.ok(stereoBase({near:100,far:Infinity,hfov,unit:visitorMetre(.02)})>1000*stereoBase({near:100,far:Infinity,hfov,unit:.02}),'not 0.063 × 0.02 (1.26 mm), as before');
+ // Closer at that scale the comfort ceiling still holds the pair to the budget.
+ close(disparity(Infinity,{base:stereoBase({near:20,far:Infinity,hfov,unit:visitorMetre(.02)}),near:20,hfov}),STEREO_BUDGET,1e-12,'20 m below: the ceiling');
 });
 
 test('the card is a window: a visitor\'s disparity at the starting view times the card\'s magnification (worked numbers)',()=>{

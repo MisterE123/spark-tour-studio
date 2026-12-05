@@ -269,6 +269,11 @@ runs:
     - name: Check that the viewer start settles without a WebGPU adapter answer, while another page is open
       shell: pwsh
       run: node scripts/viewer-start-check.mjs
+    - name: Check that Enter tour leaves its disabled state within the viewer start limit on a phone with WebXR, whatever the start waits for
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/viewer-start-limit-check.mjs
     - name: Check that a lost WebGPU device or WebGL 2 context brings the viewer back to the same scene, or to Retry 3D viewer
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

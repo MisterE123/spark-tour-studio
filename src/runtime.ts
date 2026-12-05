@@ -57,11 +57,23 @@ export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbac
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
 export interface XRSessionIssue {
  action:'enter'|'exit';
- phase:'support'|'request'|'initialize'|'exit';
+ phase:'support'|'request'|'initialize'|'exit'|'lost';
  message:string;
  name:string;
  code?:number|string;
  detail:string;
+}
+/**
+ * Where the visitor was when the graphics device was lost (src/ui.tsx Stage replaces the runtime): the replacement
+ * opens the same scene, in the same mode, at the same place. `pose` is set once the scene was showing and the visitor
+ * moves freely (Walk, Free fly); in Viewpoints the viewpoint is the place.
+ */
+export interface RendererRecovery {
+ project:Project|null;hosting:Hosting;base:string;
+ sceneId?:string;viewpoint?:string;mode:Mode;preferredMode?:Mode;
+ pose?:{rig:[number,number,number];yaw:number;pitch:number;feet?:[number,number,number]};
+ /** A VR session was showing: it was ended, and the replacement says so. */
+ xr:boolean;
 }
 type HudMount='hand'|'fallback';
 /**
@@ -301,6 +313,43 @@ export class TourRuntime {
   this.observers=new ResizeObserver(()=>this.resizeViewport());this.observers.observe(host);
   this.renderer.setAnimationLoop((t,frame)=>this.frame(t,frame));
   if(new URLSearchParams(location.search).has('diagnostics'))(window as unknown as {tourRuntime:TourRuntime}).tourRuntime=this;
+  backend.onLost=()=>void this.loseRenderer();if(backend.lost)void this.loseRenderer();
+ }
+ /** Called once when the graphics device is lost and this runtime can draw no more; `rendererLoss` holds the same. */
+ onRendererLost=(state:RendererRecovery)=>{};
+ /** Set once a lost device has been handled: where the visitor was. The owner disposes this runtime and starts another. */
+ rendererLoss?:RendererRecovery;
+ private losingRenderer=false;
+ private resume?:RendererRecovery;
+ private async loseRenderer(){
+  if(this.dead||this.losingRenderer)return;this.losingRenderer=true;
+  const xr=this.renderer.xr.isPresenting,session=this.renderer.xr.getSession();
+  void this.renderer.setAnimationLoop(null);
+  if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
+  // A headset cannot keep showing a renderer that cannot draw: end the session (bounded), so the visitor is back on the page.
+  if(xr&&session){this.requestedXRExit=true;await Promise.race([session.end().catch(()=>{}),new Promise(done=>setTimeout(done,2000))]);}
+  if(this.dead)return;
+  const scene=this.active,walker=this.walker.position,pose=scene&&this.sceneResourcesReady&&this.mode!=='jumps'?{rig:this.rig.position.toArray() as [number,number,number],yaw:this.rig.rotation.y,pitch:this.camera.rotation.x,feet:this.mode==='explore'?[walker.x,walker.y,walker.z] as [number,number,number]:undefined}:undefined;
+  this.rendererLoss={project:this.project,hosting:this.hosting,base:this.base,sceneId:scene?.id??this.pendingDestination?.id,viewpoint:this.currentViewpoint||this.pendingDestination?.viewpoint,mode:this.mode,preferredMode:this.preferredMode,pose,xr};
+  this.onRendererLost(this.rendererLoss);
+ }
+ /** Take over from a runtime whose device was lost: the tour, the mode, and (for resumeTour or the owner's next load of that scene) the place. */
+ resumeFrom(state:RendererRecovery){
+  this.project=state.project;this.hosting=state.hosting;this.base=state.base;this.preferredMode=state.preferredMode;
+  this.resume=state.sceneId?state:undefined;
+  if(state.xr)this.currentXRSessionIssue=this.latestXRSessionError={action:'enter',phase:'lost',message:'VR ended because the graphics device stopped. The tour continues here; you can enter VR again.',name:'DeviceLost',detail:'The graphics device was lost.'};
+ }
+ /** The scene a replacement runtime is to reopen, until it has. */
+ get resumeSceneId(){return this.resume?.sceneId;}
+ /** Reopen the scene the lost runtime showed, at its viewpoint (and, once open, at the visitor's place). */
+ async resumeTour(){const state=this.resume;if(!state?.sceneId||!this.project||this.dead)return;this.setHomeVisible(false);await this.selectScene(state.sceneId,state.viewpoint||undefined);}
+ /** Put the visitor back where they stood or flew. In Viewpoints the viewpoint already is the place. */
+ private restorePose(state:RendererRecovery){
+  const pose=state.pose;if(!pose||this.mode!==state.mode||this.renderer.xr.isPresenting)return;
+  if(this.mode==='explore'&&pose.feet&&this.voxels){const feet=this.standingPlace({x:pose.feet[0],y:pose.feet[1]+.5,z:pose.feet[2]},1.5,1);if(!feet)return;this.placeFeet(feet);}
+  else if(this.mode==='fly'){this.rig.position.fromArray(pose.rig);this.syncWalker();}
+  else return;
+  this.rig.rotation.y=pose.yaw;this.camera.rotation.x=pose.pitch;
  }
  /** The landing screen has its own authored cover. Keep the prepared tour for
   * directory visits without spending frames drawing a scene it covers. */
@@ -426,8 +475,9 @@ export class TourRuntime {
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
+  if(this.resume&&this.resume.sceneId!==id)this.resume=undefined;
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const available=orderedModes(s.modes),mode=this.preferredMode&&available.includes(this.preferredMode)?this.preferredMode:available[0],token=++this.generation;this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
+  const resume=this.resume,wanted=resume?resume.mode:this.preferredMode,available=orderedModes(s.modes),mode=wanted&&available.includes(wanted)?wanted:available[0],token=++this.generation;this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
   const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
   const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(scenePicture(s))||fallbackCover;
   let completed=0,priorPhase='',priorCompleted=-1;
@@ -485,6 +535,7 @@ export class TourRuntime {
    }else throw new Error('No usable navigation mode for this scene.');
    // An author hears of collision that failed even from Viewpoints, where nothing else would say so.
    if(this.editing&&this.collisionState==='failed'&&!this.navigationFailure)this.report('Navigation area: '+this.collisionMessage,true,'navigation');
+   if(resume&&this.resume===resume){this.resume=undefined;this.restorePose(resume);}
    this.sceneResourcesReady=true;this.updateScene(this.active!);this.refreshCollisionSelection();if(this.editing)this.setLoading(null);else{completed=total-1;progress('Preparing first view…');this.firstDisplay={mesh};}
   }catch(e){if(token===this.generation&&!this.dead){this.clearScene();const message=hostedSceneFailure(e,sceneUrl(s,this.hosting,this.base));this.renderIssue={sceneId:id,message,unsupported};this.scene.getObjectByName('empty-grid')!.visible=this.editing;console.info('Scene '+s.id+' failed to open:',sceneUrl(s,this.hosting,this.base),e);this.report(`${s.name}: ${message}`,true,'scene',`Couldn’t open ${s.name}.`);}}
  }

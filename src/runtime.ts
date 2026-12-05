@@ -38,7 +38,7 @@ import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './sp
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
 import {ViewNavigation,listedViewpoints,scenePicture,sceneStereoPicture} from '../shared/viewpoints.mjs';
-import {depthRange,stereoBase,eyeShift,rayGrid,isOutdatedCapture,STEREO_IPD,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
+import {depthRange,stereoBase,eyeShift,rayGrid,isOutdatedCapture,visitorMetre,STEREO_IPD,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
 import {modeName,orderedModes} from './tour-navigation';
@@ -1114,7 +1114,7 @@ export class TourRuntime {
  /**
   * The stereo preview of the view as it stands (issue #21, specs/vr-home README section 6, plan T12): the depth of the
   * view from 7 × 5 rays against the splats' pick proxy (depth along the view axis), the stereo base (one interpupillary
-  * distance in the visitor's metres, `vrScale`) and eye shift of
+  * distance in the visitor's metres, `1 / vrScale` world units each) and eye shift of
   * shared/stereo-preview.mjs, then each eye rendered as `thumbnail()` renders (editor helpers hidden), the camera moved
   * half the base along its own right, the picture shifted so the nearest thing sits on the card's surface. The two
   * eyes are rendered on two frames so no frame carries more than the thumbnail's one extra render; the camera is
@@ -1132,8 +1132,8 @@ export class TourRuntime {
   const depths:number[]=[];
   for(const [x,y] of rayGrid()){this.ray.setFromCamera(new THREE.Vector2(x*cropWidth/width,y*cropHeight/height),camera);const hit=this.ray.intersectObject(mesh)[0];if(hit)depths.push(hit.point.clone().sub(eye).dot(forward));}
   const range=depthRange(depths);if(!range)return null;
-  // One interpupillary distance in the visitor's metres at this view (its VR scale), under the comfort ceiling (shared/stereo-preview.mjs).
-  const unit=vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId)),base=stereoBase({near:range.near,far:range.far,hfov,ipd:STEREO_IPD,unit}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth,unit};
+  // One interpupillary distance in the visitor's metres at this view, under the comfort ceiling (shared/stereo-preview.mjs): VR scale s makes the world feel s times as large, so the visitor's metre is 1/s world units (issue #50).
+  const unit=visitorMetre(vrWorldScale(this.active,this.active?.viewpoints.find(view=>view.id===viewId))),base=stereoBase({near:range.near,far:range.far,hfov,ipd:STEREO_IPD,unit}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth,unit};
   const canvas=document.createElement('canvas');canvas.width=STEREO_SIZE.width;canvas.height=STEREO_SIZE.height;const context=canvas.getContext('2d')!;
   const half=STEREO_SIZE.width/2,scale=new THREE.Vector3(),local=new THREE.Matrix4();
   for(const side of [-1,1]){

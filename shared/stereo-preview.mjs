@@ -8,7 +8,8 @@
 // (no disparity) and everything else is behind it.
 //
 // The depth is a visitor's own (README section 6, "How much depth"): the two cameras are one interpupillary
-// distance apart (STEREO_IPD, 63 mm, in the visitor's metres: the scene's VR scale applies), so the card shows the
+// distance apart (STEREO_IPD, 63 mm, in the visitor's metres: at VR scale `s` one of the visitor's metres is `1/s`
+// world units, so the cameras are `0.063 / s` world units apart), so the card shows the
 // starting view as the visitor's own eyes would see it from there, made smaller to fit the card. A card that
 // shows a picture `hfov` wide in `cardAngle` magnifies angles by `m = cardAngle / (2·tan(hfov/2))` at its middle;
 // sizes and disparities are both multiplied by `m`, so every object has the depth for its size that it has to
@@ -74,12 +75,24 @@ export function depthRange(distances, rays = STEREO_RAYS.columns * STEREO_RAYS.r
 }
 
 /**
+ * The world units in one of the visitor's metres at an effective VR scale (`vrWorldScale(scene, view)`): `1 / scale`.
+ * NAVIGATION_SETTINGS.md: 2× makes the world feel twice as large, so the visitor's tracked movement and eye separation
+ * occupy half as many world units. 1 when the scale is not a usable number.
+ * @param {number} scale
+ */
+export function visitorMetre(scale) {
+ return scale > 0 && Number.isFinite(scale) && Number.isFinite(1 / scale) ? 1 / scale : 1;
+}
+
+/**
  * Distance between the two cameras, in the scene's world units: one interpupillary distance (`ipd` metres, 63 mm
- * by default) times `unit`, the world units in one of the visitor's metres at that view (the scene's and the
- * view's VR scale, `vrWorldScale`). Never more than the comfort ceiling, the base that puts `far` at `budget` of
- * the width with `near` on the window, `(2·tan(hfov/2)·budget) / (1/near − 1/far)`, nor than `maxRatio × near`.
+ * by default) times `unit`, the world units in one of the visitor's metres at that view. VR scale makes the world
+ * feel larger, so a visitor's metre is fewer world units: `unit` is `1 / vrWorldScale(scene, view)` (`visitorMetre`;
+ * VR scale 2.5 is 0.4 world units, VR scale 0.02, an aerial view shown small, is 50). Never more than the comfort
+ * ceiling, the base that puts `far` at `budget` of the width with `near` on the window,
+ * `(2·tan(hfov/2)·budget) / (1/near − 1/far)`, nor than `maxRatio × near`.
  * The ceiling binds only for views whose nearest thing is close (with open sky behind, nearer than
- * `ipd / (2·tan(hfov/2)·budget)`, 1.13 m for a view 79° wide). 0 when `near` or `hfov` is not usable.
+ * `ipd·unit / (2·tan(hfov/2)·budget)`, 1.13 m for a view 79° wide at VR scale 1). 0 when `near` or `hfov` is not usable.
  * @param {{near:number, far:number, hfov:number, ipd?:number, unit?:number, budget?:number, maxRatio?:number}} options
  */
 export function stereoBase({near, far, hfov, ipd = STEREO_IPD, unit = 1, budget = STEREO_BUDGET, maxRatio = STEREO_MAX_RATIO}) {

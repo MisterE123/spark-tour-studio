@@ -13,9 +13,9 @@ Editor
 
 - Issue #42. Manage scenes in the scene list: drag to reorder, or right-click a scene (or use its … button) to rename, set as start, duplicate, move, replace its files, show it in its folder or delete it. **Replace scene files…** replaces Replace scene splat everywhere.
 - Issue #42. A new **Assets** tab lists every file the tour uses, including scene files, and every file added but not used yet, with where each is used. Replace a file everywhere, rename it, show it in its folder, remove it from the tour, or delete unused files to the Recycle Bin, so they stop taking space in the project and in what you publish.
-- Issue #40. The start window lists recent projects.
-- Issue #39. Import SOG version 3 scenes and scenes packed as a zip.
-- Issue #41. The object inspector has a backdrop setting.
+- Issue #40. The start window lists recent projects, the window title shows the project's folder, and **Open project folder** opens it.
+- Issue #39. Import PlayCanvas streamed SOG downloads (SOG metadata version 3) and scenes packed as a zip.
+- Issue #41. The object inspector shows a still picture of the tour behind the object instead of black.
 - Issue #43. A new scene's first view is placed from the scene's bounds.
 - Issue #44. Scenes get a picture for the scene chooser, taken from the starting view; **Refresh starting screenshot** takes it again.
 - Every wait in the editor shows a moving line or ring with words, never a bare "…". Glass scrollbars.

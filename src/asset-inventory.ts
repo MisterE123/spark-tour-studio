@@ -12,7 +12,7 @@ import {bubbleLabel,bubbleType} from '../shared/bubbles.mjs';
 import {assetText,type RemoveLine} from './asset-text';
 import type {AssetGlyphName} from './asset-icons';
 
-/** GitHub refuses files over 100 MB (`oversizedFiles` in estimateWebsite); Cloudflare keeps files over 25 MB in its storage. */
+/** GitHub refuses files over 100 MB (`oversizedFiles` in estimateWebsite); Cloudflare keeps files over 25 MB in its storage. Both limits are per FILE: a folder (a streamed SOG is many small files) is judged by its largest file, never its total. */
 export const GITHUB_FILE_LIMIT=100*1024*1024;
 export const CLOUDFLARE_STORAGE_LIMIT=25*1024*1024;
 

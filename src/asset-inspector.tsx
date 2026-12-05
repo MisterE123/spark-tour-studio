@@ -54,7 +54,7 @@ export function AssetInspector({item,project,base,publishTo,locked,busy,actions,
   </dl>
   {note}
   {!item.missing&&n>0&&<p className="muted asset-used-count">{t.used(n)}</p>}
-  {publishTo==='cloudflare'&&(bytes??0)>CLOUDFLARE_STORAGE_LIMIT&&<p className="muted">{t.cloudflare}</p>}
+  {publishTo==='cloudflare'&&(item.fact?.largest??bytes??0)>CLOUDFLARE_STORAGE_LIMIT&&<p className="muted">{t.cloudflare}</p>}
   {object&&<p className="muted">{t.object}</p>}
   {n>0&&<><h3 className="asset-used-heading" id="asset-used-in">{t.usedIn}</h3><div className="asset-used-in" role="list" aria-labelledby="asset-used-in">
    {item.places.map(place=>{const text=placeText(project,place);return <div role="listitem" key={place.key}><button type="button" aria-label={t.goTo(text)} title={text} onClick={()=>actions.jump(place)}><AssetGlyph name={placeGlyph(project,place)} size={16}/><span>{text}</span><Icon name="chevron_right" size={16}/></button></div>;})}
@@ -83,7 +83,7 @@ function SceneFilesInspector({item,project,publishTo,busy,actions,base,where,not
    {(where||waiting)&&<><dt>{t.labels.where}</dt><dd title={item.web?item.ref:item.fact?.where==='linked'?folder:undefined}>{where||waiting}{item.web&&<span className="asset-address">{item.ref}</span>}</dd></>}
   </dl>
   {missing}
-  {publishTo==='cloudflare'&&(bytes??0)>CLOUDFLARE_STORAGE_LIMIT&&<p className="muted">{t.cloudflare}</p>}
+  {publishTo==='cloudflare'&&(item.fact?.largest??bytes??0)>CLOUDFLARE_STORAGE_LIMIT&&<p className="muted">{t.cloudflare}</p>}
   <h3 className="asset-used-heading" id="asset-used-in">{t.usedIn}</h3><div className="asset-used-in" role="list" aria-labelledby="asset-used-in">
    {item.places.map(place=>{const text=placeText(project,place);return <div role="listitem" key={place.key}><button type="button" aria-label={t.goTo(text)} title={text} onClick={()=>actions.jump(place)}><AssetGlyph name={placeGlyph(project,place)} size={16}/><span>{text}</span><Icon name="chevron_right" size={16}/></button></div>;})}
   </div>

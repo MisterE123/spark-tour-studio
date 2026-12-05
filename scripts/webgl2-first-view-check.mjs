@@ -89,7 +89,12 @@ try{
  };
  let t=Date.now();await enter.click();
  const first=await firstView('a',t,'Enter tour');
- await page.getByRole('button',{name:/^Scenes\. You are in/}).click();
+ // In Windows CI this button was once not found for 30 s after the first view. Give it room, and if it is still
+ // missing, print what the page shows instead of only "Timeout".
+ const scenesButton=page.getByRole('button',{name:/^Scenes\. You are in/});
+ try{await scenesButton.waitFor({timeout:120000});}
+ catch(error){console.error('The Scenes button did not appear. Page: '+await page.locator('body').ariaSnapshot().catch(problem=>String(problem))+'\nRuntime: '+JSON.stringify(await page.evaluate(()=>({ready:window.tourRuntime?.ready,active:window.tourRuntime?.active?.id,firstDisplay:!!window.tourRuntime?.firstDisplay,width:innerWidth,height:innerHeight})).catch(problem=>String(problem))));throw error;}
+ await scenesButton.click();
  t=Date.now();await page.getByRole('dialog',{name:'Scenes',exact:true}).getByRole('button',{name:/^Room B, scene 2 of 2/}).click();
  const change=await firstView('b',t,'Scene change to Room B');
  // Let the rest of the detail in, then hold the view still: nothing more to sort, so nothing more to read back.

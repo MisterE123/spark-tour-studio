@@ -34,7 +34,7 @@ export const assetWording = {
   "A27": "Visitors can turn this object in the object inspector. The scene stays in memory while they do, so keep objects small.",
   "A28": "Used in",
   "A29": "Go to {place}",
-  "A30": "{scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image",
+  "A30": "{scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image · {scene} › 3D preview for VR",
   "A31": "Open in object inspector",
   "A32": "Replace… · Rename · Show in folder · Remove from tour… · Delete…",
   "A33": "Find file…",
@@ -79,6 +79,7 @@ export const assetWording = {
   "R10": "The file stays in the project and is listed under Not used. Undo puts it back everywhere.",
   "R11": "Remove from tour · Keep it",
   "R12": "{place}: the bubble goes back to its blocks. / the link is removed; its text stays.",
+  "R13": "{place}: VR cards show the scene's flat picture.",
   "X1": "DELETE FILES",
   "X2": "Delete “{name}”? / Delete {n} files that are not used?",
   "X3": "{name} · {size} (one line each; at most 8, then \"and {n} more\")",
@@ -118,7 +119,7 @@ export const assetWording = {
   "D8": "Its files stay in the project folder, under Assets › Not used, until you delete them. Undo brings the scene back.",
   "D9": "Delete scene · Keep scene",
   "D10": "“{name}” deleted. Undo brings it back.",
-  "F1": "Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link",
+  "F1": "Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link · 3D preview for VR",
   "F2": "No {kind} chosen",
   "F3": "{size} · also used in {n} other places",
   "F4": "Choose…",
@@ -128,6 +129,10 @@ export const assetWording = {
   "F8": "Add a new {kind} file… · Convert from PLY… · Use a web address…",
   "F9": "Drop a file here to use it",
   "F10": "Show in Assets",
+  "F11": "Captured from the starting view. · None yet. Cards in VR show the flat thumbnail. · Custom image.",
+  "F12": "This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half.",
+  "F13": "No 3D preview: nothing in this view is near enough to measure. The card will be flat.",
+  "F14": "Making the 3D preview…",
 } as const;
 
 /** The shortcut or note column of README 8.3 (the asset menu). */
@@ -210,7 +215,7 @@ const places = w.A30.split(dot);
 const removeLines = {
   object: w.R4, imageBlock: w.R5, sound: w.R6, background: w.R7,
   cover: slash('R8', 0), scenePicture: '{place}: ' + slash('R8', 1), branding: w.R9,
-  page: slash('R12', 0), link: '{place}: ' + slash('R12', 1),
+  page: slash('R12', 0), link: '{place}: ' + slash('R12', 1), stereo: w.R13,
 };
 export type RemoveLine = keyof typeof removeLines;
 const s18 = (i: number) => slash('S18', i);
@@ -219,7 +224,7 @@ const a40 = /^(.*) \(The old file's row: “(.*)”\)$/.exec(w.A40)!;
 const fieldLabels = {
   object: part('F1', 0), image: part('F1', 1), cover: part('F1', 2), scenePicture: part('F1', 3), logo: part('F1', 4),
   favicon: part('F1', 5), socialImage: part('F1', 6), panorama: part('F1', 7), backgroundSplat: part('F1', 8),
-  sound: part('F1', 9), video: part('F1', 10), link: part('F1', 11),
+  sound: part('F1', 9), video: part('F1', 10), link: part('F1', 11), stereo: part('F1', 12),
 };
 
 export const assetText = {
@@ -316,6 +321,7 @@ export const assetText = {
     logo: places[7],
     favicon: places[8],
     socialImage: places[9],
+    stereo: (scene: string) => fillAsset(places[10], {scene}),
   },
 
   // 8.3 Asset menu
@@ -461,5 +467,7 @@ export const assetText = {
     webAddress: part('F8', 2),
     drop: w.F9,
     showInAssets: w.F10,
+    /** F11–F14: the 3D preview for VR under Scene thumbnail (issue #21, specs/vr-home README sections 6 and 9). */
+    stereo: {captured: part('F11', 0), none: part('F11', 1), custom: part('F11', 2), refused: w.F12, noDepth: w.F13, making: w.F14},
   },
 };

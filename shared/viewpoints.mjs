@@ -39,6 +39,29 @@ export function scenePictureUrl(scene, base) {
  if (!reference) return '';
  try { return new URL(reference, base).href; } catch { return ''; }
 }
+/**
+ * A scene's stereo preview (issue #21, specs/vr-home README section 6; plan T10 calls it sceneStereoThumbnail):
+ * the side-by-side picture file only the VR home's cards ask for, else ''. Every other surface (the welcome
+ * page, the Scenes panel, the wrist gallery, the Studio) keeps `scenePicture`; a VR card without a stereo
+ * preview, or whose file fails or is not side by side (`isSideBySide` in shared/stereo-preview.mjs), shows
+ * `scenePicture` instead.
+ * @param {{stereoThumbnail?:string}|null|undefined} scene
+ * @returns {string}
+ */
+export function sceneStereoPicture(scene) {
+ return typeof scene?.stereoThumbnail === 'string' ? scene.stereoThumbnail : '';
+}
+/**
+ * The address of a scene's stereo preview, resolved against the tour's base as `scenePictureUrl` does; '' when
+ * there is none or it cannot be read as an address.
+ * @param {Parameters<typeof sceneStereoPicture>[0]} scene
+ * @param {string} base
+ */
+export function sceneStereoPictureUrl(scene, base) {
+ const reference = sceneStereoPicture(scene);
+ if (!reference) return '';
+ try { return new URL(reference, base).href; } catch { return ''; }
+}
 const rad=THREE.MathUtils.degToRad,clamp=THREE.MathUtils.clamp;
 export class ViewNavigation {
  constructor(view,orbitFrame=new THREE.Quaternion()){this.orbitFrame=orbitFrame.clone();this.view=structuredClone(view);this.type=view.type||'photosphere';this.phase=0;this.automatic=!!view.autoAnimate;this.position=new THREE.Vector3(...view.position);this.rotation=[...view.rotation];this.yaw=view.rotation[1];this.pitch=view.rotation[0];this.u=0;this.v=0;if(this.type==='orbit'&&view.orbit){const delta=this.position.clone().sub(new THREE.Vector3(...view.orbit.center)).applyQuaternion(this.orbitFrame.clone().invert());this.yaw=Math.atan2(delta.x,delta.z);this.pitch=Math.asin(clamp(delta.y/Math.max(delta.length(),.001),-1,1));const bounds=view.orbit.azimuthBounds;if(bounds){const middle=rad((bounds[0]+bounds[1])/2);this.yaw+=Math.round((middle-this.yaw)/(Math.PI*2))*Math.PI*2;}}if(this.type==='slider'&&view.slider){const delta=this.position.clone().sub(new THREE.Vector3(...view.slider.origin)).applyQuaternion(this.planeQuaternion().invert());this.u=delta.x;this.v=delta.y;}this.pose();this.startYaw=this.yaw;this.startPitch=this.pitch;const a=view.orbit?.azimuthBounds,b=view.orbit?.elevationBounds;this.yawPhase=a?Math.asin(clamp((this.yaw-rad((a[0]+a[1])/2))/rad((a[1]-a[0])/2),-1,1)):0;this.pitchPhase=b?Math.asin(clamp((this.pitch-rad((b[0]+b[1])/2))/rad((b[1]-b[0])/2),-1,1)):0;const bounds=view.slider?.bounds;this.uAmplitude=bounds?bounds[0]/2:Math.max(2,Math.abs(this.u)+.5);this.vAmplitude=bounds?bounds[1]/2:Math.max(1,Math.abs(this.v)+.5);this.uPhase=Math.asin(clamp(this.u/this.uAmplitude,-1,1));this.vPhase=Math.asin(clamp(this.v/this.vAmplitude,-1,1));}

@@ -1,0 +1,5 @@
+/* The 3D preview for VR under Scene thumbnail (src/stereo-preview-field.tsx). */
+.stereo-preview-field{margin-top:10px}
+.stereo-preview-status{margin:4px 0 0}
+.stereo-preview-status.warning{color:#ffd08a}
+.stereo-preview-field .loading-line{margin:4px 0 0}

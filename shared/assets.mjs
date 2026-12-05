@@ -37,7 +37,7 @@ export function assetGroup(ref,kind=''){
  if(kind==='object')return 'objects';
  if(kind==='background-splat')return 'bgsplats';
  if(kind==='scene-sound'||kind==='view-sound')return 'sounds';
- if(['branding','cover','scene-picture','background-panorama'].includes(kind))return 'images';
+ if(['branding','cover','scene-picture','scene-stereo','background-panorama'].includes(kind))return 'images';
  if(kind==='html')return 'docs';
  const ext=extensionOf(ref);
  if(IMAGE.has(ext))return 'images';
@@ -89,6 +89,8 @@ function walkPlaces(p,hosting,emit){
    out(bg.source,{key:`scene:${s.id}:background`,kind:'background-panorama',sceneId:s.id,field:'background.source'},{set:v=>{s.background={...s.background,source:v};},clear:()=>{s.background={...PLAIN_BACKGROUND};}});
   }
   if(s.thumbnailMode!=='starting-view')out(s.thumbnail,{key:`scene:${s.id}:picture`,kind:'scene-picture',sceneId:s.id,field:'thumbnail'},{set:v=>{s.thumbnail=v;},clear:()=>{s.thumbnail='';s.thumbnailMode='starting-view';}});
+  // The stereo preview for VR cards (issue #21): a picture file of its own; Clear leaves the card its flat picture.
+  out(s.stereoThumbnail,{key:`scene:${s.id}:stereo`,kind:'scene-stereo',sceneId:s.id,field:'stereoThumbnail'},{set:v=>{s.stereoThumbnail=v;},clear:()=>{delete s.stereoThumbnail;}});
   out(s.audio?.source,{key:`scene:${s.id}:sound`,kind:'scene-sound',sceneId:s.id,field:'audio.source'},{set:v=>{s.audio={...s.audio,source:v};},clear:()=>{delete s.audio;}});
   for(const v of s.viewpoints){
    out(v.audio?.source,{key:`view:${s.id}:${v.id}:sound`,kind:'view-sound',sceneId:s.id,viewpointId:v.id,field:'audio.source'},{set:x=>{v.audio={...v.audio,source:x};},clear:()=>{delete v.audio;}});
@@ -115,7 +117,7 @@ function walkPlaces(p,hosting,emit){
 /**
  * Every asset of the tour, in the order the tour first uses it: `{ref, group, web, places}`. A scene's own splat
  * and collision are not here (see `sceneFiles`): the Assets tab lists them in their own group, managed by the scene. The place keys are stable strings
- * (`branding:logo`, `cover`, `scene:{scene}:background|picture|sound`, `view:{scene}:{view}:sound`,
+ * (`branding:logo`, `cover`, `scene:{scene}:background|picture|stereo|sound`, `view:{scene}:{view}:sound`,
  * `view:{scene}:{view}:text:{n}`, `page:{page}:object|html`, `page:{page}:block:{i}`, `page:{page}:block:{i}:text:{n}`);
  * a page's places also carry the scene and bubble that open it, if any.
  */

@@ -354,7 +354,7 @@ try{
    await sheet.getByRole('button',{name:second.name+', scene 2 of 2'}).tap();
    await expect(handle).toHaveAttribute('aria-expanded','true');await expect(p.locator('.mode-only')).toHaveText('Free fly');
    await tapScene();await p.getByRole('button',{name:'More',exact:true}).tap();
-   const more=p.getByRole('dialog',{name:'More'});await expect(more.locator('nav button')).toHaveText(['Home','Help','Settings']);
+   const more=p.getByRole('dialog',{name:'More'});await expect(more.locator('nav button')).toHaveText(['Full screen','Home','Help','Settings']);
    await more.getByRole('button',{name:'Help'}).tap();
    const guide=p.getByRole('region',{name:'Tour guide'});
    await expect(handle).toHaveAttribute('aria-expanded','true');await expect(guide).toBeVisible();

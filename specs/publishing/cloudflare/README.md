@@ -29,6 +29,7 @@ All Cloudflare pages were read on **3 December 2026**. Section 13 lists each pag
 12. [Not verified, and awkward](#12-not-verified-and-awkward)
 13. [Sources](#13-sources)
 14. [Decisions for the owner](#14-decisions-for-the-owner)
+16. [Own address, as built (issue #51)](#16-own-address-as-built-issue-51)
 
 ---
 
@@ -148,7 +149,7 @@ Wrangler is the supported path for people at a terminal. For a program, the HTTP
 **Recommendation: an API token the user creates from a pre-filled Cloudflare page and pastes into Studio once.**
 
 - **Template links.** A dashboard address can carry the permissions and a name, so the form opens already filled in; the person still presses the buttons [S15]. Keys exist for exactly what Studio needs: `workers_scripts`, `workers_r2`, `account_settings`. There are two forms: a **user token** link (`dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=…&accountId=*&zoneId=all&name=…`), and an **account token** link (`dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=…&name=…`), which asks the person to choose an account when they have several, and which shows a notice naming any permission it could not apply where the user form drops it silently [S15]. An account token belongs to the account and keeps working if the person who made it leaves the account [S23]. **Studio opens the account token link**: it settles "which account" in Cloudflare's own page, and a missing permission is visible there. It accepts a user token too (the "by hand" path), and tells the two apart by which verify call succeeds (`GET /user/tokens/verify` or `GET /accounts/{a}/tokens/verify`, both in the API schema [S59]). Whether a person who is not an administrator of the account may create an account token was not found; trial step 3 records it.
-- **Permissions Studio asks for**, all at account level: **Workers Scripts: Edit** (create and deploy the tour; attach an own address, per the endpoint's own list [S32]), **Workers R2 Storage: Edit** (buckets and objects), **Account Settings: Read** (find the account). The permissions page shows the same permissions as "Edit" in one table and "Write" in another [S13]; the dashboard's wording is checked in the trial. No zone permission and no user permission is asked for. Cloudflare's own "Edit Cloudflare Workers" template asks for more: Workers KV, Workers Tail, Workers Routes on zones, user details and memberships [S14].
+- **Permissions Studio asks for**, all at account level: **Workers Scripts: Edit** (create and deploy the tour; attach an own address, per the endpoint's own list [S32]), **Workers R2 Storage: Edit** (buckets and objects), **Account Settings: Read** (find the account). The permissions page shows the same permissions as "Edit" in one table and "Write" in another [S13]; the dashboard's wording is checked in the trial. No user permission is asked for. **Since CF12 (issue #51) the token link also asks for Workers Routes: Edit**, a zone permission, for own addresses only: Attach Worker Domain's reference lists only Workers permissions [S32], but Cloudflare's Workers authorization page says adding or removing a Custom Domain needs Workers Routes Write on the zone as well [S65] [S66] (section 16.2). Cloudflare's own "Edit Cloudflare Workers" template asks for more: Workers KV, Workers Tail, Workers Routes on zones, user details and memberships [S14].
 - **Creating it by hand** (if the link fails): My Profile → API Tokens → Create Token → start from scratch → add the three permissions → Continue to summary → Create Token; the secret is shown once [S16]. New tokens start with `cfut_` so that scanners can recognise them [S16].
 - **Checking a token**: `GET /user/tokens/verify` [S16]. **Finding the account**: listing the accounts the token can see; the account details call names Account Settings Read among the permissions it accepts [S44].
 - **S3 credentials for R2** come from the same token: the access key ID is the token's ID and the secret is the SHA-256 of the token's value [S23]. The page introduces this with "when you create a token via the API"; that a token made from the template link in the dashboard behaves the same is an inference, checked in trial step 9.
@@ -544,7 +545,7 @@ Three actions for a returning author with a token: choose the tile, check the na
 | Updated elsewhere [`elsewhere`] | M32 to M38 of the main design, with "online" for "on GitHub" | **Publish my version…** |
 | Not connected here [`newcomputer`] | K23 | **Connect to Cloudflare** |
 | Token missing, revoked or expired [`signedout`] | K24 | **Connect to Cloudflare** |
-| Own address [`own-address`, `own-waiting`] | K28 dialog; afterwards the own address is the link row and K25 shows until Cloudflare has set it up | **Use this address** |
+| Own address [`own-address`, `own-waiting`] | K28 dialog; afterwards the own address is the link row and K25 shows until Cloudflare has set it up. Change… and Remove… beside it (K57, K58; as built: section 16) | **Use this address** |
 | Details [`details`] | K6 | |
 | Stop publishing [`forget`] | K30 | **Stop publishing** |
 | Everything on the account | Details → **Your tours on Cloudflare…** opens 5.6 | |
@@ -675,13 +676,13 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | K3b | What goes where, some files over 25 MB | {n} files in this tour are larger than 25 MB ({size} in all), too large for the web address itself. Studio puts them in Cloudflare's storage and serves them from the same link. Cloudflare may charge for storage beyond its free allowance. / 1 file in this tour is larger than 25 MB ({size}), too large for the web address itself. Studio puts it in Cloudflare's storage and serves it from the same link. Cloudflare may charge for storage beyond its free allowance. |
 | K4 | Steps | Checking the tour · Building the website · Sending large files to Cloudflare's storage · {sent} of {total} · Sending to Cloudflare · {sent} of {total} · Putting it online · Checking the live tour |
 | K5 | Finished | Online and up to date — Published {when}. Cloudflare is showing the same tour you have here. — {address} · Copy link · Open tour |
-| K6 | Details rows | Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare… |
+| K6 | Details rows | Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Change… · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare… |
 | K7 | Button | Open Cloudflare to create a token ↗ |
 | K8 | Field | Paste the token here |
 | K9 | Button | Connect |
 | K10 | Note | No Cloudflare account yet? Create one free ↗, then come back. The token is kept on this computer only, locked to your Windows account. It is never saved in the project. |
 | K11 | Token refused | Cloudflare did not accept that token. Check that you copied all of it, or create a new one. |
-| K12 | Token lacks a permission | This token is not allowed to {publish websites / use storage / see your account}. Create a new one with the button above; the Cloudflare page has the right permissions chosen. |
+| K12 | Token lacks a permission | This token is not allowed to {publish websites / use storage / see your account / add your own addresses}. Create a new one with the button above; the Cloudflare page has the right permissions chosen. |
 | K13 | Several accounts | Which Cloudflare account? |
 | K14 | Connected | Connected to Cloudflare account **{account}** · Use a different account |
 | K15 | Name, as typed | {address} is free. Studio will create it. / {address} already holds this tour: "{title}", last published {date}. · Connect to that tour · or type a different name / That name is already used for something else in this Cloudflare account. Choose another name. / Use small letters, numbers and hyphens, 63 at most. |
@@ -732,6 +733,19 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | K55 | Stop paying, steps | What costs money now — {lines} / What Studio can reduce — {ticked suggestions, each with what it saves} — Do these · Not now / What Studio published now fits Cloudflare's free plan. / Still over the free plan: {what} |
 | K56 | Stop paying, in Cloudflare | What only you can do in Cloudflare — Cancel the paid Workers plan: Billing → Subscriptions → Workers Paid → Cancel. It ends at the end of the billing period; the rest of the period is not refunded. — Domains you registered at Cloudflare renew every year: Domain Registration → Manage domains. — Storage has no monthly fee within the free allowance; there is nothing to cancel for it. — Open Cloudflare billing ↗ · I have done this |
 
+### 6.4 Own address (plan CF12, added for issue #51)
+
+K25 to K28 above are the dialog and its refusals. These are the rest.
+
+| ID | Where | Text |
+| --- | --- | --- |
+| K57 | Remove own address | Remove {hostname} from this tour? — Links to {hostname} stop working. The tour's link is {address} again. — Cloudflare keeps the certificate it made for {hostname} until you delete it: SSL/TLS → Edge Certificates. — Remove · Cancel |
+| K58 | Changed, the old address not removed | {hostname} is now the tour's address. Studio could not remove {old hostname}, so it still leads to the tour too. You can remove it under Details. |
+| K59 | Waiting, own address | Adding {hostname} in Cloudflare… / Removing {hostname} in Cloudflare… / Checking {hostname}… |
+| K60 | Delete completely, own address | {hostname} is removed from the tour too. Cloudflare keeps the certificate it made for it until you delete it: SSL/TLS → Edge Certificates. |
+| K61 | Put back online, own address not attached | The tour is online again at {address}. Studio could not attach {hostname} again; you can add it under Details. |
+| K62 | Own address, not an address | Type an address like tour.example.com. |
+
 ---
 
 ## 7. What is stored where
@@ -740,6 +754,7 @@ Rules as in the main design's section 6. In addition: "token" is used, because i
 | --- | --- | --- |
 | Project, private: `.spark-tour-publish.json`, `places.cloudflare` | `siteId`, `accountId`, `accountName` (as last seen), `name`, `address`, `ownAddress` (as last seen), `usesStorage`, `last` {`revision`, `versionId`, `publishedAt`, `fingerprint`, `status`, `bytes`, `files`} | Travels with the project; never exported, served or uploaded, as today. No secret. An account ID is an identifier, not a credential |
 | This computer: `<userData>/cloudflare-credentials.bin` | The token, encrypted with `safeStorage`; beside it in clear, the account's name and ID, the token's kind (user or account) and ID, and when the notice (K50) was acknowledged for this account | One Cloudflare connection per Windows user, used by all projects |
+| This computer: `<userData>/cloudflare-taken-down.json` | For each tour taken down from this computer: the own addresses Studio detached, by account ID, Worker name and siteId (CF12) | So that **Put it back online** attaches them again. No secret. Lost, put back online attaches nothing and the author adds the address again under Details |
 | This computer: `<userData>/publish-cache/<siteId>.json` | Path → size, time, hash | Can be deleted at any time; the next publish reads every file once |
 | This computer: `<userData>/site-staging/` | Generated files of the publish in progress; the state of an unfinished multipart upload | Existing folder. Scene files are not copied into it |
 | Cloudflare: the Worker | Website files, versions, tags, the address | |
@@ -784,6 +799,7 @@ Not used: `<userData>/publish-folders.json` (there is no folder).
 - To publish over a Worker that does not carry this tour's tag. A name that holds something else is refused by name; a name that holds another Studio tour needs the named confirmation of the main design.
 - To delete a Worker or a bucket that does not carry Studio's tag and this tour's publishing ID, and to delete any object outside `big/` and `studio/`.
 - To enable the `r2.dev` address, to change any setting of a zone, to touch DNS records other than through attaching an own address the author typed.
+- To attach a hostname that Cloudflare lists for any other Worker (Attach is a `PUT`, and what it does to a hostname attached elsewhere is not documented: Studio looks first and refuses with K27 without writing), and to detach a domain that Cloudflare does not list for this tour's Worker. The Worker's two tags are proved again immediately before every attach and detach (CF12, `desktop/cloudflare/own-address.cjs`).
 - To upload the publishing record, the launcher, or a file the upload audit flags.
 - To store or send the token anywhere but the two Cloudflare hosts.
 - To contact any address other than Cloudflare's API and the tour's own address. Nothing in this destination knows of, stores or contacts the owner's own server.
@@ -936,7 +952,7 @@ Nothing was run against Cloudflare. By kind:
 - Requests for website files do not count against the free plan's daily Worker requests. The pages say "free and unlimited"; none mentions the daily limit in the same breath.
 - Compression and HTTP/3 apply to website files on `workers.dev`.
 - A token made from the template link yields working S3 credentials.
-- The three permissions suffice for everything. The API schema lists Workers Scripts Write among the permissions accepted by Create a Workers Subdomain, Update Worker Script Subdomain, Attach Worker Domain, the version calls and Delete Worker Version [S59]; whether attaching an own address also needs a permission on the zone (it creates a DNS record there [S31]) is not said.
+- The three permissions suffice for everything except own addresses. The API schema lists Workers Scripts Write among the permissions accepted by Create a Workers Subdomain, Update Worker Script Subdomain, Attach Worker Domain, the version calls and Delete Worker Version [S59]. For own addresses Cloudflare's Workers authorization page (25 November 2026) asks for Workers Routes Write on the zone as well [S65]; Studio's token link asks for it since CF12. Which of the two pages is right, and how the account token form scopes a zone permission, is tried in the release gate (section 16.5).
 - Files uploaded but not yet deployed cannot be fetched by anyone.
 - A Worker's `tags` and a version's message can be written through the upload call and read back.
 - The redaction pattern for tokens: only the `cfut_` prefix is documented.
@@ -1023,8 +1039,8 @@ All read on 3 December 2026. "Updated" is the page's own date; "undated" means t
 | S28 | [R2 API reference](https://developers.cloudflare.com/api/resources/r2/) | undated |
 | S29 | [R2 Workers API reference](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) | 30 Nov 2026 |
 | S30 | [R2 with aws-sdk-js-v3](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/) (26 Oct 2026); [R2 with aws4fetch](https://developers.cloudflare.com/r2/examples/aws/aws4fetch/) (not read) | as given |
-| S31 | [Workers custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) | 12 Nov 2026 |
-| S32 | [API: attach Worker domain](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/) | undated |
+| S31 | [Workers custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) | 12 Nov 2026, re-read 5 Dec 2026 |
+| S32 | [API: attach Worker domain](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/) | undated, re-read 5 Dec 2026 |
 | S33 | [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) | 6 Nov 2026 |
 | S34 | [Static assets: headers](https://developers.cloudflare.com/workers/static-assets/headers/) | 12 Nov 2026 |
 | S35 | [Static assets: billing and limitations](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) | 12 Nov 2026 |
@@ -1058,6 +1074,10 @@ All read on 3 December 2026. "Updated" is the page's own date; "undated" means t
 | S62 | [Workers Cache limitations](https://developers.cloudflare.com/workers/cache/limitations/) | 18 Nov 2026 |
 | S63 | [Zero Trust plans](https://www.cloudflare.com/plans/sase-zero-trust.md) | undated |
 | S64 | [R2 data location](https://developers.cloudflare.com/r2/reference/data-location/) | 19 Aug 2026 |
+| S65 | [Workers authorization: Workers](https://developers.cloudflare.com/workers/authorization/workers/) | updated 25 Nov 2026, read 5 Dec 2026 |
+| S66 | [Blog: Give every teammate and agent the right level of access to your Workers](https://blog.cloudflare.com/workers-granular-authorization/) | 15 Sep 2026, read 5 Dec 2026 |
+| S67 | [API: List Worker Domains](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/) | undated, read 5 Dec 2026 |
+| S68 | [API: Detach Worker Domain](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/delete/) | undated, read 5 Dec 2026 |
 | S65 | [Blog: the Billable Usage API](https://blog.cloudflare.com/billable-usage-api/) | 3 Aug 2026 |
 
 Re-read on 3 December 2026 by the second review, with the dates above where they differ from the first: S1, S2, S5, S12, S15, S18, S19, S20, S23, S25, S31, S33, S34, S35, S38, S39, S41, S42, S46, S47, S52, S54. Where two pages disagree, the text says so where it uses them: the Pages files limit (S5, S6), Edit and Write in permission names (S13), module required or not and the hash function (S1, S9, Wrangler source).
@@ -1154,3 +1174,79 @@ touches a real account until the trial and the release gate.
    way Studio treats an expired token as "sign-in needed" and asks to
    connect again; the tour, its address and its versions are untouched.
    Disconnect still forgets the token at once.
+
+---
+
+## 16. Own address, as built (issue #51)
+
+Built 5 December 2026 for the owner's request: "add a way to change a cloudflare web address, especially from the default free one to a cloudflare managed domain." This is plan task CF12. Everything below was built and tested against the stand-in for Cloudflare (`tests/stand-in/cloudflare.mjs`) only; **nothing was tried on a real Cloudflare account** (16.5).
+
+### 16.1 What the author sees
+
+| Where | What | Wording |
+| --- | --- | --- |
+| Details → Address, a published tour, connected | `{address} · Use your own address…`; once there is one, `{own address} · Change… · Remove…` (one row for each own address Cloudflare lists for the tour) | K6 |
+| The dialog | Title, sentence, the Address field, **Use this address** · Cancel. While Cloudflare is asked: the loading line "Adding {hostname} in Cloudflare…" | K28, K59 |
+| Refusals, under the field | Not an address: K62. Domain not in the account: K26 with **Add the domain in Cloudflare ↗**. Used for something else: K27. The token lacks Workers Routes: **Open Cloudflare to create a token ↗**, K12 ("…not allowed to add your own addresses…"), "Missing: Workers Routes: Edit", **Connect again** | K62, K26, K27, K12, K7, K32 |
+| After attaching | The own address is the link row: shown, copied by **Copy link**, opened by **Open tour**. Until it serves the tour, K25 above it with **Check again** (loading line "Checking {hostname}…") | K25, K59 |
+| Change… | The same dialog. The new address is attached first; the old one is removed only after Cloudflare accepted the new one. If that second step fails: K58 | K58 |
+| Remove… | Confirmation K57 (the certificate stays); loading line "Removing {hostname} in Cloudflare…"; the `workers.dev` address is the link again | K57, K59 |
+| Your tours on Cloudflare | The own address is the tour's link. Take down: K52 says both addresses stop working (`bothStop`). Delete completely: K60 for each own address. Put it back online: K61 for an own address that could not be attached again | K52, K60, K61 |
+
+The tour keeps working at its `workers.dev` address throughout; an own address is added beside it, never in its place.
+
+**Where the panel's own address comes from.** On every online status check Studio asks Cloudflare which own addresses it lists for the tour's Worker (List Worker Domains), so a project opened on another computer shows them; the project's record (`ownAddress`) is used only offline, and to choose which listed one is shown first. Whether the shown one is ready is read from its version file (`config/site-publication.json` naming this tour's siteId), with no credential.
+
+### 16.2 Token permissions (read 5 December 2026)
+
+| Call | Endpoint | Accepted token permissions, as the API reference lists them | Source |
+| --- | --- | --- | --- |
+| List Worker Domains | `GET /accounts/{a}/workers/domains` | Workers Metadata Read-Only, Workers Editor, Workers Content Read-Only, Workers Admin, Workers Scripts Write, Workers Scripts Read | [S67] |
+| Attach Worker Domain | `PUT /accounts/{a}/workers/domains` (`hostname`, `service`; optional `zone_id`, `zone_name`, `enabled`, `previews_enabled`) | Workers Editor, Workers Admin, Workers Scripts Write | [S32] |
+| Detach Worker Domain | `DELETE /accounts/{a}/workers/domains/{domain_id}` | Workers Admin, Workers Scripts Write | [S68] |
+
+No zone permission is named on those three pages. But Cloudflare's **Workers authorization** page (updated 25 November 2026) says: to add, change or remove a Route or Custom Domain "you need `Editor` access to the Worker and `Workers Routes Write` permission for every affected zone", and for API tokens "*Zone* > *Workers Routes* > *Write*, scoped to each affected zone" [S65]; the announcing blog post says the same ("access to the Worker alone is not enough") and that legacy permissions such as Workers Scripts Edit keep working with no deprecation date [S66]. Zone: Read and DNS: Edit are named nowhere for this.
+
+**Decision.** Studio follows the stricter page: the token link (`tokenLinks()` in `desktop/cloudflare/links.cjs`) now also carries `{"key":"workers_routes","type":"edit"}` (the key and type of Cloudflare's own "Workers full access" template example [S15]), and `PERMISSIONS` names it "Workers Routes: Edit", allowing "add your own addresses". Connecting does not test for it (only an attach can), so a token without it still connects and publishes. **Tokens made by 1.27.0 do not have it**: the first attach is refused with 403 and the dialog says so in K12's words, with the token page and **Connect again**. Listing the account's zones to offer a choice was not built: it needs Zone: Read, which Studio does not ask for; the typed field is enough.
+
+### 16.3 What Studio sends, and what it never does
+
+- Attach: `{ hostname, service: <the tour's Worker>, previews_enabled: false }`, only for the hostname the author typed (or, on **Put it back online**, one the author attached before and that take down removed). Cloudflare creates the DNS record and an Advanced Certificate itself [S31].
+- Before the attach: List Worker Domains by hostname; a hostname Cloudflare lists for any other Worker is refused (K27) **without a write**. Then the Worker's two tags are proved again, then the `PUT`.
+- Detach: only a domain Cloudflare lists for this tour's Worker, each after the tags are proved again.
+- Take down detaches every own address of the Worker first (an own address keeps serving when `workers.dev` is switched off) and remembers them on this computer (section 7); a token that cannot detach leaves the tour exactly as it was. Delete completely detaches them before deleting the Worker. The certificate stays in both cases (K57, K60) [S31].
+- No zone is read, no zone setting is changed, no DNS record is touched by any call of Studio's own.
+
+### 16.4 Not verified against real Cloudflare
+
+- **The permission.** Whether Attach and Detach really refuse a token without Workers Routes (S65) or accept Workers Scripts Write alone (S32). Either way Studio works: with the permission it attaches; without it, it says so.
+- **How the account token form takes a zone permission** from the template link: whether "Workers Routes: Edit" comes up ticked, and which zones it is scoped to by default (the trial saw "Entire Account" for the three account permissions). Whether the form shows a notice for it.
+- **Cloudflare's refusals.** The status codes and messages for a hostname whose zone is not in the account, for a hostname with an existing DNS record, and for a token without the permission are not documented. Studio maps 403 to K12, 409 or a message about "already", "in use", "exists", "CNAME" or "DNS record" to K27, and 404 or a message naming a "zone" to K26; anything else is the shared "unexpected" wording with Cloudflare's message in Technical details, and no answer is the shared "no answer" wording. The stand-in's codes are marked invented.
+- **What Attach does to a hostname with an A or AAAA record** of the owner's (only CNAME records are documented as refused [S31]). Studio never sends any of the "override" fields Wrangler uses on another endpoint.
+- **How long an attach takes to serve**, and what a not-yet-ready address answers (the stand-in answers 525; a real one may not answer at all). Studio treats anything but this tour's version file as "not ready yet".
+- Whether deleting a Worker detaches its own addresses by itself (Studio detaches them first anyway), and whether `previews_enabled: false` is accepted on the attach.
+- The dashboard link **Add the domain in Cloudflare ↗** (`?to=/:account/add-site`) has not been opened.
+
+### 16.5 Trying it on a real account (the owner, a few steps)
+
+1. In Cloudflare, have a domain on the account (Add a domain, then change its nameservers at the registrar, or register one in Cloudflare). Wait until Cloudflare shows it as Active.
+2. In Studio, open a tour already published to Cloudflare. Details → **Use your own address…**, type `tour.<your domain>`, **Use this address**.
+3. With a token made by 1.27.0 you should see K12 ("not allowed to add your own addresses"). Press **Open Cloudflare to create a token ↗**: check that the form lists Workers Routes: Edit and note which zones it covers; create the token, **Connect again**, paste it, and repeat step 2. (If the attach succeeds with the old token, S32 was right and Workers Routes is not needed: note it.)
+4. Expect K25 for a few minutes; press **Check again** until it goes. Open the tour at the new address on a computer and a phone.
+5. Details → **Change…** to `tour2.<your domain>`: the first should disappear from Cloudflare's Workers & Pages → the tour → Settings → Domains & Routes.
+6. **Remove…**: the link is the `workers.dev` one again. In SSL/TLS → Edge Certificates, see the certificate that stays, and delete it if you like.
+7. Optional: Your tours on Cloudflare → Take down… with an own address attached (both stop working), then Put it back online (both work again).
+
+Record what each step showed, without the domain or account names, in `TEST_RESULTS.md` (release gate CF14 step 8).
+
+### 16.6 Changing the `<name>` part of the `workers.dev` address (not built)
+
+The request also reads as "change the Cloudflare web address" itself, `https://<name>.<account>.workers.dev/`. Not built; what it would take, for the owner to decide:
+
+- **The tour's part (`<name>`) is the Worker's name**, fixed when the Worker is created (2.5, option 1 [S33]). Cloudflare has no rename. A new name means: publish the same tour as a new Worker under the new name (every website file sent again, though Cloudflare's asset store may already hold them), switch the new address on, then take down or delete the old Worker. Studio would also have to carry over the tour's storage bucket (named after the Worker, `<name>-files`), or make a new one and send the large files again.
+- **What breaks:** every link, QR code and bookmark to the old address stops working once the old Worker is taken down or deleted. Keeping the old one online meanwhile means two copies, two Workers counted against the account's limit (100 on the free plan), and storage counted twice if the bucket is copied. Cloudflare offers no redirect from one `workers.dev` address to another without a small script on the old Worker, which would make every visit to it a charged request. The earlier versions (put back) stay with the old Worker.
+- **The account's part (`<account>`)** can be changed in the dashboard (Workers & Pages → Your subdomain → Change), which changes the link of every tour on the account at once and breaks all of them [S33]. Studio never changes it (section 8).
+- An own address (this section) avoids all of this: the link can move to a name the owner chooses while the `workers.dev` address keeps working beside it.
+
+Suggested, if wanted: "Publish under a new name…" in Details, as "publish as new" plus an offer to take the old one down, with a sentence saying the old link stops working. One more task after CF12.
+

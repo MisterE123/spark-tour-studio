@@ -23,7 +23,7 @@ export const connect = {
   intro: k.K1, reach: l.reach, openPage: k.K7, field: k.K8, button: k.K9,
   noAccount: k10.slice(0, k10cut).trim(), createFree: 'Create one free ↗', afterCreate: k10.slice(k10cut + 'Create one free ↗'.length).replace(/^, /, '').trim(),
   refused: k.K11,
-  lacks: (allows: string[]) => k12.replace('{publish websites / use storage / see your account}', allows.join(', ')),
+  lacks: (allows: string[]) => k12.replace('{publish websites / use storage / see your account / add your own addresses}', allows.join(', ')),
   missing: (permissions: CloudflarePermission[]) => fill(l.missing, {permission: permissions.map(p => p.label + ': ' + p.role).join(', ')}),
   whichAccount: k.K13, pasteAgain: l.pasteAgain,
   connected: (account: string) => fill(k14[0], {account}), otherAccount: k14[1],
@@ -153,6 +153,23 @@ export const details = {
   about: k6[5].replace(/ \(K50\)$/, ''), tours: dot(k6[6])[0], elsewhere: dot(k6[6])[1], stop: dot(k6[6])[2],
   technical: w.D4, worker: (name: string) => fill(k40[0], {name}), accountId: k40[1], versionId: k40[2], openInCloudflare: k40[4],
 };
+// Own address (K6, K12, K25 to K28, K57 to K62; README 5.3 and 6.4)
+const k25 = dash(k.K25), k28 = dash(k.K28), k57 = dash(k.K57), k59 = slash(k.K59), k6address = k6[2].slice(k6[2].indexOf(': ') + 2), k6own = slash(k6address);
+export const ownAddress = {
+  use: dot(k6own[0])[1], change: dot(k6own[1])[1], remove: dot(k6own[1])[2],
+  title: k28[0], sentence: k28[1], field: k28[2], yes: dot(k28[3])[0], no: dot(k28[3])[1],
+  pendingHeadline: k25[0], pending: (hostname: string, address: string) => fill(k25[1], {hostname, address}), checkAgain: k25[2],
+  notInAccount: (domain: string) => fill(k.K26, {domain}).replace(' Add the domain in Cloudflare ↗, or leave this empty and keep the link you have.', ''),
+  notInAccountAdd: 'Add the domain in Cloudflare ↗', notInAccountOr: ', or leave this empty and keep the link you have.',
+  inUse: (hostname: string) => fill(k.K27, {hostname}),
+  notValid: k.K62,
+  connectAgain: dot(dash(k.K32)[2])[0], openTokenPage: k.K7,
+  adding: (hostname: string) => fill(k59[0], {hostname}), removing: (hostname: string) => fill(k59[1], {hostname}), checking: (hostname: string) => fill(k59[2], {hostname}),
+  confirmRemove: (hostname: string, address: string) => ({title: fill(k57[0], {hostname}), body: fill(k57[1], {hostname, address}), certificate: fill(k57[2], {hostname}), yes: dot(k57[3])[0], no: dot(k57[3])[1]}),
+  notRemoved: (hostname: string, old: string) => fill(k.K58, {hostname, 'old hostname': old}),
+  certificateStays: (hostname: string) => fill(k.K60, {hostname}),
+  notAttached: (address: string, hostname: string) => fill(k.K61, {address, hostname}),
+};
 export const stopPublishing = {title: k30[0], body: k30[1], yes: dot(k30[2])[0], no: dot(k30[2])[1], remove: k30[3]};
 const k38cut = k38[1].indexOf('To stop the token');
 export const disconnect = {title: k38[0], body: k38[1].slice(0, k38cut).trim(), deleteNote: k38[1].slice(k38cut), yes: dot(k38[2])[0], no: dot(k38[2])[1]};
@@ -195,7 +212,7 @@ export const tours = {
   takenDown: dot(k49actions[1])[0], online: dot(k49actions[1])[1],
   stopsCosting: l.stopsCosting, loading: l.loading, notDone: l.notDone,
 };
-export const takeDown = (title: string, address: string) => ({title: fill(k52[0], {title}), body: fill(k52[1], {address}), yes: dot(k52[2])[0], no: dot(k52[2])[1]});
+export const takeDown = (title: string, address: string, own = '') => ({title: fill(k52[0], {title}), body: fill(own ? k52[1].replace('{address} stops working.', l.bothStop) : k52[1], {address, 'own address': own}), yes: dot(k52[2])[0], no: dot(k52[2])[1]});
 // K53 always says what happens in storage: the size when it is known, that there is none, or that Studio cannot
 // tell (undefined). `newer`: versions newer than the one online (an earlier version was put back): they are
 // deleted too, and the title says "other" rather than "earlier"; the version online is never deleted.

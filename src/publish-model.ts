@@ -75,6 +75,11 @@ export interface PublishStatus {
   unfinished?: {name: string; bucket?: string}[];
   /** Scenes set as hosted somewhere else (README 5.16): how many load from there and are not sent, how many are still sent because their files were not found there, and the files the published tour loads from the internet. */
   sceneFiles?: {total: number; fromAddress: number; notFound: number; hostedFiles: number};
+  /** Cloudflare (CF12): the own addresses Cloudflare lists for the tour's Worker, the one shown as the link first; ready is
+   * whether it serves the tour yet (K25), absent when not checked. From the project's record when not online. */
+  ownAddresses?: {hostname: string; ready?: boolean}[];
+  /** Cloudflare: the tour's workers.dev address, which keeps working beside an own address. */
+  workersAddress?: string;
 }
 export interface PublishLocalSetup { folder: string; includeHosted: boolean }
 export interface PublishGithubSetup { name: string; private: boolean; webPage: boolean }
@@ -190,7 +195,7 @@ export type CloudflareConnectionState =
   | {state: 'rate-limited'; retryAfter?: number; technical: string}
   | {state: 'unexpected'; technical: string};
 export type CloudflareDashboardPage = 'api-tokens' | 'r2' | 'workers-overview' | 'workers-plans' | 'billing'
-  | 'billable-usage' | 'subscriptions' | 'worker' | 'worker-settings';
+  | 'billable-usage' | 'subscriptions' | 'worker' | 'worker-settings' | 'add-domain';
 export interface CloudflareNotice {
   id: 'K50'; title: string; body: string; licenceLink: string; accept: string; cancel: string;
   version: string; acknowledged: boolean;
@@ -225,8 +230,18 @@ export interface CloudflareBridge {
   dismissCloudflareLeftover?(name: string): Promise<{dismissed: number}>;
   /** Technical details: how Cloudflare lists one version of this tour, redacted (keys and types, Studio's message). */
   getCloudflareVersionShape?(): Promise<string>;
+  /** Own address (CF12): attaches the typed address; with `replace`, the own address it replaces is removed after. */
+  setCloudflareOwnAddress?(options: {address: string; replace?: string}): Promise<CloudflareOwnAddressResult>;
+  removeCloudflareOwnAddress?(options: {address: string}): Promise<CloudflareOwnAddressResult>;
 }
 export interface CloudflareLeftover { kind: 'bucket' | 'worker'; name: string; state: 'removable' | 'removed' | 'kept' | 'gone'; reason?: string }
+export type CloudflareOwnAddressResult =
+  | {state: 'attached'; hostname: string; address: string; ready: boolean; notRemoved?: string}
+  | {state: 'removed'; hostname: string; address: string}
+  | {state: 'not-valid'}
+  | {state: 'in-use' | 'not-in-account' | 'not-allowed'; hostname: string; domain: string; technical?: string; lacks?: CloudflarePermission[]}
+  | {state: 'no-answer' | 'unexpected'; technical?: string}
+  | {state: 'sign-in-needed'};
 export type CloudflareTourAction = 'take-down' | 'online' | 'delete-versions' | 'delete';
 export interface CloudflareTour {
   name: string; title: string; address: string; online: boolean; publishedAt: string;
@@ -237,12 +252,14 @@ export interface CloudflareTour {
   earlierStorageBytes?: number;
   /** Versions newer than the one online (an earlier one was put back): Delete earlier versions deletes them too. */
   newerVersions?: number;
+  /** Own addresses Cloudflare lists for the tour's Worker (CF12): the first is the tour's link. */
+  ownAddresses?: string[];
 }
 export interface CloudflareTours {
   state: 'tours'; account: CloudflareAccount; workers: {count: number; mine: number; limit: number}; tours: CloudflareTour[];
   /** Cloudflare's storage used on the account (K51), when the list knows it. */
   storage?: {bytes: number};
 }
-export type CloudflareTourResult = {done: true; how: CloudflareTourAction}
+export type CloudflareTourResult = {done: true; how: CloudflareTourAction; ownAddresses?: string[]; notAttached?: string[]}
   | {done: false; reason: 'confirm' | 'not-studio' | 'not-found'}
   | CloudflareConnectionState;

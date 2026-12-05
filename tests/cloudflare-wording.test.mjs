@@ -17,9 +17,9 @@ const readme = readFileSync(new URL('../specs/publishing/cloudflare/README.md', 
 const rows = Object.fromEntries(readme.split(/\r?\n/).map(line => /^\| ((?:K|C)\d+[ab]?) \| [^|]* \| (.*) \|$/.exec(line)).filter(Boolean)
   .filter(m => m[1] !== 'C6').map(m => [m[1], m[2].replaceAll('**', '')]));
 
-test('cloudflareWording is exactly the README rows C5 and K1 to K56', () => {
+test('cloudflareWording is exactly the README rows C5 and K1 to K62', () => {
   assert.deepEqual(cloudflareWording, rows);
-  for (let n = 1; n <= 56; n++) if (n !== 3) assert.ok(Object.hasOwn(cloudflareWording, 'K' + n), 'K' + n);
+  for (let n = 1; n <= 62; n++) if (n !== 3) assert.ok(Object.hasOwn(cloudflareWording, 'K' + n), 'K' + n);
   assert.ok(cloudflareWording.K3a && cloudflareWording.K3b);
 });
 

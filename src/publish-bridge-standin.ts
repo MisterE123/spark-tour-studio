@@ -61,6 +61,9 @@ export interface PublishStandInOptions {
     leftovers?: CloudflareLeftover[];
     /** Versions deleteEarlierVersions leaves as not Studio's. */
     deleteSkips?: string[];
+    /** Own address (CF12): domains on Cloudflare in the account, hostnames used by something else, a token without
+     * Workers Routes, and how many status reads an attached address stays not ready (K25; default 0). */
+    own?: {zones?: string[]; inUse?: string[]; lacksRoutes?: boolean; pendingReads?: number; failRemove?: boolean};
   };
 }
 
@@ -94,6 +97,13 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
   let tours: CloudflareTours = cf.tours ?? {state: 'tours', account: {...standInCloudflare.account}, workers: {count: 0, mine: 0, limit: 100}, tours: []};
   let leftovers: CloudflareLeftover[] = structuredClone(cf.leftovers ?? []);
   let release: (() => void) | null = null;
+  let ownPending = 0;
+  const takenOwn = new Map<string, string[]>();
+  const own = cf.own ?? {};
+  const hostOf = (typed: string) => {
+    const text = typed.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(text) && !text.endsWith('.workers.dev') ? text : '';
+  };
 
   function snapshot(): PublishStatus {
     const describe = (id: PublishDestinationId): PublishDestination => {
@@ -152,6 +162,9 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
     releasePublish() { release?.(); release = null; },
     signedIn() { if (config.afterSignIn) Object.assign(statuses.github, structuredClone(config.afterSignIn)); },
     async getPublishStatus() {
+      // Own address (K25): ready after the given number of reads.
+      const owned = statuses.cloudflare.ownAddresses;
+      if (owned?.[0]?.ready === false) { if (ownPending > 0) ownPending--; else owned[0].ready = true; }
       const shown = snapshot();
       // The first answer is from the record only; the next one is the place's own (issue #48).
       if (current && shown.check === 'checking' && config.afterCheck) { const now = statuses[current]; delete now.check; Object.assign(now, structuredClone(config.afterCheck)); }
@@ -372,10 +385,43 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const tour = tours.tours.find(item => item.name === name);
       if (!tour) return {done: false, reason: 'not-studio'};
       if (how === 'delete' && options?.confirmName !== name) return {done: false, reason: 'confirm'};
-      if (how === 'take-down' || how === 'online') tour.online = how === 'online';
+      if (how === 'take-down') { takenOwn.set(name, tour.ownAddresses ?? []); delete tour.ownAddresses; tour.online = false; }
+      else if (how === 'online') {
+        tour.online = true;
+        const back = takenOwn.get(name) ?? [], notAttached = back.filter(hostname => (own.inUse ?? []).includes(hostname)), attached = back.filter(hostname => !notAttached.includes(hostname));
+        if (attached.length) tour.ownAddresses = attached;
+        takenOwn.delete(name);
+        return {done: true, how, ...(attached.length ? {ownAddresses: attached} : {}), ...(notAttached.length ? {notAttached} : {})};
+      }
       else if (how === 'delete-versions') tour.earlierVersions = 0;
       else tours = {...tours, workers: {...tours.workers, count: tours.workers.count - 1, mine: tours.workers.mine - 1}, tours: tours.tours.filter(item => item !== tour)};
       return {done: true, how};
+    },
+    // ---- Own address (CF12) ----
+    async setCloudflareOwnAddress(options) {
+      log('setCloudflareOwnAddress', options);
+      const hostname = hostOf(options.address), entry = statuses.cloudflare;
+      if (!hostname) return {state: 'not-valid' as const};
+      const domain = hostname.split('.').length > 2 ? hostname.split('.').slice(1).join('.') : hostname;
+      if (!(own.zones ?? ['example.com']).some(zone => hostname === zone || hostname.endsWith('.' + zone))) return {state: 'not-in-account' as const, hostname, domain};
+      if (own.lacksRoutes) return {state: 'not-allowed' as const, hostname, domain, lacks: [{label: 'Workers Routes', role: 'Edit', allows: 'add your own addresses'}]};
+      if ((own.inUse ?? []).includes(hostname)) return {state: 'in-use' as const, hostname, domain};
+      const before = entry.ownAddresses ?? [];
+      entry.workersAddress = entry.workersAddress ?? entry.links.find(link => link.kind === 'web')?.address;
+      const keep = before.filter(item => item.hostname !== hostname && item.hostname !== options.replace);
+      ownPending = own.pendingReads ?? 0;
+      entry.ownAddresses = [{hostname, ready: !own.pendingReads ? true : false}, ...keep];
+      entry.links = [...entry.links.filter(link => link.kind !== 'web'), {kind: 'web', address: 'https://' + hostname + '/', button: 'copy-link'}];
+      return {state: 'attached' as const, hostname, address: 'https://' + hostname + '/', ready: !own.pendingReads};
+    },
+    async removeCloudflareOwnAddress(options) {
+      log('removeCloudflareOwnAddress', options);
+      const entry = statuses.cloudflare, hostname = hostOf(options.address);
+      if (own.failRemove) throw new Error('No answer.');
+      entry.ownAddresses = (entry.ownAddresses ?? []).filter(item => item.hostname !== hostname);
+      const next = entry.ownAddresses[0];
+      entry.links = [...entry.links.filter(link => link.kind !== 'web'), {kind: 'web', address: next ? 'https://' + next.hostname + '/' : entry.workersAddress ?? '', button: 'copy-link'}];
+      return {state: 'removed' as const, hostname, address: entry.workersAddress ?? ''};
     },
     async forgetPublishing(id) {
       statuses[id] = {state: 'never', links: []};

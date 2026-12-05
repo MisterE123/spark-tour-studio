@@ -22,9 +22,10 @@ const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-ca
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
 const storageModule = require('../cloudflare/storage.cjs');
 const { createLeftovers } = require('../cloudflare/leftovers.cjs');
-const { dashboardLink } = require('../cloudflare/links.cjs');
+const { dashboardLink, PERMISSIONS } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
+const own = require('../cloudflare/own-address.cjs');
 const record = require('../publish-record.cjs');
 const siteVersion = require('../site-version.cjs');
 
@@ -261,13 +262,103 @@ function cloudflareMethod(options = {}) {
         const found = await host.status(place.name, place.siteId);
         // Gone, or the name now holds another tour or site (R12): this project no longer has a tour there.
         if (!found.ours) return { signedIn: true, account: c.accountName, gone: true, ...(found.availability && found.availability !== 'free' ? { taken: true } : {}) };
-        return { signedIn: true, account: c.accountName, versionId: found.liveVersionId };
+        // CF12: the own addresses Cloudflare lists for this Worker, not only the one this project recorded
+        // (README 4.1, 5.3), so another computer shows them too. Not readable: left out, the record stands.
+        const listed = await host.ownAddresses.list(place.name).then((l) => l.map((d) => d.hostname), () => null);
+        return { signedIn: true, account: c.accountName, versionId: found.liveVersionId, ...(listed ? { ownAddresses: listed } : {}) };
       });
     } catch (error) {
       if (error?.code === 'sign-in-needed') return { signedIn: false };
       throw wrap(error, []);
     }
-    return out.signedOut ? { signedIn: false } : out.value;
+    if (out.signedOut) return { signedIn: false };
+    const value = out.value;
+    // K25: whether the own address shown as the link serves this tour yet (its version file, no credential).
+    if (Array.isArray(value.ownAddresses) && value.ownAddresses.length) {
+      const shown = preferredOwn(place, value.ownAddresses);
+      const ready = await attempt(({ client }) => own.serves(client, shown, place.siteId), { verifyOrigins: [own.addressOf(shown)] }).then((r) => (r.signedOut ? undefined : r.value), () => undefined);
+      value.ownAddresses = value.ownAddresses.map((hostname) => ({ hostname, ...(hostname === shown && ready !== undefined ? { ready } : {}) }));
+    }
+    return value;
+  }
+
+  // ---- Own address (CF12; README 5.3, K25 to K28, K57 to K60) ----
+  // The own address shown as the tour's link: the one this project recorded, when Cloudflare still lists it; else the first listed.
+  function preferredOwn(place, hostnames) {
+    const recorded = own.hostnameOf(place?.ownAddress || '');
+    return recorded && hostnames.includes(recorded) ? recorded : hostnames[0];
+  }
+  const ownStates = { 'own-address-not-valid': 'not-valid', 'own-address-in-use': 'in-use', 'own-address-not-in-account': 'not-in-account', 'own-address-not-allowed': 'not-allowed' };
+  async function publishedPlace(root) {
+    const saved = await record.readRecord(root);
+    const place = saved.places.cloudflare;
+    if (!place?.name || !place.siteId) throw blocked('place-gone', 'This project is not published to Cloudflare.');
+    return { saved, place };
+  }
+  // The refusals as the dialog's states; a token that no longer works as sign-in-needed; anything else is thrown.
+  function ownOutcome(error, hostname) {
+    if (ownStates[error?.publishCode]) {
+      // K12 names what the token lacks: Workers Routes, which tokens made by Studio 1.27.0 do not have.
+      const lacks = error.publishCode === 'own-address-not-allowed' ? PERMISSIONS.filter((p) => p.id === 'workers_routes').map(({ label, role, allows }) => ({ label, role, allows })) : undefined;
+      return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(lacks ? { lacks } : {}), ...(error.technical ? { technical: redact(error.technical) } : {}) };
+    }
+    if (error?.publishCode === 'sign-in-needed') return { state: 'sign-in-needed' };
+    // Any other answer (no answer, a refusal Studio does not recognise, the Worker's marks gone): said as such,
+    // with what Cloudflare said in Technical details. Nothing was attached or removed by Studio after it.
+    if (error?.publishCode && error.publishCode !== 'stopped') return { state: error.publishCode === 'no-answer' ? 'no-answer' : 'unexpected', ...(error.technical ? { technical: redact(error.technical) } : {}) };
+    throw error;
+  }
+
+  /**
+   * setOwnAddress({ root, address, replace }) -> { state: 'attached', hostname, address, ready, notRemoved? } | refusal
+   * Attaches the hostname the author typed to this tour's Worker. With `replace` (the own address the author is
+   * changing from), that one is detached only after Cloudflare accepted the new one; if that second step fails the
+   * new address stands and `notRemoved` names the old one (K58). The tour keeps working at its workers.dev address
+   * throughout. Refusals: not-valid, in-use (K27), not-in-account (K26), not-allowed (the token lacks Workers Routes,
+   * K12), sign-in-needed.
+   */
+  async function setOwnAddress({ root, address, replace } = {}) {
+    const { saved, place } = await publishedPlace(root);
+    const hostname = own.hostnameOf(address);
+    if (!hostname) return { state: 'not-valid' };
+    const old = own.hostnameOf(replace || '');
+    let out;
+    try {
+      out = await withConnection(async ({ client, host }) => {
+        const attached = await host.ownAddresses.attach(place.name, place.siteId, hostname);
+        let notRemoved = '';
+        if (old && old !== hostname) {
+          try {
+            await host.ownAddresses.detach(place.name, place.siteId, old);
+          } catch (error) {
+            if (error?.code === 'sign-in-needed') throw error;
+            cf.log?.(redact(`the earlier own address was not removed: ${error?.technical || error?.message || error}`));
+            notRemoved = old;
+          }
+        }
+        const ready = await own.serves(client, hostname, place.siteId);
+        return { hostname, address: attached.address, ready, ...(notRemoved ? { notRemoved } : {}) };
+      }, [own.addressOf(hostname)]);
+    } catch (error) {
+      return ownOutcome(error, hostname);
+    }
+    await record.writePlace(root, 'cloudflare', { ...place, ownAddress: out.address }, { current: saved.current === 'cloudflare' || !saved.current });
+    return { state: 'attached', ...out };
+  }
+
+  /** removeOwnAddress({ root, address }) -> { state: 'removed', hostname, address } | { state: 'sign-in-needed' } (K57). */
+  async function removeOwnAddress({ root, address } = {}) {
+    const { saved, place } = await publishedPlace(root);
+    const hostname = own.hostnameOf(address);
+    if (!hostname) return { state: 'not-valid' };
+    try {
+      await withConnection(({ host }) => host.ownAddresses.detach(place.name, place.siteId, hostname));
+    } catch (error) {
+      return ownOutcome(error, hostname);
+    }
+    const recorded = own.hostnameOf(place.ownAddress || '');
+    if (recorded === hostname) await record.writePlace(root, 'cloudflare', { ...place, ownAddress: '' }, { current: saved.current === 'cloudflare' || !saved.current });
+    return { state: 'removed', hostname, address: place.address };
   }
 
   // Everything that would stop the publish, all at once, before anything is sent (README 3.8).
@@ -794,7 +885,7 @@ function cloudflareMethod(options = {}) {
     return outcome.value;
   }
 
-  return { versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
+  return { setOwnAddress, removeOwnAddress, versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
 module.exports = { cloudflareMethod, describe, suggestedName, pointAtStorage };

@@ -7,6 +7,7 @@
 //   host.upload(listing, record, progress, signal) -> { versionId, created, unchanged, sent }
 //   host.deploy(result, { name, siteId })      makes that version the live one
 //   host.status(name, siteId), host.versions(name, siteId), host.rollback(…), host.deleteVersions(…), host.remove(…)
+//   host.ownAddresses                         list, attach, detach, detachAll of own addresses (CF12, own-address.cjs)
 //
 // Rules this file keeps:
 //   - Every remote call goes through the API client (api.cjs).
@@ -35,6 +36,7 @@
 const fs = require('node:fs/promises');
 const crypto = require('node:crypto');
 const { assetHash, extensionOf } = require('./hash-cache.cjs');
+const { createOwnAddresses } = require('./own-address.cjs');
 
 const TAG = '3dgs-studio';
 const siteTag = (siteId) => `site-${siteId}`;
@@ -633,8 +635,9 @@ function createWorkersHost({ client, accountId, now = Date.now, plan = 'free', l
     throw new Error('Unknown removal.');
   }
 
+  const ownAddresses = createOwnAddresses({ client, accountId, assertOurs });
   const versionMessages = async (name) => { const items = await listVersions(name); return { items, messages: await messagesOf(name, items) }; };
-  return { versionMessages, versionShape, bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
+  return { ownAddresses, versionMessages, versionShape, bucketsOf, inspect, assertOurs, accountAddress, setAccountAddress, addressOf, liveVersionId, preflight, upload, deploy, status, versions, rollback, deleteVersions, remove };
 }
 
 // The asset manifest Cloudflare receives: '/' + the published path. A path that is not a clean '/'-separated

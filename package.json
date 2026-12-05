@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build && node scripts/licenses.mjs",
     "test": "node --test tests/*.test.mjs",
     "check:xr-wrist-menu": "node scripts/xr-wrist-menu-check.mjs",
+    "check:xr-stereo-cards": "node scripts/xr-stereo-cards-check.mjs",
     "check:voxel-collision": "node scripts/voxel-collision-check.mjs",
     "voxel-lab": "node scripts/build-voxel-lab.mjs",
     "editor": "electron .",

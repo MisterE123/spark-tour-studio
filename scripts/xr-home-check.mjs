@@ -13,9 +13,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {tourScene,writeTour,openViewer,startHeadset,checkFolder,arena,writeCollider,identity} from './voxel-runtime-harness.mjs';
+import {writePictures,POINTS,isRed,isBlue,isWhite} from './stereo-test-picture.mjs';
 
 // XR_HOME_ONLY=blockers runs only the issue #29 section (function declarations are hoisted).
 if(process.env.XR_HOME_ONLY==='blockers'){await releaseBlockers();process.exit(0);}
+if(process.env.XR_HOME_ONLY==='stereo'){await stereoCards();process.exit(0);}
 const root=await checkFolder('XR home'),scene=tourScene('start','Start',{modes:['jumps']});
 await writeTour(root,[scene],project=>{
  project.title='Saltmarsh Light';
@@ -591,6 +593,90 @@ async function sceneCards(){
  finally{await viewer.close();}
 }
 await sceneCards();
+
+// ---------------------------------------------------------------------------------------
+// Stereo cards (issue #21, plan T13, README section 6) in the exported viewer, on its WebGL 2 path with a plain
+// XRWebGLLayer: both eyes drawn one after the other into one framebuffer, the card choosing its half by three's
+// `cameraIndex`. The tour is laid out as a published one: the pairs are files in `media/`, named by
+// `scene.stereoThumbnail`. The pair (scripts/stereo-test-picture.mjs) is red with a white "L" on the left and blue
+// with a white "R" on the right. Each eye is read from the headset's framebuffer straight after a draw, with a
+// narrow field of view aimed at the card: the left eye has the L on red, the right eye the R on blue, across the
+// picture and in its first and last pixel columns (no bleed from the other half); a mono card is the same in both
+// eyes; a pair answering 404 and a 16:9 picture leave their cards mono without a page error; each pair is asked for
+// once; the 2D page asks for none. The multiview path is in scripts/xr-stereo-cards-check.mjs.
+async function stereoCards(){
+ const root=await checkFolder('XR home stereo cards');
+ const scenes=['a','b','c','d'].map(id=>tourScene(id,'Scene '+id.toUpperCase(),{modes:['jumps']}));
+ await writeTour(root,scenes,project=>{project.title='Stereo cards';project.startScene='b';});
+ await writePictures(path.join(root,'media'),{pair:'a-3d.png',mono:'mono.png',wide:'d-3d.png'});
+ const project=JSON.parse(await fs.readFile(path.join(root,'config/tour.json'),'utf8'));
+ for(const scene of project.scenes){scene.thumbnail='media/mono.png';scene.thumbnailMode='custom';}
+ project.scenes[0].stereoThumbnail='media/a-3d.png';project.scenes[2].stereoThumbnail='media/c-3d.jpg';project.scenes[3].stereoThumbnail='media/d-3d.png';
+ await fs.writeFile(path.join(root,'config/tour.json'),JSON.stringify(project));
+ const viewer=await openViewer(root,{xr:true,enter:false}),{page}=viewer,report={};
+ const requests=[];page.on('request',request=>{if(/\/media\//.test(request.url()))requests.push(request.url().split('/').pop());});
+ try{
+  await page.waitForFunction(()=>!!window.tourRuntime&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Enter tour'&&!b.disabled));
+  await page.waitForTimeout(500);
+  assert.deepEqual(requests.filter(name=>/-3d\./.test(name)),[],'the 2D page asks for no stereo pair');
+  await startHeadset(page,[0,1.6,0]);
+  // A narrow field of view, square pixels, aimed at a card's picture: the harness's frames, with a projection of our own.
+  await page.evaluate(()=>{
+   const x=window.xr,frame=x.frame,M=window.tourRuntime.rig.matrix.constructor;x.tan=1;
+   x.frame=()=>{const f=frame(),pose=f.getViewerPose(),near=x.session.renderState.depthNear||.05,far=x.session.renderState.depthFar||20000,t=near*x.tan,projection=new M().makePerspective(-t,t,t*1.5,-t*1.5,near,far).elements;for(const view of pose.views)view.projectionMatrix=projection;return {...f,getViewerPose:()=>pose};};
+  });
+  const card=id=>`window.tourRuntime.xrHome.group.children.find(c=>c.userData.card&&c.userData.sceneId==='${id}')`;
+  await page.waitForFunction(new Function(`const c=${card('a')};return !!c?.material?.userData?.stereo;`),undefined,{timeout:30000});
+  await page.evaluate(()=>window.xr.frames(20));
+  const read=(id,points)=>page.evaluate(async([id,points])=>{
+   const r=window.tourRuntime,x=window.xr,mesh=r.xrHome.group.children.find(c=>c.userData.card&&c.userData.sceneId===id),model=r.xrHome.model.cards.find(c=>c.sceneId===id);
+   const V=r.rig.position.constructor,M=r.rig.matrix.constructor,{width,height}=mesh.geometry.parameters,imageH=height*model.imageHeight/model.h;
+   // aim the head at the picture until the panel has stopped moving (it is on the room anchor)
+   let before='';x.tan=.14;
+   for(let tries=0;tries<20;tries++){
+    mesh.updateWorldMatrix(true,false);r.rig.updateWorldMatrix(true,false);
+    const middle=r.rig.worldToLocal(mesh.localToWorld(new V(0,height/2-imageH/2,0))),now=middle.toArray().map(v=>v.toFixed(4)).join();
+    x.orientation.setFromRotationMatrix(new M().lookAt(x.head,middle,new V(0,1,0)));await x.frames(6);
+    if(now===before)break;before=now;
+   }
+   const gl=r.renderer.backend.gl,draw=r.renderer.render.bind(r.renderer);
+   const grabbed=await new Promise(resolve=>{r.renderer.render=(...args)=>{const out=draw(...args);r.renderer.render=draw;const layer=r.renderer.xr.getSession().renderState.baseLayer,w=layer.framebufferWidth,h=layer.framebufferHeight,pixels=new Uint8Array(w*h*4);
+    // put back the bindings three believes are current, or its next frames draw elsewhere
+    const read=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),drawn=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),buffer=gl.getParameter(gl.READ_BUFFER);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,layer.framebuffer);gl.readBuffer(gl.COLOR_ATTACHMENT0);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,read);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,drawn);gl.readBuffer(buffer);resolve({w,h,pixels,cameras:r.renderer.xr.getCamera().cameras.map(c=>c.clone())});return out;};});
+   const {w,h,pixels,cameras}=grabbed,half=w/2;
+   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const image=canvas.getContext('2d').createImageData(w,h);for(let y=0;y<h;y++)image.data.set(pixels.subarray((h-1-y)*w*4,(h-y)*w*4),y*w*4);canvas.getContext('2d').putImageData(image,0,0);window.__eyes=canvas.toDataURL('image/png');
+   x.tan=1;x.orientation.set(0,0,0,1);
+   return cameras.map((camera,index)=>{
+    const at=(u,v)=>{const p=mesh.localToWorld(new V(-width/2+u*width,height/2-v*imageH,0)).project(camera);return [index*half+(p.x+1)/2*half,(p.y+1)/2*h];};
+    const colour=([px,py])=>{const i=(Math.floor(py)*w+Math.floor(px))*4;return [pixels[i],pixels[i+1],pixels[i+2]];};
+    const lit=c=>c[0]+c[1]+c[2]>150,edge=(u,v,step)=>{const [px,py]=at(u,v),start=step>0?Math.ceil(px-.5):Math.floor(px-.5);for(let k=-3;k<=3;k++){const c=colour([start+step*k,py]);if(lit(c))return c;}return [0,0,0];};
+    return {samples:points.map(([u,v])=>colour(at(u,v))),edges:[.3,.5,.7].flatMap(v=>[edge(0,v,1),edge(1,v,-1)]),width:at(1,.5)[0]-at(0,.5)[0]};
+   });
+  },[id,points]);
+  const points=[POINTS.lOnly,POINTS.rOnly,POINTS.upright,...POINTS.field];
+  const keep=async name=>fs.writeFile(path.join(root,name+'.png'),Buffer.from((await page.evaluate(()=>window.__eyes)).split(',')[1],'base64'));
+  const [left,right]=await read('a',points);report.stereo={left,right};await keep('eyes-stereo-card');
+  const fmt=list=>list.map(c=>c.join(',')).join(' ');
+  assert.ok(isWhite(left.samples[0])&&isRed(left.samples[1])&&isWhite(left.samples[2])&&left.samples.slice(3).every(isRed),'the left eye has the left half, the L on red: '+fmt(left.samples));
+  assert.ok(isBlue(right.samples[0])&&isWhite(right.samples[1])&&isWhite(right.samples[2])&&right.samples.slice(3).every(isBlue),'the right eye has the right half, the R on blue: '+fmt(right.samples));
+  assert.ok(left.edges.every(c=>isRed(c)&&c[2]<40),'the left eye\'s outermost columns have no blue: '+fmt(left.edges));
+  assert.ok(right.edges.every(c=>isBlue(c)&&c[0]<40),'the right eye\'s outermost columns have no red: '+fmt(right.edges));
+  console.log(`stereo card in the exported viewer, ${left.width.toFixed(0)} px wide per eye: left ${fmt(left.samples.slice(0,3))} | right ${fmt(right.samples.slice(0,3))}; edges left ${fmt(left.edges.slice(0,2))}, right ${fmt(right.edges.slice(0,2))}`);
+  const mono=await read('b',[[.25,.5],[.75,.5],[.4,.8],[.6,.8],[.95,.5]]);report.mono=mono;await keep('eyes-mono-card');
+  assert.ok(mono[0].samples.every((c,i)=>c.every((v,k)=>Math.abs(v-mono[1].samples[i][k])<=8)),'a mono card is the same in both eyes: '+fmt(mono[0].samples)+' / '+fmt(mono[1].samples));
+  const stereo=await page.evaluate(()=>window.tourRuntime.xrHome.group.children.filter(c=>c.userData.card).map(c=>[c.userData.sceneId,!!c.material.userData.stereo]));
+  assert.deepEqual(stereo,[['a',true],['b',false],['c',false],['d',false]],'only the scene with a good pair is stereo; the 404 and the 16:9 picture stay mono');
+  report.requests=requests;
+  assert.deepEqual(requests.filter(name=>/-3d\./.test(name)).sort(),['a-3d.png','c-3d.jpg','d-3d.png'],'each pair asked for once');
+  assert.equal(viewer.warnings.filter(w=>/3D preview/.test(w)).length,2,'the 404 and the 16:9 picture are each said once in the console');
+  assert.deepEqual(viewer.errors,[],'no page errors');
+  await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,1));
+  console.log('XR home stereo cards check passed:',root);
+ }catch(error){await fs.writeFile(path.join(root,'report.json'),JSON.stringify({report,errors:viewer.errors,error:String(error?.stack||error)},null,2)).catch(()=>{});throw error;}
+ finally{await viewer.close();}
+}
+await stereoCards();
 // ---------------------------------------------------------------------------------------
 // Issue #29, the owner's headset look. (1) The VR home has none of a scene's interactive parts: a
 // scene left behind by the 2D page's Home has no collision, bubbles or teleport once the home is shown

@@ -82,7 +82,7 @@ export async function writeTour(root,scenes,edit=project=>project){
  */
 export async function openViewer(root,{viewport={width:1000,height:750},seconds=240,xr=false,enter=true}={}){
  const viewer=process.env.SPARK_PACKAGE_DIR?path.resolve(process.env.SPARK_PACKAGE_DIR,'resources/viewer'):path.resolve(process.env.SPARK_PACKAGED?'release/win-unpacked/resources/viewer':'dist');
- const {server,url}=await startServer({root:viewer,resolve:name=>/^(config|colliders|scan)\//.test(name)?{root,relative:name}:undefined});
+ const {server,url}=await startServer({root:viewer,resolve:name=>/^(config|colliders|scan|media)\//.test(name)?{root,relative:name}:undefined});
  const channel=process.env.SPARK_TEST_BROWSER_CHANNEL;
  const browserServer=await chromium.launchServer({channel:channel==='bundled'?undefined:channel||'msedge',headless:true,args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const browser=await chromium.connect(browserServer.wsEndpoint()),errors=[],warnings=[];

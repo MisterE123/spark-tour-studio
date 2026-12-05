@@ -357,7 +357,7 @@ try{
     await pumpUntil(()=>{
      const {objects,presented,visible}=test.opposedSelection(),side=test.headYaw?'back':'front';
      const sidePath='/'+side+'/';
-     return objects.some(o=>o.level<2&&o.file.includes(sidePath))&&objects.every(o=>o.file.includes(sidePath))&&presented&&visible>0&&test.runtime.backend.stats.loading===0;
+     return objects.some(o=>o.level<2&&o.file.includes(sidePath))&&objects.every(o=>o.file.includes(sidePath))&&presented&&visible>0&&test.runtime.backend.stats.loading===0&&test.snapshot().sort?.applied===true; // "presented" now means the coarse level is on screen; this case is about the order for the tight budget being applied, so wait for that too
     },side);
     state=await page.evaluate(()=>({...test.snapshot(),selection:test.opposedSelection()}));
     assert.equal(state.budget,tightBudget);assert.ok(state.selected<=state.budget);assert.ok(state.shown<=state.budget);

@@ -140,6 +140,8 @@ class RadixAsset extends SplatAssetGroup {
  }
  get collection(){return this.current;}
  get supportsStationaryDetail(){return this.stream!==undefined;}
+ /** Its initial coarse coverage is resident: any collection composed from it from now on shows the whole asset at least coarsely. */
+ get coverageReady(){return this.settled==='ready';}
  get readyOutsideView(){return this.settled==='ready'&&this.stats.guardedCoverageSplats===0&&this.stats.selected===0;}
  notePublished(){this.published=true;}
  reportError(error:unknown){this.fail(error,true);}
@@ -186,6 +188,9 @@ export class RadixBackend implements SplatBackend {
  private dead=false;
  private members=new Set<RadixAsset>();
  private presented=new Set<RadixAsset>();
+ // For each composed collection, the assets it shows with their initial coverage. On the CPU-sort path the frame draws
+ // the collection of the newest applied order, which is often one step behind the composed one while detail streams in.
+ private coverage=new WeakMap<SplatCollection,ReadonlySet<RadixAsset>>();
  private composed:AnySplatObject[]=[];
  private beforeDrawCalls=0;
  private completedDraw=0;
@@ -388,7 +393,7 @@ export class RadixBackend implements SplatBackend {
    this.stats.selected+=asset.stats.selected;this.stats.shown+=asset.stats.shown;this.stats.residentSplats+=asset.stats.residentSplats;this.stats.loading+=asset.stats.loading;this.stats.failed+=asset.stats.failed;
    this.includeCoarseCoverage(asset);
   }
-  if(objects.length!==this.composed.length||objects.some((object,i)=>object!==this.composed[i])){this.composed=objects;this.node.collection=objects.length?new SplatCollection(objects):SplatCollection.EMPTY;this.members=members;for(const asset of members)asset.notePublished();this.presented.clear();}
+  if(objects.length!==this.composed.length||objects.some((object,i)=>object!==this.composed[i])){this.composed=objects;this.node.collection=objects.length?new SplatCollection(objects):SplatCollection.EMPTY;this.members=members;this.coverage.set(this.node.collection,new Set([...members].filter(asset=>asset.coverageReady&&asset.stats.shown>0)));for(const asset of members)asset.notePublished();this.presented.clear();}
  }
  markRendered(){
   if(this.dead)return;this.stats.frames++;
@@ -406,14 +411,19 @@ export class RadixBackend implements SplatBackend {
   if(this.desktopIdle&&this.uploadQueue)this.desktopDetail.fence(this.uploadQueue);
   if(this.uploadQueue&&this.renderer.xr.isPresenting)this.xrDetail.afterRender(this.uploadQueue);
   this.uploadAssets.length=0;
-  const collection=this.node.collection,drewCurrent=this.completedDraw>this.markedDraw&&this.drawnCollection===collection;
+  const collection=this.node.collection,drew=this.completedDraw>this.markedDraw,drewCurrent=drew&&this.drawnCollection===collection;
   if(drewCurrent&&this.liveAsset&&this.members.size===1&&this.members.has(this.liveAsset)){
    this.visibility?.request(this.node,this.liveEyes,this.liveScope,this.liveTime,this.liveCutoff);
   }
-  if(drewCurrent||this.emptyCollection===collection)for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);
+  if(drewCurrent||this.emptyCollection===collection){for(const member of this.members)if(member.stats.shown>0)this.presented.add(member);}
+  // While detail streams in, each applied CPU order lets the stream publish the next collection before that order is
+  // drawn, so the drawn collection can trail the composed one for as long as loading lasts (minutes for a large scene
+  // on a slow device). A drawn collection that already held an asset's coverage has presented that asset: the visitor
+  // sees the scene, at the detail sorted so far. Presenting never waits for the stream or the sort to catch up.
+  else if(drew)for(const member of this.coverage.get(this.drawnCollection)??[])if(this.members.has(member)&&member.stats.shown>0)this.presented.add(member);
   // A deliberately empty stereo view is a valid first frame once the coarse
   // files are ready. A nonempty replacement still needs an applied draw.
-  if(!collection.count||drewCurrent||this.emptyCollection===collection)for(const asset of this.outsideAssets)if(asset.readyOutsideView)this.presented.add(asset);
+  if(!collection.count||drew||this.emptyCollection===collection)for(const asset of this.outsideAssets)if(asset.readyOutsideView)this.presented.add(asset);
   this.outsideAssets.length=0;
   this.emptyCollection=undefined;
   this.markedDraw=this.completedDraw;

@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {STEREO_SIZE,STEREO_BUDGET,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops} from '../shared/stereo-preview.mjs';
+import {ProjectSchema,blankProject,newScene,allReferences} from '../shared/project.mjs';
+import {scenePicture,sceneStereoPicture,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
+
+const deg=d=>d*Math.PI/180;
+const close=(actual,expected,tolerance,message)=>assert.ok(Math.abs(actual-expected)<=tolerance,`${message??''} ${actual} is not ${expected} ± ${tolerance}`);
+
+test('the saved picture is 1280 × 360, each eye 640 × 360',()=>{
+ assert.deepEqual({...STEREO_SIZE},{width:1280,height:360});
+ assert.equal(STEREO_BUDGET,1/30);
+});
+
+test('percentiles interpolate between the nearest ranks',()=>{
+ const list=[5,1,4,2,3,6,7,8,9,10];
+ assert.equal(percentile(list,0),1);
+ assert.equal(percentile(list,1),10);
+ assert.equal(percentile(list,.5),5.5);
+ close(percentile(list,.05),1.45,1e-12);
+ close(percentile(list,.95),9.55,1e-12);
+ assert.ok(Number.isNaN(percentile([],.5)));
+ assert.deepEqual(list,[5,1,4,2,3,6,7,8,9,10],'the list is not sorted in place');
+});
+
+test('depth range: 5th and 95th percentile, infinite far with open sky, nothing with fewer than six hits',()=>{
+ const all=Array.from({length:35},(_,i)=>1+i*.1);
+ const range=depthRange(all,35);
+ close(range.near,percentile(all,.05),1e-12);close(range.far,percentile(all,.95),1e-12);
+ assert.ok(Number.isFinite(range.far));
+ assert.equal(depthRange(all.slice(0,20),35).far,Infinity,'20 hits of 35');
+ assert.equal(depthRange(all.slice(0,26),35).far,Infinity,'26 of 35 is under three quarters');
+ assert.ok(Number.isFinite(depthRange(all.slice(0,27),35).far),'27 of 35 is three quarters or more');
+ assert.equal(depthRange(all.slice(0,5),35),null,'5 hits');
+ assert.ok(depthRange(all.slice(0,6),35),'6 hits');
+ assert.equal(depthRange([1,2,3,NaN,-1,0,Infinity,4,5],35),null,'only finite positive distances count');
+ assert.equal(depthRange(all.slice(0,20)).far,Infinity,'7 × 5 rays by default');
+});
+
+test('stereo base fits the view and is capped',()=>{
+ close(stereoBase({near:1.15,far:Infinity,hfov:deg(79.3)}),.0635,.001,'1.15 m');
+ close(stereoBase({near:10,far:Infinity,hfov:deg(79.3)}),.552,.001,'10 m');
+ close(stereoBase({near:2,far:2.1,hfov:deg(79.3)}),.4,1e-12,'2 m to 2.1 m gives the cap');
+ close(stereoBase({near:3,far:3,hfov:deg(79.3)}),.6,1e-12,'one distance gives the cap');
+ assert.equal(stereoBase({near:0,far:Infinity,hfov:deg(79.3)}),0);
+ assert.equal(stereoBase({near:1,far:Infinity,hfov:0}),0);
+});
+
+test('after the shift the nearest thing has no disparity and infinity has the budget',()=>{
+ for(const [near,far] of [[1.15,Infinity],[10,Infinity],[2,40]]){
+  const hfov=deg(79.3),base=stereoBase({near,far,hfov});
+  close(disparity(near,{base,near,hfov}),0,1e-12,`near ${near}`);
+  if(far===Infinity)close(disparity(Infinity,{base,near,hfov}),STEREO_BUDGET,1e-12,'infinity');
+  else close(disparity(far,{base,near,hfov}),STEREO_BUDGET,1e-12,'far');
+  assert.ok(disparity(near*3,{base,near,hfov})>0,'farther is behind the window');
+ }
+});
+
+test('the eye shift puts the near point on the same pixel in both eyes',()=>{
+ const hfov=deg(79.3),near=1.15,base=stereoBase({near,far:Infinity,hfov}),width=640;
+ const shift=eyeShift({base,near,hfov,width});
+ // The left camera, moved left by base/2, sees the near point straight ahead this many pixels right of centre.
+ const seen=(base/2)/(near*Math.tan(hfov/2))*width/2;
+ close(shift,seen,1e-9);
+ // disparity in pixels at depth z: what the two eyes see, each moved by its shift
+ const at=(z,side)=>-side*(base/2)/(z*Math.tan(hfov/2))*width/2;
+ const left=z=>at(z,-1)-shift,right=z=>at(z,1)+shift;
+ close(right(near)-left(near),0,1e-9);
+ close((right(5)-left(5))/width,disparity(5,{base,near,hfov}),1e-12);
+});
+
+test('horizontal field of view of a 16:9 eye from three\'s vertical fov',()=>{
+ close(horizontalFov(65),2*Math.atan(Math.tan(deg(32.5))*16/9),1e-12);
+ close(horizontalFov(90,1),deg(90),1e-12);
+});
+
+test('the ray grid is 7 × 5 cell centres in device coordinates, row by row from the top left',()=>{
+ const grid=rayGrid();
+ assert.equal(grid.length,35);
+ close(grid[0][0],-1+1/7,1e-12);close(grid[0][1],1-1/5,1e-12);
+ close(grid[34][0],1-1/7,1e-12);close(grid[34][1],-1+1/5,1e-12);
+ assert.deepEqual(grid[17],[0,0]);
+});
+
+test('side-by-side pictures: accepted from 2.6:1 to 4:1, cropped to 16:9 about each half\'s middle',()=>{
+ assert.equal(sideBySideIssue(3840,1080),'');
+ assert.deepEqual(eyeCrops(3840,1080),[{x:0,y:0,width:1920,height:1080},{x:1920,y:0,width:1920,height:1080}]);
+ assert.equal(sideBySideIssue(1920,1080),SIDE_BY_SIDE_REFUSAL);
+ assert.equal(sideBySideIssue(2560,800),'');
+ assert.deepEqual(eyeCrops(2560,800),[{x:0,y:40,width:1280,height:720},{x:1280,y:40,width:1280,height:720}]);
+ assert.deepEqual(eyeCrops(1280,360),[{x:0,y:0,width:640,height:360},{x:640,y:0,width:640,height:360}]);
+ // wider than 16:9 halves keep the full height and are cut at the sides
+ assert.deepEqual(eyeCrops(4000,1000),[{x:111,y:0,width:1778,height:1000},{x:2111,y:0,width:1778,height:1000}]);
+ assert.ok(isSideBySide(2600,1000)&&isSideBySide(4000,1000));
+ assert.ok(!isSideBySide(2599,1000)&&!isSideBySide(4001,1000)&&!isSideBySide(0,0)&&!isSideBySide(NaN,1));
+ assert.match(SIDE_BY_SIDE_REFUSAL,/^This is not a side-by-side pair\./);
+});
+
+test('schema: a scene parses with and without a stereo preview; allReferences lists it',()=>{
+ const p=blankProject(),a=newScene('a','Arcade','a.sog'),b=newScene('b','Boathouse','b.sog');
+ p.scenes=[a,b];p.startScene='a';
+ b.stereoThumbnail='media/b-pair.jpg';
+ const parsed=ProjectSchema.parse(p);
+ assert.equal('stereoThumbnail' in parsed.scenes[0],false);
+ assert.equal(parsed.scenes[1].stereoThumbnail,'media/b-pair.jpg');
+ assert.ok(allReferences(parsed).includes('media/b-pair.jpg'));
+ assert.ok(!allReferences(ProjectSchema.parse(blankProject())).some(ref=>/pair/.test(ref)));
+});
+
+test('the stereo picture is asked for only by name; every other surface keeps the flat picture',()=>{
+ const s=newScene('a','Arcade','a.sog');
+ s.viewpoints[0].thumbnail='data:image/jpeg;base64,AAAA';
+ assert.equal(sceneStereoPicture(s),'');assert.equal(sceneStereoPictureUrl(s,'https://example.org/tour/'),'');
+ s.stereoThumbnail='media/pair.jpg';
+ assert.equal(sceneStereoPicture(s),'media/pair.jpg');
+ assert.equal(sceneStereoPictureUrl(s,'https://example.org/tour/'),'https://example.org/tour/media/pair.jpg');
+ assert.equal(scenePicture(s),'data:image/jpeg;base64,AAAA','the flat picture is unchanged');
+ assert.equal(sceneStereoPicture(null),'');
+});

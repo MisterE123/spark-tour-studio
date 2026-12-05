@@ -215,3 +215,16 @@ test('the new site does not show this version yet: the record stays on the old s
   assert.equal(again.state, 'in-sync', JSON.stringify(again.problems));
   assert.equal((await s.place()).name, 'harbour-walk');
 });
+
+test('stopped after the new Worker is made, then left: it is offered as a leftover and removed only on its evidence', async () => {
+  const s = await setup();
+  await s.publish('harbour-tour');
+  standIn.switches.after(() => s.run.stop?.(), { method: 'PUT', path: /\/workers\/scripts\/harbour-walk$/ });
+  await s.publish('harbour-walk', ['new-name']);
+  const found = await s.method.leftovers(s.t.root, { name: 'harbour-tour' });
+  assert.deepEqual(found.items.map((i) => [i.kind, i.name, i.state]), [['worker', 'harbour-walk', 'removable']]);
+  await s.method.removeLeftovers(s.t.root, { name: 'harbour-tour' });
+  assert.equal(s.worker('harbour-walk'), undefined);
+  assert.ok(s.worker('harbour-tour'), 'the tour itself is untouched');
+  assert.equal((await s.place()).name, 'harbour-tour');
+});

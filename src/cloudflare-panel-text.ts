@@ -170,6 +170,21 @@ export const ownAddress = {
   certificateStays: (hostname: string) => fill(k.K60, {hostname}),
   notAttached: (address: string, hostname: string) => fill(k.K61, {address, hostname}),
 };
+// A new name (K63 to K68; README 6.5, 16.6). The name field reuses `setup` (K2, K15).
+const k64 = dash(k.K64), k65 = dash(k.K65), k66 = slash(k.K66), k67 = dash(k.K67), k68 = dash(k.K68), k68lines = slash(k68[0]);
+export const newName = {
+  open: k.K63, title: k64[0], sentence: k64[1],
+  oldLink: (oldAddress: string) => fill(k64[2], {'old address': oldAddress}),
+  // One own address, or several (listed with commas); none: only an own address survives a new name.
+  ownMoves: (own: string[]) => own.length === 1 ? fill(slash(k64[3])[0], {'own address': own[0]}) : fill(slash(k64[3])[1], {'own addresses': own.join(', ')}), onlyOwn: slash(k64[3])[2],
+  sentAgain: (bytes: number) => fill(k64[4], {size: formatPublishSize(bytes)}),
+  yes: dot(k64[5])[0], no: dot(k64[5])[1],
+  oldHeadline: k65[0], oldSentence: (oldAddress: string) => fill(k65[1], {'old address': oldAddress}),
+  removeMeans: slash(k65[2])[0], keepMeans: slash(k65[2])[1], remove: dot(k65[3])[0], keep: dot(k65[3])[1],
+  removing: k66[0], moving: k66[1], keeping: k66[2],
+  left: (hostname: string, oldAddress: string) => fill(k67[0], {hostname, 'old address': oldAddress}), moveNow: k67[1],
+  removed: k68lines[0], refused: (oldAddress: string) => fill(k68lines[1], {'old address': oldAddress}), notRemoved: (oldAddress: string) => fill(k68lines[2], {'old address': oldAddress}), tryAgain: k68[1],
+};
 export const stopPublishing = {title: k30[0], body: k30[1], yes: dot(k30[2])[0], no: dot(k30[2])[1], remove: k30[3]};
 const k38cut = k38[1].indexOf('To stop the token');
 export const disconnect = {title: k38[0], body: k38[1].slice(0, k38cut).trim(), deleteNote: k38[1].slice(k38cut), yes: dot(k38[2])[0], no: dot(k38[2])[1]};

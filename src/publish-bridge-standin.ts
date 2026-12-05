@@ -63,7 +63,9 @@ export interface PublishStandInOptions {
     deleteSkips?: string[];
     /** Own address (CF12): domains on Cloudflare in the account, hostnames used by something else, a token without
      * Workers Routes, and how many status reads an attached address stays not ready (K25; default 0). */
-    own?: {zones?: string[]; inUse?: string[]; lacksRoutes?: boolean; pendingReads?: number; failRemove?: boolean};
+    own?: {zones?: string[]; inUse?: string[]; lacksRoutes?: boolean; pendingReads?: number; failRemove?: boolean;
+      /** A new name: own addresses that do not move at first, an old site that no longer carries the marks, or no answer. */
+      stuck?: string[]; oldRefused?: boolean; oldFails?: boolean};
   };
 }
 
@@ -148,6 +150,15 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       entry.webPage = request.setup.webPage ? {state: 'on', address: 'https://' + account + '.github.io/' + name + '/'} : {state: 'off'};
       entry.links = [{kind: 'repository', address: 'https://github.com/' + account + '/' + name + '.git', button: 'copy-address'}];
       if (entry.webPage.address) entry.links.push({kind: 'web', address: entry.webPage.address, button: 'copy-link'});
+    } else if (request.confirm?.includes('new-name') && entry.links.some(link => link.kind === 'web')) {
+      // Issue #51: the same tour under a new name. Own addresses move unless told to stick; the old site is noted.
+      const oldAddress = entry.workersAddress ?? entry.links.find(link => link.kind === 'web')!.address;
+      const owned = entry.ownAddresses ?? [], stuck = cf.own?.stuck ?? [];
+      const moved = owned.filter(item => !stuck.includes(item.hostname));
+      entry.previousSite = {name: /^https:\/\/([a-z0-9-]+)\./.exec(oldAddress)?.[1] ?? '', address: oldAddress, ownAddresses: owned.filter(item => stuck.includes(item.hostname)).map(item => item.hostname)};
+      entry.workersAddress = cfAddress(request.setup.name);
+      entry.ownAddresses = moved;
+      entry.links = [{kind: 'web', address: moved[0] ? 'https://' + moved[0].hostname + '/' : cfAddress(request.setup.name), button: 'copy-link'}];
     } else {
       entry.links = [{kind: 'web', address: cfAddress(request.setup.name), button: 'copy-link'}];
     }
@@ -422,6 +433,23 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       const next = entry.ownAddresses[0];
       entry.links = [...entry.links.filter(link => link.kind !== 'web'), {kind: 'web', address: next ? 'https://' + next.hostname + '/' : entry.workersAddress ?? '', button: 'copy-link'}];
       return {state: 'removed' as const, hostname, address: entry.workersAddress ?? ''};
+    },
+    async changeCloudflareOldSite(how) {
+      log('changeCloudflareOldSite', how);
+      const entry = statuses.cloudflare, previous = entry.previousSite;
+      if (!previous) return {state: how === 'remove' ? 'removed' as const : 'kept' as const};
+      if (previous.ownAddresses.length) {
+        own.stuck = [];
+        entry.ownAddresses = [...(entry.ownAddresses ?? []), ...previous.ownAddresses.map(hostname => ({hostname, ready: true}))];
+        entry.links = [{kind: 'web', address: 'https://' + entry.ownAddresses[0].hostname + '/', button: 'copy-link'}];
+        previous.ownAddresses = [];
+      }
+      if (how === 'move') return {state: 'moved' as const};
+      if (how === 'keep') { delete entry.previousSite; return {state: 'kept' as const}; }
+      if (own.oldFails) { own.oldFails = false; throw new Error('No answer.'); }
+      delete entry.previousSite;
+      if (own.oldRefused) return {state: 'refused' as const, address: previous.address};
+      return {state: 'removed' as const, name: previous.name};
     },
     async forgetPublishing(id) {
       statuses[id] = {state: 'never', links: []};

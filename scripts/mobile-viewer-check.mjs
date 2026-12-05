@@ -4,6 +4,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {chromium,expect} from '@playwright/test';
 import {launchWithRenderer,checkRenderer,testRenderer} from './test-renderer.mjs';
+import {enterTour,watchBrowser} from './viewer-start-diagnostics.mjs';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {plainTextDocument} from '../shared/rich-text.mjs';
 import {floorVoxels} from './voxel-runtime-harness.mjs';
@@ -21,7 +22,8 @@ for(const view of first.viewpoints)view.extendedDescription={enabled:true,richTe
 project.scenes=[first,second];
 const {files}=sogLodFixture();
 const {startServer}=createRequire(import.meta.url)('../desktop/server.cjs'),server=await startServer({root:path.resolve(process.env.SPARK_TEST_VIEWER_ROOT||'dist')}),url=server.url+'?diagnostics=1'+(testRenderer==='webgpu'?'':'&radixBackend=webgpu-gl');
-const browser=await launchWithRenderer(chromium,{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+// The browser's own log goes beside the screenshots (and into the CI artifact), for a page that stops drawing.
+const browser=watchBrowser(await launchWithRenderer(chromium,{channel:process.env.SPARK_TEST_BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-logging','--v=0','--log-file='+path.join(output,'browser.log')]}));
 const checks=[];
 async function serveFixture(page,tour=project){
  await page.route('**/config/tour.json',route=>route.fulfill({json:tour}));
@@ -48,7 +50,7 @@ try{
   await page.goto(url);await page.getByRole('heading',{name:project.title,exact:true}).waitFor();
   await page.getByRole('button',{name:'Enter tour',exact:true}).scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,name+'-title.png')});
-  await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await enterTour(page,{label:'start 1',output,browser});
   await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   await checkRenderer(page,name);
   await page.getByRole('button',{name:'About this view',exact:true}).waitFor();
@@ -135,7 +137,7 @@ try{
    i<4?'House '+(i+1):'Shore '+(i+1),'scan/lod-meta.json'));
   sample.startScene=sample.scenes[0].id;
   await serveFixture(page,sample);await page.goto(url);
-  await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await enterTour(page,{label:'start 2',output,browser});
   await page.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   const pick=page.getByRole('button',{name:/^Scenes\. You are in/});
   if(count===1){await expect(pick).toHaveCount(0);await expect(page.locator('.scene-trigger')).toHaveText(/House 1/);}
@@ -178,7 +180,7 @@ try{
   let release;const held=new Promise(resolve=>{release=resolve;});
   await p.route('**/floor.voxel.bin',async route=>{await held;await route.fulfill({contentType:'application/octet-stream',body:floorBin});});
   try {
-   await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+   await p.goto(url);await enterTour(p,{label:'start 3',output,browser});
    const dock=p.getByRole('navigation',{name:'Movement and views'});
    const fly=dock.getByRole('button',{name:'Free fly',exact:true});
    await fly.click();await expect(fly).toHaveAttribute('aria-busy','true');
@@ -202,7 +204,7 @@ try{
  // Desktop help remains reachable beside the dock at each pointer breakpoint.
  for (const width of [1024,1199,1280]) {
   const p=await browser.newPage({viewport:{width,height:800}});
-  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await serveFixture(p);await p.goto(url);await enterTour(p,{label:'start 4',output,browser});
   const pointer=p.getByRole('group',{name:'Pointer and help'}),help=pointer.getByRole('button',{name:'Help'});
   await expect(pointer.getByRole('button')).toHaveCount(1);assert.equal(Math.round((await help.boundingBox()).width),34);
   await p.getByRole('button',{name:'Walk',exact:true}).click();
@@ -225,7 +227,7 @@ try{
  // On desktop the guide leaves the bottom row and the view's caption as they are.
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}});
-  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await serveFixture(p);await p.goto(url);await enterTour(p,{label:'start 5',output,browser});
   await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   const caption=p.locator('.view-caption');await expect(caption).toHaveText(first.viewpoints[0].description);
   await p.getByRole('group',{name:'Pointer and help'}).getByRole('button',{name:'Help'}).click();await p.getByRole('button',{name:'Show me around'}).click();
@@ -238,7 +240,7 @@ try{
  // While the guide is open the scenes panel can be opened (step 5 says how), so its cards must take a real pointer click (#37).
  {
   const p=await browser.newPage({viewport:{width:1280,height:900}});
-  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await serveFixture(p);await p.goto(url);await enterTour(p,{label:'start 6',output,browser});
   await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);
   await p.getByRole('group',{name:'Pointer and help'}).getByRole('button',{name:'Help'}).click();await p.getByRole('button',{name:'Show me around'}).click();
   const guide=p.getByRole('region',{name:'Tour guide'});
@@ -259,7 +261,7 @@ try{
  // With the desktop scenes panel open, a click on a control both closes the panel and acts; a click on the scene only closes it.
  {
   const p=await browser.newPage({viewport:{width:1280,height:800}});
-  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await serveFixture(p);await p.goto(url);await enterTour(p,{label:'start 7',output,browser});
   await p.waitForFunction(()=>window.tourRuntime?.ready&&!window.tourRuntime.loading);await observeSceneClicks(p);
   const pick=p.getByRole('button',{name:/^Scenes\. You are in/}),panel=p.getByRole('dialog',{name:'Scenes',exact:true});
   const walk=p.getByRole('group',{name:'Movement mode'}).getByRole('button',{name:'Walk',exact:true});
@@ -285,7 +287,7 @@ try{
    requests++;const file=new URL(r.request().url()).pathname.split('/second/')[1];
    return repair&&files[file]?r.fulfill({body:Buffer.from(files[file]),contentType:file.endsWith('.json')?'application/json':'image/webp'}):r.fulfill({status:404,body:''});
   });
-  await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await p.goto(url);await enterTour(p,{label:'start 8',output,browser});
   const modes=p.getByRole('group',{name:'Movement mode'}),status=p.locator('.status');
   await modes.getByRole('button',{name:'Walk'}).click();await expect(status).toHaveText('Walk isn’t available in this scene.');
   await expect(status).not.toHaveClass(/\berror\b/);
@@ -310,7 +312,7 @@ try{
   let release;const held=new Promise(resolve=>{release=resolve;});
   await p.route('**/floor.voxel.bin',async r=>{await held;await r.fulfill({contentType:'application/octet-stream',body:floorBin});});
   try{
-   await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+   await p.goto(url);await enterTour(p,{label:'start 9',output,browser});
    await p.addStyleTag({content:'.viewer-compact{--nav-top:'+top+'px;--nav-bottom:'+bottom+'px;--nav-left:'+left+'px;--nav-right:0px}'});
    const handle=p.getByRole('button',{name:'Movement and views',exact:true}),row=p.locator('#movement-and-views');
    const walk=p.getByRole('button',{name:'Walk',exact:true}),fly=p.getByRole('button',{name:'Free fly',exact:true});
@@ -369,7 +371,7 @@ try{
  }
  {
   const p=await browser.newPage({viewport:{width:690,height:700},hasTouch:false});
-  await serveFixture(p);await p.goto(url);await p.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  await serveFixture(p);await p.goto(url);await enterTour(p,{label:'start 10',output,browser});
   const handle=p.getByRole('button',{name:'Movement and views',exact:true});await handle.waitFor();
   await p.mouse.move(330,300);await p.mouse.down();await p.mouse.move(380,300);await p.mouse.up();
   await expect(handle).toHaveAttribute('aria-expanded','true');await p.setViewportSize({width:1280,height:800});await expect(handle).toHaveCount(0);await p.close();
@@ -379,11 +381,11 @@ try{
  // A user-opened story remains open across orientation changes.
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await serveFixture(page);
- await page.goto(url);await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});await page.getByRole('button',{name:'About this view',exact:true}).click();await page.setViewportSize({width:844,height:390});await page.getByRole('complementary',{name:'Viewpoint details',exact:true}).waitFor();
+ await page.goto(url);await enterTour(page,{label:'start 11',output,browser});await page.getByRole('button',{name:'About this view',exact:true}).click();await page.setViewportSize({width:844,height:390});await page.getByRole('complementary',{name:'Viewpoint details',exact:true}).waitFor();
  await page.screenshot({path:path.join(output,'landscape-story.png')});checks.push('Expanded story survives orientation change');console.log('PASS '+checks.at(-1));await page.close();
  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
  await serveFixture(desktop);
- await desktop.goto(url);await desktop.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});await desktop.waitForFunction(()=>window.tourRuntime?.ready);
+ await desktop.goto(url);await enterTour(desktop,{label:'start 12',output,browser});await desktop.waitForFunction(()=>window.tourRuntime?.ready);
  const tools=desktop.getByRole('navigation',{name:'Tour tools'}),navigation=desktop.getByRole('navigation',{name:'Tour navigation'}),dock=desktop.getByRole('navigation',{name:'Movement and views'});
  const home=tools.getByRole('button',{name:'Home'}),settingsButton=tools.getByRole('button',{name:'Settings'}),settings=desktop.getByRole('dialog',{name:'Viewing settings'});
  await expect(home).toBeVisible();assert.equal(await home.textContent(),'');
@@ -423,7 +425,7 @@ try{
    tour.scenes[0].modes=['fly','explore'];
    tour.scenes[1].modes=['fly','jumps','explore'];tour.scenes[1].collider='floor.voxel.json';
    await serveFixture(page,tour);await page.goto(url);
-   await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+   await enterTour(page,{label:'start 13',output,browser});
    const modes=page.getByRole('group',{name:'Movement mode'}),chooseScene=async name=>{await page.getByRole('button',{name:/^Scenes\. You are in/}).click();await page.getByRole('dialog',{name:'Scenes'}).getByRole('button',{name:new RegExp('^'+name+', scene')}).click();};
    const at=(id,mode)=>page.waitForFunction(([id,mode])=>window.tourRuntime?.active?.id===id&&window.tourRuntime?.ready&&window.tourRuntime?.mode===mode,[id,mode]);
    await at('a','explore');await expect(modes.getByRole('button')).toHaveText(['Walk','Free fly']);
@@ -433,7 +435,8 @@ try{
    checks.push('Visitor mode preference, Walk fallback, and explicit Free fly across scenes');
   }finally{await context.close();}
  }
- for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],['unsupported',true]]){
+ // TEMPORARY (claude/start-hang): SPARK_VR_PHONE_REPEAT repeats the phone with supported WebXR, for more samples per CI run.
+ for(const [configuration,mobile] of [['missing',false],['unsupported',false],['denied',false],['insecure',false],['supported',false],['supported',true],...Array.from({length:Number(process.env.SPARK_VR_PHONE_REPEAT||0)},()=>['supported',true]),['unsupported',true]]){
   const context=await browser.newContext(mobile?{viewport:{width:390,height:844},hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}});
   await context.addInitScript(configuration=>{
    window.xrChecks=[];
@@ -444,8 +447,8 @@ try{
    if(configuration==='insecure')Object.defineProperty(window,'isSecureContext',{value:false});
   },configuration);
   const page=await context.newPage();await serveFixture(page);await page.goto(url);
-  // The viewer's bounded start can take most of 30 s on a loaded CI machine (adapter 8 s, XR query 3 s, WebGPU start 15 s).
-  await page.getByRole('button',{name:'Enter tour',exact:true}).click({timeout:120000});
+  // The viewer's start ends within 45 s (START_LIMITS.viewer; its steps: adapter 8 s, XR query 3 s, WebGPU start 15 s); enterTour prints what the page was doing if Enter tour is still not usable.
+  await enterTour(page,{label:(mobile?'phone':'desktop')+' with '+configuration+' WebXR'+(testRenderer?' on '+testRenderer:''),output,browser});
   await page.waitForFunction(()=>window.tourRuntime?.ready,null,{timeout:120000});
   if(mobile)await page.getByRole('button',{name:'More',exact:true}).click();
   const vr=page.getByRole('button',{name:'Enter VR',exact:true});

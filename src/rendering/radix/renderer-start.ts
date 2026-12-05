@@ -10,7 +10,24 @@
 // This file imports nothing, so the tests load it with Node's type stripping.
 
 /** How long each step may take before the start gives up on it and takes the fallback (milliseconds). */
-export const START_LIMITS = {xrQuery: 3000, adapter: 8000, webgpuRenderer: 15000};
+export const START_LIMITS = {xrQuery: 3000, adapter: 8000, webgpuRenderer: 15000, viewer: 45000};
+// `viewer` bounds the whole start as the viewer awaits it (src/ui.tsx Stage: loading the runtime's code, the steps
+// above and the runtime itself), so a wait nobody has found yet still ends in "Retry 3D viewer". It is longer than the
+// steps together (26 s), so it only ends a start that would otherwise not end.
+
+export type StartNote = {step: string; ms: number; detail?: string};
+/**
+ * Records how far the viewer start got, as window.__viewerStart: steps with the page time (ms) they were reached at,
+ * newest last, at most 64. It only records; checks and bug reports read it to tell a start that stopped in one step
+ * from one that ended in an error.
+ */
+export function noteStart(step: string, detail?: string): void {
+  if (typeof performance === 'undefined') return;
+  const page = globalThis as {__viewerStart?: StartNote[]};
+  const notes = page.__viewerStart ??= [];
+  notes.push({step, ms: Math.round(performance.now()), ...(detail === undefined ? {} : {detail})});
+  if (notes.length > 64) notes.shift();
+}
 
 export class StartTimeout extends Error {
   readonly step: string;

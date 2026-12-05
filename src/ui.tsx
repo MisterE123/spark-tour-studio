@@ -1,6 +1,6 @@
 import {LoadingRing} from './loading-line';
 import React,{useState,useEffect,useRef} from 'react';import {createRoot} from 'react-dom/client';
-import type {TourRuntime,RendererRecovery} from './runtime';import {loadTourRuntime} from './runtime-loader';import type {Project,Hosting,TourScene,Mode,Page,Snapshot,Transform,Vec3} from './model';import {uid,emptyTransform} from './model';
+import type {TourRuntime,RendererRecovery} from './runtime';import {loadTourRuntime} from './runtime-loader';import {START_LIMITS,noteStart,within} from './rendering/radix/renderer-start';import type {Project,Hosting,TourScene,Mode,Page,Snapshot,Transform,Vec3} from './model';import {uid,emptyTransform} from './model';
 import {blankProject,newScene,validateProject,renderPage,ProjectSchema,HostingSchema} from '../shared/project.mjs';
 import {renderRichText,resolveRichReference,resolveContentResource,normalizeContentReference} from '../shared/rich-text.mjs';
 import {Icon,IconButton,type IconName} from './icons';
@@ -32,7 +32,7 @@ export function Stage({onReady,onError,retryKey=0,recoveryOverlay=true}:{onReady
   setError('');setPreparing(true);callbacks.current.onError?.('');callbacks.current.onReady(null);
   const lost=(dead:TourRuntime,state:RendererRecovery)=>{
    if(canceled||runtime!==dead)return;
-   runtime=undefined;callbacks.current.onReady(null);
+   runtime=undefined;callbacks.current.onReady(null);noteStart('graphics device lost');
    try{dead.dispose();}catch(error){console.warn('Releasing the lost renderer:',error);}
    resume.current=state;setRestoring(true);
    const now=Date.now();losses.current=[...losses.current.filter(time=>now-time<DEVICE_LOSS_LIMIT.windowMs),now];
@@ -44,17 +44,25 @@ export function Stage({onReady,onError,retryKey=0,recoveryOverlay=true}:{onReady
   };
   const warm=()=>{
    if(canceled||started)return;started=true;clearTimeout(fallback);
-   void loadTourRuntime().then(async({TourRuntime})=>{
-    if(canceled||!host.current)return;
-    const created=await TourRuntime.create(host.current,preparation.signal);if(canceled){created.dispose();return;}runtime=created;
+   noteStart(resume.current?'viewer restart':'viewer start');
+   // The whole start has one more time limit (START_LIMITS.viewer) over the limits of its own steps: whatever it waits
+   // for, the visitor gets the viewer or the error with "Retry 3D viewer". A runtime that arrives later is released.
+   const work=loadTourRuntime().then(({TourRuntime})=>{
+    noteStart('runtime code loaded');
+    return canceled||!host.current?undefined:TourRuntime.create(host.current,preparation.signal);
+   });
+   void within(work,START_LIMITS.viewer,'The 3D viewer start',late=>late?.dispose()).then(created=>{
+    if(!created)return;
+    if(canceled){created.dispose();return;}runtime=created;
     const state=resume.current;if(state){resume.current=undefined;created.resumeFrom(state);}
     created.onRendererLost=next=>lost(created,next);
+    noteStart('viewer ready');
     setPreparing(false);callbacks.current.onReady(runtime);
     if(created.rendererLoss)lost(created,created.rendererLoss);
    }).catch(error=>{
-    if(canceled)return;runtime?.dispose();runtime=undefined;callbacks.current.onReady(null);
+    if(canceled)return;preparation.abort();runtime?.dispose();runtime=undefined;callbacks.current.onReady(null);
     if(resume.current)console.warn('The 3D viewer could not be restored:',error);
-    const message=String(error);setError(message);setPreparing(false);callbacks.current.onError?.(message);
+    const message=String(error);noteStart('viewer start failed',message);setError(message);setPreparing(false);callbacks.current.onError?.(message);
    });
   };
   // React's title/config effects run immediately. Yield a visible frame before

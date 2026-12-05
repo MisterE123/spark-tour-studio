@@ -35,3 +35,19 @@ test('an XR capability query that fails or never answers means no immersive VR',
  assert.equal(await immersiveVRSupported({isSessionSupported:()=>Promise.reject(new Error('denied'))}),false);
  assert.equal(await immersiveVRSupported({isSessionSupported:()=>Promise.resolve(true)}),true);
 });
+
+test('the start notes only record: steps with their page time, newest last, at most 64', async()=>{
+ const {noteStart}=await import('../src/rendering/radix/renderer-start.ts');
+ delete globalThis.__viewerStart;
+ noteStart('viewer start');noteStart('XR query answered','true');
+ assert.deepEqual(globalThis.__viewerStart.map(({step,detail})=>[step,detail]),[['viewer start',undefined],['XR query answered','true']]);
+ assert.ok(globalThis.__viewerStart.every(note=>Number.isInteger(note.ms)));
+ for(let i=0;i<100;i++)noteStart('step '+i);
+ assert.equal(globalThis.__viewerStart.length,64);assert.equal(globalThis.__viewerStart.at(-1).step,'step 99');
+ delete globalThis.__viewerStart;
+});
+
+test('the whole viewer start has a limit longer than its steps together', async()=>{
+ const {START_LIMITS}=await import('../src/rendering/radix/renderer-start.ts');
+ assert.ok(START_LIMITS.viewer>START_LIMITS.xrQuery+START_LIMITS.adapter+START_LIMITS.webgpuRenderer);
+});

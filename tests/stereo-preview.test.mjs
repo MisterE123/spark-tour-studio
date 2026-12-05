@@ -208,7 +208,7 @@ test('a pair captured by the first build: flat on VR cards, named before publish
  sa.stereoThumbnail=newRef;assert.equal(sceneStereoPicture(sa),newRef);assert.equal(viewStereoPicture(sa,sa.viewpoints[0]),newRef);sa.stereoThumbnail=oldRef;
  const lines=sceneReadiness(parsed,{},{}).filter(line=>line.topic==='stereo');
  assert.deepEqual(lines.map(line=>[line.sceneId,line.viewpointId,line.reason]),[['a',undefined,'outdated'],['a','gate','outdated']]);
- assert.equal(readiness.line(lines[0]),'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Open the scene in Studio and it is made again.');
+ assert.equal(readiness.line(lines[0]),'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Refresh starting screenshot, in the scene’s properties, makes it again.');
  assert.equal(readiness.line(lines[1]),'View “Gate”: Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Show this view in Studio and it is made again.');
  // A missing old file is said to be missing, once.
  assert.deepEqual(sceneReadiness(parsed,{},{[oldRef]:'missing'}).filter(line=>line.topic==='stereo'&&!line.viewpointId).map(line=>line.reason),['missing']);

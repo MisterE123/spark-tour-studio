@@ -112,6 +112,11 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/mobile-viewer-check.mjs
+    - name: Check the viewer's full screen control on desktop and phones and without the API
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/viewer-fullscreen-check.mjs
     - name: Check conversion with the exact packaged native GPU and CPU tools
       env:
         SPARK_SOGS_TOOLS: ${{ format('{0}/resources/sogs-tools', env.SPARK_PACKAGE_DIR) }}

@@ -430,10 +430,23 @@ try {
   await click('Stay in VR');
   includes((await state()).menu, 'Back to content', 'Courtyard');
   await click('Courtyard');
-  await page.waitForFunction(() => {
-    wrist.tick();
-    return wrist.runtime.ready && wrist.runtime.active?.id === 'courtyard';
-  });
+  // This wait has timed out twice in CI and never on a developer machine. Give a slow shared runner room, and if it
+  // still does not arrive, say what the runtime was doing rather than only "Timeout".
+  try {
+    await page.waitForFunction(() => {
+      wrist.tick();
+      return wrist.runtime.ready && wrist.runtime.active?.id === 'courtyard';
+    }, undefined, {timeout: 120000});
+  } catch (error) {
+    const seen = await page.evaluate(() => {
+      const r = wrist.runtime;
+      return {ready: r.ready, active: r.active?.id, presenting: r.renderer?.xr?.isPresenting, menuOpen: r.menuOpen,
+        shown: r.mesh?.stats?.shown, loading: r.loading ?? null, status: r.status ?? r.lastStatus ?? null,
+        home: r.xrHome?.group?.visible ?? null, menu: (typeof wrist.state === 'function' ? wrist.state()?.menu : null)};
+    }).catch(problem => ({unreadable: String(problem)}));
+    console.error('Wrist scene change did not arrive. Runtime: ' + JSON.stringify(seen) + ' · page errors: ' + JSON.stringify(errors));
+    throw error;
+  }
   await page.evaluate(() => {
     if (!wrist.runtime.menuOpen) wrist.grip();
   });

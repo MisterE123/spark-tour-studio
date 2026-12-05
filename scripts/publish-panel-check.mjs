@@ -1032,4 +1032,101 @@ async function cloudflareChecks() {
     await page.keyboard.press('Enter');
     await page.waitForSelector('[data-cf-view=synced]');
     await page.close(); }
+
+  // Own address (plan CF12; README 5.3, K6, K12, K25 to K28, K57 to K62). Hostnames are example.com-style only.
+  const details = async page => { await page.locator('summary', {hasText: /^Details$/}).click(); };
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {zones: ['example.com'], pendingReads: 1}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await details(page);
+    await button(page, 'Use your own address…').click();
+    await check(page, 'cf-80-own-dialog', {view: 'own-address', primary: 'Use this address', has: ['Use your own address', 'For example tour.example.com. The domain has to be managed by Cloudflare in this account.', 'Address', 'Cancel']});
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'focus goes to the address field');
+    // Not an address (K62), then a domain not in the account (K26).
+    await page.keyboard.type('https://tour.example.com/x');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-cf-answer=not-valid]');
+    await check(page, 'cf-81-own-not-valid', {view: 'own-address', has: ['Type an address like tour.example.com.']});
+    await page.locator('[data-cf-view=own-address] input').fill('tour.example.org');
+    await button(page, 'Use this address').click();
+    await page.waitForSelector('[data-cf-answer=not-in-account]');
+    await check(page, 'cf-82-own-not-in-account', {view: 'own-address', has: ['example.org is not in this Cloudflare account. An address of your own has to belong to a domain that Cloudflare manages.', 'Add the domain in Cloudflare ↗', 'or leave this empty and keep the link you have.']});
+    await button(page, 'Add the domain in Cloudflare ↗').click();
+    assert.equal((await page.evaluate(() => window.harness.calls.filter(c => c.call === 'openCloudflareDashboard'))).at(-1).args[0], 'add-domain');
+    // Attach: the pending line (K25) with Check again, the own address as the link row.
+    await page.locator('[data-cf-view=own-address] input').fill('Tour.Example.com');
+    await button(page, 'Use this address').click();
+    await page.waitForSelector('[data-cf-own-pending]');
+    await check(page, 'cf-83-own-pending', {view: 'synced', has: ['Online. Your own address is not ready yet', 'Cloudflare is setting up tour.example.com, which can take a few minutes. The tour already works at ' + addr('harbour-tour') + '.', 'Check again', 'https://tour.example.com/']});
+    await button(page, 'Check again').click();
+    await page.waitForFunction(() => !document.querySelector('[data-cf-own-pending]'));
+    await details(page).catch(() => {});
+    if (!(await page.locator('[data-cf-own-row]').isVisible())) await page.locator('summary', {hasText: /^Details$/}).click();
+    await check(page, 'cf-84-own-ready', {view: 'synced', has: ['https://tour.example.com/', 'tour.example.com', 'Change…', 'Remove…'], not: ['not ready yet']});
+    await button(page, 'Copy link').click();
+    assert.deepEqual(await page.evaluate(() => window.harness.copied), ['https://tour.example.com/'], 'the link copied is the own address');
+    await button(page, 'Open tour').click();
+    assert.ok((await page.evaluate(() => window.harness.opened)).includes('https://tour.example.com/'));
+    // Change: the dialog replaces the shown one.
+    await button(page, 'Change…').click();
+    await page.locator('[data-cf-view=own-address] input').fill('harbour.example.com');
+    await button(page, 'Use this address').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    const set = await page.evaluate(() => window.harness.calls.filter(c => c.call === 'setCloudflareOwnAddress').map(c => c.args[0]));
+    assert.deepEqual(set.at(-1), {address: 'harbour.example.com', replace: 'tour.example.com'});
+    // Remove (K57): the certificate stays; the workers.dev address is the link again.
+    if (!(await page.locator('[data-cf-own-row]').first().isVisible())) await page.locator('summary', {hasText: /^Details$/}).click();
+    await button(page, 'Remove…').click();
+    await check(page, 'cf-85-own-remove-confirm', {view: 'confirm', has: ['Remove harbour.example.com from this tour?', "Links to harbour.example.com stop working. The tour's link is " + addr('harbour-tour') + ' again.', 'Cloudflare keeps the certificate it made for harbour.example.com until you delete it: SSL/TLS → Edge Certificates.']});
+    await page.locator('[data-cf-view=confirm] button.primary').click();
+    await page.waitForFunction(() => !document.querySelector('.publish-panel').innerText.includes('harbour.example.com'));
+    await check(page, 'cf-86-own-removed', {view: 'synced', has: [addr('harbour-tour')], not: ['example.com/']});
+    await button(page, 'Copy link').click();
+    assert.equal((await page.evaluate(() => window.harness.copied)).at(-1), addr('harbour-tour'));
+    await page.close(); }
+  // Already used for something else (K27).
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {inUse: ['shop.example.com']}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await details(page);
+    await button(page, 'Use your own address…').click();
+    await page.locator('[data-cf-view=own-address] input').fill('shop.example.com');
+    await button(page, 'Use this address').click();
+    await page.waitForSelector('[data-cf-answer=in-use]');
+    await check(page, 'cf-87-own-in-use', {view: 'own-address', has: ['shop.example.com is already used for something else in Cloudflare. Choose a different address, or remove the other use in Cloudflare first.']});
+    await button(page, 'Cancel').click();
+    await page.waitForSelector('[data-cf-view=synced]');
+    await page.close(); }
+  // A token made before own addresses (no Workers Routes): K12 names it, with the token page and Connect again.
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {lacksRoutes: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await details(page);
+    await button(page, 'Use your own address…').click();
+    await page.locator('[data-cf-view=own-address] input').fill('tour.example.com');
+    await button(page, 'Use this address').click();
+    await page.waitForSelector('[data-cf-answer=not-allowed]');
+    await check(page, 'cf-88-own-token-lacks', {view: 'own-address', has: ['This token is not allowed to add your own addresses. Create a new one with the button above; the Cloudflare page has the right permissions chosen.', 'Missing: Workers Routes: Edit', 'Open Cloudflare to create a token ↗', 'Connect again']});
+    await button(page, 'Open Cloudflare to create a token ↗').click();
+    assert.ok((await calls(page)).includes('openCloudflareTokenPage'));
+    await button(page, 'Connect again').click();
+    await check(page, 'cf-89-own-connect-again', {view: 'connect'});
+    await page.close(); }
+  // Your tours on Cloudflare with an own address: it is the tour's link; take down names both addresses, put back
+  // online says what could not be attached again (K61), delete completely says the certificate stays (K60).
+  { const ownTours = {...tours, tours: tours.tours.map(t => t.name === 'harbour-tour' ? {...t, ownAddresses: ['tour.example.com']} : t)};
+    const page = await openCf(base({cloudflare: {connection: connected(), tours: ownTours, own: {inUse: ['tour.example.com']}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour'), links: [{kind: 'web', address: 'https://tour.example.com/', button: 'copy-link'}], ownAddresses: [{hostname: 'tour.example.com', ready: true}]})}}));
+    await page.waitForSelector('[data-cf-view=synced]');
+    await details(page);
+    await button(page, 'Your tours on Cloudflare…').click();
+    await check(page, 'cf-90-tours-own', {view: 'tours', has: ['https://tour.example.com/', 'This project']});
+    const harbour = page.locator('.cf-tour', {hasText: 'Harbour tour'});
+    await harbour.locator('button', {hasText: 'Delete completely…'}).click();
+    await check(page, 'cf-91-delete-own-certificate', {view: 'tours', has: ['tour.example.com is removed from the tour too. Cloudflare keeps the certificate it made for it until you delete it: SSL/TLS → Edge Certificates.']});
+    await page.locator('.cf-confirm button', {hasText: 'Cancel'}).click();
+    await harbour.locator('button', {hasText: 'Take down…'}).click();
+    await check(page, 'cf-92-take-down-own', {view: 'tours', has: [addr('harbour-tour') + ' and tour.example.com stop working.']});
+    await page.locator('.cf-confirm button.primary').click();
+    await page.waitForSelector('.cf-tour:has-text("Harbour tour") >> text=Put it back online');
+    await page.locator('.cf-tour', {hasText: 'Harbour tour'}).locator('button', {hasText: 'Put it back online'}).click();
+    await page.waitForSelector('[data-cf-not-back]');
+    await check(page, 'cf-93-online-own-not-back', {view: 'tours', has: ['The tour is online again at ' + addr('harbour-tour') + '. Studio could not attach tour.example.com again; you can add it under Details.']});
+    await page.close(); }
 }

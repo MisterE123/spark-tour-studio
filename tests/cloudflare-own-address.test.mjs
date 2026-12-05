@@ -132,6 +132,7 @@ test('a token made by Studio 1.27.0 (no Workers Routes) is told so plainly; the 
   await s.publish();
   const out = await s.method.setOwnAddress({ root: s.t.root, address: 'tour.example.com' });
   assert.equal(out.state, 'not-allowed');
+  assert.deepEqual(out.lacks, [{ label: 'Workers Routes', role: 'Edit', allows: 'add your own addresses' }]);
   assert.ok(!JSON.stringify(out).includes(s.tok.value));
   assert.equal(s.domains().length, 0);
   assert.equal((await s.place()).ownAddress, '');

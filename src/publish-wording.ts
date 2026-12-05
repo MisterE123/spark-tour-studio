@@ -649,7 +649,7 @@ export function formatPublishSize(bytes: number): string {
 }
 
 
-// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.3: C5, K1 to K56),
+// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.4: C5, K1 to K62),
 // kept apart from publishWording, which follows the main design's table. tests/cloudflare-wording.test.mjs
 // checks every entry against the README rows. The panel cuts its strings out of these entries
 // (src/cloudflare-panel-text.ts); it never writes a sentence of its own.
@@ -661,13 +661,13 @@ export const cloudflareWording = {
   "K3b": "{n} files in this tour are larger than 25 MB ({size} in all), too large for the web address itself. Studio puts them in Cloudflare's storage and serves them from the same link. Cloudflare may charge for storage beyond its free allowance. / 1 file in this tour is larger than 25 MB ({size}), too large for the web address itself. Studio puts it in Cloudflare's storage and serves it from the same link. Cloudflare may charge for storage beyond its free allowance.",
   "K4": "Checking the tour · Building the website · Sending large files to Cloudflare's storage · {sent} of {total} · Sending to Cloudflare · {sent} of {total} · Putting it online · Checking the live tour",
   "K5": "Online and up to date — Published {when}. Cloudflare is showing the same tour you have here. — {address} · Copy link · Open tour",
-  "K6": "Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare…",
+  "K6": "Published with: Cloudflare · {name} ↗ — Cloudflare account: {account} · Disconnect — Address: {address} · Use your own address… / {own address} · Change… · Remove… — Size: {size} at the web address, {count} of {limit} files / and {size} in Cloudflare's storage, for this version and the {n} before it — Scene files (D2) — About this setup (K50) — Your tours on Cloudflare… · Publish somewhere else… · Stop publishing to Cloudflare…",
   "K7": "Open Cloudflare to create a token ↗",
   "K8": "Paste the token here",
   "K9": "Connect",
   "K10": "No Cloudflare account yet? Create one free ↗, then come back. The token is kept on this computer only, locked to your Windows account. It is never saved in the project.",
   "K11": "Cloudflare did not accept that token. Check that you copied all of it, or create a new one.",
-  "K12": "This token is not allowed to {publish websites / use storage / see your account}. Create a new one with the button above; the Cloudflare page has the right permissions chosen.",
+  "K12": "This token is not allowed to {publish websites / use storage / see your account / add your own addresses}. Create a new one with the button above; the Cloudflare page has the right permissions chosen.",
   "K13": "Which Cloudflare account?",
   "K14": "Connected to Cloudflare account {account} · Use a different account",
   "K15": "{address} is free. Studio will create it. / {address} already holds this tour: \"{title}\", last published {date}. · Connect to that tour · or type a different name / That name is already used for something else in this Cloudflare account. Choose another name. / Use small letters, numbers and hyphens, 63 at most.",
@@ -711,7 +711,13 @@ export const cloudflareWording = {
   "K53": "Delete the {n} earlier versions of \"{title}\"? / Delete the earlier version of \"{title}\"? — The tour online stays as it is. You will no longer be able to put those versions back. {size} of files in storage that only they used are deleted. This can't be undone. / The tour online stays as it is. You will no longer be able to put that version back. {size} of files in storage that only it used are deleted. This can't be undone. — Delete earlier versions · Cancel",
   "K54": "Delete \"{title}\" from Cloudflare? — This deletes: the tour at {address}, its {n} earlier versions, and {size} of files in Cloudflare's storage. It can't be undone. Your project on this computer is not changed; publishing again makes a new copy. / This deletes: the tour at {address}, its earlier version, and {size} of files in Cloudflare's storage. It can't be undone. Your project on this computer is not changed; publishing again makes a new copy. — Type {name} to confirm — Delete completely · Cancel",
   "K55": "What costs money now — {lines} / What Studio can reduce — {ticked suggestions, each with what it saves} — Do these · Not now / What Studio published now fits Cloudflare's free plan. / Still over the free plan: {what}",
-  "K56": "What only you can do in Cloudflare — Cancel the paid Workers plan: Billing → Subscriptions → Workers Paid → Cancel. It ends at the end of the billing period; the rest of the period is not refunded. — Domains you registered at Cloudflare renew every year: Domain Registration → Manage domains. — Storage has no monthly fee within the free allowance; there is nothing to cancel for it. — Open Cloudflare billing ↗ · I have done this"
+  "K56": "What only you can do in Cloudflare — Cancel the paid Workers plan: Billing → Subscriptions → Workers Paid → Cancel. It ends at the end of the billing period; the rest of the period is not refunded. — Domains you registered at Cloudflare renew every year: Domain Registration → Manage domains. — Storage has no monthly fee within the free allowance; there is nothing to cancel for it. — Open Cloudflare billing ↗ · I have done this",
+  "K57": "Remove {hostname} from this tour? — Links to {hostname} stop working. The tour's link is {address} again. — Cloudflare keeps the certificate it made for {hostname} until you delete it: SSL/TLS → Edge Certificates. — Remove · Cancel",
+  "K58": "{hostname} is now the tour's address. Studio could not remove {old hostname}, so it still leads to the tour too. You can remove it under Details.",
+  "K59": "Adding {hostname} in Cloudflare… / Removing {hostname} in Cloudflare… / Checking {hostname}…",
+  "K60": "{hostname} is removed from the tour too. Cloudflare keeps the certificate it made for it until you delete it: SSL/TLS → Edge Certificates.",
+  "K61": "The tour is online again at {address}. Studio could not attach {hostname} again; you can add it under Details.",
+  "K62": "Type an address like tour.example.com."
 } as const;
 
 // Lines the Cloudflare design asks for without giving their exact words (README section, in brackets).
@@ -815,6 +821,8 @@ export const cloudflareLines = {
   // K51, Storage row: Cloudflare's account figure lags behind (the owner saw 0 MB beside a tour holding 98.2 MB).
   storageLags: "At least this much: Cloudflare's own figure for the account ({size}) can take a while to catch up.",
   allStored: 'all {n} already stored / already stored',
+  // K52 when the tour also has an own address (CF12): both addresses stop working, in place of "{address} stops working."
+  bothStop: '{address} and {own address} stop working.',
   // Technical details: copies how Cloudflare lists one version (for a report when versions are not recognised).
   copyVersionShape: 'Copy how Cloudflare lists a version',
   versionShapeCopied: 'Copied.',
@@ -836,6 +844,7 @@ export const cloudflareDashboardPages = {
   subscriptions: {label: 'Open Cloudflare billing ↗', landsOn: 'Billing → Subscriptions'},
   worker: {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour'},
   'worker-settings': {label: 'Open in Cloudflare ↗', landsOn: 'Workers & Pages → the tour → Settings'},
+  'add-domain': {label: 'Add the domain in Cloudflare ↗', landsOn: 'Add a domain (onboarding a domain to Cloudflare)'},
 } as const;
 
 // ---------------------------------------------------------------------------

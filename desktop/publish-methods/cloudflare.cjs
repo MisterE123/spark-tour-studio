@@ -22,7 +22,7 @@ const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-ca
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
 const storageModule = require('../cloudflare/storage.cjs');
 const { createLeftovers } = require('../cloudflare/leftovers.cjs');
-const { dashboardLink } = require('../cloudflare/links.cjs');
+const { dashboardLink, PERMISSIONS } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
 const own = require('../cloudflare/own-address.cjs');
@@ -297,7 +297,11 @@ function cloudflareMethod(options = {}) {
   }
   // The refusals as the dialog's states; a token that no longer works as sign-in-needed; anything else is thrown.
   function ownOutcome(error, hostname) {
-    if (ownStates[error?.publishCode]) return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(error.technical ? { technical: redact(error.technical) } : {}) };
+    if (ownStates[error?.publishCode]) {
+      // K12 names what the token lacks: Workers Routes, which tokens made by Studio 1.27.0 do not have.
+      const lacks = error.publishCode === 'own-address-not-allowed' ? PERMISSIONS.filter((p) => p.id === 'workers_routes').map(({ label, role, allows }) => ({ label, role, allows })) : undefined;
+      return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(lacks ? { lacks } : {}), ...(error.technical ? { technical: redact(error.technical) } : {}) };
+    }
     if (error?.publishCode === 'sign-in-needed') return { state: 'sign-in-needed' };
     throw error;
   }

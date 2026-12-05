@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {chromium,expect} from '@playwright/test';
+import {launchWithRenderer,checkRenderer} from './test-renderer.mjs';
 import {blankProject,newScene} from '../shared/project.mjs';
 import {singleSogFixture} from '../tests/sog-fixtures.mjs';
 
@@ -39,7 +40,7 @@ await exportTour({project,hosting:{assetBaseUrl:'./',sceneUrls:{}},projectRoot,s
 
 const {server,url}=await startServer({root:output});
 const channel=process.env.SPARK_TEST_BROWSER_CHANNEL;
-const browser=await chromium.launch({...(channel==='bundled'?{}:{channel:channel||'msedge'}),headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+const browser=await launchWithRenderer(chromium,{...(channel==='bundled'?{}:{channel:channel||'msedge'}),headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 // One row per scene card: [scene name, picture loaded?]. A card without a picture element counts as not loaded.
 const pictures=async cards=>Object.fromEntries(await cards.evaluateAll(items=>items.map(item=>{const img=item.querySelector('img');return [item.querySelector('.scene-scrim strong').textContent,!!img&&img.complete&&img.naturalWidth>0];})));
 try{
@@ -51,7 +52,7 @@ try{
  const welcome=await directory.evaluate(side=>Object.fromEntries([...side.querySelectorAll('button')].filter(b=>/· Scene$/.test(b.querySelector('small')?.textContent||'')).map(b=>{const img=b.querySelector('img');return [b.querySelector('strong').textContent,!!img&&img.complete&&img.naturalWidth>0];})));
  await page.getByRole('button',{name:'Enter tour',exact:true}).click();
  await page.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id,undefined,{timeout:60000});
- const loadedScenes=await page.evaluate(()=>window.tourRuntime.active?.id);assert.equal(loadedScenes,'lobby');
+ await checkRenderer(page,'desktop');const loadedScenes=await page.evaluate(()=>window.tourRuntime.active?.id);assert.equal(loadedScenes,'lobby');
  await page.getByRole('button',{name:/^Scenes\. You are in/}).click();
  const panel=page.getByRole('dialog',{name:'Scenes',exact:true}),cards=panel.locator('.scene-card');await expect(cards).toHaveCount(8);
  // Give lazy pictures every chance: wait until each picture in the panel has finished or failed.

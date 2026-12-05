@@ -117,12 +117,14 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
  // A captured preview goes in as the starting view's thumbnail does: the tour's state, not a step of the author's, so no Undo step of its own.
  const adoptStereo=(id:string,edit:(s:TourScene)=>void)=>{const next=structuredClone(live.current),s=sceneIn(next,id);if(!s)return;edit(s);live.current=next;setProject(next);setDirty(true);};
  const captureStereo=async(id:string,data:Promise<string|null|undefined>)=>{
-  let url:string|null|undefined;try{url=await data;}catch(error){setStatus(problemText(error));return;}
-  const scene=sceneIn(live.current,id);if(url===undefined||!scene)return;
+  // "Making the 3D preview…" from the first eye on, when the capture is to replace what the scene has (none, a captured pair, or one made by an earlier version).
+  const prior=sceneIn(live.current,id),making=!!prior&&takesCapture(prior,stereoRefresh.current.has(id));if(making)stereoNote(id,'making');
+  let url:string|null|undefined;try{url=await data;}catch(error){if(making)stereoNote(id);setStatus(problemText(error));return;}
+  const scene=sceneIn(live.current,id);if(url===undefined||!scene){if(making)stereoNote(id);return;}
   const refresh=stereoRefresh.current.delete(id);
   // Nothing near enough to measure: no preview, and a captured one of the view before no longer matches the thumbnail.
   if(url===null){if(isCapturedPreview(scene.stereoThumbnail))adoptStereo(id,s=>{delete s.stereoThumbnail;});stereoNote(id,'no-depth');return;}
-  const studio=window.studio;if(!takesCapture(scene,refresh)||!studio?.savePreview)return;
+  const studio=window.studio;if(!takesCapture(scene,refresh)||!studio?.savePreview){if(making)stereoNote(id);return;}
   stereoNote(id,'making');
   try{const {ref}=await studio.savePreview(url,true);const now=sceneIn(live.current,id);if(now&&takesCapture(now,refresh))adoptStereo(id,s=>{s.stereoThumbnail=ref;});stereoNote(id);}
   catch(error){stereoNote(id);setStatus(problemText(error));}
@@ -132,10 +134,11 @@ function Editor(){const mobile=useMobileControls(),panels=useEditorLayout();
  const adoptViewStereo=(sceneId:string,viewId:string,edit:(v:Viewpoint)=>void)=>{const next=structuredClone(live.current),v=viewIn(next,sceneId,viewId);if(!v)return;edit(v);live.current=next;setProject(next);setDirty(true);};
  const captureViewStereo=async(sceneId:string,viewId:string,data:Promise<string|null|undefined>)=>{
   const key=`view:${sceneId}:${viewId}`;
-  let url:string|null|undefined;try{url=await data;}catch(error){setStatus(problemText(error));return;}
-  const view=viewIn(live.current,sceneId,viewId);if(url===undefined||!view)return;
+  const prior=viewIn(live.current,sceneId,viewId),making=!!prior&&viewTakesCapture(prior);if(making)stereoNote(key,'making');
+  let url:string|null|undefined;try{url=await data;}catch(error){if(making)stereoNote(key);setStatus(problemText(error));return;}
+  const view=viewIn(live.current,sceneId,viewId);if(url===undefined||!view){if(making)stereoNote(key);return;}
   if(url===null){if(isCapturedPreview(view.stereoThumbnail))adoptViewStereo(sceneId,viewId,v=>{delete v.stereoThumbnail;});stereoNote(key,'no-depth');return;}
-  const studio=window.studio;if(!viewTakesCapture(view)||!studio?.savePreview)return;
+  const studio=window.studio;if(!viewTakesCapture(view)||!studio?.savePreview){if(making)stereoNote(key);return;}
   stereoNote(key,'making');
   try{const {ref}=await studio.savePreview(url,true);const now=viewIn(live.current,sceneId,viewId);if(now&&viewTakesCapture(now))adoptViewStereo(sceneId,viewId,v=>{v.stereoThumbnail=ref;});stereoNote(key);}
   catch(error){stereoNote(key);setStatus(problemText(error));}

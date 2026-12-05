@@ -107,11 +107,16 @@ runs:
         SPARK_XR_COMFORT: '1'
       shell: pwsh
       run: node scripts/radix-xr-layers-check.mjs
-    - name: Verify desktop and mobile visitor navigation and Settings dismissal
+    - name: Verify desktop and mobile visitor navigation and Settings dismissal on WebGL 2 and WebGPU
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
-      run: node scripts/mobile-viewer-check.mjs
+      run: |
+        node scripts/mobile-viewer-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_TEST_RENDERER = 'webgpu'
+        node scripts/mobile-viewer-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Check the viewer's full screen control on desktop and phones and without the API
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
@@ -127,6 +132,17 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/radix-backend-check.mjs
+    - name: Check the first view of a large streamed scene and a scene change on WebGL 2 and WebGPU
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: |
+        $env:SPARK_TEST_RENDERER = 'webgl2'
+        node scripts/webgl2-first-view-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_TEST_RENDERER = 'webgpu'
+        node scripts/webgl2-first-view-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Check streaming recovery after a fast turn
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
@@ -204,16 +220,27 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/xr-home-check.mjs
-    - name: Check the exported welcome page and its handover to the viewer
+    - name: Check the exported welcome page and its handover to the viewer on WebGL 2 and WebGPU
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
-      run: node scripts/export-welcome-check.mjs
+      run: |
+        $env:SPARK_TEST_RENDERER = 'webgl2'
+        node scripts/export-welcome-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_TEST_RENDERER = 'webgpu'
+        node scripts/export-welcome-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Check that every scene card shows its picture on the welcome page and in the Scenes panel without visiting the scenes
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
-      run: node scripts/scene-pictures-check.mjs
+      run: |
+        node scripts/scene-pictures-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_TEST_RENDERER = 'webgl2'
+        node scripts/scene-pictures-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Publish anyway to a folder in packaged Studio with a stale scene picture, a half voxel collision and an older GLB collision
       env:
         SPARK_PACKAGED: '1'
@@ -227,9 +254,14 @@ runs:
     - name: Check keyboard and pointer navigation controls on a SOG scene
       shell: pwsh
       run: node scripts/navigation-controls-check.mjs
-    - name: Check Walk controls on desktop and touch
+    - name: Check Walk controls on desktop and touch, and again on WebGL 2
       shell: pwsh
-      run: node scripts/walk-controls-check.mjs
+      run: |
+        node scripts/walk-controls-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:SPARK_TEST_RENDERER = 'webgl2'
+        node scripts/walk-controls-check.mjs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Check that the viewer start settles without a WebGPU adapter answer, while another page is open
       shell: pwsh
       run: node scripts/viewer-start-check.mjs

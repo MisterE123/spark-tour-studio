@@ -265,6 +265,11 @@ runs:
     - name: Check that the viewer start settles without a WebGPU adapter answer, while another page is open
       shell: pwsh
       run: node scripts/viewer-start-check.mjs
+    - name: Check that a lost WebGPU device or WebGL 2 context brings the viewer back to the same scene, or to Retry 3D viewer
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/device-lost-check.mjs
     - name: Check the Assets tab, the Asset inspector, Remove, Replace, Delete and Undo
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

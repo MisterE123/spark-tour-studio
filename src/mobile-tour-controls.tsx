@@ -1,6 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {Project} from './model';
-import {Icon} from './icons';
+import {Icon,type IconName} from './icons';
 import {TourFooter} from './tour-branding';
 import {resolveBranding} from '../shared/branding.mjs';
 import './mobile-tour-controls.css';
@@ -12,8 +12,9 @@ export function useCompactViewer(){
  return compact;
 }
 
-export function MobileTourControls({project,scenePicker,open,onOpen,onClose,onHome,onHelp,onSettings,onXR}:{
+export function MobileTourControls({project,scenePicker,open,onOpen,onClose,fullScreen,onHome,onHelp,onSettings,onXR}:{
  project:Project; scenePicker:React.ReactNode; open:boolean; onOpen:()=>void; onClose:()=>void;
+ fullScreen?:{active:boolean;label:string;icon:IconName;toggle:()=>void};
  onHome:()=>void; onHelp:()=>void; onSettings:(opener:HTMLButtonElement)=>void; onXR?:()=>void;
 }){
  const trigger=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null);
@@ -42,6 +43,7 @@ export function MobileTourControls({project,scenePicker,open,onOpen,onClose,onHo
    <header><div>{branding.name&&<small>{branding.name}</small>}<strong>{project.title}</strong></div>
     <button aria-label="Close" onClick={onClose}><Icon name="close"/></button></header>
    <nav className="more-actions" aria-label="Tour tools">
+    {fullScreen&&<button aria-pressed={fullScreen.active} onClick={()=>select(fullScreen.toggle)}><Icon name={fullScreen.icon}/>{fullScreen.label}</button>}
     <button onClick={()=>select(onHome)}><Icon name="home"/>Home</button>
     <button onClick={()=>select(onHelp)}><Icon name="help"/>Help</button>
     <button aria-haspopup="dialog" onClick={()=>{const opener=trigger.current;if(opener)select(()=>onSettings(opener));}}><Icon name="settings"/>Settings</button>

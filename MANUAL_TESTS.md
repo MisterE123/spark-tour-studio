@@ -240,6 +240,12 @@ Scene list and menus (T4, T5):
 - Viewpoint history: author rich text with images and local linked files; disable/re-enable, undo/redo, save/reopen and portable export. Verify panel close/reopen, long-content scrolling, short-content fit, mobile layout, unlisted destination viewpoints and deletion of linked scenes/viewpoints. History must not block scene input outside its own panel.
 
 
+## Viewer full screen
+
+- On an Android phone (Chrome) in both orientations: More, Full screen. Check the browser bars go away, the scene pill, More, the bottom row, its handle and the pads clear the notch, rounded corners and gesture bar. Open Scenes (landscape: the sheet ends above the bottom edge and scrolls), Settings, a bubble page and the guide. Rotate the phone and leave with the back gesture: More must then say Full screen again.
+- On an iPhone (Safari) More has no Full screen entry and the welcome page has no Full screen button. On an iPad (Safari) both are there and work.
+- On desktop: Full screen in the tools beside Settings, then F, then Esc. During Mouse look press F, then Esc once and check both the cursor and the window come back. Enter VR from full screen with a headset, leave VR and check the label matches the window.
+
 ## Mixed-scale defaults, compact mobile and resilient XR
 
 - Set Tour bubble fade 25m, leave a room inherited, and set an aerial scene to 40×. Verify effective 1000m, explicit distance, no-fade and reset; save/reopen/export. Old strength-based projects retain their original fades before editing. Check scene occlusion/translucency/size overrides.

@@ -943,7 +943,7 @@ export const sceneReadinessWording = {
     moved: 'Its 3D preview for VR points to {reference}, an old place that no longer exists. Headset visitors see its flat picture instead.',
     unreadable: 'Its 3D preview for VR cannot be read as an image. Headset visitors see its flat picture instead.',
     // A pair captured by an earlier Studio (media/stereo-capture-<id>.jpg, far too deep): not shown; Studio captures it again when it shows the scene or the view.
-    outdated: 'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Open the scene in Studio and it is made again.',
+    outdated: 'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Refresh starting screenshot, in the scene’s properties, makes it again.',
     outdatedView: 'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Show this view in Studio and it is made again.',
   },
   fallback: {

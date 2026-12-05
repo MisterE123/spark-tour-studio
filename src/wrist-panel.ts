@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {glassVariables} from '../shared/appearance.mjs';
 import {drawMaterialSymbol, type IconName} from './material-symbols';
+import {showStereoCard} from './xr-stereo-card';
 
 export type WristControl = {
  label:string;
@@ -14,6 +15,8 @@ export type WristRow = WristControl & {
  detail?:string;
  value?:string;
  thumbnail?:string;
+ /** the address of a side-by-side stereo preview (issue #21): a gallery card shows it, each eye its half, once it arrives */
+ stereo?:string;
  decrease?:()=>void;
  increase?:()=>void;
 };
@@ -219,7 +222,7 @@ function barActions(hud:THREE.Group,controls:WristControl[],y:number,h:number,ta
 
 function galleryCard(hud:THREE.Group,item:WristRow,rect:Rect){
  const preview={x:7,y:7,w:rect.w-14,h:rect.h-51};
- const {ctx,map}=addSurface(hud,rect,(ctx,w,h)=>{
+ const paint:Paint=(ctx,w,h)=>{
   rounded(ctx,w,h,14,item.active?'rgba(126,196,234,.20)':'rgba(255,255,255,.08)',item.active?'rgba(153,218,250,.85)':'rgba(255,255,255,.24)');
   ctx.save();
   ctx.translate(preview.x,preview.y);
@@ -231,8 +234,12 @@ function galleryCard(hud:THREE.Group,item:WristRow,rect:Rect){
   ctx.restore();
   text(ctx,item.label,15,h-22,w-62,25,item.active?accent:ink);
   drawMaterialSymbol(ctx,item.active?'check_circle':'chevron_right',w-41,h-37,29,item.active?accent:muted);
- },item);
+ };
+ const {ctx,map,mesh}=addSurface(hud,rect,paint,item);
  if(item.thumbnail)loadThumbnail(item.thumbnail,preview,ctx,map);
+ // The stereo preview, as on the home's cards (specs/vr-home README section 6): the flat card at once, the pair when it arrives.
+ mesh.userData.galleryCard=true;
+ if(item.stereo)showStereoCard(mesh,item.stereo,{w:rect.w,h:rect.h,imageH:preview.h,radius:9,box:preview},ctx=>paint(ctx,rect.w,rect.h),()=>{},map);
 }
 
 /** Attach direct mesh children for the HUD's existing raycast and disposal paths. */

@@ -562,7 +562,7 @@ eye's picture never bleeds in at the middle.
 | VR home card, hero card, loading card, and the scene has a stereo preview that has loaded | stereo |
 | The stereo file is still loading, failed, or is not a 2.6:1 to 4:1 image | the mono thumbnail, without a message |
 | The scene has no stereo preview (every tour made before this) | the mono thumbnail |
-| The wrist menu's small gallery inside a scene | mono, as today: at 0.4 m a window with depth behind it is hard on the eyes |
+| The wrist menu's scene gallery inside a scene, and the scene has a stereo preview that has loaded | stereo (the owner's request after the Quest 3 look). With the depth of a visitor's own eyes ("How much depth" below) a card's disparity scales with its size, so the small card near the hand has little |
 | The flat page, the Studio | mono |
 
 There is no visitor setting for it. The depth is small (below) and sits

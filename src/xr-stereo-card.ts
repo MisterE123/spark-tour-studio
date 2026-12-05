@@ -7,7 +7,7 @@
 // backend skips its per-eye layer test, so both planes would reach both eyes.
 import * as THREE from 'three';
 import {MeshBasicNodeMaterial} from 'three/webgpu';
-import {Fn,cameraIndex,expression,float,mix,texture,uniform,uv,varying,vec2} from 'three/tsl';
+import {Fn,cameraIndex,expression,float,mix,texture,uniform,uv,varying,vec2,vec4} from 'three/tsl';
 import {eyeCrops,isSideBySide} from '../shared/stereo-preview.mjs';
 
 /** The cross-fade from the flat card to the stereo one, in milliseconds (README section 5: "a 0.15 s fade"). */
@@ -25,7 +25,8 @@ export function stereoCardMaterial(flat:THREE.Texture,pair:THREE.Texture,pairWid
  const inset=.5/pairWidth,eye=varying(eyeIndex(),'v_stereoEye') as unknown as ReturnType<typeof float>,fade=uniform(0);
  const u=uv().x.mul(.5-2*inset).add(eye.mul(.5)).add(inset);
  const material=new MeshBasicNodeMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false});
- material.colorNode=mix(texture(flat,uv()),texture(pair,vec2(u,uv().y)),fade);
+ // times `material.color`, white unless a panel tints the card under the pointer (the wrist menu does)
+ material.colorNode=mix(texture(flat,uv()),texture(pair,vec2(u,uv().y)),fade).mul(vec4(uniform(material.color),1));
  // releaseUI disposes `map`; the flat card's texture goes with the material.
  material.map=pair;material.addEventListener('dispose',()=>flat.dispose());
  material.userData.fade=fade;material.userData.flat=flat;material.userData.stereo=true;
@@ -37,15 +38,15 @@ export function stereoCardMaterial(flat:THREE.Texture,pair:THREE.Texture,pairWid
  * side-by-side `image`, cropped to 16:9 about its middle by `eyeCrops`) in the picture box, then `overlay` (the tag),
  * which sits on the card's surface in both eyes.
  */
-export function stereoCardTexture(image:HTMLImageElement|ImageBitmap,card:{w:number;h:number;imageH:number;radius:number},paint:(ctx:CanvasRenderingContext2D)=>void,overlay:(ctx:CanvasRenderingContext2D)=>void){
- const {w,h,imageH,radius}=card,canvas=document.createElement('canvas');canvas.width=Math.ceil(w)*2;canvas.height=Math.ceil(h);
+export function stereoCardTexture(image:HTMLImageElement|ImageBitmap,card:{w:number;h:number;imageH:number;radius:number;/** the picture box when it is not the card's top `imageH` pixels (the wrist menu's cards) */box?:{x:number;y:number;w:number;h:number}},paint:(ctx:CanvasRenderingContext2D)=>void,overlay:(ctx:CanvasRenderingContext2D)=>void){
+ const {w,h,imageH,radius}=card,box=card.box??{x:0,y:0,w,h:imageH},canvas=document.createElement('canvas');canvas.width=Math.ceil(w)*2;canvas.height=Math.ceil(h);
  const ctx=canvas.getContext('2d')!,half=Math.ceil(w),width=(image as HTMLImageElement).naturalWidth||image.width,height=(image as HTMLImageElement).naturalHeight||image.height;
  eyeCrops(width,height).forEach((crop,eye)=>{
   ctx.save();ctx.translate(eye*half,0);
   paint(ctx);
-  const ratio=Math.max(w/crop.width,imageH/crop.height),sw=w/ratio,sh=imageH/ratio;
-  ctx.save();ctx.beginPath();ctx.roundRect(0,0,w,imageH,radius);ctx.clip();
-  ctx.drawImage(image,crop.x+(crop.width-sw)/2,crop.y+(crop.height-sh)/2,sw,sh,0,0,w,imageH);
+  const ratio=Math.max(box.w/crop.width,box.h/crop.height),sw=box.w/ratio,sh=box.h/ratio;
+  ctx.save();ctx.beginPath();ctx.roundRect(box.x,box.y,box.w,box.h,radius);ctx.clip();
+  ctx.drawImage(image,crop.x+(crop.width-sw)/2,crop.y+(crop.height-sh)/2,sw,sh,box.x,box.y,box.w,box.h);
   ctx.restore();overlay(ctx);ctx.restore();
  });
  const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;map.generateMipmaps=false;map.minFilter=THREE.LinearFilter;map.magFilter=THREE.LinearFilter;
@@ -114,5 +115,27 @@ export function fadeStereo(mesh:THREE.Object3D,now:number){
  return fade.value<1;
 }
 
-/** One cache for the home's cards and the loading card, so a scene's pair is fetched once a session. */
+/** One cache for the home's cards, the loading card and the wrist menu, so a pair is fetched once a session. */
 export const stereoPictures=new StereoPictures();
+
+/**
+ * Make a card mesh stereo when its pair arrives, as the home's cards do: the card drawn twice by `paint` (the picture
+ * in `card.box`, then `overlay`), the eye-aware material over `flat` (the texture shown until then, released with the
+ * material), a 0.15 s fade advanced as the mesh is drawn. Nothing when the pair fails, is not a pair, or the mesh has
+ * left its parent or `alive()` is false by then. `mesh.userData.loadStereo` asks again (a pair that failed in passing).
+ * For panels without a tick of their own (the wrist menu and its dock).
+ */
+export function showStereoCard(mesh:THREE.Mesh,url:string,card:Parameters<typeof stereoCardTexture>[1],paint:(ctx:CanvasRenderingContext2D)=>void,overlay:(ctx:CanvasRenderingContext2D)=>void,flat:THREE.Texture,alive:()=>boolean=()=>true){
+ const load=()=>{
+  mesh.userData.stereoPending=true;
+  void stereoPictures.get(url).then(image=>{
+   mesh.userData.stereoPending=false;
+   if(!image||!mesh.parent||mesh.userData.stereo||!alive())return;
+   const pair=stereoCardTexture(image,card,paint,overlay),old=mesh.material as THREE.MeshBasicMaterial;
+   mesh.material=stereoCardMaterial(flat,pair.map,pair.width);mesh.userData.stereo=url;
+   if(old.map===flat)old.map=null;old.dispose();
+   mesh.onBeforeRender=()=>{if(!fadeStereo(mesh,performance.now()))mesh.onBeforeRender=()=>{};};
+  });
+ };
+ mesh.userData.loadStereo=load;load();
+}

@@ -369,13 +369,24 @@ try{
   await page.evaluate(async()=>{for(let i=0;i<20;i++){test.tick(1);await new Promise(r=>setTimeout(r,20));}});
   assert.deepEqual(await page.evaluate(()=>[test.dockStereo('Missing view'),test.dockStereo('Wide view')]),[false,false],'a 404 and a 16:9 pair leave saved views flat');
   await page.evaluate(()=>test.closeDock());
+  // memory: leaving the home and coming back, and turning pages, five times over, leaves no textures behind
+  const textures=()=>page.evaluate(()=>test.runtime.renderer.info.memory.textures);
+  await page.evaluate(()=>{test.runtime.setHomeVisible(true);test.tick(3);});
+  await page.waitForFunction(()=>{test.tick(1);return test.isStereo('stereo');},null,{timeout:30000,polling:100});
+  row.textures=[await textures()];
+  for(let visit=0;visit<5;visit++){
+   await page.evaluate(()=>{test.runtime.setHomeVisible(false);test.tick(3);test.runtime.setHomeVisible(true);test.tick(3);test.turnPage(1);test.tick(3);test.turnPage(-1);});
+   await page.waitForFunction(()=>{test.tick(1);return test.isStereo('stereo');},null,{timeout:30000,polling:100});
+   row.textures.push(await textures());
+  }
+  assert.ok(row.textures.at(-1)<=row.textures[0],'no textures accumulate over repeated home visits and page turns: '+row.textures.join(' → '));
   row.warnings=warnings.filter(w=>/3D preview/.test(w));
   assert.equal(row.warnings.length,2,'the 404 and the 16:9 picture are each said once in the console: '+JSON.stringify(warnings));
   assert.deepEqual(errors,[],'no page errors');
   await page.close();
  }
  await fs.writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2));
- for(const row of report.rows)console.log(`${row.multiview?'multiview (gl_ViewID_OVR)':'one pass per eye (cameraIndex)'}: card ${row.card.boxPx} px, square ${row.card.square.join(' / ')}, disparity ${row.card.disparity} px of ${DISPARITY}; loading preview ${row.loading.boxPx} px, disparity ${row.loading.disparity}; wrist card ${row.wrist.boxPx} px, disparity ${row.wrist.disparity}; saved view ${row.view.boxPx} px, disparity ${row.view.disparity}; letters L ${row.card.letters.left.join(' ')} | R ${row.card.letters.right.join(' ')}`);
+ for(const row of report.rows)console.log(`${row.multiview?'multiview (gl_ViewID_OVR)':'one pass per eye (cameraIndex)'}: card ${row.card.boxPx} px, square ${row.card.square.join(' / ')}, disparity ${row.card.disparity} px of ${DISPARITY}; loading preview ${row.loading.boxPx} px, disparity ${row.loading.disparity}; wrist card ${row.wrist.boxPx} px, disparity ${row.wrist.disparity}; saved view ${row.view.boxPx} px, disparity ${row.view.disparity}; textures over visits ${row.textures.join('→')}; letters L ${row.card.letters.left.join(' ')} | R ${row.card.letters.right.join(' ')}`);
  console.log(`PASS stereo cards: each eye its half on both paths. ${output}`);
 }catch(error){await fs.writeFile(path.join(output,'result.json'),JSON.stringify({...report,error:String(error?.stack||error)},null,2)).catch(()=>{});throw error;}
 finally{await browser?.close();server.close();}

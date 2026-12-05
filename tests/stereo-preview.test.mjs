@@ -186,3 +186,32 @@ test('a view\'s stereo preview: a file in media/ beside the tour, listed, publis
  assert.equal(entry.group,'images');
  assert.deepEqual(entry.places.map(place=>[place.key,place.kind,place.viewpointId,place.field]),[['view:a:gate:stereo','view-stereo','gate','stereoThumbnail']]);
 });
+
+// Pairs captured by the first build (media/stereo-capture-<id>.jpg, several times a visitor's depth): headset cards show
+// the flat picture instead, the readiness list names them with what to do (never blocking), and a chosen pair is never one.
+test('a pair captured by the first build: flat on VR cards, named before publishing, a chosen one untouched',async()=>{
+ const {sceneReadiness,publishedWithout}=await import('../shared/publish-readiness.mjs');
+ const {viewStereoPicture}=await import('../shared/viewpoints.mjs');
+ const {registerHooks}=await import('node:module');
+ const hook=registerHooks({resolve(specifier,context,next){if(specifier==='./publish-wording'&&context.parentURL?.endsWith('/publish-panel-text.ts'))return next('./publish-wording.ts',context);return next(specifier,context);}});
+ const {readiness}=await import('../src/publish-panel-text.ts');hook.deregister();
+ const id='0b6f7d1e-2c4a-4f7e-9d61-5a0c2e8b9f11',oldRef='media/stereo-capture-'+id+'.jpg',newRef='media/stereo-capture-eyes-'+id+'.jpg',chosen='media/stereo-'+id+'.jpg';
+ const p=blankProject(),a=newScene('a','Arcade','a.sog'),b=newScene('b','Bridge','b.sog');p.scenes=[a,b];p.startScene='a';
+ a.thumbnailMode='starting-view';a.stereoThumbnail=oldRef;a.viewpoints.push({id:'gate',name:'Gate',position:[0,1.7,0],rotation:[0,0,0],stereoThumbnail:oldRef.replace('0b6f','1b6f')});
+ b.thumbnailMode='starting-view';b.stereoThumbnail=chosen;
+ const parsed=ProjectSchema.parse(p),[sa,sb]=parsed.scenes;
+ assert.equal(sceneStereoPicture(sa),'','the scene card is flat');
+ assert.equal(sceneStereoPictureUrl(sa,'https://example.org/tour/'),'');
+ assert.equal(viewStereoPicture(sa,sa.viewpoints[0]),'','the starting view\'s card is flat');
+ assert.equal(viewStereoPicture(sa,sa.viewpoints[1]),'','the view\'s card is flat, not the scene\'s pair');
+ assert.equal(sceneStereoPicture(sb),chosen,'a chosen pair is shown as supplied');
+ sa.stereoThumbnail=newRef;assert.equal(sceneStereoPicture(sa),newRef);assert.equal(viewStereoPicture(sa,sa.viewpoints[0]),newRef);sa.stereoThumbnail=oldRef;
+ const lines=sceneReadiness(parsed,{},{}).filter(line=>line.topic==='stereo');
+ assert.deepEqual(lines.map(line=>[line.sceneId,line.viewpointId,line.reason]),[['a',undefined,'outdated'],['a','gate','outdated']]);
+ assert.equal(readiness.line(lines[0]),'Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Open the scene in Studio and it is made again.');
+ assert.equal(readiness.line(lines[1]),'View “Gate”: Its 3D preview for VR was made by an earlier version of Studio, so headset visitors see its flat picture instead. Show this view in Studio and it is made again.');
+ // A missing old file is said to be missing, once.
+ assert.deepEqual(sceneReadiness(parsed,{},{[oldRef]:'missing'}).filter(line=>line.topic==='stereo'&&!line.viewpointId).map(line=>line.reason),['missing']);
+ // Never blocking: the published copy is the tour as it is (the viewer shows it flat).
+ assert.equal(publishedWithout(parsed,{},{}).scenes[0].stereoThumbnail,oldRef);
+});

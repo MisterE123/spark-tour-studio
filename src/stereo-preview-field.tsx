@@ -11,7 +11,7 @@ import {STEREO_SIZE,STEREO_QUALITY,sideBySideIssue,eyeCrops,isCapturedPreview} f
 import './stereo-preview-field.css';
 
 /** What the row says besides the preview itself, per scene, until its cause goes: a refused picture, a view with nothing near enough to measure, or work in hand. */
-export type StereoNote='refused'|'no-depth'|'making';
+export type StereoNote='refused'|'no-depth'|'making'|'refreshing';
 
 const customPicture=(scene:TourScene)=>scene.thumbnailMode==='custom'||(!scene.thumbnailMode&&!!scene.thumbnail);
 
@@ -85,7 +85,7 @@ export const sceneIn=(project:Project,id:string)=>project.scenes.find(s=>s.id===
 export function StereoPreviewField({scene,note,disabled,onChoose,onClear}:{scene:TourScene;note?:StereoNote;disabled:boolean;onChoose:(ref:string)=>void;onClear:()=>void}){
  const t=assetText.field;
  return <div className="stereo-preview-field">
-  <AssetField label={t.labels.stereo} groups={['images']} place={`scene:${scene.id}:stereo`} disabled={disabled||note==='making'} value={scene.stereoThumbnail||''} onChange={onChoose} onClear={onClear}/>
-  {note==='making'?<LoadingLine label={t.stereo.making}/>:<p className={'muted stereo-preview-status'+(note==='refused'?' warning':'')} role={note==='refused'?'alert':'status'}>{stereoStatus(scene,note)}</p>}
+  <AssetField label={t.labels.stereo} groups={['images']} place={`scene:${scene.id}:stereo`} disabled={disabled||note==='making'||note==='refreshing'} value={scene.stereoThumbnail||''} onChange={onChoose} onClear={onClear}/>
+  {note==='making'||note==='refreshing'?<LoadingLine label={note==='refreshing'?t.stereo.refreshing:t.stereo.making}/>:<p className={'muted stereo-preview-status'+(note==='refused'?' warning':'')} role={note==='refused'?'alert':'status'}>{stereoStatus(scene,note)}</p>}
  </div>;
 }

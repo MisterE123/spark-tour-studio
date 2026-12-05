@@ -53,28 +53,56 @@ export function stereoCardTexture(image:HTMLImageElement|ImageBitmap,card:{w:num
 }
 
 /**
- * Stereo pictures by address, fetched once each. A failed file, or one that is not a side-by-side pair (2.6:1 to
- * 4:1), answers null, and the card keeps its flat picture; the console hears of it once (README section 6: "without
- * a message" to the visitor).
+ * Whether a failed answer for a picture may be different next time: no answer at all (the network, an abort, a
+ * refused cross-origin read), or a server that says "not now" (408, 425, 429, 5xx). A 404 or any other answer, a
+ * file that does not decode, or a picture that is not a pair is the file as it is, and stays so for the session.
+ */
+export const transientStatus=(status:number)=>status===408||status===425||status===429||status>=500;
+
+/**
+ * Stereo pictures by address. A pair is fetched once a session. A file that is missing (404 and the like), does not
+ * decode, or is not a side-by-side pair (2.6:1 to 4:1) answers null for the session, and the card keeps its flat
+ * picture; the console hears of it once (README section 6: "without a message" to the visitor). A failure that may
+ * pass (see `transientStatus`) also answers null but is not remembered: the next `get` for that address, which the
+ * home makes when a page is shown again, fetches it again, so a passing network fault does not leave the card flat
+ * for the rest of the visit, and a missing file is not asked for again and again.
  */
 export class StereoPictures {
  private readonly cache=new Map<string,Promise<HTMLImageElement|null>>();
- /** Every address asked for, in order, for the checks. */
+ /** Every address fetched, in order, for the checks. */
  readonly requested:string[]=[];
  get(url:string){
   let entry=this.cache.get(url);
   if(!entry){
    this.requested.push(url);
-   entry=new Promise<HTMLImageElement|null>(resolve=>{
-    const image=new Image();image.crossOrigin='anonymous';image.decoding='async';
-    image.onload=()=>{if(isSideBySide(image.naturalWidth,image.naturalHeight))resolve(image);else{console.warn(`3D preview ${url} is ${image.naturalWidth} × ${image.naturalHeight}, not a side-by-side pair: the card stays flat.`);resolve(null);}};
-    image.onerror=()=>{console.warn(`3D preview ${url} could not be loaded: the card stays flat.`);resolve(null);};
-    image.src=url;
+   const forget=()=>{if(this.cache.get(url)===entry)this.cache.delete(url);};
+   entry=load(url).then(answer=>{
+    if(answer.image)return answer.image;
+    if(answer.again){forget();console.warn(`3D preview ${url} could not be loaded (${answer.why}): the card stays flat until it is shown again.`);}
+    else console.warn(`3D preview ${url} ${answer.why}: the card stays flat.`);
+    return null;
    });
    this.cache.set(url,entry);
   }
   return entry;
  }
+}
+
+/** One fetch of a pair: the picture, or why not and whether trying again could help. */
+async function load(url:string):Promise<{image:HTMLImageElement;again?:undefined;why?:undefined}|{image?:undefined;again:boolean;why:string}>{
+ let blob:Blob;
+ try{
+  const response=await fetch(url,{credentials:'same-origin'});
+  if(!response.ok)return {again:transientStatus(response.status),why:response.status===404?'is missing (404)':`answered ${response.status}`};
+  blob=await response.blob();
+ }catch(error){return {again:true,why:String((error as Error)?.message||error)};}
+ const address=URL.createObjectURL(blob);
+ try{
+  const image=new Image();image.decoding='async';image.src=address;
+  try{await image.decode();}catch{return {again:false,why:'could not be read as a picture'};}
+  if(!isSideBySide(image.naturalWidth,image.naturalHeight))return {again:false,why:`is ${image.naturalWidth} × ${image.naturalHeight}, not a side-by-side pair`};
+  return {image};
+ }finally{URL.revokeObjectURL(address);}
 }
 
 /** Brings a stereo card's pair in over STEREO_FADE_MS; true while it is still fading. */

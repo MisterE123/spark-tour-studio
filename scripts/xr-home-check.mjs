@@ -17,7 +17,7 @@ import {writePictures,POINTS,isRed,isBlue,isWhite} from './stereo-test-picture.m
 
 // XR_HOME_ONLY=blockers runs only the issue #29 section (function declarations are hoisted).
 if(process.env.XR_HOME_ONLY==='blockers'){await releaseBlockers();process.exit(0);}
-if(process.env.XR_HOME_ONLY==='stereo'){await stereoCards();process.exit(0);}
+if(process.env.XR_HOME_ONLY==='stereo'){await stereoCards();await stereoRetry();process.exit(0);}
 const root=await checkFolder('XR home'),scene=tourScene('start','Start',{modes:['jumps']});
 await writeTour(root,[scene],project=>{
  project.title='Saltmarsh Light';
@@ -677,6 +677,58 @@ async function stereoCards(){
  finally{await viewer.close();}
 }
 await stereoCards();
+
+// A pair that failed in passing is asked for again when the home is shown again; a missing one is not (issue #21
+// follow-up). Scene A's pair first fails with no answer (the connection drops), scene B's first answers 503, scene
+// C's is not there (404). Through many frames at the home each is asked for once; the cards stay flat. The visitor
+// leaves the home and comes back (the runtime hides the panel and shows it again): A and B are asked for again,
+// arrive and turn stereo; C is not asked for again. Once more away and back: nothing is asked for.
+async function stereoRetry(){
+ const root=await checkFolder('XR home stereo retry');
+ const scenes=['a','b','c'].map(id=>tourScene(id,'Scene '+id.toUpperCase(),{modes:['jumps']}));
+ await writeTour(root,scenes,project=>{project.title='Stereo retry';project.startScene='a';});
+ await writePictures(path.join(root,'media'),{pair:'a-3d.png',mono:'mono.png',wide:'wide.png'});
+ await fs.copyFile(path.join(root,'media/a-3d.png'),path.join(root,'media/b-3d.png'));
+ const project=JSON.parse(await fs.readFile(path.join(root,'config/tour.json'),'utf8'));
+ for(const scene of project.scenes){scene.thumbnail='media/mono.png';scene.thumbnailMode='custom';scene.stereoThumbnail=`media/${scene.id}-3d.png`;}
+ await fs.writeFile(path.join(root,'config/tour.json'),JSON.stringify(project));
+ const viewer=await openViewer(root,{xr:true,enter:false}),{page}=viewer,report={};
+ const requests=[],count=name=>requests.filter(n=>n===name).length,answered={};
+ await page.route(/\/media\/[ab]-3d\.png$/,route=>{
+  const name=route.request().url().split('/').pop();answered[name]=(answered[name]||0)+1;
+  if(answered[name]>1)return route.continue();
+  return name==='a-3d.png'?route.abort('internetdisconnected'):route.fulfill({status:503,body:'busy'});
+ });
+ page.on('request',request=>{if(/-3d\.png$/.test(request.url()))requests.push(request.url().split('/').pop());});
+ const stereo=()=>page.evaluate(()=>Object.fromEntries(window.tourRuntime.xrHome.group.children.filter(c=>c.userData.card).map(c=>[c.userData.sceneId,!!c.material.userData.stereo])));
+ const awayAndBack=()=>page.evaluate(async()=>{const r=window.tourRuntime;r.setHomeVisible(false);await window.xr.frames(10);const hidden=!r.xrHome.group.visible;r.setHomeVisible(true);await window.xr.frames(10);return hidden&&r.xrHome.group.visible;});
+ try{
+  await page.waitForFunction(()=>!!window.tourRuntime&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Enter tour'&&!b.disabled));
+  await startHeadset(page,[0,1.6,0]);
+  await page.waitForFunction(()=>window.tourRuntime.xrHome.group.visible&&window.tourRuntime.xrHome.group.children.filter(c=>c.userData.card).every(c=>c.userData.loadStereo&&!c.userData.stereoPending));
+  // many frames at the home: each asked for once, all flat
+  await page.evaluate(()=>window.xr.frames(120));
+  report.first={requests:[...requests],stereo:await stereo()};
+  assert.deepEqual([count('a-3d.png'),count('b-3d.png'),count('c-3d.png')],[1,1,1],'each pair asked for once while the home is shown: '+JSON.stringify(requests));
+  assert.deepEqual(report.first.stereo,{a:false,b:false,c:false},'the cards stay flat');
+  // away and back: the two that failed in passing are asked for again and arrive; the missing one is not
+  assert.equal(await awayAndBack(),true,'the home was hidden and shown again');
+  await page.waitForFunction(()=>{const c=window.tourRuntime.xrHome.group.children.filter(c=>c.userData.card);return ['a','b'].every(id=>c.find(m=>m.userData.sceneId===id)?.material?.userData?.stereo);},undefined,{timeout:30000});
+  await page.evaluate(()=>window.xr.frames(60));
+  report.second={requests:[...requests],stereo:await stereo()};
+  assert.deepEqual([count('a-3d.png'),count('b-3d.png'),count('c-3d.png')],[2,2,1],'shown again: the failed pairs once more, the missing one not: '+JSON.stringify(requests));
+  assert.deepEqual(report.second.stereo,{a:true,b:true,c:false},'the pairs that arrived are stereo, the missing one flat');
+  // once more away and back: nothing new is asked for
+  assert.equal(await awayAndBack(),true);await page.evaluate(()=>window.xr.frames(60));
+  report.third={requests:[...requests],stereo:await stereo()};
+  assert.deepEqual([count('a-3d.png'),count('b-3d.png'),count('c-3d.png')],[2,2,1],'a pair that arrived and a missing one are remembered: '+JSON.stringify(requests));
+  assert.deepEqual(viewer.errors,[],'no page errors');
+  await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,1));
+  console.log('XR home stereo retry check passed: requests',requests.join(' '),root);
+ }catch(error){await fs.writeFile(path.join(root,'report.json'),JSON.stringify({report,requests,errors:viewer.errors,warnings:viewer.warnings,error:String(error?.stack||error)},null,2)).catch(()=>{});throw error;}
+ finally{await viewer.close();}
+}
+await stereoRetry();
 // ---------------------------------------------------------------------------------------
 // Issue #29, the owner's headset look. (1) The VR home has none of a scene's interactive parts: a
 // scene left behind by the 2D page's Home has no collision, bubbles or teleport once the home is shown

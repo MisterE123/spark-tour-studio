@@ -75,3 +75,44 @@ async function buildWidePalette(){
  files['lod-meta.json']=Buffer.from(JSON.stringify({version:1,count,counts:[count],lodLevels:1,filenames:['0_0/meta.json'],tree:{bound:{min,max},lods:{0:{file:0,offset:0,count}}}}));
  return {files,count,ply:readFs};
 }
+
+// A large streamed SOG version 3 room, generated at test time by the installed splat-transform: `count` splats on the
+// floor, ceiling and four walls of a 6 x 3 x 6 m room around the default eye at [0, 1.7, 0], SH0 only, with
+// `levels` detail levels (each a quarter of the previous) cut into leaves of a few thousand splats so that the
+// renderer streams it in steps, as a real scene. Nothing large is committed: it is built in memory, deterministically.
+const largeRooms=new Map();
+export function sogLargeLodFixture({count=600000,levels=4}={}){
+ const key=count+':'+levels;
+ if(!largeRooms.has(key))largeRooms.set(key,buildLargeRoom(count,levels));
+ return largeRooms.get(key);
+}
+async function buildLargeRoom(count,levelCount){
+ const {readFile,stackLods,writeLodSource,WorkerQueue,MemoryFileSystem,MemoryReadFileSystem,logger}=await import('@playcanvas/splat-transform');
+ const path=await import('node:path');
+ WorkerQueue.maxWorkers=0;logger.setRenderer({handle(){}});
+ const fields=['x','y','z','f_dc_0','f_dc_1','f_dc_2','opacity','scale_0','scale_1','scale_2','rot_0','rot_1','rot_2','rot_3'];
+ // A deterministic sequence: the same bytes on every run. The splats are in random order, so the first quarter of them
+ // covers the room as evenly as all of them: each coarser level is that quarter, twice the size (as a decimation would
+ // make it, without its nearest-neighbour search, which would take minutes here).
+ let seed=12345;const random=()=>(seed=(seed*1103515245+12345)>>>0)/4294967296;
+ const half=3,height=3,rows=new Float32Array(count*fields.length);
+ for(let i=0;i<count;i++){
+  const face=i%6,u=random()*2-1,v=random()*2-1;let x,y,z;
+  if(face===0){x=u*half;y=0;z=v*half;}else if(face===1){x=u*half;y=height;z=v*half;}
+  else if(face===2){x=u*half;y=(v+1)/2*height;z=-half;}else if(face===3){x=u*half;y=(v+1)/2*height;z=half;}
+  else if(face===4){x=-half;y=(v+1)/2*height;z=u*half;}else{x=half;y=(v+1)/2*height;z=u*half;}
+  const stripe=Math.floor((x+y+z)*2)&1;
+  rows.set([x,y,z,stripe?.8:-.6,(face-2.5)*.3,stripe?-.6:.8,3,-3.6,-3.6,-3.6,1,0,0,0],i*fields.length);
+ }
+ const readFs=new MemoryReadFileSystem(),levels=[];
+ for(let l=0;l<levelCount;l++){
+  const n=Math.max(64,Math.round(count/4**l)),name=`level-${l}.ply`,body=Buffer.alloc(n*fields.length*4);
+  for(let i=0;i<n;i++)for(let j=0;j<fields.length;j++)body.writeFloatLE(rows[i*fields.length+j]+(j>=7&&j<=9?l*Math.LN2:0),(i*fields.length+j)*4);
+  readFs.set(name,new Uint8Array(Buffer.concat([Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${n}\n${fields.map(f=>'property float '+f).join('\n')}\nend_header\n`),body])));
+  levels.push((await readFile({filename:name,inputFormat:'ply',fileSystem:readFs}))[0]);
+ }
+ const out=new MemoryFileSystem();
+ await writeLodSource({filename:'lod-meta.json',mainSource:stackLods(levels),envSource:null,iterations:1,chunkCount:16,chunkExtent:2,chunkMin:4},out);
+ const files={};for(const [name,bytes] of out.results)files[path.isAbsolute(name)?path.relative(process.cwd(),name).replaceAll('\\','/'):name]=bytes;
+ return {files,count,levels:levelCount};
+}

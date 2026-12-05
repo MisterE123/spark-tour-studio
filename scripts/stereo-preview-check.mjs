@@ -8,7 +8,8 @@
 // Pairs captured by the first build (media/stereo-capture-<id>.jpg, a base fitted to the view): a scene that opens in Free
 // fly (where the view is left behind) has its old pair captured again once it is drawn, as media/stereo-capture-eyes-<id>.jpg
 // with a visitor's own, smaller depth, with "Making the 3D preview…" meanwhile and no Undo step; an old view pair is captured
-// again when the view is shown; a chosen pair of another scene is untouched.
+// again when the view is shown, even when the author went to it while its scene was still opening; a chosen pair of another
+// scene is untouched. Refresh starting screenshot shows "Taking the starting screenshot…" from the click, then "Making the 3D preview…".
 //   SPARK_TEST_BROWSER_CHANNEL=chrome node scripts/stereo-preview-check.mjs   (on Linux without a display: xvfb-run -a)
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -197,7 +198,7 @@ try{
 
  // 6. Pairs captured by the first build. A fresh window on a tour made yesterday: its old pairs on disk, drawn as that
  // build drew them (the near wall on the window, the far wall a thirtieth of the width behind it).
- const old={scene:'media/stereo-capture-0a0a0a0a-0000-4000-8000-000000000000.jpg',view:'media/stereo-capture-0b0b0b0b-0000-4000-8000-000000000000.jpg',own:'media/stereo-0c0c0c0c-0000-4000-8000-000000000000.jpg'};
+ const old={scene:'media/stereo-capture-0a0a0a0a-0000-4000-8000-000000000000.jpg',view:'media/stereo-capture-0b0b0b0b-0000-4000-8000-000000000000.jpg',back:'media/stereo-capture-0d0d0d0d-0000-4000-8000-000000000000.jpg',own:'media/stereo-0c0c0c0c-0000-4000-8000-000000000000.jpg'};
  const oldShift=STEREO_BUDGET*eyeWidth;
  const drawOld=await page.evaluate(async({eyeWidth,oldShift,red,blue})=>{
   const c=document.createElement('canvas');c.width=eyeWidth*2;c.height=360;const x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
@@ -211,9 +212,11 @@ try{
  oldScene.modes=['fly'];oldScene.stereoThumbnail=old.scene;oldScene.viewpoints.find(v=>v.id==='side').stereoThumbnail=old.view;
  // A chosen pair on another scene whose thumbnail is its starting view: it stays, whatever Studio captures there.
  ownScene.stereoThumbnail=old.own;ownScene.viewpoints[0].rotation=[0,0,0];
+ // A view of that scene with an old pair, which the author goes to while the scene is still opening.
+ ownScene.viewpoints.push({id:'back',name:'Back view',position:[.2,1.7,3],rotation:[0,-.05,0],thumbnail:ownScene.viewpoints[0].thumbnail||oldScene.viewpoints[0].thumbnail,stereoThumbnail:old.back});
  yesterday.startScene='near';
  for(const s of yesterday.scenes)for(const v of s.viewpoints)assert.ok(v.id==='start'&&s.id==='flat'||v.thumbnail||s.id==='flat','every view has its picture, as a tour made yesterday has');
- assert.ok(isOutdatedCapture(old.scene)&&isOutdatedCapture(old.view)&&!isOutdatedCapture(old.own));
+ assert.ok(isOutdatedCapture(old.scene)&&isOutdatedCapture(old.view)&&isOutdatedCapture(old.back)&&!isOutdatedCapture(old.own));
  const second=await browser.newContext({viewport:{width:1280,height:800}}),page2=await second.newPage();
  page2.on('pageerror',error=>errors.push(error.message));page2.on('dialog',dialog=>void dialog.accept());
  const saved2=[];
@@ -261,13 +264,32 @@ try{
  // The old view pair: captured again when the view is shown.
  await page2.evaluate(()=>window.tourRuntime.jump('side'));
  await expect.poll(async()=>(await scene2('near')).viewpoints.find(v=>v.id==='side').stereoThumbnail,{timeout:120000}).toMatch(/^media\/stereo-capture-eyes-/);
- // The other scene: its chosen pair is untouched when Studio shows it.
+ // Refresh starting screenshot: a line from the click, the right one for each step.
+ await page2.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^1\. Two walls/}).click();
+ await details2.locator('summary').waitFor();if(!await details2.evaluate(d=>d.open))await details2.locator('summary').click();
+ const line2=inspector2.locator('.stereo-preview-field .loading-line');
+ await page2.evaluate(()=>{window.__making.length=0;});
+ await inspector2.getByRole('button',{name:'Refresh starting screenshot',exact:true}).click();
+ await expect(line2).toContainText(t.refreshing,{timeout:500});
+ await expect(line2).toContainText(t.making,{timeout:60000});
+ await expect.poll(async()=>(await scene2('near')).stereoThumbnail,{timeout:120000}).not.toBe(remade);
+ assert.match((await scene2('near')).stereoThumbnail,/^media\/stereo-capture-eyes-/);
+ const lines=await page2.evaluate(()=>window.__making.filter(Boolean));
+ assert.ok(lines.indexOf(t.refreshing)>=0&&lines.indexOf(t.making)>lines.indexOf(t.refreshing),'first the screenshot, then the 3D preview: '+JSON.stringify([...new Set(lines)]));
+ const before2=saved2.length;
+ // The other scene, and a view of it the author goes to before it has opened: the view's old pair is captured again
+ // once the scene is drawn, the scene opens at that view, and the chosen pair of its starting view is untouched.
+ await page2.evaluate(()=>{const rt=window.tourRuntime;window.__early=new Promise(resolve=>{const tick=()=>{if(rt.active?.id==='empty'&&!rt.ready){rt.jump('back');resolve(true);}else if(rt.active?.id==='empty')resolve(false);else requestAnimationFrame(tick);};tick();});});
  await page2.getByRole('listbox',{name:'Scenes',exact:true}).getByRole('option',{name:/^2\. Open sky/}).click();
- await expect.poll(async()=>(await page2.evaluate(()=>window.tourRuntime.active?.id)),{timeout:60000}).toBe('empty');
+ assert.equal(await page2.evaluate(()=>window.__early),true,'went to the view while the scene was opening');
+ await expect.poll(async()=>(await scene2('empty')).viewpoints.find(v=>v.id==='back').stereoThumbnail,{timeout:120000}).toMatch(/^media\/stereo-capture-eyes-/);
+ assert.equal(await page2.evaluate(()=>window.tourRuntime.currentViewpoint),'back','the scene opened at the view the author went to');
+ await page2.evaluate(()=>window.tourRuntime.jump('start'));
  const count=saved2.length;await page2.waitForTimeout(5000);
  assert.equal((await scene2('empty')).stereoThumbnail,old.own,'the chosen pair is untouched');
  assert.equal(saved2.length,count,'nothing saved for it');
- assert.deepEqual(saved2.map(x=>x.captured),[true,true]);
+ assert.equal(count,before2+1,'one pair for the view');
+ assert.deepEqual(saved2.map(x=>x.captured),[true,true,true,true]);
  await page2.screenshot({path:path.join(out,'old-pairs.png')});
  await second.close();
 

@@ -689,7 +689,9 @@ readiness warning naming the view. The Studio captures it with the view's
 picture: when a view without a picture is arrived at, and when Update from
 camera retakes the picture (from that pose, a frame later, only if the
 camera has not moved). A pair captured with the old base is captured again
-when the view is next shown, and until then its cards are flat (above). The viewpoint inspector has the same row as
+when the view is next shown, and until then its cards are flat (above). A view the
+author goes to while its scene is still opening is where the scene opens,
+so its picture and pair are taken once the scene is drawn. The viewpoint inspector has the same row as
 the scene's, "3D preview for VR", with Choose… for a custom side-by-side
 picture and ✕; a chosen picture stays until the author clears it. The
 starting view's cards use the scene's captured preview (it was captured

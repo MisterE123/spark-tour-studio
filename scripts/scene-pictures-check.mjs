@@ -71,7 +71,8 @@ try{
   await mobile.waitForFunction(()=>window.tourRuntime?.ready&&window.tourRuntime.active?.id,undefined,{timeout:60000});
   await mobile.getByRole('button',{name:/^Scenes\. You are in/}).click();
   const sheet=mobile.getByRole('dialog',{name:'Scenes',exact:true}),sheetCards=sheet.locator('.scene-card');await expect(sheetCards).toHaveCount(8);
-  await mobile.waitForTimeout(400);
+  // Measure the sheet where it comes to rest, not part way through its opening movement.
+  await sheet.evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{}))));await mobile.waitForTimeout(100);
   const box=await sheet.evaluate(node=>{const r=node.getBoundingClientRect(),list=node.querySelector('.scene-cards');return {top:r.top,bottom:r.bottom,screen:innerHeight,scrolls:list.scrollHeight>list.clientHeight+1,listBottom:list.getBoundingClientRect().bottom};});
   assert.ok(box.top>=0&&box.bottom<=box.screen+1,`the Scenes sheet stays inside a ${viewport.width}×${viewport.height} screen: ${JSON.stringify(box)}`);
   await sheetCards.last().scrollIntoViewIfNeeded();

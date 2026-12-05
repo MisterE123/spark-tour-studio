@@ -43,3 +43,10 @@ test('GitHub not reached is one problem wherever it shows: no-answer\'s headline
   assert.equal(text.unchecked.failed('GitHub'), 'Studio could not check GitHub just now.');
   assert.equal(text.unchecked.again, reach.buttons[0]);
 });
+
+test('a Stop that cannot be used says why, for each destination, never that stopping is safe', () => {
+  const lines = ['local', 'github', 'cloudflare'].map(id => text.cannotStop(id));
+  assert.equal(new Set(lines).size, 3);
+  for (const line of lines) { assert.match(line, /^Stop is not available now: /); assert.doesNotMatch(line, /safe/); }
+  assert.match(text.cannotStop('github'), /GitHub/); assert.match(text.cannotStop('cloudflare'), /Cloudflare/); assert.match(text.cannotStop('local'), /folder/);
+});

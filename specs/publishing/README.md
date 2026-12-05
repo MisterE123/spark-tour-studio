@@ -1076,6 +1076,8 @@ Shown when Publish is pressed, for every destination, before anything is sent: o
 | W9 | Instead of "up to date" until Studio has read what is there now and found the version this project last sent (GitHub, Cloudflare; issue #48): while it checks, with a turning ring / when it could not check | Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again |
 | W10 | Instead of "An earlier version is on GitHub / online" until Studio has read the place's current version (issue #48 rule, with W9's checking and could-not-check lines) | Earlier version put back {when} |
 | W11 | Instead of "could not check" when there is nothing to compare: the record names no version (an old record, or a tour connected from its link) / the place has no version online | Studio has no note of which version this project last sent, so it cannot compare it with what {destination} has now. Publishing again lets it check from then on. / {destination} has no version of this tour online. Publishing puts this project's tour there. |
+| W12 | Under a Stop that is not available, in place of the stopping note (folder / GitHub / Cloudflare): the last part of a publish, when the place may already have changed | Stop is not available now: the folder may already have the new version. / Stop is not available now: GitHub may already have the new version. / Stop is not available now: Cloudflare may already be showing the new version. |
+| W13 | Under Stop while GitHub builds the web page | The files are already on GitHub. Stopping only stops waiting for the web page. |
 
 ## 7. What is stored where
 

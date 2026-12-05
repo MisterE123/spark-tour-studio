@@ -194,7 +194,9 @@ export const publishWording = {
   "W8": "Checking the tour and the place it goes to. Nothing has been sent yet.",
   "W9": "Last sent {when} — Checking what {destination} has now. / Studio could not check {destination} just now. — Try again",
   "W10": "Earlier version put back {when}",
-  "W11": "Studio has no note of which version this project last sent, so it cannot compare it with what {destination} has now. Publishing again lets it check from then on. / {destination} has no version of this tour online. Publishing puts this project's tour there."
+  "W11": "Studio has no note of which version this project last sent, so it cannot compare it with what {destination} has now. Publishing again lets it check from then on. / {destination} has no version of this tour online. Publishing puts this project's tour there.",
+  "W12": "Stop is not available now: the folder may already have the new version. / Stop is not available now: GitHub may already have the new version. / Stop is not available now: Cloudflare may already be showing the new version.",
+  "W13": "The files are already on GitHub. Stopping only stops waiting for the web page."
 } as const;
 
 export const publishProblems = {

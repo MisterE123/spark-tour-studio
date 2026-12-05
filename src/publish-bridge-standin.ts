@@ -188,7 +188,9 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
         for (const [index, step] of steps.entries()) {
           const bytes = step === 'sending' ? {sentBytes: 1e6, totalBytes: 400e6, ...(id === 'cloudflare' ? {sentFiles: 1240, totalFiles: 6480} : {})} : step === 'writing' ? {sentBytes: 1.2e9, totalBytes: 3.4e9} : {};
           const wait = id === 'cloudflare' && cf.pauseAt === step && cf.waitSeconds ? {waitSeconds: cf.waitSeconds} : {};
-          for (const cb of callbacks) cb({step, index: index + 1, of: steps.length, ...bytes, ...wait});
+          // The last part of a publish can't be stopped (the place may already have changed): Cloudflare's putting it online, every check at the end.
+          const final = step === 'verifying' || id === 'cloudflare' && step === 'waiting-for-web-page' ? {canStop: false} : {};
+          for (const cb of callbacks) cb({step, index: index + 1, of: steps.length, ...bytes, ...wait, ...final});
           await Promise.resolve();
           if (id === 'cloudflare' && cf.pauseAt === step && !stopped) await new Promise<void>(resolve => { release = resolve; });
           if (stopped) {

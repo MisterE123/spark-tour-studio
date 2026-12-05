@@ -217,5 +217,9 @@ export const checkingTour = 'Checking this tour and where it is published. A lar
 export const checkingConnection = 'Checking the Cloudflare connection.';
 
 /** The publishing view before its first stage reports. */
+// Stop when it can't be used says why, on screen (W12), in place of the note that stopping is safe; W13 while GitHub
+// builds the web page, where Stop only stops the waiting.
+export const cannotStop = (destination: PublishDestinationId) => slash(w.W12)[destination === 'local' ? 0 : destination === 'github' ? 1 : 2];
+export const stopWaitingNote = w.W13;
 export const gettingReady = 'Getting ready to publish';
 export const gettingReadyNote = 'Checking the tour and the place it goes to. Nothing has been sent yet.';

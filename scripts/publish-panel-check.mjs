@@ -754,7 +754,9 @@ async function cloudflareChecks() {
     await page.locator('.publish-panel button.primary').click();
     await page.waitForSelector('.publish-running');
     await page.waitForFunction(() => document.querySelector('.publish-running')?.textContent.includes('Putting it online'));
-    await check(page, 'cf-16b-putting-online', {has: ['Putting it online'], not: ['GitHub']});
+    await check(page, 'cf-16b-putting-online', {has: ['Putting it online', 'Stop is not available now: Cloudflare may already be showing the new version.'], not: ['GitHub', 'Stopping is safe']});
+    // A Stop that can't be used says why on screen, not only in a tooltip (item 5).
+    assert.ok(await page.getByRole('button', {name: 'Stop', exact: true}).isDisabled(), 'Stop is disabled while it goes online');
     await page.evaluate(() => window.harness.release());
     await page.waitForSelector('[data-cf-view=synced]');
     await check(page, 'cf-17-synced', {view: 'synced', has: ['Online and up to date', 'Cloudflare is showing the same tour you have here.', addr('harbour-tour'), 'Copy link', 'Open tour']});

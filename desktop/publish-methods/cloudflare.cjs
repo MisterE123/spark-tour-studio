@@ -26,6 +26,7 @@ const { dashboardLink, PERMISSIONS } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
 const own = require('../cloudflare/own-address.cjs');
+const { createInventory } = require('../cloudflare/inventory.cjs');
 const record = require('../publish-record.cjs');
 const siteVersion = require('../site-version.cjs');
 
@@ -148,6 +149,10 @@ function keepUnfinished(list, add, current) {
   if (add?.name && add.siteId && !(add.name === current?.name && add.siteId === current?.siteId) && !out.some((u) => u.name === add.name && u.siteId === add.siteId)) out.unshift(add);
   return out.slice(0, 10);
 }
+
+// The recorded tour is this Worker: same publishing ID and same name. After "Change the name…" (issue #51) the
+// same tour has two Workers; only the recorded name's versions, storage and own addresses are the record's.
+const sameSite = (place, config) => !!place?.siteId && place.siteId === config?.siteId && place.name === config.name;
 
 const isStop = (error, signal) => !!(signal?.aborted || error?.code === 'stopped' || error?.name === 'AbortError');
 
@@ -346,6 +351,80 @@ function cloudflareMethod(options = {}) {
     return { state: 'attached', ...out };
   }
 
+  // ---- A new name (issue #51; README 16.6) ----
+  // Moves every own address Cloudflare lists for the old site (place.previous) to the new one, attach first. Writes
+  // the record: the moved address the old record showed (or the first moved) becomes the link; what could not be
+  // moved stays listed in previous.ownAddresses. Never throws: resolves the fields it wrote.
+  async function moveOwnAddresses(root) {
+    const { saved, place } = await publishedPlace(root);
+    const prev = place.previous;
+    if (!prev?.name) return {};
+    const moved = [];
+    let left = [];
+    try {
+      await withConnection(async ({ host }) => {
+        const listed = (await host.ownAddresses.list(prev.name)).map((d) => d.hostname);
+        const wanted = [...new Set([...listed, ...(prev.ownAddresses || [])])];
+        for (const hostname of wanted) {
+          try {
+            await host.ownAddresses.move(prev.name, place.name, place.siteId, hostname);
+            moved.push(hostname);
+          } catch (error) {
+            if (error?.code === 'sign-in-needed') throw error;
+            cf.log?.(redact(`own address not moved to the new name: ${error?.technical || error?.message || error}`));
+            left.push(hostname);
+          }
+        }
+      });
+    } catch (error) {
+      cf.log?.(redact(`own addresses not moved to the new name: ${error?.technical || error?.message || error}`));
+      const known = [...(prev.ownAddresses || []), ...(prev.recorded ? [prev.recorded] : [])];
+      left = [...new Set([...left, ...known])].filter((h) => !moved.includes(h));
+    }
+    const shown = moved.includes(prev.recorded) ? prev.recorded : moved[0] || own.hostnameOf(place.ownAddress || '');
+    const fields = { ownAddress: shown ? own.addressOf(shown) : '', previous: { ...prev, ownAddresses: left } };
+    await record.writePlace(root, 'cloudflare', { ...place, ...fields }, { current: saved.current === 'cloudflare' || !saved.current });
+    return fields;
+  }
+
+  /**
+   * oldSite({ root, how }) after a new name (K65 to K68):
+   *   how 'move'    moves the own addresses still on the old site
+   *   how 'keep'    the old site stays online; Studio forgets it here once its own addresses have moved
+   *   how 'remove'  moves the own addresses first, then deletes the old site completely as Delete completely does,
+   *                 only if it still carries this tour's marks (proved right before the delete). Its bucket is
+   *                 removed only when its marker names the old site; the new site's storage is never touched.
+   * -> { state: 'removed' | 'kept' | 'moved' | 'addresses-left' | 'refused' | 'not-removed' | 'sign-in-needed', previous? }
+   */
+  async function oldSite({ root, how } = {}) {
+    if (!['move', 'keep', 'remove'].includes(how)) throw blocked('unexpected', 'Choose what to do with the old site.');
+    const { place } = await publishedPlace(root);
+    if (!place.previous?.name) return { state: how === 'remove' ? 'removed' : 'kept' };
+    if (place.previous.ownAddresses?.length || how !== 'keep') await moveOwnAddresses(root);
+    const after = (await publishedPlace(root));
+    const prev = after.place.previous;
+    if (prev?.ownAddresses?.length) return { state: 'addresses-left', previous: prev };
+    if (how === 'move') return { state: 'moved', previous: prev };
+    const forget = async () => {
+      const { saved, place: now } = await publishedPlace(root);
+      const { previous: _gone, ...rest } = now;
+      await record.writePlace(root, 'cloudflare', rest, { current: saved.current === 'cloudflare' || !saved.current });
+    };
+    if (how === 'keep') { await forget(); return { state: 'kept' }; }
+    if (!connection) return { state: 'sign-in-needed' };
+    let result;
+    try {
+      result = await createInventory({ connection, createHost: cf.createHost }).act(prev.name, 'delete', { confirmName: prev.name, siteId: prev.siteId });
+    } catch (error) {
+      cf.log?.(redact(`old site not removed: ${error?.technical || error?.message || error}`));
+      return { state: 'not-removed', previous: prev };
+    }
+    if (result?.state === 'connect') return { state: 'sign-in-needed' };
+    if (result?.done) { await forget(); return { state: 'removed', name: prev.name }; }
+    if (result?.reason === 'not-studio') { await forget(); return { state: 'refused', address: prev.address }; }
+    return { state: 'not-removed', previous: prev };
+  }
+
   /** removeOwnAddress({ root, address }) -> { state: 'removed', hostname, address } | { state: 'sign-in-needed' } (K57). */
   async function removeOwnAddress({ root, address } = {}) {
     const { saved, place } = await publishedPlace(root);
@@ -390,7 +469,10 @@ function cloudflareMethod(options = {}) {
       const name = String(setup.name || place?.name || suggestedName(tour.project?.title)).trim().toLowerCase();
       // The recorded tour keeps its publishing ID; a different name is a new tour at a new link. A
       // first publish of this name that did not finish continues with the ID it recorded.
-      const recorded = intendedSiteId(place, name, conn.c.accountId);
+      // Issue #51, "Change the name…" (confirm `new-name`): the same tour, published as a new site under the new
+      // name, keeps its publishing ID, so the new Worker carries this tour's marks.
+      const renaming = confirm.includes('new-name') && !!place?.siteId && !!place.last?.versionId && !!place.name && place.name !== name;
+      const recorded = intendedSiteId(place, name, conn.c.accountId) || (renaming ? place.siteId : '');
       const siteId = recorded || crypto.randomUUID();
       if (place?.accountId && place.accountId !== conn.c.accountId) problems.push(problem('place-gone', null, { name }));
       const subdomain = await conn.host.accountAddress();
@@ -426,7 +508,7 @@ function cloudflareMethod(options = {}) {
         storageState = await conn.storage.inspect(bucket, { siteId, name }).then((f) => f.state, () => null);
       }
       const files = listing ? listing.files.filter((f) => !isBig(f)).concat([{ path: marker, size: 0 }]) : [];
-      const found = await conn.host.preflight({ files: files.filter((f, i, all) => all.findIndex((g) => g.path === f.path) === i), name, siteId, firstPublish: !place?.last?.versionId, confirm });
+      const found = await conn.host.preflight({ files: files.filter((f, i, all) => all.findIndex((g) => g.path === f.path) === i), name, siteId, firstPublish: !sameSite(place, { siteId, name }) || !place?.last?.versionId, confirm });
       for (const p of found.problems) if (!problems.some((q) => q.code === p.code)) problems.push({ code: p.code, values: p.values });
       // The tour was deleted in Cloudflare (K36): publishing again makes it anew only when the author says so.
       if (found.availability === 'free' && place?.last?.versionId && place.name === name && !confirm.includes('publish-as-new')) problems.push(problem('place-gone', null, { name }));
@@ -435,7 +517,7 @@ function cloudflareMethod(options = {}) {
         return { problems, config: null, storage };
       }
       const storageConfig = big.length || storageState === 'ours' ? { bucket, state: storageState } : null;
-      return { problems, storage, config: { name, siteId, subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing, ...(assets ? { assets } : {}), storage: storageConfig } };
+      return { problems, storage, config: { name, siteId, ...(renaming ? { renamedFrom: place.name } : {}), subdomain, accountId: conn.c.accountId, accountName: conn.c.accountName || '', availability: found.availability, listing, ...(assets ? { assets } : {}), storage: storageConfig } };
     } catch (error) {
       await listing?.discard().catch(() => {});
       throw error;
@@ -559,7 +641,7 @@ function cloudflareMethod(options = {}) {
     return withConnection(async ({ host, storage }) => {
       let { subdomain } = config;
       if (!subdomain) subdomain = await host.setAccountAddress(setup.accountAddress);
-      const last = place?.siteId === config.siteId ? place.last : undefined;
+      const last = sameSite(place, config) ? place.last : undefined;
       // Before the first remote create of this tour: its siteId goes into the record, so a publish
       // stopped after the Worker or the bucket was made resumes as this same tour.
       if (!last?.versionId && pendingFor(place, config.name, config.accountId)?.siteId !== config.siteId) await recordIntent(root, config);
@@ -609,7 +691,7 @@ function cloudflareMethod(options = {}) {
         throw wrap(error, [], { during: 'online', stage: { stage: 'online' } });
       }
       await site.hashes.save();
-      if (bucket && !result.unchanged) await afterPublish({ host, storage, bucket, who, versionId: result.versionId, keys: big.map((b) => b.key), known: place?.siteId === config.siteId ? knownIds(place) : [] });
+      if (bucket && !result.unchanged) await afterPublish({ host, storage, bucket, who, versionId: result.versionId, keys: big.map((b) => b.key), known: sameSite(place, config) ? knownIds(place) : [] });
       return { status: 'uploaded', ...result, ...(onlineAt ? { onlineAt } : {}), subdomain, address: host.addressOf(config.name, subdomain) };
     }, [], { signal, onWait });
   }
@@ -701,6 +783,13 @@ function cloudflareMethod(options = {}) {
     // changed nothing put nothing new online: the time the record had for that same version stays.
     const sameVersion = old.siteId === site.config.siteId && old.last?.versionId && old.last.versionId === confirmation.versionId;
     const onlineAt = confirmation.onlineAt || (confirmation.unchanged && sameVersion && old.last.publishedAt) || new Date(clock()).toISOString();
+    // Issue #51: the same tour under a new name. Until the new site shows this version, the record stays on the old
+    // site (it is online and complete); the note of the attempt stays, so trying again continues it (issue #32).
+    const renamed = site.config.renamedFrom && old.siteId === site.config.siteId && old.name === site.config.renamedFrom ? old : null;
+    if (renamed && confirmation.pending) {
+      return { state: 'problem', unchanged: false, links: [{ kind: 'web', address: old.ownAddress || old.address, button: 'copy-link' }], problems: [problem('not-showing', null, { address: confirmation.address, date: '' })] };
+    }
+    const same = sameSite(old, site.config);
     // The attempt that just finished is this tour; an attempt under another name stays noted.
     const unfinished = keepUnfinished(before, done && done.name !== site.config.name ? done : null, site.config);
     const place = {
@@ -708,13 +797,17 @@ function cloudflareMethod(options = {}) {
       ...(unfinished.length ? { unfinished } : {}),
       siteId: site.config.siteId, includeHosted: false,
       name: site.config.name, accountId: site.config.accountId,
-      address: confirmation.address, ownAddress: old.ownAddress || '', usesStorage: (site.big || []).length > 0,
-      storage: site.config.storage?.bucket || (old.siteId === site.config.siteId ? old.storage || '' : ''),
+      address: confirmation.address, ownAddress: renamed ? '' : old.ownAddress || '', usesStorage: (site.big || []).length > 0,
+      storage: site.config.storage?.bucket || (same ? old.storage || '' : ''),
       live: confirmation.versionId,
-      versionIds: [confirmation.versionId, ...(old.siteId === site.config.siteId && Array.isArray(old.versionIds) ? old.versionIds : [])].filter(Boolean),
+      versionIds: [confirmation.versionId, ...(same && Array.isArray(old.versionIds) ? old.versionIds : [])].filter(Boolean),
+      // The old site, until the author removes it or keeps both (K65): what is left of it to say and to finish.
+      ...(renamed ? { previous: { name: old.name, address: old.address, siteId: old.siteId, accountId: old.accountId || '', ownAddresses: [], recorded: own.hostnameOf(old.ownAddress || '') } } : {}),
       last: { revision: site.publication.revision, versionId: confirmation.versionId, manifest: confirmation.manifest || '', publishedAt: onlineAt, builtAt: site.publication.publishedAt, fingerprint: site.fingerprint, status: 'published', bytes, files: site.files.length, storageBytes: (site.big || []).reduce((t, f) => t + f.size, 0) },
     };
     await record.writePlace(tour.root, 'cloudflare', place, { publishedFrom: tour.root });
+    // Step (c): the old site's own addresses move to the new one; what could not be moved is noted in `previous`.
+    if (renamed) Object.assign(place, await moveOwnAddresses(tour.root));
     const links = [{ kind: 'web', address: place.ownAddress || confirmation.address, button: 'copy-link' }];
     // README 3.5 and 5.4: Cloudflare accepted and deployed the version, but the address still did not show
     // it after the whole wait (two minutes by default): K37. The record is written; the next status check
@@ -885,7 +978,7 @@ function cloudflareMethod(options = {}) {
     return outcome.value;
   }
 
-  return { setOwnAddress, removeOwnAddress, versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
+  return { oldSite, setOwnAddress, removeOwnAddress, versionShape, leftovers, removeLeftovers, dismissLeftover, describe, checkSetup, status, localStatus, preflight, build, upload, verify, checkLive, finish, discard, discardConfig, attach, connectFound, forget, versions, rollback, deleteVersions, cacheFile: (siteId) => cacheFile(userData, siteId) };
 }
 
 module.exports = { cloudflareMethod, describe, suggestedName, pointAtStorage };

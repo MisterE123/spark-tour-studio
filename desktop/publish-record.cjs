@@ -95,6 +95,15 @@ function cleanPlace(name,value){
   // Unfinished first attempts under another name (each: name, siteId, when, and the bucket if one was
   // made): kept until Studio removes what they left, finds it gone, or the author dismisses it.
   const unfinished=Array.isArray(value.unfinished)?value.unfinished.map(cleanPending).filter(Boolean).slice(0,10):[];if(unfinished.length)place.unfinished=unfinished;
+  // Issue #51: after "Change the name…", the old site of this same tour until the author removes it or keeps both,
+  // and the own addresses still on it. Hostnames only; nothing about the person.
+  const previous=value.previous;
+  if(previous&&typeof previous==='object'&&safeWorkerName(previous.name)&&safeId(previous.siteId)){
+   const host=h=>typeof h==='string'&&/^[a-z0-9.-]{4,253}$/.test(h)?h:'';
+   place.previous={name:safeWorkerName(previous.name),address:safeAddress(previous.address),siteId:safeId(previous.siteId),
+    accountId:typeof previous.accountId==='string'&&/^[A-Za-z0-9]{8,64}$/.test(previous.accountId)?previous.accountId:'',
+    ownAddresses:Array.isArray(previous.ownAddresses)?[...new Set(previous.ownAddresses.map(host).filter(Boolean))].slice(0,20):[],recorded:host(previous.recorded)};
+  }
  }
  if(name==='local'||name==='github'){const pending=cleanIntent(name,value.pending);if(pending)place.pending=pending;}
  return place;

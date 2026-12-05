@@ -128,6 +128,12 @@ function cloudflareHandlers({ connection, openExternal, licence, checkLive, left
       const text = (v) => (typeof v === 'string' && v.length <= 300 ? v : '');
       return ownAddress.set({ address: text(options?.address), replace: text(options?.replace) });
     }),
+    // After a new name (issue #51): what to do with the old site. Only the choice crosses, never a name.
+    'publish:old-site': guarded(async (_secrets, how) => {
+      if (!ownAddress?.oldSite) throw new Error('Not available.');
+      if (!['move', 'keep', 'remove'].includes(how)) throw new Error('Choose what to do with the old site.');
+      return ownAddress.oldSite({ how });
+    }),
     'publish:remove-own-address': guarded(async (_secrets, options) => {
       if (!ownAddress) throw new Error('Not available.');
       return ownAddress.remove({ address: typeof options?.address === 'string' && options.address.length <= 300 ? options.address : '' });

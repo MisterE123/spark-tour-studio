@@ -163,14 +163,15 @@ function createInventory({ connection, createHost = createWorkersHost, createSto
     return { state: 'tours', account, workers: { count, mine: shown.length, limit: WORKER_LIMITS.free }, tours: shown, ...(storage ? { storage } : {}) };
   }
 
-  async function act(name, how, { confirmName } = {}) {
+  // siteId: when given (the old site after a new name, issue #51), the Worker must carry this tour's own marks.
+  async function act(name, how, { confirmName, siteId } = {}) {
     if (!NAME.test(String(name || '')) || !ACTIONS.has(how)) return { done: false, reason: 'not-found' };
     if (how === 'delete' && confirmName !== name) return { done: false, reason: 'confirm' };
     const outcome = await connection.use(async (client, who) => {
       const a = `/accounts/${who.accountId}`;
       const host = createHost({ client, accountId: who.accountId });
       const found = await marked(host, client, a, name);
-      if (!found) return { done: false, reason: 'not-studio' };
+      if (!found || (siteId && found.siteId !== siteId)) return { done: false, reason: 'not-studio' };
       // The tour's own bucket, found before anything changes (its marker names this Worker and siteId).
       const storage = how === 'delete-versions' || how === 'delete' ? storageOf(client, who) : null;
       const bucket = storage ? await tourBucket(host, storage, name, found) : '';

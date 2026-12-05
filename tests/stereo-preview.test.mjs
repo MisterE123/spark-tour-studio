@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STEREO_SIZE,STEREO_BUDGET,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops,previewReference,isCapturedPreview} from '../shared/stereo-preview.mjs';
+import {STEREO_SIZE,STEREO_BUDGET,STEREO_IPD,cardMagnification,cardDisparity,eyeDisparity,isOutdatedCapture,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops,previewReference,isCapturedPreview} from '../shared/stereo-preview.mjs';
 import {ProjectSchema,blankProject,newScene,allReferences} from '../shared/project.mjs';
 import {scenePicture,sceneStereoPicture,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
 
@@ -37,23 +37,54 @@ test('depth range: 5th and 95th percentile, infinite far with open sky, nothing 
  assert.equal(depthRange(all.slice(0,20)).far,Infinity,'7 × 5 rays by default');
 });
 
-test('stereo base fits the view and is capped',()=>{
- close(stereoBase({near:1.15,far:Infinity,hfov:deg(79.3)}),.0635,.001,'1.15 m');
- close(stereoBase({near:10,far:Infinity,hfov:deg(79.3)}),.552,.001,'10 m');
- close(stereoBase({near:2,far:2.1,hfov:deg(79.3)}),.4,1e-12,'2 m to 2.1 m gives the cap');
- close(stereoBase({near:3,far:3,hfov:deg(79.3)}),.6,1e-12,'one distance gives the cap');
- assert.equal(stereoBase({near:0,far:Infinity,hfov:deg(79.3)}),0);
+test('stereo base: one interpupillary distance in the visitor\'s metres, under the comfort ceiling',()=>{
+ assert.equal(STEREO_IPD,.063);
+ const hfov=deg(79.3);
+ close(stereoBase({near:2,far:12,hfov}),.063,1e-12,'2 m to 12 m: the eyes');
+ close(stereoBase({near:10,far:Infinity,hfov}),.063,1e-12,'10 m to open sky: the eyes, not 0.55 m as before');
+ close(stereoBase({near:4,far:24,hfov,unit:2.5}),.1575,1e-12,'a scene shown at VR scale 2.5: 2.5 world units to the visitor\'s metre');
+ close(stereoBase({near:2,far:12,hfov,ipd:.07}),.07,1e-12,'another IPD');
+ // the comfort ceiling: open sky behind something 0.5 m away; it binds below ipd / (2·tan(hfov/2)·budget)
+ const ceiling=2*Math.tan(hfov/2)/30/(1/.5);
+ close(stereoBase({near:.5,far:Infinity,hfov}),ceiling,1e-12,'0.5 m: the ceiling');
+ close(.063/(2*Math.tan(hfov/2)/30),1.141,.001,'where the ceiling starts to bind with open sky');
+ close(stereoBase({near:.2,far:.2,hfov}),.04,1e-12,'one distance, 0.2 m: 0.2 × near');
+ assert.equal(stereoBase({near:0,far:Infinity,hfov}),0);
  assert.equal(stereoBase({near:1,far:Infinity,hfov:0}),0);
 });
 
-test('after the shift the nearest thing has no disparity and infinity has the budget',()=>{
- for(const [near,far] of [[1.15,Infinity],[10,Infinity],[2,40]]){
+test('the card is a window: a visitor\'s disparity at the starting view times the card\'s magnification (worked numbers)',()=>{
+ // A view 80° wide on the home's grid card, 13.7° wide; the nearest wall at 2 m (on the window), another at 12 m.
+ const hfov=deg(80),cardAngle=deg(13.7),near=2,base=stereoBase({near,far:12,hfov});
+ const m=cardMagnification(cardAngle,hfov);
+ close(m,.14251,1e-4,'the card shows the view at 0.1425 of its size');
+ // standing at the starting view, a visitor's eyes see the 12 m wall 1.50° (26.25 mrad) behind the 2 m wall
+ const real=eyeDisparity(12,{near});
+ close(real,.02625,1e-12,'0.063 × (1/2 − 1/12)');
+ close(real*180/Math.PI,1.504,.001);
+ // on the card: the same times m, 0.214°; as a share of the picture's width 1.56 %, 10 px of a 640 px eye
+ const card=cardDisparity(12,{base,near,hfov,cardAngle});
+ close(card,m*real,1e-12,'on the card, the visitor\'s own disparity times m');
+ close(card*180/Math.PI,.2143,.0005);
+ close(disparity(12,{base,near,hfov})*640,10.01,.01);
+ // before: the base fitted the view (0.134 m), 2.1 times a visitor's depth here; at 10 m to open sky 0.55 m, 8.8 times
+ const old=(2*Math.tan(hfov/2)/30)/(1/2-1/12);close(old/base,2.13,.01);
+ close(.5536/.063,8.79,.01);
+ // every card size keeps depth in proportion to size: the hero card (25°) has more of both
+ const hero=deg(25);close(cardDisparity(12,{base,near,hfov,cardAngle:hero})/cardMagnification(hero,hfov),real,1e-12);
+ // nothing in front of the window
+ assert.ok(disparity(1.99,{base,near,hfov})<0&&disparity(near,{base,near,hfov})===0&&disparity(Infinity,{base,near,hfov})>0);
+});
+
+test('after the shift the nearest thing has no disparity, and the farthest at most the budget',()=>{
+ for(const [near,far] of [[.4,Infinity],[1.15,Infinity],[10,Infinity],[2,40]]){
   const hfov=deg(79.3),base=stereoBase({near,far,hfov});
   close(disparity(near,{base,near,hfov}),0,1e-12,`near ${near}`);
-  if(far===Infinity)close(disparity(Infinity,{base,near,hfov}),STEREO_BUDGET,1e-12,'infinity');
-  else close(disparity(far,{base,near,hfov}),STEREO_BUDGET,1e-12,'far');
+  assert.ok(disparity(far,{base,near,hfov})<=STEREO_BUDGET+1e-12,`far ${far}`);
   assert.ok(disparity(near*3,{base,near,hfov})>0,'farther is behind the window');
  }
+ const hfov=deg(79.3);close(disparity(Infinity,{base:stereoBase({near:.4,far:Infinity,hfov}),near:.4,hfov}),STEREO_BUDGET,1e-12,'the ceiling at 0.4 m');
+ close(disparity(Infinity,{base:stereoBase({near:10,far:Infinity,hfov}),near:10,hfov}),.063/(2*Math.tan(hfov/2))/10,1e-12,'a far scene: a visitor\'s small depth');
 });
 
 test('the eye shift puts the near point on the same pixel in both eyes',()=>{
@@ -120,7 +151,9 @@ test('the stereo picture is asked for only by name; every other surface keeps th
 
 test('captured and chosen previews are told apart by their file name',()=>{
  const id='0b6f7d1e-2c4a-4f7e-9d61-5a0c2e8b9f11';
- assert.equal(previewReference(true,id),'media/stereo-capture-'+id+'.jpg');
+ assert.equal(previewReference(true,id),'media/stereo-capture-eyes-'+id+'.jpg');
+ assert.ok(!isOutdatedCapture(previewReference(true,id))&&!isOutdatedCapture(previewReference(false,id)));
+ assert.ok(isOutdatedCapture('media/stereo-capture-'+id+'.jpg')&&isCapturedPreview('media/stereo-capture-'+id+'.jpg'),'a capture made with the old base is captured again');
  assert.equal(previewReference(false,id),'media/stereo-'+id+'.jpg');
  assert.ok(isCapturedPreview(previewReference(true,id)));
  assert.ok(!isCapturedPreview(previewReference(false,id)));

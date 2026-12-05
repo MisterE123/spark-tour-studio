@@ -223,7 +223,7 @@ test('a stereo preview is saved into media/ as a new JPEG, named for how it was 
  try{
   const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,0,16,1,2,3,0xff,0xd9]),data='data:image/jpeg;base64,'+jpeg.toString('base64');
   const captured=await files.savePreview(root,data,true),chosen=await files.savePreview(root,data,false);
-  assert.match(captured.ref,/^media\/stereo-capture-[0-9a-f-]{36}\.jpg$/);
+  assert.match(captured.ref,/^media\/stereo-capture-eyes-[0-9a-f-]{36}\.jpg$/);
   assert.match(chosen.ref,/^media\/stereo-[0-9a-f-]{36}\.jpg$/);
   assert.notEqual((await files.savePreview(root,data,true)).ref,captured.ref,'every save is a new file');
   assert.deepEqual(await fs.readFile(path.join(root,...captured.ref.split('/'))),jpeg);

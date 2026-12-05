@@ -54,9 +54,11 @@ async function status(options){
    // Compared as it is published: scene pictures and collision that cannot be used are left out (issue #44), so they
    // are not counted as missing files and a publish that left them out is up to date.
    const published=(await require('./publish-readiness.cjs').publishedTour({projectRoot,project,hosting,sources}).catch(()=>({project}))).project;
-   const print=await tourFiles.fingerprint({projectRoot,project:published,hosting,sources,hashes});
+   // One read of the tour's files for both comparisons; `onFile` counts it (right after a publish, README 5.2).
+   const inventory=await tourFiles.usedFiles({projectRoot,project:published,hosting,sources,onFile:options.onFile});
+   const print=await tourFiles.fingerprint({projectRoot,project:published,hosting,sources,hashes,inventory});
    if(print.missing.length){out.problem={code:'files-missing',values:{count:print.missing.length}};state='problem';}
-   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project:published,hosting,sources,time:last.builtAt||last.publishedAt}):true);
+   const changed=!last.fingerprint||print.fingerprint!==last.fingerprint||(last.builtAt||last.publishedAt?await tourFiles.changedSince({projectRoot,project:published,hosting,sources,inventory,time:last.builtAt||last.publishedAt}):true);
    if(state!=='problem')state=changed?'changes':'in-sync';
    if(!out.problem&&failed[last.status]){out.problem={code:failed[last.status],values:{}};if(last.error)out.problem.technical=last.error;state='problem';}
   }

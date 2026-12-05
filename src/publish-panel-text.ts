@@ -185,6 +185,9 @@ export function stepLabel(destination: PublishDestinationId, step: PublishStep, 
     cloudflare: {checking: 0, building: 1, 'sending-scene-files': 2, sending: 3, verifying: 4},
   };
   const label = parts[index[destination][step] ?? 0] ?? '';
+  // A long read of the tour's files: checking it, building (Cloudflare reads every file the first time) and the check
+  // at the end each say how many files of how many (README 5.2), for every destination.
+  if ((step === 'checking' || step === 'verifying' || step === 'building' && destination !== 'local') && files?.done !== undefined && files.total) return label + ' · ' + filesOf(files.done, files.total);
   if (destination === 'local' && (step === 'building' || step === 'writing')) {
     const count = files?.done !== undefined && files.total ? filesOf(files.done, files.total) : '';
     const size = step === 'writing' && sent !== undefined && total ? fill(local.steps[5], {sent: formatPublishSize(sent), total: formatPublishSize(total)}) : '';

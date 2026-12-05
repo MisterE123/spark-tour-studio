@@ -249,3 +249,9 @@ test('status: up to date only after the place\'s own version was read and matche
  await website(f.site,SITE,{revision:'revision-9999',publishedAt:'2026-11-02T09:00:00.000Z'});
  s=await publishStatus.status(f.args());assert.equal(s.state,'changes');assert.equal(s.last.publishedAt,'2026-11-02T09:00:00.000Z');
 });
+test('status: one read of the tour\'s files, counted through onFile (the check right after a publish)',async()=>{
+ const f=await setup('github');const counts=[];
+ const s=await publishStatus.status(f.args({onFile:n=>counts.push(n)}));
+ assert.equal(s.state,'in-sync');assert.ok(counts.length>0,'counted');
+ for(let i=1;i<counts.length;i++)assert.ok(counts[i]>counts[i-1],'only forward');
+});

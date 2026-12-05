@@ -105,7 +105,8 @@ function createPublishRun(options){
     // the published copy leaves it out, as the warnings before publishing said (issue #44). The project is unchanged.
     if(snapshot.project&&snapshot.hosting&&snapshot.root)try{snapshot.project=(await require('./publish-readiness.cjs').publishedTour({projectRoot:snapshot.root,project:snapshot.project,hosting:snapshot.hosting,sources:snapshot.sources||{},signal})).project;}catch(error){if(signal.aborted)throw error;}
     report('checking','Checking tour files and destination.');
-    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal});
+    // A long check of the tour's files says how far it is ("{checked} of {toCheck}" files, README 5.2).
+    const preflight=pre=await adapter.preflight(snapshot,{setup,place,confirm,signal,progress:update=>report('checking',update)});
     signal.throwIfAborted();
     if(preflight.problems.length)return {state:'failed',problems:preflight.problems,...(preflight.storage?{storage:preflight.storage}:{})};
     const context={tour:snapshot,setup,place,config:preflight.config,confirm,remoteHead,signal,progress:text=>report('building',text)};

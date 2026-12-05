@@ -247,9 +247,10 @@ function localMethod(options={}){
   }catch(error){return {problems:[problem(error.publishCode||'service-says',error,error.refusal?{refusal:error.refusal}:{})]};}
  }
 
- async function preflight(tour,{setup,place,signal}={}){
+ async function preflight(tour,{setup,place,signal,progress}={}){
   const problems=[];
-  const assets=await tourFiles.collectTourFiles({projectRoot:tour.root,...tour,resolveHosting:true,signal}).catch(error=>{
+  const onFile=tourFiles.fileCounter(tour.root,progress,'Checking the tour.');
+  const assets=await tourFiles.collectTourFiles({projectRoot:tour.root,...tour,resolveHosting:true,signal,onFile}).catch(error=>{
    signal?.throwIfAborted();problems.push(problem('files-missing',error));return null;
   });
   if(assets?.missing.length)problems.push(problem('files-missing',null,{files:assets.missing}));
@@ -259,7 +260,8 @@ function localMethod(options={}){
    const info=await inspectFolder(folder,{projectRoot:tour.root,place});
    const kind=await detectGit(info.path,opts.git,run);
    if(kind==='worktree')throw refuse(L2_OTHER);
-   const print=await tourFiles.fingerprint({projectRoot:tour.root,...tour,signal}).catch(()=>null);
+   // The files just read, not a second read of the whole tour.
+   const print=await tourFiles.fingerprint({projectRoot:tour.root,...tour,signal,...(assets?{inventory:assets}:{})}).catch(()=>null);
    // An unfinished folder's version file, or one a first publish wrote and never recorded, is not a version this
    // tour has published: the publish that finishes it is never "nothing had changed".
    const done=info.incomplete||info.finishes?null:info.marker;

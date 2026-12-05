@@ -81,14 +81,18 @@ export const setup = {
   allWeb: k.K3a, someLarge: (n: number, bytes: number) => fill(byCount(k.K3b, n), {n, size: formatPublishSize(bytes)}), public: k.K17,
 };
 
+// L9's "{done} of {total} files", "{done} of 1 file" for one (as publish-panel-text's filesOf).
+const filesOf = (done: number, total: number) => fill(byCount(dot(w.L9)[4], total === 1 ? 1 : 2), {done: count(done), total: count(total)});
 // Publishing (K4, K18, K19)
 const k4 = dot(k.K4);
 export const steps = {checking: k4[0], building: k4[1], storage: k4[2], sending: k4[4], online: k4[6], verifying: k4[7]};
 export function stepLabel(progress: PublishProgress): string {
   const step = progress.step;
   const of = (label: string) => progress.sentFiles !== undefined && progress.totalFiles ? label + ' · ' + fill(k4[3], {sent: count(progress.sentFiles), total: count(progress.totalFiles)}) : label;
-  if (step === 'checking') return steps.checking;
-  if (step === 'building') return steps.building;
+  // A long read of the tour's files (checking it, reading every file the first time, the check at the end): L9's count.
+  const read = (label: string) => progress.sentFiles !== undefined && progress.totalFiles ? label + ' · ' + filesOf(progress.sentFiles, progress.totalFiles) : label;
+  if (step === 'checking') return read(steps.checking);
+  if (step === 'building') return read(steps.building);
   if (step === 'sending-scene-files') {
     const present = progress.presentFiles ?? 0;
     if (!present) return of(steps.storage);
@@ -97,7 +101,7 @@ export function stepLabel(progress: PublishProgress): string {
   }
   if (step === 'sending' || step === 'writing') return of(steps.sending);
   if (step === 'waiting-for-web-page') return steps.online;
-  return steps.verifying;
+  return read(steps.verifying);
 }
 export const stopNote = k.K18;
 // "1 second", not "1 seconds": K19 and the two lines below give their form for one after " / ".

@@ -17,7 +17,7 @@ type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>&{checked?:boolean;checkFailed?:boolean};
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
 type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'|'getCloudflareVersionShape'> & {
-  getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination}):Promise<DesktopStatus>;
+  getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination;afterPublish?:boolean}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
   publishNow(p:Project,h:Hosting,input:Parameters<PublishBridge['publishNow']>[2]):Promise<DesktopResult>;
   setPublishWebPage(on:boolean,options:Parameters<PublishBridge['setWebPage']>[1]):Promise<DesktopResult>;
@@ -77,10 +77,10 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
     if(!never&&recorded)return recorded;
     return sizeFrom(await estimateOf(p,h),storage,recorded);
    };
-   const load=async(p:Project,h:Hosting,online:boolean):Promise<PublishStatus>=>{
+   const load=async(p:Project,h:Hosting,online:boolean,afterPublish=false):Promise<PublishStatus>=>{
     try{
      const dest=current.current;
-     const raw=await desktop.getPublishStatus(p,h,{online:online&&(dest==='github'||dest==='cloudflare'),...(dest?{destination:dest}:{})});
+     const raw=await desktop.getPublishStatus(p,h,{online:online&&(dest==='github'||dest==='cloudflare'),...(dest?{destination:dest}:{}),...(afterPublish?{afterPublish:true}:{})});
      if(!current.current&&isActive(raw.current))current.current=raw.current;
      const selected=current.current??null;
      const hasRecord=!!selected&&raw.current===selected;
@@ -115,9 +115,9 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
      last.current=result;return result;
     }catch{return {current:current.current??null,state:current.current?'problem':'never',links:[],destinations,problem:generic()};}
    };
-   const after=async(p:Project,h:Hosting,result:DesktopResult,before:PublishStatus,quiet=false):Promise<PublishStatus>=>{
+   const after=async(p:Project,h:Hosting,result:DesktopResult,before:PublishStatus,quiet=false,published=false):Promise<PublishStatus>=>{
     // A publish that just finished has checked the place itself: its version is the one sent.
-    if(result.state==='in-sync'||result.state==='earlier-published'){storage=null;const status=await load(p,h,false);if(result.state==='in-sync'&&status.state==='in-sync')delete status.check;onStatus(status);return status;}
+    if(result.state==='in-sync'||result.state==='earlier-published'){storage=null;const status=await load(p,h,false,published);if(result.state==='in-sync'&&status.state==='in-sync')delete status.check;onStatus(status);return status;}
     if(result.storage){storage=result.storage;}
     const status=result.state==='problem'?await load(p,h,false):before;
     const shown={...status,state:'problem' as const,problem:issue(result.problems?.[0])};
@@ -242,7 +242,7 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
         const status={...before,state:'updated-elsewhere' as const,remoteHead:result.remoteHead,updatedAt:result.updatedAt};last.current=status;return status;
        }
        if(result.state==='in-sync')keepCopyDestination.current=false;
-       const status=await after(p,h,result,before,!!log);
+       const status=await after(p,h,result,before,!!log,true);
        if(log){
         const problem=status.problem;
         const words=problem?(dest==='cloudflare'?cfText.problem(problem.code,problem.values):panelText.problemText(problem.code,problem.values,dest)):null;

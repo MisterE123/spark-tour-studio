@@ -112,3 +112,26 @@ test('the editor log says each count in its own form', () => {
 // - K29, too-many-workers: the account's Workers, shown only when it has as many as its plan allows (100 or more).
 // - K41 "{files} files", K49 "{files} files", K6 "{count} of {limit} files": a published tour always has its page, the
 //   viewer and the version file. K3 (main table): Cloudflare's setup is shown by cloudflare-panel.tsx with K3a and K3b.
+
+// Checking the tour, Cloudflare reading every file, and the check at the end say "{done} of {total} files" (item 3).
+test('a long read of the tour\'s files shows its count at every destination', async () => {
+  for (const destination of ['local', 'github']) {
+    assert.equal(text.stepLabel(destination, 'checking', undefined, undefined, {done: 3000, total: 7800}), 'Checking the tour · 3,000 of 7,800 files');
+    assert.match(text.stepLabel(destination, 'verifying', undefined, undefined, {done: 1, total: 1}), / · 1 of 1 file$/);
+  }
+  assert.equal(cf.stepLabel({step: 'checking', index: 1, of: 6, sentFiles: 3000, totalFiles: 7800}), 'Checking the tour · 3,000 of 7,800 files');
+  assert.equal(cf.stepLabel({step: 'building', index: 2, of: 6, sentFiles: 10, totalFiles: 7800}), 'Building the website · 10 of 7,800 files');
+  assert.match(cf.stepLabel({step: 'verifying', index: 6, of: 6, sentFiles: 7800, totalFiles: 7800}), / · 7,800 of 7,800 files$/);
+  assert.equal(cf.stepLabel({step: 'checking', index: 1, of: 6}), 'Checking the tour');
+  // The desktop's counter: never above the total, never back, and nothing said before a total is known.
+  const {createRequire} = await import('node:module');
+  const {fileCounter} = createRequire(import.meta.url)('../desktop/tour-files.cjs');
+  const said = [];
+  const counter = fileCounter('/tmp/x', update => said.push(update), 'Checking the tour.', 3);
+  for (const n of [1, 1, 2, 5, 4, 6]) counter(n);
+  assert.deepEqual(said.map(u => u.checked), [1, 3]);
+  assert.ok(said.every(u => u.toCheck === 3));
+  const none = [];
+  fileCounter('/tmp/never-read-' + Date.now(), u => none.push(u), 'x')(5);
+  assert.deepEqual(none, []);
+});

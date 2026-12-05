@@ -6,7 +6,7 @@ import React from 'react';
 import {AssetField} from './asset-field';
 import {assetText} from './asset-text';
 import {LoadingLine} from './loading-line';
-import type {Project,TourScene} from './model';
+import type {Project,TourScene,Viewpoint} from './model';
 import {STEREO_SIZE,STEREO_QUALITY,sideBySideIssue,eyeCrops,isCapturedPreview} from '../shared/stereo-preview.mjs';
 import './stereo-preview-field.css';
 
@@ -56,6 +56,27 @@ export async function sideBySidePicture(ref:string,base:string):Promise<{issue:s
  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',STEREO_QUALITY));
  if(!blob)throw Error('Studio could not save the 3D preview.');
  return {data:await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);})};
+}
+
+/** The status line of a view's 3D preview (a view other than a starting view whose scene has the captured one). */
+export function viewStereoStatus(view:Viewpoint,note?:StereoNote):string{
+ const t=assetText.field.stereo;
+ if(note==='refused')return t.refused;
+ const ref=view.stereoThumbnail||'';
+ if(ref)return isCapturedPreview(ref)?t.capturedView:t.custom;
+ if(note==='no-depth')return t.noDepth;
+ return t.none;
+}
+/** Whether a new capture of a view becomes its preview: yes unless the author chose a picture for it. */
+export const viewTakesCapture=(view:Viewpoint)=>!view.stereoThumbnail||isCapturedPreview(view.stereoThumbnail);
+
+/** A view's 3D preview for VR, in the viewpoint inspector: the same field and status line as the scene's. */
+export function ViewStereoField({sceneId,view,note,disabled,onChoose,onClear}:{sceneId:string;view:Viewpoint;note?:StereoNote;disabled:boolean;onChoose:(ref:string)=>void;onClear:()=>void}){
+ const t=assetText.field;
+ return <div className="stereo-preview-field">
+  <AssetField label={t.labels.stereo} groups={['images']} place={`view:${sceneId}:${view.id}:stereo`} disabled={disabled||note==='making'} value={view.stereoThumbnail||''} onChange={onChoose} onClear={onClear}/>
+  {note==='making'?<LoadingLine label={t.stereo.making}/>:<p className={'muted stereo-preview-status'+(note==='refused'?' warning':'')} role={note==='refused'?'alert':'status'}>{viewStereoStatus(view,note)}</p>}
+ </div>;
 }
 
 /** The scene with this id in a project, for the editor's patches. */

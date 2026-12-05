@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import * as THREE from 'three';
+import {isCapturedPreview} from './stereo-preview.mjs';
 const n=z.number().finite(),vec=z.tuple([n,n,n]);
 const range=z.tuple([n,n]).refine(([a,b])=>a<b,'Minimum must be less than maximum');
 export const ViewControlsSchema=z.object({type:z.enum(['photosphere','orbit','slider']).optional(),autoAnimate:z.boolean().optional(),animationSpeed:n.min(.01).max(1).optional(),orbit:z.object({center:vec,radius:n.min(.05).max(100000),azimuthBounds:range.optional(),elevationBounds:range.refine(([a,b])=>a>=-89&&b<=89,'Elevation must be within -89 and 89 degrees').optional()}).optional(),slider:z.object({origin:vec,rotation:vec,bounds:z.tuple([n.positive(),n.positive()]).optional()}).optional()});
@@ -50,6 +51,22 @@ export function scenePictureUrl(scene, base) {
  */
 export function sceneStereoPicture(scene) {
  return typeof scene?.stereoThumbnail === 'string' ? scene.stereoThumbnail : '';
+}
+/**
+ * A view's stereo preview for its VR cards (the wrist dock's saved views): its own, else, for the scene's starting
+ * view, the scene's captured one (captured from that view), else ''.
+ * @param {{entry?:string,stereoThumbnail?:string}|null|undefined} scene
+ * @param {{id:string,stereoThumbnail?:string}|null|undefined} view
+ */
+export function viewStereoPicture(scene, view) {
+ if (typeof view?.stereoThumbnail === 'string' && view.stereoThumbnail) return view.stereoThumbnail;
+ return view && scene?.entry === view.id && isCapturedPreview(scene?.stereoThumbnail) ? scene.stereoThumbnail : '';
+}
+/** `viewStereoPicture` as an address against the tour's base; '' when there is none. */
+export function viewStereoPictureUrl(scene, view, base) {
+ const reference = viewStereoPicture(scene, view);
+ if (!reference) return '';
+ try { return new URL(reference, base).href; } catch { return ''; }
 }
 /**
  * The address of a scene's stereo preview, resolved against the tour's base as `scenePictureUrl` does; '' when

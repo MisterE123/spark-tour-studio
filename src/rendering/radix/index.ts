@@ -23,6 +23,7 @@ import {GpuVisibility,type GpuVisibilitySnapshot} from './sog/gpu-visibility';
 import {SOURCE_BLOCK_MAX_STD_DEV} from './sog/source-block-bounds';
 import {lodMetaBounds,sogMetaBounds} from '../../../shared/scene-view.mjs';
 import {XRFarField} from './xr-far-field';
+import {START_LIMITS,immersiveVRSupported,webgpuAdapterAvailable,within} from './renderer-start';
 
 const DEFAULTS:RadixRenderSettings=radixRenderSettings({});
 const asError=(error:unknown)=>error instanceof Error?error:new Error(String(error));
@@ -486,10 +487,30 @@ function bindBeforeDrawBuffers(renderer:WebGPURenderer){
 
 export async function createRadixBackend(options:RadixBackendOptions={}):Promise<RadixBackend>{
  let backend=options.backend??'auto';
+ const xrCompatible=options.xr??true;
+ // Each awaited step below has a time limit and a fallback (src/rendering/radix/renderer-start.ts): the start ends in
+ // a renderer or an error, never in a promise that stays pending.
  if(backend==='auto'&&options.xr!==false&&typeof navigator!=='undefined'&&navigator.xr&&!('XRGPUBinding' in globalThis)){
-  try{if(await navigator.xr.isSessionSupported('immersive-vr'))backend='webgpu-gl';}catch{/* Desktop WebGPU remains available if XR capability cannot be queried. */}
+  if(await immersiveVRSupported(navigator.xr))backend='webgpu-gl';
  }
- const renderer=await createRenderer({backend,canvas:options.canvas,xr:options.xr??true,multiview:options.multiview??true,directCanvas:true,antialias:false});
+ // Ask for the adapter once. Without one, start WebGL directly: three.js would otherwise ask again inside init(), and
+ // that second request is the one that never answered on Windows.
+ if(backend!=='webgpu-gl'&&!await webgpuAdapterAvailable(typeof navigator!=='undefined'?navigator.gpu as never:undefined,xrCompatible)){
+  if(backend==='webgpu')console.warn('WebGPU unavailable, using the WebGL2 backend');
+  backend='webgpu-gl';
+ }
+ const start=(choice:typeof backend)=>createRenderer({backend:choice,canvas:options.canvas,xr:xrCompatible,multiview:options.multiview??true,directCanvas:true,antialias:false});
+ let renderer:WebGPURenderer;
+ if(backend==='webgpu-gl')renderer=await start(backend);
+ else{
+  try{renderer=await within(start(backend),START_LIMITS.webgpuRenderer,'The WebGPU renderer',late=>{late.dispose();late.domElement.remove();});}
+  catch(error){
+   // A renderer that did not start in time (or failed outside three's own fallback) gives way to WebGL 2.
+   if(options.canvas)throw error;
+   console.warn('WebGPU renderer did not start, using the WebGL2 backend:',error instanceof Error?error.message:error);
+   renderer=await start('webgpu-gl');
+  }
+ }
  installDisplayOutput(renderer);
  bindBeforeDrawBuffers(renderer);
  // Three currently omits the requested eye-buffer scale from this binding.

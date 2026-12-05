@@ -220,6 +220,9 @@ runs:
     - name: Check Walk controls on desktop and touch
       shell: pwsh
       run: node scripts/walk-controls-check.mjs
+    - name: Check that the viewer start settles without a WebGPU adapter answer, while another page is open
+      shell: pwsh
+      run: node scripts/viewer-start-check.mjs
     - name: Check the Assets tab, the Asset inspector, Remove, Replace, Delete and Undo
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

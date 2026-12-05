@@ -1,15 +1,55 @@
-# Unreleased
+# 1.27.0
 
-- Publish from the **Publish** panel. Choose **A folder on this computer**, **GitHub**, or (later) **Cloudflare**. You can use more than one place; each keeps its own setup. A folder on this computer holds the complete tour and Launch Tour.exe. GitHub keeps every version and can also serve the tour as a web page (off until you ask; private by default). The Publish panel shows the size and, for GitHub, the 1 GB web-page limit.
-- **Tools → Tour history** is only for saved versions of this project and **Online backup of the project**. Publishing is no longer in that dialog.
-- Issue #42. Manage scenes in the scene list: drag to change the order, or right-click a scene (or use its … button) to rename it in place, set it as the start scene, duplicate, move, replace its files, show it in its folder or delete it. The list always shows tour order, with each scene's number and a Start pill on the start scene. The sort and arrow controls above the list, the Scene inspector's Move up, Move down and Delete scene buttons, the Splat source box, Relink SOGS and Tour settings' Starting scene list are gone; the Scene inspector shows a Scene files line instead. Replace scene splat is now **Replace scene files…** everywhere.
-- Issue #42. A new **Assets** tab lists every file the tour uses and every file added but not used yet, with where each is used. Replace a file everywhere at once, rename it, show it in its folder, remove it from the tour, or delete files no longer used (to the Recycle Bin). Every file chooser in the editor is now the same asset field. **Tools → Validate project** now reports missing files in one line with **Show in Assets**. **Edit → Delete selected** acts on the selected asset while the Assets tab is open.
-- Issues #14 and #19. Choose scenes by picture from the scene name. Movement modes and views share the bottom row. On phones, touch the scene to lower the row and tap its handle to restore it. Existing tours use the navigation when published with this viewer.
+Publishing
+
+- Publish from the new **Publish** panel to **A folder on this computer**, **GitHub** or **Cloudflare**. A tour can use more than one place; each keeps its own setup. The panel says what it is doing while it works, shows the size of the tour, and lists what to look at before publishing. Later publishes send only what changed.
+- **Cloudflare**: paste an API token once (kept encrypted on this computer) and Studio creates and updates the site. Files over 25 MB go to Cloudflare's storage for you. Studio never touches anything on the account it did not create.
+- **GitHub** keeps every version and can serve the tour as a web page (off until you ask; private by default). Fixed: Studio not recognising a successful sign-in, reconnecting to a tour published by an older version, and recovering a tour from GitHub.
+- **A folder on this computer** holds the complete tour and Launch Tour.exe, written once, straight from the project. Fixed: a retry into a folder a stopped publish had started.
+- Before publishing, Studio warns about scenes without a picture and about anything visitors would find missing. Warnings never block publishing.
+- **Tools → Tour history** is now only for saved versions of the project and its online backup.
+
+Editor
+
+- Issue #42. Manage scenes in the scene list: drag to reorder, or right-click a scene (or use its … button) to rename, set as start, duplicate, move, replace its files, show it in its folder or delete it. **Replace scene files…** replaces Replace scene splat everywhere.
+- Issue #42. A new **Assets** tab lists every file the tour uses, including scene files, and every file added but not used yet, with where each is used. Replace a file everywhere, rename it, show it in its folder, remove it from the tour, or delete unused files to the Recycle Bin, so they stop taking space in the project and in what you publish.
+- Issue #40. The start window lists recent projects.
+- Issue #39. Import SOG version 3 scenes and scenes packed as a zip.
+- Issue #41. The object inspector has a backdrop setting.
+- Issue #43. A new scene's first view is placed from the scene's bounds.
+- Issue #44. Scenes get a picture for the scene chooser, taken from the starting view; **Refresh starting screenshot** takes it again.
+- Every wait in the editor shows a moving line or ring with words, never a bare "…". Glass scrollbars.
+- **New project** turns on **Automatically adjust detail for smoother movement** in each performance preset. Existing tours keep their setting.
+
+Viewer
+
+- Issues #14 and #19. Choose scenes by picture from the scene name. Movement modes and views share the bottom row. On phones, touch the scene to lower the row; with the phone sideways the Scenes sheet scrolls to every scene.
+- **Full screen** on the desktop tools, first in the phone's More sheet, on the welcome page, and with the F key.
+- Fix a viewer that never started when a second window or tab opened the tour on Windows. The start is now bounded: WebGPU, then WebGL 2, then a message with **Retry 3D viewer**.
+- Fix slow first views and scene changes on WebGL 2 (phones and browsers without WebGPU): a scene now shows as soon as its first detail is drawn instead of after all of it has arrived.
+- If the browser loses its graphics device, the tour comes back to the same scene, mode and place by itself; after repeated losses it offers Retry.
+
+VR
+
+- Issue #21. Scene and saved-view cards on the VR home and in the wrist menu are stereo: Studio captures a left and a right picture with a headset's eye distance and the card works as a window onto the scene. A pair captured by an earlier test build is made again when its scene opens in Viewpoints or Free fly; until then visitors see the flat picture and Publish lists it.
 
 Upgrading a tour:
 
-- Tours do not change: the start scene, scene order and every file keep working as before. Studio may add names for added files to the tour file (`assetNames`); older Studio versions ignore them.
-- Open **Publish** to finish or reconnect a tour you already published. Existing GitHub destinations and local website folders should be found again; you should not have to set them up twice.
+- Tours do not change: the start scene, scene order and every file keep working. Studio may add names for added files to the tour file (`assetNames`); older Studio versions ignore them.
+- Open **Publish** to finish or reconnect a tour you already published. Existing GitHub destinations and local website folders should be found again.
+- Open each scene once and save, so it gets its picture and its stereo pair. For a scene that opens in Walk, click **Refresh starting screenshot**.
+- Publish again from this version for visitors to get the viewer fixes.
+
+Verification: Windows CI passes on the release commit's code. The packaged editor was tested on Windows with a desktop GPU on copies of a real seven-scene tour: publishing to a folder, to a disposable GitHub repository and to a real Cloudflare account; the Assets tab; stereo capture and old-pair handling; WebGL 2 forced on real hardware (scenes shown in 0.4–2.6 s); recovery from a lost graphics device on both renderers. The owner tested the final build on a Quest 3 (stereo cards on the home, wrist menu and saved views), on a Galaxy S22 (scene changes, full screen, sideways Scenes sheet) and with a forced graphics crash on the desktop.
+
+Known problems:
+
+- Issue #50. An aerial scene without Walk shows no depth in its stereo card.
+- A scene that opens in Walk does not remake an old stereo pair by itself; Refresh starting screenshot does.
+- Capturing a stereo pair takes about 8 seconds on a desktop GPU.
+- After switching GitHub's web page back on, GitHub can show "not found" for up to about an hour.
+- On computers without a graphics card, WebGL 2 is very slow with large scenes.
+- Not in this release: your own domain on Cloudflare, and **Stop publishing here** for GitHub and for a folder.
 
 
 # 1.26.0

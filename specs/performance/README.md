@@ -10,7 +10,7 @@ A portable preset is a UTF-8 JSON file, conventionally `name.performance.json`:
 
 | Setting | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| adaptiveDetail | boolean | false | Opt in to temporary automatic detail reduction when visible frames stay slow. |
+| adaptiveDetail | boolean | false | Temporary automatic detail reduction when visible frames stay slow. A tour made with **New project** from 1.27.0 has it on in each built-in preset; a preset file or an older tour that leaves it out has it off. |
 | adaptiveTargetFps | 30–60 | 60 | Desktop frame-rate goal; XR uses the session refresh rate or 72 FPS if unavailable. |
 | pagedExtSplats | boolean | false | Use extended precision for the shared foreground/background streaming pool. 32 bytes per base splat instead of 16. |
 | pixelRatio | 0.5–2 | 1.5 | Desktop pixel-density cap, additionally capped by device pixel ratio. Does not resize the XR framebuffer. |

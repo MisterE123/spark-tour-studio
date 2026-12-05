@@ -13,6 +13,10 @@ export const PerformancePresetSchema=z.object({format:z.literal('spark-tour-perf
 export const PerformanceLibrarySchema=z.object({defaultPresetId:z.string(),defaultSettings:PerformanceSettingsSchema.optional(),presets:z.array(z.object({id:z.string().regex(/^[a-zA-Z0-9_-]+$/),name:z.string().trim().min(1).max(80),settings:PerformanceSettingsSchema}).strict()).min(1).max(100)}).strict().superRefine((v,c)=>{if(new Set(v.presets.map(p=>p.id)).size!==v.presets.length)c.addIssue({code:'custom',message:'Preset IDs must be unique.'});if(!v.presets.some(p=>p.id===v.defaultPresetId))c.addIssue({code:'custom',message:'Default performance preset is missing.'});});
 /** @returns {import('zod').infer<typeof PerformanceLibrarySchema>} */
 export function defaultPerformance(){return {defaultPresetId:'balanced',presets:[{id:'balanced',name:'Balanced',settings:PerformanceSettingsSchema.parse({})},{id:'light',name:'Lightweight',settings:PerformanceSettingsSchema.parse({pixelRatio:1,lodSplatScale:.5,lodRenderScale:2,maxSh:1,minSortIntervalMs:16})},{id:'detail',name:'High detail',settings:PerformanceSettingsSchema.parse({pixelRatio:2,lodSplatScale:1.5})}]};}
+// A new tour starts with automatic detail on in each built-in preset. A tour made before 1.27.0 that stores no
+// library keeps defaultPerformance(), where it is off, so its playback does not change.
+/** @returns {import('zod').infer<typeof PerformanceLibrarySchema>} */
+export function newTourPerformance(){const library=defaultPerformance();for(const preset of library.presets)preset.settings.adaptiveDetail=true;return library;}
 export function presetFile(preset){return PerformancePresetSchema.parse({format:'spark-tour-performance-preset',version:1,name:preset.name,settings:preset.settings});}
 // Tour adjustments are persisted independently of reusable named snapshots.
 // Older projects omit them and continue to use their selected default preset.

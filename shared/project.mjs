@@ -7,7 +7,7 @@ import {AppearanceSchema} from './appearance.mjs';
 import { z } from 'zod';
 import {ViewControlsSchema} from './viewpoints.mjs';
 import {CollisionAuthoringSchema} from './collision-selection.mjs';
-import {PerformanceLibrarySchema,ScenePerformanceSettingsSchema,ViewpointPerformanceSettingsSchema} from './performance.mjs';
+import {newTourPerformance,PerformanceLibrarySchema,ScenePerformanceSettingsSchema,ViewpointPerformanceSettingsSchema} from './performance.mjs';
 import {RichTextSchema,richTextReferences,renderRichText,resolveRichReference,resolveContentResource,normalizeContentReference,normalizeContentResource,isContentNavigationReference} from './rich-text.mjs';
 const finite = z.number().finite();
 const vec = z.tuple([finite, finite, finite]);
@@ -29,6 +29,8 @@ const scene = z.object({performance:ScenePerformanceSettingsSchema.optional(),bu
 export const ProjectSchema = z.object({ branding:BrandingSchema.optional(),navigation:NavigationSettingsSchema.optional(),appearance:AppearanceSchema.optional(), bubbles:BubbleSettingsSchema.optional(), performance:PerformanceLibrarySchema.optional(), version:z.literal(1), title:z.string().min(1), description:z.string(), cover:ref, startScene:z.string(), scenes:z.array(scene), pages:z.array(page), assetNames:z.record(z.string().max(8192),z.string().max(200)).optional() }).transform(p=>{if(p.assetNames&&!Object.keys(p.assetNames).length)delete p.assetNames;return normalizeBubbleContent(p);});
 export const HostingSchema = z.object({ assetBaseUrl:ref.default('./'), collisionBaseUrl:ref.optional(), sceneUrls:z.record(z.string(),ref).default({}) });
 export function identity(){return {position:[0,0,0],rotation:[0,0,0],scale:1};}
+/** The project File → New project writes: a blank tour with automatic detail on. */
+export function newTourProject(){return {...blankProject(),performance:newTourPerformance()};}
 export function blankProject(){return {version:1,title:'Untitled tour',description:'A new perspective. A place to explore.',cover:'',startScene:'',scenes:[],pages:[]};}
 export function newScene(id,name,source){return {id,name,source,thumbnail:'',transform:identity(),collider:'',colliderTransform:identity(),modes:['jumps','fly'],entry:'start',walkStart:'start',viewpoints:[{id:'start',name:'Starting view',position:[0,1.7,3],rotation:[0,0,0]}],hotspots:[]};}
 export function validateProject(value){

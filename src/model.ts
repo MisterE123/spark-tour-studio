@@ -82,6 +82,8 @@ export interface EditorBridge {
  /** Add files…: every kind Studio accepts, or only `kinds`. Pictures are copied into media/, the rest linked. */
  addAssets(kinds?:AssetAddKind[]):Promise<AssetAddResult[]>;
  importImageFile(file:File,named:true):Promise<AddedAsset>;
+ /** asset:preview-save (issue #21): a stereo preview's JPEG data address written into media/; `captured` when Studio took it from the starting view. */
+ savePreview?(data:string,captured:boolean):Promise<{ref:string}>;
  importAsset(kind:string,named:true):Promise<AddedAsset|null>;
 }
 export const uid=()=>crypto.randomUUID();

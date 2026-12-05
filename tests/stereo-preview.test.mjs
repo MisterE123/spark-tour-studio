@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {STEREO_SIZE,STEREO_BUDGET,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops} from '../shared/stereo-preview.mjs';
+import {STEREO_SIZE,STEREO_BUDGET,SIDE_BY_SIDE_REFUSAL,percentile,depthRange,stereoBase,eyeShift,disparity,horizontalFov,rayGrid,isSideBySide,sideBySideIssue,eyeCrops,previewReference,isCapturedPreview} from '../shared/stereo-preview.mjs';
 import {ProjectSchema,blankProject,newScene,allReferences} from '../shared/project.mjs';
 import {scenePicture,sceneStereoPicture,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
 
@@ -116,4 +116,13 @@ test('the stereo picture is asked for only by name; every other surface keeps th
  assert.equal(sceneStereoPictureUrl(s,'https://example.org/tour/'),'https://example.org/tour/media/pair.jpg');
  assert.equal(scenePicture(s),'data:image/jpeg;base64,AAAA','the flat picture is unchanged');
  assert.equal(sceneStereoPicture(null),'');
+});
+
+test('captured and chosen previews are told apart by their file name',()=>{
+ const id='0b6f7d1e-2c4a-4f7e-9d61-5a0c2e8b9f11';
+ assert.equal(previewReference(true,id),'media/stereo-capture-'+id+'.jpg');
+ assert.equal(previewReference(false,id),'media/stereo-'+id+'.jpg');
+ assert.ok(isCapturedPreview(previewReference(true,id)));
+ assert.ok(!isCapturedPreview(previewReference(false,id)));
+ assert.ok(!isCapturedPreview('media/harbour-pair.jpg')&&!isCapturedPreview('')&&!isCapturedPreview(undefined));
 });

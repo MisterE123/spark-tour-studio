@@ -216,3 +216,24 @@ test('Add files: pictures copied into media with their original name, other file
  assert.equal(files.originalName(path.join(chosen,'Ropewalk','meta.json')),'Ropewalk');
  assert.equal(files.addFilters(['image'])[0].extensions.includes('png'),true);assert.throws(()=>files.addFilters(['nonsense']));
 });
+
+// asset:preview-save (issue #21, plan T12): only a JPEG data address of at most 2 MB, written into media/.
+test('a stereo preview is saved into media/ as a new JPEG, named for how it was made; nothing else is accepted',async()=>{
+ const root=await temp('spark-preview-');
+ try{
+  const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,0,16,1,2,3,0xff,0xd9]),data='data:image/jpeg;base64,'+jpeg.toString('base64');
+  const captured=await files.savePreview(root,data,true),chosen=await files.savePreview(root,data,false);
+  assert.match(captured.ref,/^media\/stereo-capture-[0-9a-f-]{36}\.jpg$/);
+  assert.match(chosen.ref,/^media\/stereo-[0-9a-f-]{36}\.jpg$/);
+  assert.notEqual((await files.savePreview(root,data,true)).ref,captured.ref,'every save is a new file');
+  assert.deepEqual(await fs.readFile(path.join(root,...captured.ref.split('/'))),jpeg);
+  const refused=[
+   'data:image/png;base64,'+jpeg.toString('base64'),
+   'data:image/jpeg;base64,'+Buffer.from('not a picture').toString('base64'),
+   'data:image/jpeg;base64,'+Buffer.concat([jpeg,Buffer.alloc(2*1024*1024)]).toString('base64'),
+   'media/elsewhere.jpg',42,null,
+  ];
+  for(const value of refused)await assert.rejects(files.savePreview(root,value,true),/could not save the 3D preview/);
+  assert.equal((await fs.readdir(path.join(root,'media'))).length,3);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

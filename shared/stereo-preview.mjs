@@ -163,3 +163,19 @@ export function eyeCrops(width, height) {
  const y = Math.floor((height - h) / 2), inset = Math.floor((half - w) / 2);
  return [{x: inset, y, width: w, height: h}, {x: width - half + inset, y, width: w, height: h}];
 }
+
+/**
+ * The project file a saved preview gets (plan T12, `asset:preview-save`): `media/stereo-capture-<id>.jpg` when
+ * Studio captured it from the starting view, `media/stereo-<id>.jpg` when the author chose the picture. The
+ * name is how the Scene inspector tells "Captured from the starting view." from "Custom image." and how a new
+ * capture knows it may replace the one before (a custom picture stays until Refresh starting screenshot).
+ * @param {boolean} captured
+ * @param {string} id a fresh unique id (a UUID)
+ */
+export function previewReference(captured, id) {
+ return `media/stereo-${captured ? 'capture-' : ''}${id}.jpg`;
+}
+/** Whether a stereo preview reference names a picture Studio captured (see `previewReference`). */
+export function isCapturedPreview(ref) {
+ return /(?:^|\/)stereo-capture-[0-9a-z-]+\.jpg$/i.test(String(ref || ''));
+}

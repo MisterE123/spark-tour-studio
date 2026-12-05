@@ -134,6 +134,7 @@ export const assetWording = {
   "F12": "This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half.",
   "F13": "No 3D preview: nothing in this view is near enough to measure. The card will be flat.",
   "F14": "Making the 3D preview…",
+  "F15": "Taking the starting screenshot…",
 } as const;
 
 /** The shortcut or note column of README 8.3 (the asset menu). */
@@ -470,6 +471,6 @@ export const assetText = {
     drop: w.F9,
     showInAssets: w.F10,
     /** F11–F14: the 3D preview for VR under Scene thumbnail (issue #21, specs/vr-home README sections 6 and 9). */
-    stereo: {captured: part('F11', 0), none: part('F11', 1), custom: part('F11', 2), capturedView: part('F11', 3), refused: w.F12, noDepth: w.F13, making: w.F14},
+    stereo: {captured: part('F11', 0), none: part('F11', 1), custom: part('F11', 2), capturedView: part('F11', 3), refused: w.F12, noDepth: w.F13, making: w.F14, refreshing: w.F15},
   },
 };

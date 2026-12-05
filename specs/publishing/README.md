@@ -1061,7 +1061,7 @@ Each problem has a code, so the same wording is used whichever destination repor
 
 ### Scenes not ready for visitors (issue #44)
 
-Shown when Publish is pressed, for every destination, before anything is sent: one line per scene whose card picture or Walk visitors will not get (the lines are in `sceneReadinessWording`, src/publish-wording.ts). A warning only: Publish anyway sends the same request with the same settings, and the published copy leaves out what cannot be shown. Each line has Show scene.
+Shown when Publish is pressed, for every destination, before anything is sent: one line per scene whose card picture or Walk visitors will not get (the lines are in `sceneReadinessWording`, src/publish-wording.ts). A warning only: Publish anyway sends the same request with the same settings, and the published copy leaves out what cannot be shown. Each line has Show scene. A scene or view whose 3D preview for VR was captured by an earlier Studio (specs/vr-home README section 6) has a line too: its VR cards show the flat picture until the Studio captures it again when the scene is opened (or the view shown) there.
 
 | ID | Where | Text |
 |---|---|---|

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {assetGroups, assetMenuNotes, assetText, assetWording, fillAsset, formatSize} from '../src/asset-text.ts';
+import {SIDE_BY_SIDE_REFUSAL} from '../shared/stereo-preview.mjs';
 
 // README section 8: every table row whose first cell is an ID. The text is the last column, except in
 // 8.3 (the asset menu), where it is the Item column and the last column is the shortcut or note.
@@ -124,6 +125,8 @@ test('the pieces read as the README sentences', () => {
   assert.equal(t.messages.deleted(2, 3_100_000), 'Deleted 2 files (3.1 MB) — they are in the Recycle Bin.');
   assert.equal(t.messages.missing(3), '3 files are missing.');
   assert.equal(t.remove.line('scenePicture', 'Harbour Gate › Scene picture'), "Harbour Gate › Scene picture: the scene uses its starting view's picture.");
+  assert.equal(t.places.stereo('Harbour Gate'), 'Harbour Gate › 3D preview for VR');
+  assert.equal(t.remove.line('stereo', 'Harbour Gate › 3D preview for VR'), "Harbour Gate › 3D preview for VR: VR cards show the scene's flat picture.");
   assert.equal(t.remove.line('link', 'Customs House › Bubble “Prices”'), 'Customs House › Bubble “Prices”: the link is removed; its text stays.');
   assert.equal(t.del.more(4), 'and 4 more');
   assert.equal(t.del.line('lens', 38_400_000), 'lens · 38.4 MB');
@@ -153,6 +156,9 @@ test('the pieces read as the README sentences', () => {
   assert.equal(t.field.find('Image'), 'Find an image');
   assert.equal(t.field.row('lens', 38_400_000, 0), 'lens · 38.4 MB · Not used');
   assert.equal(t.field.addNew('Object'), 'Add a new object file…');
+  assert.equal(t.field.labels.stereo, '3D preview for VR');
+  assert.equal(t.field.stereo.none, 'None yet. Cards in VR show the flat thumbnail.');
+  assert.equal(t.field.stereo.refused, SIDE_BY_SIDE_REFUSAL, 'the refusal is the sentence shared/stereo-preview.mjs gives');
   assert.equal(fillAsset('{n} and {n}', {n: [1, 2]}), '1 and 2');
 });
 

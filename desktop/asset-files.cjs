@@ -288,6 +288,20 @@ async function copyImage(root,file,assertCurrent=()=>{}){
  await fs.mkdir(path.dirname(target),{recursive:true});assertCurrent();await fs.copyFile(file,target);assertCurrent();
  return {ref,name:originalName(file)};
 }
+// asset:preview-save (issue #21, plan T12): a stereo preview the editor made (captured from the starting view, or a
+// chosen side-by-side picture cropped and redrawn at 1280 x 360) written into media/. Only a JPEG data address of at
+// most 2 MB is accepted; the name says whether Studio captured it (shared/stereo-preview.mjs previewReference).
+const PREVIEW_BYTES=2*1024*1024;
+async function savePreview(root,data,captured,assertCurrent=()=>{}){
+ const match=typeof data==='string'?/^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(data):null;
+ if(!match||match[1].length>Math.ceil(PREVIEW_BYTES/3)*4)throw Error('Studio could not save the 3D preview.');
+ const bytes=Buffer.from(match[1],'base64');
+ if(bytes.length>PREVIEW_BYTES||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[2]!==0xff)throw Error('Studio could not save the 3D preview.');
+ const {previewReference}=await import('../shared/stereo-preview.mjs');
+ const ref=previewReference(!!captured,crypto.randomUUID()),target=path.join(root,ref);
+ await fs.mkdir(path.dirname(target),{recursive:true});assertCurrent();await fs.writeFile(target,bytes,{flag:'wx'});assertCurrent();
+ return {ref};
+}
 function addFilters(kinds){const wanted=Array.isArray(kinds)&&kinds.length?kinds.filter(k=>Object.hasOwn(ADD_KINDS,k)):Object.keys(ADD_KINDS);if(!wanted.length)throw Error('Invalid asset type.');const all=[...new Set(wanted.flatMap(k=>ADD_KINDS[k].extensions))];return [{name:'Files Studio can use',extensions:all},...wanted.map(k=>ADD_KINDS[k])];}
 // How Add files… takes one file: copied (pictures), extracted (a SOG zip) or linked with its .sources.json kind.
 function classify(file){
@@ -321,4 +335,4 @@ async function addFiles({projectRoot,files,link,extractZip,validateSog,assertCur
  return out;
 }
 
-module.exports={assetFacts,unusedFiles,referencedPaths,isUsed,revealPath,trashFiles,safeTarget,sameUnit,findDialog,findFile,addFilters,addFiles,classify,copyImage,originalName,createSizeCache,folderBytes,TRASH_FAILED};
+module.exports={assetFacts,unusedFiles,referencedPaths,isUsed,revealPath,trashFiles,safeTarget,sameUnit,findDialog,findFile,addFilters,addFiles,classify,copyImage,savePreview,originalName,createSizeCache,folderBytes,TRASH_FAILED};

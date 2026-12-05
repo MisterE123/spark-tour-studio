@@ -146,6 +146,11 @@ runs:
     - name: Check visible XR menus in both projection-layer eyes
       shell: pwsh
       run: node scripts/radix-xr-layers-check.mjs
+    - name: Check that each eye gets its own half of a stereo scene card, with and without multiview
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/xr-stereo-cards-check.mjs
     - name: Check wrist navigation, mode changes, and reader return
       shell: pwsh
       run: npm run check:xr-wrist-menu

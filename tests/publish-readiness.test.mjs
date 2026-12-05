@@ -98,3 +98,44 @@ test('the desktop reads the files Validate project reads, and a tour with warnin
   assert.deepEqual(config.scenes.map(s=>s.collider),['colliders/valid/scene.voxel.json','','','','']);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+// Issue #21: a scene's stereo preview for VR cards. A missing or unreadable one is warned about and left out;
+// a scene without one is not a warning (its VR card shows the flat picture).
+test('stereo previews: valid, missing, unreadable and none; warned about, never blocking, carried by the export',async()=>{
+ const pure=tour([
+  scene('valid',s=>{s.thumbnailMode='starting-view';s.viewpoints[0].thumbnail=pngData;s.stereoThumbnail='media/valid-pair.jpg';}),
+  scene('missing',s=>{s.thumbnailMode='starting-view';s.viewpoints[0].thumbnail=pngData;s.stereoThumbnail='media/gone-pair.jpg';}),
+  scene('unreadable',s=>{s.thumbnailMode='starting-view';s.viewpoints[0].thumbnail=pngData;s.stereoThumbnail='media/notes-pair.jpg';}),
+  scene('none',s=>{s.thumbnailMode='starting-view';s.viewpoints[0].thumbnail=pngData;}),
+ ]);
+ const files={'media/gone-pair.jpg':'missing','media/notes-pair.jpg':'unreadable'};
+ assert.deepEqual(lines(pure,files),['missing stereo missing','unreadable stereo unreadable']);
+ assert.deepEqual(sceneReadiness(pure,{},files).map(line=>line.reference),['media/gone-pair.jpg','media/notes-pair.jpg']);
+ const published=publishedWithout(pure,{},files);
+ assert.deepEqual(published.scenes.map(s=>s.stereoThumbnail),['media/valid-pair.jpg',undefined,undefined,undefined]);
+ assert.deepEqual(published.scenes.map(scenePicture),[pngData,pngData,pngData,pngData],'the flat pictures are untouched');
+ assert.equal(pure.scenes[1].stereoThumbnail,'media/gone-pair.jpg','the project is not changed');
+
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'spark-stereo-readiness-')),projectRoot=path.join(root,'project');
+ try{
+  await fs.mkdir(path.join(projectRoot,'media'),{recursive:true});
+  await fs.writeFile(path.join(projectRoot,'main.rad'),radFixture().rad);
+  await fs.writeFile(path.join(projectRoot,'media','valid-pair.jpg'),Buffer.from(jpegData.split(',')[1],'base64'));
+  await fs.writeFile(path.join(projectRoot,'media','notes-pair.jpg'),'not a picture');
+  const hosting={assetBaseUrl:'./',sceneUrls:{}},options={projectRoot,project:pure,hosting,sources:{}};
+  const {lines:found}=await tourReadiness(options);
+  assert.deepEqual(found.map(({sceneId,topic,reason})=>[sceneId,topic,reason].join(' ')),['missing stereo missing','unreadable stereo unreadable']);
+  const {project:out}=await publishedTour(options);
+  assert.deepEqual((await collectTourFiles({...options,project:out,resolveHosting:true})).missing,[]);
+  const dist=path.join(root,'dist');await fs.mkdir(path.join(dist,'assets'),{recursive:true});await fs.mkdir(path.join(dist,'licenses'),{recursive:true});
+  await fs.writeFile(path.join(dist,'index.html'),'<!doctype html><html><head><title>Tour</title></head><body></body></html>');
+  for(const portable of [true,false]){
+   const site=await exportTour({project:out,hosting,projectRoot,sources:{},destination:path.join(root,'site-'+portable),dist,launcher:path.join(root,'none.exe'),portable,websiteOnly:true});
+   const config=JSON.parse(await fs.readFile(path.join(site,'config','tour.json'),'utf8'));
+   const pair=config.scenes[0].stereoThumbnail;
+   assert.ok(pair,'tour.json names the preview');
+   assert.ok((await fs.stat(path.join(site,pair))).size>0,'the preview file travels with the export');
+   assert.deepEqual(config.scenes.slice(1).map(s=>'stereoThumbnail' in s),[false,false,false]);
+  }
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

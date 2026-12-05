@@ -1,5 +1,5 @@
 'use strict';
-// Warnings before publishing (issue #44): scene pictures and collision that visitors will not get.
+// Warnings before publishing (issue #44): scene pictures (and stereo previews, issue #21) and collision that visitors will not get.
 // The files come from collectTourFiles, the one list Validate project reads too; pictures are also opened to see
 // that they are images. Nothing here blocks a publish: publishedTour leaves out what cannot be shown.
 const fs=require('node:fs/promises'),path=require('node:path');
@@ -29,7 +29,7 @@ async function head(file,bytes=512){const handle=await fs.open(file,'r');try{con
 async function readinessFiles({projectRoot,project,hosting={},sources={},signal}){
  const {collisionReference}=await import('../shared/project.mjs'),{imageKind}=await import('../shared/publish-readiness.mjs');
  const root=path.resolve(projectRoot);
- const pictures=new Set(project.scenes.map(s=>s.thumbnailMode==='starting-view'?'':s.thumbnail).filter(ref=>ref&&!remote(ref)));
+ const pictures=new Set(project.scenes.flatMap(s=>[s.thumbnailMode==='starting-view'?'':s.thumbnail,s.stereoThumbnail]).filter(ref=>ref&&!remote(ref)));
  const colliders=new Set(project.scenes.map(s=>collisionReference(s.collider||'',hosting)).filter(ref=>ref&&!remote(ref)));
  const inventory=await collectTourFiles({projectRoot:root,project,hosting,sources,resolveHosting:true,signal});
  const files={};

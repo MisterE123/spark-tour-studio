@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {glassVariables} from '../shared/appearance.mjs';
 import {resolveBranding} from '../shared/branding.mjs';
 import {HOME_PAD,HOME_WIDTH,HEADING_HEIGHT,DESCRIPTION_TOP,DESCRIPTION_LINE,DESCRIPTION_MAX_LINES,clampScroll,creditLine,describe,homeModel,maxScroll,pageOf,scrollThumb} from '../shared/xr-home.mjs';
-import {scenePicture} from '../shared/viewpoints.mjs';
+import {scenePicture,sceneStereoPicture,sceneStereoPictureUrl} from '../shared/viewpoints.mjs';
+import {fadeStereo,stereoCardMaterial,stereoCardTexture,stereoPictures} from './xr-stereo-card';
 import type {Project} from './model';
 import {releaseUI} from './spatial-ui';
 import {tourThumbnailUrl} from './tour-navigation';
@@ -47,6 +48,8 @@ export class XRHome {
  private thumb?:THREE.Mesh;
  private lastPainted=-1;
  private context:XRHomeContext={diagnostics:false,base:'',visited:false};
+ /** The scenes' stereo previews (issue #21): fetched for the cards on the page shown, once each while the page is open. */
+ readonly stereoPictures=stereoPictures;
  constructor(){
   this.group.name='xr-home';this.group.renderOrder=1;this.group.visible=false;
   this.edge=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:edgeTexture(),transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
@@ -103,7 +106,7 @@ export class XRHome {
   const scenes=JSON.stringify([project.scenes.map(scene=>[scene.id,scene.name]),project.startScene,context.left,context.visited]);
   if(scenes!==this.scenesKey){this.scenesKey=scenes;this.page=pageOf(project.scenes.map(scene=>scene.id),context.left,project.startScene);}
   const brand=resolveBranding(project),glassShade=project.appearance?.glassShade;
-  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),scenes,this.page]);
+  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),project.scenes.map(scene=>sceneStereoPicture(scene)),scenes,this.page]);
   if(key===this.key&&this.group.children.length)return true;
   this.key=key;this.rebuild();
   return true;
@@ -233,6 +236,14 @@ export class XRHome {
   const surface=addSurface(this.group,{x:px(card.x),y:px(card.y),w,h},paint,{label:card.name,action:()=>this.actions.scene(card.sceneId)},false,space);
   surface.mesh.position.z=0;surface.mesh.userData.card=true;surface.mesh.userData.sceneId=card.sceneId;surface.mesh.userData.baseZ=0;
   if(url)loadThumbnail(url,{x:0,y:0,w,h:imageH},surface.ctx,surface.map,()=>overlay(surface.ctx));
+  // The stereo preview (README section 6): the flat card at once, the pair when it has arrived, each eye its half.
+  const scene=this.project?.scenes.find(item=>item.id===card.sceneId),stereo=sceneStereoPictureUrl(scene,this.context.base);
+  if(stereo)void this.stereoPictures.get(stereo).then(image=>{
+   if(!image||!surface.mesh.parent)return;
+   const pair=stereoCardTexture(image,{w,h,imageH,radius:8},paint,overlay),flat=surface.mesh.material as THREE.MeshBasicMaterial;
+   (surface.mesh as THREE.Mesh).material=stereoCardMaterial(surface.map,pair.map,pair.width);surface.mesh.userData.stereo=stereo;
+   flat.map=null;flat.dispose();
+  });
  }
  /** The same sentence at four sizes under the panel, each labelled with its size, for judging legibility in the headset. */
  private legibilitySample(panelHeight:number){
@@ -269,6 +280,7 @@ export class XRHome {
    const move=(value:number,target:number,rate:number)=>Math.abs(target-value)<=rate?target:value+Math.sign(target-value)*rate;
    child.position.z=move(child.position.z,z,CARD_HOVER.lift*step);
    child.scale.setScalar(move(child.scale.x,scale,(CARD_HOVER.grow-1)*step));
+   fadeStereo(child,now);
   }
  }
 

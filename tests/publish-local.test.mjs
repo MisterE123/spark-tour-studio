@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {blankProject,newScene} from '../shared/project.mjs';
+import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
 import {radFixture} from './fixtures.mjs';
 
 const require=createRequire(import.meta.url);
@@ -501,4 +501,24 @@ test('a slow folder write: published at is when the folder got the version, not 
  const again=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
  assert.equal(again.unchanged,true);
  assert.equal((await records.readRecord(f.root)).places.local.last.publishedAt,last.publishedAt);
+});
+
+// Issue #21: a scene's stereo preview (a file in media/) is saved with the tour, read back on reopening, and
+// published to a folder beside the scene, named in config/tour.json.
+test('a stereo preview survives save, reopen and a publish to a folder',async t=>{
+ const f=await fixture(t,{git:false});
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==','base64');
+ const ref='media/stereo-capture-0b6f7d1e-2c4a-4f7e-9d61-5a0c2e8b9f11.jpg';
+ await fs.mkdir(path.join(f.root,'media'),{recursive:true});await fs.writeFile(path.join(f.root,...ref.split('/')),jpeg);
+ f.tour.project.scenes[0].stereoThumbnail=ref;
+ // Save and reopen as the desktop does: JSON on disk, read through the schema.
+ await fs.writeFile(path.join(f.root,'config/tour.json'),JSON.stringify(ProjectSchema.parse(f.tour.project)));
+ const reopened=ProjectSchema.parse(JSON.parse(await fs.readFile(path.join(f.root,'config/tour.json'),'utf8')));
+ assert.equal(reopened.scenes[0].stereoThumbnail,ref);
+ f.tour.project=reopened;
+ const result=await f.controller.now(f.tour,{destination:'local',setup:{folder:f.dest}});
+ assert.equal(result.state,'in-sync',JSON.stringify(result));
+ const config=JSON.parse(await fs.readFile(path.join(f.dest,'config','tour.json'),'utf8'));
+ assert.equal(config.scenes[0].stereoThumbnail,ref);
+ assert.deepEqual(await fs.readFile(path.join(f.dest,...ref.split('/'))),jpeg);
 });

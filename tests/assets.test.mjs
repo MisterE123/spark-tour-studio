@@ -232,3 +232,23 @@ test('assetNames is optional in the tour file: old tours parse unchanged, empty 
  assert.deepEqual(validateProject(named),[]);
  assert.equal(ProjectSchema.safeParse({...structuredClone(old),assetNames:{[LENS]:'x'.repeat(201)}}).success,false);
 });
+
+// Issue #21: a scene's stereo preview for VR cards is a picture place of its own, used, replaceable and removable.
+test('a stereo preview is an image place: listed, counted as used, replaced and removed like the scene picture',()=>{
+ const p=harbour();
+ p.scenes[0].stereoThumbnail='media/gate-pair.jpg';
+ p.scenes[1].stereoThumbnail='media/gate-pair.jpg';
+ const entries=assetPlaces(p);
+ assert.deepEqual(placeCounts(entries),counts(allReferences(withoutSceneFiles(p),{})));
+ const pair=entries.find(e=>e.ref==='media/gate-pair.jpg');
+ assert.equal(pair.group,'images');
+ assert.deepEqual(pair.places.map(place=>[place.key,place.kind,place.field]),[['scene:gate:stereo','scene-stereo','stereoThumbnail'],['scene:gallery:stereo','scene-stereo','stereoThumbnail']]);
+ const gate=entries.find(e=>e.ref==='media/gate-picture.webp');
+ assert.deepEqual(gate.places.map(place=>place.key),['scene:gate:picture'],'the flat picture keeps its own place');
+ assert.equal(replaceReference(p,{},'media/gate-pair.jpg','media/new-pair.jpg'),2);
+ assert.deepEqual(p.scenes.map(s=>s.stereoThumbnail),['media/new-pair.jpg','media/new-pair.jpg',undefined]);
+ assert.deepEqual(removeReference(p,'media/new-pair.jpg').map(place=>place.key),['scene:gate:stereo','scene:gallery:stereo']);
+ assert.deepEqual(p.scenes.map(s=>'stereoThumbnail' in s),[false,false,false]);
+ assert.equal(p.scenes[0].thumbnail,'media/gate-picture.webp','the flat picture stays');
+ assert.equal(ProjectSchema.safeParse(p).success,true);
+});

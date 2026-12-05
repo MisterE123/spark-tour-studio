@@ -689,7 +689,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A27 | Fact, object | Visitors can turn this object in the object inspector. The scene stays in memory while they do, so keep objects small. |
 | A28 | Used in heading | Used in |
 | A29 | Used in row (accessible) | Go to {place} |
-| A30 | Places | {scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image |
+| A30 | Places | {scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image · {scene} › 3D preview for VR |
 | A31 | Preview button, object | Open in object inspector |
 | A32 | Buttons | Replace… · Rename · Show in folder · Remove from tour… · Delete… |
 
@@ -744,6 +744,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | R10 | Footer | The file stays in the project and is listed under Not used. Undo puts it back everywhere. |
 | R11 | Buttons | Remove from tour · Keep it |
 | R12 | Place line, page / link | {place}: the bubble goes back to its blocks. / the link is removed; its text stays. |
+| R13 | Place line, 3D preview for VR (issue #21) | {place}: VR cards show the scene's flat picture. |
 | X1 | Eyebrow | DELETE FILES |
 | X2 | Headline, one / many | Delete “{name}”? / Delete {n} files that are not used? |
 | X3 | List | {name} · {size} (one line each; at most 8, then "and {n} more") |
@@ -798,7 +799,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 
 | ID | Where | Text |
 | --- | --- | --- |
-| F1 | Field labels | Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link |
+| F1 | Field labels | Object · Image · Cover image · Scene picture · Logo · Browser icon · Share image · 360° panorama · Background splat · Sound · Video · Link · 3D preview for VR |
 | F2 | Empty | No {kind} chosen |
 | F3 | Detail | {size} · also used in {n} other places |
 | F4 | Button | Choose… |
@@ -808,6 +809,10 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | F8 | Chooser items | Add a new {kind} file… · Convert from PLY… · Use a web address… |
 | F9 | Drop hint | Drop a file here to use it |
 | F10 | Name link | Show in Assets |
+| F11 | 3D preview for VR, status (issue #21; the field's Choose… and ✕ are the design's "Choose side-by-side image…" and "Clear") | Captured from the starting view. · None yet. Cards in VR show the flat thumbnail. · Custom image. |
+| F12 | 3D preview for VR, a chosen picture refused | This is not a side-by-side pair. Use one picture with the left eye’s view in its left half and the right eye’s view in its right half. |
+| F13 | 3D preview for VR, nothing to measure | No 3D preview: nothing in this view is near enough to measure. The card will be flat. |
+| F14 | 3D preview for VR, while it is made and saved (a turning ring beside it) | Making the 3D preview… |
 
 ## 9. Accessibility
 

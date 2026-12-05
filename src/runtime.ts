@@ -37,7 +37,8 @@ import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
-import {ViewNavigation,listedViewpoints,scenePicture} from '../shared/viewpoints.mjs';
+import {ViewNavigation,listedViewpoints,scenePicture,sceneStereoPicture} from '../shared/viewpoints.mjs';
+import {depthRange,stereoBase,eyeShift,rayGrid,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
 import {modeName,orderedModes} from './tour-navigation';
@@ -52,7 +53,7 @@ import {XrComfortShield} from './xr-comfort-shield';
 import {XRShell} from './xr-shell';
 import {XRHome,HOME_PANEL} from './xr-home';
 
-export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
+export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;/** the scene's stereo preview for the VR loading card (issue #21), when it has one */stereo?:string;phase:string;completed:number;total:number}
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
 export interface XRSessionIssue {
  action:'enter'|'exit';
@@ -111,7 +112,7 @@ function drawWithTransparentList(object:THREE.Object3D){
 export class TourRuntime {
  readonly collisionSelection=new CollisionSelectionLayer();private selectionRequest?:{sceneId:string;volumes:CollisionVolume[];selected:string;mode:'translate'|'rotate'|'scale'};private collisionPick?:{type:'ball'|'box';operation:'add'|'remove'};private lastSelectionTint=0;private gizmoDragged=false;private directWallAxis:'X'|'Y'|'Z'|undefined;private viewPick='';private geometryTool:'translate'|'rotate'='translate';readonly walker=new VoxelWalker(null);private readonly flyer=new VoxelFlyer(null);private readonly walkNudge=new THREE.Vector2();onViewPickCancel=()=>{};
  onCollisionVolume=(volume:CollisionVolume)=>{};onCollisionSelect=(id:string)=>{};onCollisionPlace=(point:Vec3,type:'ball'|'box',operation:'add'|'remove',distance:number)=>{};onCollisionPickCancel=()=>{};
- readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
+ readonly viewGeometry=new ViewGeometry();private navigator?:ViewNavigation;private viewXROffset=new THREE.Vector3();private thumbnailPending?:{id:string;after:number};onViewpointThumbnail=(id:string,data:string)=>{};private stereoPending?:{sceneId:string;id:string};/** What the last stereo capture measured, for checks and diagnostics. */stereoMeasure?:{near:number;far:number;hfov:number;base:number;shift:number;cropWidth:number};/** A new stereo preview of the active scene's starting view (issue #21): a JPEG data address, null when nothing was near enough to measure, undefined when the capture gave way to a move. */onSceneStereoThumbnail=(sceneId:string,data:Promise<string|null|undefined>)=>{};onViewGeometry=(id:string,patch:Partial<Viewpoint>)=>{};
  readonly audio=new TourAudio();private flight?:{start?:number;duration:number;from:THREE.Vector3;to:THREE.Vector3;fromYaw:THREE.Quaternion;toYaw:THREE.Quaternion;pitch:number;targetPitch:number};private descriptionLabel?:THREE.Mesh;
  readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkRoute(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
  performanceTransition:Promise<void>=Promise.resolve();
@@ -433,7 +434,7 @@ export class TourRuntime {
   const progress=(phase:string)=>{
    if(token!==this.generation||this.dead||phase===priorPhase&&completed===priorCompleted)return;
    priorPhase=phase;priorCompleted=completed;
-   this.setLoading({sceneId:id,name:s.name,cover:sceneCover,fallbackCover,phase,completed,total});
+   this.setLoading({sceneId:id,name:s.name,cover:sceneCover,fallbackCover,stereo:cover(sceneStereoPicture(s)),phase,completed,total});
   };
   const splatProgress=(fraction:number,stage:string)=>{
    if(stage==='downloading'){
@@ -1057,6 +1058,51 @@ export class TourRuntime {
  private turnXR(angle:number){this.navigator?.takeControl();const head=this.trackedHeadPosition();const offset=head.clone().sub(this.rig.position);const delta=offset.clone().sub(offset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle));this.rig.position.add(delta);this.rig.rotation.y+=angle;this.rig.updateMatrixWorld(true);/* Turning around the tracked head leaves the world-space feet unchanged. */}
  capture():Viewpoint{this.scene.updateMatrixWorld(true);const p=this.content.worldToLocal(this.camera.getWorldPosition(new THREE.Vector3()));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(this.camera.getWorldQuaternion(new THREE.Quaternion()));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');return {thumbnail:this.thumbnail(),id:crypto.randomUUID(),name:'New viewpoint',position:p.toArray() as Vec3,rotation:[e.x,e.y,e.z]};}
  thumbnail(){if(!this.renderer.xr.isPresenting){const helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];helper.visible=false;geo.visible=false;collision.visible=false;this.renderer.autoClear=true;this.renderer.render(this.scene,this.camera);helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;}const source=this.renderer.domElement,canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const context=canvas.getContext('2d')!;const scale=Math.max(320/source.width,180/source.height);context.drawImage(source,(320-source.width*scale)/2,(180-source.height*scale)/2,source.width*scale,source.height*scale);return canvas.toDataURL('image/jpeg',.7);}
+ /**
+  * The stereo preview of the view as it stands (issue #21, specs/vr-home README section 6, plan T12): the depth of the
+  * view from 7 × 5 rays against the splats' pick proxy (depth along the view axis), the stereo base and eye shift of
+  * shared/stereo-preview.mjs, then each eye rendered as `thumbnail()` renders (editor helpers hidden), the camera moved
+  * half the base along its own right, the picture shifted so the nearest thing sits on the card's surface. The two
+  * eyes are rendered on two frames so no frame carries more than the thumbnail's one extra render; the camera is
+  * put back exactly after each. The JPEG is encoded off the frame. null: fewer than six rays hit anything. undefined:
+  * the scene was closed or left before the second eye, so there is nothing to keep.
+  */
+ async stereoThumbnail():Promise<string|null|undefined>{
+  const mesh=this.mesh;if(this.renderer.xr.isPresenting||!this.editing||!mesh)return undefined;
+  const camera=this.camera,source=this.renderer.domElement,width=source.width,height=source.height,aspect=STEREO_SIZE.width/2/STEREO_SIZE.height;
+  // The 16:9 middle of the picture, as thumbnail() crops it.
+  const cropWidth=Math.min(width,height*aspect),cropHeight=cropWidth/aspect,cropX=(width-cropWidth)/2,cropY=(height-cropHeight)/2;
+  camera.updateMatrixWorld();
+  const eye=camera.getWorldPosition(new THREE.Vector3()),turn=camera.getWorldQuaternion(new THREE.Quaternion()),forward=new THREE.Vector3(0,0,-1).applyQuaternion(turn),right=new THREE.Vector3(1,0,0).applyQuaternion(turn);
+  const tanHalf=Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*cropHeight/height,hfov=2*Math.atan(tanHalf*aspect);
+  const depths:number[]=[];
+  for(const [x,y] of rayGrid()){this.ray.setFromCamera(new THREE.Vector2(x*cropWidth/width,y*cropHeight/height),camera);const hit=this.ray.intersectObject(mesh)[0];if(hit)depths.push(hit.point.clone().sub(eye).dot(forward));}
+  const range=depthRange(depths);if(!range)return null;
+  const base=stereoBase({near:range.near,far:range.far,hfov}),shift=eyeShift({base,near:range.near,hfov,width:cropWidth});this.stereoMeasure={near:range.near,far:range.far,hfov,base,shift,cropWidth};
+  const canvas=document.createElement('canvas');canvas.width=STEREO_SIZE.width;canvas.height=STEREO_SIZE.height;const context=canvas.getContext('2d')!;
+  const half=STEREO_SIZE.width/2,scale=new THREE.Vector3(),local=new THREE.Matrix4();
+  for(const side of [-1,1]){
+   // The second eye is drawn on the next frame, from the same pose as the first even if the editor's view has moved on since.
+   if(side>0){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));if(this.dead||this.mesh!==mesh||!this.editing||this.renderer.xr.isPresenting)return undefined;}
+   const position=camera.position.clone(),quaternion=camera.quaternion.clone(),size=camera.scale.clone(),view=camera.view?.enabled?{...camera.view}:null,helper=this.gizmo.getHelper(),geo=this.viewGeometry.group,collision=this.collisionView.group,states=[helper.visible,geo.visible,collision.visible];
+   try{
+    helper.visible=false;geo.visible=false;collision.visible=false;
+    camera.parent?.updateMatrixWorld();
+    local.compose(eye.clone().addScaledVector(right,side*base/2),turn,camera.getWorldScale(scale));if(camera.parent)local.premultiply(camera.parent.matrixWorld.clone().invert());
+    local.decompose(camera.position,camera.quaternion,camera.scale);
+    // The left eye (moved left) sees the near point right of the middle: its picture moves right by `shift`.
+    camera.setViewOffset(width,height,-side*shift,0,width,height);camera.updateMatrixWorld();
+    this.renderer.autoClear=true;this.renderer.render(this.scene,camera);
+    context.drawImage(source,cropX,cropY,cropWidth,cropHeight,side<0?0:half,0,half,STEREO_SIZE.height);
+   }finally{
+    helper.visible=states[0]!;geo.visible=states[1]!;collision.visible=states[2]!;
+    camera.position.copy(position);camera.quaternion.copy(quaternion);camera.scale.copy(size);
+    if(view)camera.setViewOffset(view.fullWidth,view.fullHeight,view.offsetX,view.offsetY,view.width,view.height);else camera.clearViewOffset();camera.updateMatrixWorld();
+   }
+  }
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',STEREO_QUALITY));if(!blob)return undefined;
+  return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
+ }
  private attachGizmo(object:THREE.Object3D,mode:'translate'|'rotate'|'scale',axis?:number){this.selected=object;this.gizmo.setSpace(axis!==undefined||mode==='rotate'?'local':'world');this.gizmo.showX=axis===undefined||axis===0;this.gizmo.showY=axis===undefined||axis===1;this.gizmo.showZ=axis===undefined||axis===2;this.gizmo.setMode(mode);this.gizmo.attach(object);}
  pickViewGeometry(id:string){this.cancelCollisionShapePick();this.pendingPick=false;this.viewPick=id;this.gizmo.enabled=false;}
  cancelViewGeometryPick(){this.viewPick='';this.gizmo.enabled=!this.collisionPick&&!this.pendingPick;this.onViewPickCancel();}
@@ -1763,7 +1809,11 @@ export class TourRuntime {
    this.framePerformance.sample(time,interval,this.canObserveScene(suspended)&&opacity===0,(this.active?.id||'')+':'+(xr?'xr':'desktop'));
    this.updateAdaptivePerformance(time,interval,xr,suspended,opacity);
   }
-  if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0&&this.mesh&&this.backend.hasPresented(this.mesh)){const id=this.thumbnailPending.id;this.thumbnailPending=undefined;this.onViewpointThumbnail(id,this.thumbnail());}}
+  if(this.thumbnailPending&&!this.flight&&time>this.thumbnailPending.after&&this.editing&&this.currentViewpoint===this.thumbnailPending.id){if(this.backend.stats.shown>0&&this.mesh&&this.backend.hasPresented(this.mesh)){const id=this.thumbnailPending.id,scene=this.active;this.thumbnailPending=undefined;
+    // The stereo preview follows the starting view's new thumbnail (specs/vr-home README section 6), one frame later so the two renders do not land on one frame.
+    const fresh=!!scene&&id===scene.entry&&!scene.viewpoints.find(v=>v.id===id)?.thumbnail&&!(scene.thumbnailMode==='custom'||(!scene.thumbnailMode&&scene.thumbnail));
+    this.onViewpointThumbnail(id,this.thumbnail());if(fresh)this.stereoPending={sceneId:scene!.id,id};}}
+  else if(this.stereoPending){const pending=this.stereoPending;this.stereoPending=undefined;if(!this.flight&&this.editing&&this.mesh&&this.active?.id===pending.sceneId&&this.currentViewpoint===pending.id)this.onSceneStereoThumbnail(pending.sceneId,this.stereoThumbnail());}
  }
  private comfortTranslationSpeed(dt:number){return this.comfortPosition.distanceTo(this.rig.position)/(this.xrUnit*dt);}
  // The overlay is drawn in the scene's own render pass. With the direct output path a

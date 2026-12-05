@@ -143,7 +143,11 @@ try{
     await page.waitForFunction(()=>[...document.querySelectorAll('.stage-startup[role=alert] button')].some(b=>b.textContent==='Retry 3D viewer'),null,{timeout:RECOVER_MS});
     console.log(`ok ${got}: two losses recovered, the third showed "Retry 3D viewer" and nothing restarted; the browser now refuses WebGPU and WebGL 2 to the page, and Retry settles on the error with Retry again`);
    }
-   assert.deepEqual(errors,[],`${got}: no page errors`);
+   // When the browser drops its GPU instance (above), three.js's WebGPU pipeline code rejects popErrorScope() promises
+   // it never handles (three/src/renderers/webgpu/utils/WebGPUPipelineUtils.js). They come from the browser's
+   // refusal, not from the recovery; any other page error fails.
+   const refused=!browserOffers.gl&&!browserOffers.adapter;
+   assert.deepEqual(errors.filter(message=>!(refused&&/^Instance dropped in popErrorScope$/.test(message))),[],`${got}: no page errors`);
    await context.close();
   }finally{await browser.close();}
  }

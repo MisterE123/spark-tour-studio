@@ -1,7 +1,7 @@
 // Warnings before publishing (issue #44): what each scene's public card and Walk will actually get.
 // Pure: the desktop reads the files (desktop/publish-readiness.cjs) and passes what it found as `files`.
 import {collisionReference} from './project.mjs';
-import {scenePicture} from './viewpoints.mjs';
+import {scenePicture,sceneStereoPicture} from './viewpoints.mjs';
 
 const remote = ref => /^[a-z][a-z0-9+.-]*:/i.test(String(ref || '')) && !/^data:/i.test(String(ref || ''));
 const isData = ref => /^data:/i.test(String(ref || ''));
@@ -38,7 +38,7 @@ export function dataImageReadable(ref) {
  * @param {object} project the tour
  * @param {object} hosting the hosting settings used for publishing
  * @param {Record<string,'missing'|'moved'|'unreadable'>} files what the desktop found wrong with a local file, by reference
- * @returns {{sceneId:string,sceneName:string,topic:'picture'|'collision',reason:string,fallback?:'other'|'none',reference?:string}[]}
+ * @returns {{sceneId:string,sceneName:string,topic:'picture'|'stereo'|'collision',reason:string,fallback?:'other'|'none',reference?:string}[]}
  */
 export function sceneReadiness(project, hosting = {}, files = {}) {
  const lines = [];
@@ -47,6 +47,9 @@ export function sceneReadiness(project, hosting = {}, files = {}) {
   // The picture: what scenePicture gives visitors, then what it falls back to when that cannot be shown.
   const picture = pictureState(scene, files);
   if (picture.reason) line('picture', picture.reason, {fallback: picture.fallback, ...(picture.reference ? {reference: picture.reference} : {})});
+  // The stereo preview (issue #21): only VR cards use it, and they show the flat picture without it. No preview is not a warning.
+  const stereo = sceneStereoPicture(scene), stereoIssue = stereo ? stereoProblem(stereo, files) : '';
+  if (stereoIssue) line('stereo', stereoIssue, isData(stereo) ? {} : {reference: stereo});
   // Collision: only a scene with Walk loses anything.
   if (!scene.modes?.includes('explore')) continue;
   const collider = collisionReference(scene.collider || '', hosting);
@@ -65,6 +68,13 @@ function pictureProblem(scene, ref, files) {
  if (isData(ref)) return dataImageReadable(ref) ? '' : 'unreadable';
  if (remote(ref)) return '';
  if (!custom) return 'moved';
+ return files[ref] || '';
+}
+// What is wrong with a stereo preview, or ''. It is a file Studio saved into media/ (never a view's picture), so a
+// missing file is 'missing' or 'moved' as the desktop found it. A remote address is not checked here.
+function stereoProblem(ref, files) {
+ if (isData(ref)) return dataImageReadable(ref) ? '' : 'unreadable';
+ if (remote(ref)) return '';
  return files[ref] || '';
 }
 // The scene with every picture that cannot be shown left out, in the order scenePicture tries them, and the first problem.
@@ -91,7 +101,7 @@ function pictureState(scene, files) {
 
 /**
  * The tour as it is published with these warnings: a scene picture that cannot be shown is left out (its card shows
- * the next picture, or none), and a collision file that is missing, unreadable or of an older kind the viewer does not
+ * the next picture, or none), a stereo preview that cannot be shown is left out (VR cards show the flat picture), and a collision file that is missing, unreadable or of an older kind the viewer does not
  * walk on is left out, with Walk, which needs it.
  * The project passed in is not changed.
  */
@@ -99,6 +109,8 @@ export function publishedWithout(project, hosting = {}, files = {}) {
  const copy = structuredClone(project);
  copy.scenes = copy.scenes.map(scene => {
   const next = shownPicture(scene, files).scene;
+  // A stereo preview that cannot be shown is left out: VR cards show the flat picture.
+  if (next.stereoThumbnail !== undefined && (!next.stereoThumbnail || stereoProblem(next.stereoThumbnail, files))) delete next.stereoThumbnail;
   const collider = collisionReference(scene.collider || '', hosting);
   if (collider && files[collider]) next.collider = '';
   // An older collision (GLB or paged .collision.json) is not walked on by the viewer: it is not shipped as if it worked.

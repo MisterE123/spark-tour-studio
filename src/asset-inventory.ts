@@ -168,6 +168,7 @@ export function placeText(project:Project,place:AssetPlace):string{
   case 'scene-splat':case 'scene-collision':return sceneName;
   case 'background-splat':case 'background-panorama':return p.background(sceneName);
   case 'scene-picture':return p.scenePicture(sceneName);
+  case 'scene-stereo':return p.stereo(sceneName);
   case 'scene-sound':return p.sceneSound(sceneName);
   case 'view-sound':case 'view-text':{
    const view=scene?.viewpoints.find(v=>v.id===place.viewpointId)?.name||'';
@@ -187,7 +188,7 @@ export function placeGlyph(project:Project,place:AssetPlace):AssetGlyphName{
   case 'scene-splat':return 'photo';
   case 'scene-collision':return 'directions_walk';
   case 'background-splat':case 'background-panorama':return 'panorama';
-  case 'scene-picture':return 'image';
+  case 'scene-picture':case 'scene-stereo':return 'image';
   case 'scene-sound':return 'volume_up';
   case 'view-sound':case 'view-text':return 'photo';
   default:{
@@ -208,6 +209,7 @@ export function removeLineKind(place:AssetPlace):RemoveLine{
   case 'background-splat':case 'background-panorama':return 'background';
   case 'cover':return 'cover';
   case 'scene-picture':return 'scenePicture';
+  case 'scene-stereo':return 'stereo';
   case 'branding':return 'branding';
   case 'block':return place.blockType==='image'?'imageBlock':'link';
   default:return 'link';

@@ -184,6 +184,7 @@ export const readiness = {headline: w.W1, sentence: w.W2, buttons: dot(w.W3), sh
   line(line: SceneReadinessLine): string {
     const values = {reference: line.reference ?? ''};
     if (line.topic === 'collision') return fill(ready.collision[line.reason as keyof typeof ready.collision] ?? ready.collision.none, values).replace('  ', ' ');
+    if (line.topic === 'stereo') return fill(ready.stereo[line.reason as keyof typeof ready.stereo] ?? ready.stereo.unreadable, values);
     const own = fill(ready.picture[line.reason as keyof typeof ready.picture] ?? ready.picture.none, values).replace(' file  is', ' file is');
     return own + ' ' + ready.fallback[line.fallback ?? 'none'];
   }};

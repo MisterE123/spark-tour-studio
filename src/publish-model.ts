@@ -148,7 +148,7 @@ export interface PublishMovePlan {from: string; to: string; neededBytes: number;
 export interface SceneFilesHostValues {address: string; collisionAddress?: string; scenes?: Record<string, string>}
 export interface SceneFilesHostCheck {found: string[]; missing: string[]; bytesSaved: number; scenes?: {found: number; total: number}}
 /** A scene whose public card picture or Walk visitors will not get (issue #44; shared/publish-readiness.mjs). */
-export interface SceneReadinessLine {sceneId: string; sceneName: string; topic: 'picture' | 'collision'; reason: 'missing' | 'moved' | 'unreadable' | 'none' | 'old-kind'; fallback?: 'other' | 'none'; reference?: string}
+export interface SceneReadinessLine {sceneId: string; sceneName: string; topic: 'picture' | 'stereo' | 'collision'; reason: 'missing' | 'moved' | 'unreadable' | 'none' | 'old-kind'; fallback?: 'other' | 'none'; reference?: string}
 export interface PublishBridge extends CloudflareBridge {
   /** The warnings shown before a publish; without it the panel publishes straight away. */
   checkReadiness?(project: Project, hosting: Hosting): Promise<{lines: SceneReadinessLine[]}>;

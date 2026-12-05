@@ -124,6 +124,8 @@ test('the pieces read as the README sentences', () => {
   assert.equal(t.messages.deleted(2, 3_100_000), 'Deleted 2 files (3.1 MB) — they are in the Recycle Bin.');
   assert.equal(t.messages.missing(3), '3 files are missing.');
   assert.equal(t.remove.line('scenePicture', 'Harbour Gate › Scene picture'), "Harbour Gate › Scene picture: the scene uses its starting view's picture.");
+  assert.equal(t.places.stereo('Harbour Gate'), 'Harbour Gate › 3D preview for VR');
+  assert.equal(t.remove.line('stereo', 'Harbour Gate › 3D preview for VR'), "Harbour Gate › 3D preview for VR: VR cards show the scene's flat picture.");
   assert.equal(t.remove.line('link', 'Customs House › Bubble “Prices”'), 'Customs House › Bubble “Prices”: the link is removed; its text stays.');
   assert.equal(t.del.more(4), 'and 4 more');
   assert.equal(t.del.line('lens', 38_400_000), 'lens · 38.4 MB');

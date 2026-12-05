@@ -34,7 +34,7 @@ export const assetWording = {
   "A27": "Visitors can turn this object in the object inspector. The scene stays in memory while they do, so keep objects small.",
   "A28": "Used in",
   "A29": "Go to {place}",
-  "A30": "{scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image",
+  "A30": "{scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image · {scene} › 3D preview for VR",
   "A31": "Open in object inspector",
   "A32": "Replace… · Rename · Show in folder · Remove from tour… · Delete…",
   "A33": "Find file…",
@@ -79,6 +79,7 @@ export const assetWording = {
   "R10": "The file stays in the project and is listed under Not used. Undo puts it back everywhere.",
   "R11": "Remove from tour · Keep it",
   "R12": "{place}: the bubble goes back to its blocks. / the link is removed; its text stays.",
+  "R13": "{place}: VR cards show the scene's flat picture.",
   "X1": "DELETE FILES",
   "X2": "Delete “{name}”? / Delete {n} files that are not used?",
   "X3": "{name} · {size} (one line each; at most 8, then \"and {n} more\")",
@@ -210,7 +211,7 @@ const places = w.A30.split(dot);
 const removeLines = {
   object: w.R4, imageBlock: w.R5, sound: w.R6, background: w.R7,
   cover: slash('R8', 0), scenePicture: '{place}: ' + slash('R8', 1), branding: w.R9,
-  page: slash('R12', 0), link: '{place}: ' + slash('R12', 1),
+  page: slash('R12', 0), link: '{place}: ' + slash('R12', 1), stereo: w.R13,
 };
 export type RemoveLine = keyof typeof removeLines;
 const s18 = (i: number) => slash('S18', i);
@@ -316,6 +317,7 @@ export const assetText = {
     logo: places[7],
     favicon: places[8],
     socialImage: places[9],
+    stereo: (scene: string) => fillAsset(places[10], {scene}),
   },
 
   // 8.3 Asset menu

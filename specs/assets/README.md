@@ -689,7 +689,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | A27 | Fact, object | Visitors can turn this object in the object inspector. The scene stays in memory while they do, so keep objects small. |
 | A28 | Used in heading | Used in |
 | A29 | Used in row (accessible) | Go to {place} |
-| A30 | Places | {scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image |
+| A30 | Places | {scene} › Bubble “{label}” · {scene} › View “{name}” · {scene} › View “{name}” › Sound · {scene} › Scene sound · {scene} › Background · {scene} › Scene picture · Tour settings › Cover image · Branding › Logo · Branding › Browser icon · Branding › Share image · {scene} › 3D preview for VR |
 | A31 | Preview button, object | Open in object inspector |
 | A32 | Buttons | Replace… · Rename · Show in folder · Remove from tour… · Delete… |
 
@@ -744,6 +744,7 @@ live in one exported object (`assetText` in `src/asset-text.ts`, as
 | R10 | Footer | The file stays in the project and is listed under Not used. Undo puts it back everywhere. |
 | R11 | Buttons | Remove from tour · Keep it |
 | R12 | Place line, page / link | {place}: the bubble goes back to its blocks. / the link is removed; its text stays. |
+| R13 | Place line, 3D preview for VR (issue #21) | {place}: VR cards show the scene's flat picture. |
 | X1 | Eyebrow | DELETE FILES |
 | X2 | Headline, one / many | Delete “{name}”? / Delete {n} files that are not used? |
 | X3 | List | {name} · {size} (one line each; at most 8, then "and {n} more") |

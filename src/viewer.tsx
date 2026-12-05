@@ -21,6 +21,7 @@ import {TourDirectory} from './tour-directory';
 import {ViewerGuide,NavigationCoach} from './viewer-guide';
 import {MobileTourControls,useCompactViewer} from './mobile-tour-controls';
 import {NavigationDock} from './navigation-dock';
+import {useFullScreen} from './viewer-fullscreen';
 import {modeName,tourSections} from './tour-navigation';
 import {setVisitorViewSetting,subscribeVisitorViewSettings} from './wrist-settings';
 import {liveDetailLabel,loadLiveDetail,saveLiveDetail,loadStationaryDetail,loadXrComfortShield,saveStationaryDetail,saveXrComfortShield,stationaryDetailLabel,xrComfortShieldLabel} from '../shared/visitor-preferences.mjs';
@@ -68,6 +69,9 @@ function Viewer(){
  const [stationaryDetail,setStationaryDetail]=useState(loadStationaryDetail);
  const [liveDetail,setLiveDetail]=useState(loadLiveDetail);
  const base=new URL('./',location.href).href;
+ const viewerRoot=useRef<HTMLElement>(null);
+ const inHeadset=useCallback(()=>!!rt?.renderer.xr.isPresenting,[rt]);
+ const fullScreen=useFullScreen(viewerRoot,{blocked:inHeadset});
  useTourDocumentBranding(project,base);
  const [scenesOpen,setScenesOpen]=useState(false);
  useEffect(()=>{
@@ -147,13 +151,13 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  };
  const toggleRow=()=>{if(!guide){setReel(false);setRowDown(!rowDown);}};
  const scenePicker=project&&current&&<ScenePicker project={project} scene={current} base={base} compact={compact} open={scenesOpen} onOpenChange={setScenesOpen} onScene={id=>{setRequested(null);void rt?.selectScene(id);}}/>;
- return <main onPointerDownCapture={event=>{if(event.target===rt?.renderer.domElement)lowerRow(event.pointerType);}} className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
+ return <main ref={viewerRoot} onPointerDownCapture={event=>{if(event.target===rt?.renderer.domElement)lowerRow(event.pointerType);}} className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
   {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
    <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||(emptyState?'A new perspective.':'')}</h1><p className="lead"><LinkedDescription text={project?.description||(emptyState?'Explore places as if you were there.':'')}/></p>
     {loadError?<div className="notice error">{loadError}<p><button onClick={()=>location.reload()}>Retry loading tour</button></p></div>:<>
      <Field label="Start exploring"><select value={sceneId} onChange={e=>setSceneId(e.target.value)}>{project?.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-     <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton>{supportsVR&&<button disabled={!rt||!project||enteringXR} title="Open this tour in your headset" onClick={()=>{if(!rt)return;setEnteringXR(true);void rt.enterXR().finally(()=>setEnteringXR(false));}}><Icon name="head_mounted_device"/>{enteringXR?'Starting VR…':'Enter VR'}</button>}</div>
+     <div className="actions"><button className="primary" disabled={!rt||!project} aria-describedby={startupError?'viewer-startup-error':undefined} onClick={()=>begin()}><Icon name="image_arrow_up"/>Enter tour</button><IconButton icon="settings" label="Settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}>Settings</IconButton>{fullScreen.available&&<IconButton icon={fullScreen.icon} label={fullScreen.label} aria-pressed={fullScreen.active} onClick={fullScreen.toggle}>{fullScreen.label}</IconButton>}{supportsVR&&<button disabled={!rt||!project||enteringXR} title="Open this tour in your headset" onClick={()=>{if(!rt)return;setEnteringXR(true);void rt.enterXR().finally(()=>setEnteringXR(false));}}><Icon name="head_mounted_device"/>{enteringXR?'Starting VR…':'Enter VR'}</button>}</div>
      {!rt&&!startupError&&<LoadingLine className="viewer-startup-status" label="Preparing 3D viewer…"/>}
      {startupError&&<div className="viewer-startup-error" id="viewer-startup-error" role="alert"><Icon name="error" size={18}/><span>{/webgl|graphics context/i.test(startupError)?'WebGL is unavailable. Open this tour on a device and browser that support WebGL 2.':runtimeAttempt>0?'The viewer still could not load. Reload this tour to try again.':'The 3D viewer could not load. Retry to load it again.'}</span><Button onClick={()=>{if(runtimeAttempt>0)location.reload();else{setStartupError('');setRuntimeAttempt(value=>value+1);}}}>{runtimeAttempt>0?'Reload tour':'Retry 3D viewer'}</Button></div>}
      {!guideSeen&&<div className="guide-invitation"><Icon name="help" size={26}/><div><strong>New to exploring in 3D?</strong><p>A short guide will help you find your way.</p><button disabled={!rt||!project} onClick={()=>begin(true)}>Show me around<Icon name="chevron_right" size={18}/></button></div></div>}
@@ -166,12 +170,13 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
     <button className="primary" onClick={()=>void rt?.enterXR()}><Icon name="head_mounted_device"/>Resume VR</button>
     <IconButton icon="close" label="Continue in browser" onClick={()=>setResumeVR(false)}/>
    </div>}
-   {compact?project&&!page&&<MobileTourControls project={project} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} scenePicker={scenePicker} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
+   {compact?project&&!page&&<MobileTourControls project={project} open={tourControls} onOpen={()=>{rt?.releasePointer();setTourControls(true);}} onClose={()=>setTourControls(false)} scenePicker={scenePicker} fullScreen={fullScreen.available?fullScreen:undefined} onHome={goHome} onHelp={openGuide} onSettings={openSettings} onXR={supportsVR?()=>void rt?.enterXR():undefined}/>:<>
    <header className="viewer-header">
     <nav className="scene-picker-nav" aria-label="Tour navigation">{scenePicker}</nav>
     <nav className="viewer-tools" aria-label="Tour tools">
      <IconButton icon="home" label="Home" onClick={goHome}/>
      <IconButton icon="settings" label={tourSections.options} data-guide="settings" aria-haspopup="dialog" aria-expanded={settings} onClick={event=>openSettings(event.currentTarget)}/>
+     {fullScreen.available&&<IconButton icon={fullScreen.icon} label={fullScreen.label} aria-pressed={fullScreen.active} onClick={fullScreen.toggle}/>}
      {supportsVR&&<IconButton icon="head_mounted_device" label="Enter VR" onClick={()=>void rt?.enterXR()}>Enter VR</IconButton>}
     </nav>
    </header>

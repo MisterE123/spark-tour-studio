@@ -38,7 +38,7 @@ export function dataImageReadable(ref) {
  * @param {object} project the tour
  * @param {object} hosting the hosting settings used for publishing
  * @param {Record<string,'missing'|'moved'|'unreadable'>} files what the desktop found wrong with a local file, by reference
- * @returns {{sceneId:string,sceneName:string,topic:'picture'|'stereo'|'collision',reason:string,fallback?:'other'|'none',reference?:string}[]}
+ * @returns {{sceneId:string,sceneName:string,topic:'picture'|'stereo'|'collision',reason:string,fallback?:'other'|'none',reference?:string,viewpointId?:string,viewpointName?:string}[]} (a stereo line with viewpointId is a view's preview)
  */
 export function sceneReadiness(project, hosting = {}, files = {}) {
  const lines = [];
@@ -50,6 +50,11 @@ export function sceneReadiness(project, hosting = {}, files = {}) {
   // The stereo preview (issue #21): only VR cards use it, and they show the flat picture without it. No preview is not a warning.
   const stereo = sceneStereoPicture(scene), stereoIssue = stereo ? stereoProblem(stereo, files) : '';
   if (stereoIssue) line('stereo', stereoIssue, isData(stereo) ? {} : {reference: stereo});
+  // A view's stereo preview: the same, on the view's VR cards.
+  for (const view of scene.viewpoints || []) {
+   const ref = view.stereoThumbnail || '', issue = ref ? stereoProblem(ref, files) : '';
+   if (issue) line('stereo', issue, {viewpointId: view.id, viewpointName: view.name, ...(isData(ref) ? {} : {reference: ref})});
+  }
   // Collision: only a scene with Walk loses anything.
   if (!scene.modes?.includes('explore')) continue;
   const collider = collisionReference(scene.collider || '', hosting);
@@ -111,6 +116,7 @@ export function publishedWithout(project, hosting = {}, files = {}) {
   const next = shownPicture(scene, files).scene;
   // A stereo preview that cannot be shown is left out: VR cards show the flat picture.
   if (next.stereoThumbnail !== undefined && (!next.stereoThumbnail || stereoProblem(next.stereoThumbnail, files))) delete next.stereoThumbnail;
+  for (const view of next.viewpoints || []) if (view.stereoThumbnail !== undefined && (!view.stereoThumbnail || stereoProblem(view.stereoThumbnail, files))) delete view.stereoThumbnail;
   const collider = collisionReference(scene.collider || '', hosting);
   if (collider && files[collider]) next.collider = '';
   // An older collision (GLB or paged .collision.json) is not walked on by the viewer: it is not shipped as if it worked.

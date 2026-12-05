@@ -660,6 +660,30 @@ The capture follows the thumbnail: a scene whose starting view gets a new
 thumbnail (the button under Scene thumbnail that retakes it) gets a new
 stereo pair. Nothing is captured for other views.
 
+### Views' stereo previews
+
+Every view but a scene's starting view can have a stereo preview of its
+own, `viewpoint.stereoThumbnail` (the owner's request after the Quest 3
+look). It is the same kind of file as a scene's, saved by the same handler
+into `media/`, not a data URL in `tour.json` (a view's flat picture is one;
+forty pairs there would add about 5 MB to what every visitor downloads), so
+it is listed in Assets (Places: "{scene} › View “{name}” › 3D preview for
+VR"), travels with a published tour, and a missing or unreadable one is a
+readiness warning naming the view. The Studio captures it with the view's
+picture: when a view without a picture is arrived at, and when Update from
+camera retakes the picture (from that pose, a frame later, only if the
+camera has not moved). A pair captured with the old base is captured again
+when the view is next shown. The viewpoint inspector has the same row as
+the scene's, "3D preview for VR", with Choose… for a custom side-by-side
+picture and ✕; a chosen picture stays until the author clears it. The
+starting view's cards use the scene's captured preview (it was captured
+from that view); a chosen scene picture is the scene card's only.
+
+The VR places that show a view card show the pair as the scene cards do:
+the wrist dock's saved views (a plane over each card, empty until the pair
+arrives, then the card with its name drawn in both halves). The VR home has
+no view cards (decision 3). Outside VR nothing changes.
+
 ### Custom stereo previews
 
 Scene → Scene thumbnail gains one row:

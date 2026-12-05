@@ -100,7 +100,9 @@ try{
   catch{assert.fail('the rest of the detail did not arrive: '+JSON.stringify(await state()));}
   await page.waitForTimeout(1500);
   const before=await page.evaluate(()=>({...window.readbacks,frames:window.tourRuntime.backend.stats.frames}));
-  await page.waitForTimeout(3000);
+  // Count frames, not seconds: a busy shared machine on software rendering may draw only a frame or two a second.
+  try{await page.waitForFunction(start=>window.tourRuntime.backend.stats.frames-start>=5,before.frames,{timeout:90000,polling:250});}
+  catch{assert.fail('the still view stopped drawing: '+JSON.stringify(await state()));}
   after=await page.evaluate(()=>({...window.readbacks,frames:window.tourRuntime.backend.stats.frames}));
   stillFrames=after.frames-before.frames;
   assert.ok(stillFrames>=5,'the still view keeps drawing ('+stillFrames+' frames)');

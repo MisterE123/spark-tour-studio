@@ -314,7 +314,8 @@ try{
    await p.addStyleTag({content:'.viewer-compact{--nav-top:'+top+'px;--nav-bottom:'+bottom+'px;--nav-left:'+left+'px;--nav-right:0px}'});
    const handle=p.getByRole('button',{name:'Movement and views',exact:true}),row=p.locator('#movement-and-views');
    const walk=p.getByRole('button',{name:'Walk',exact:true}),fly=p.getByRole('button',{name:'Free fly',exact:true});
-   await expect(handle).toHaveAttribute('aria-expanded','true');await expect(walk).toBeVisible();
+   // The dock appears once the scene has loaded; on software WebGPU in CI that can take well over the default five seconds.
+   await expect(handle).toHaveAttribute('aria-expanded','true',{timeout:90000});await expect(walk).toBeVisible();
    const atStart=await handle.boundingBox();assert.ok(atStart.height>=(landscape?40:44)&&atStart.width>=36);
    assert.ok(atStart.x>=left&&atStart.y+atStart.height<=height-bottom);
    await expect(row).toHaveCSS('transition-duration','0s');

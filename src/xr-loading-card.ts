@@ -3,6 +3,7 @@ import type {SceneLoadState} from './runtime';
 import {imagePanel, releaseUI} from './spatial-ui';
 import {drawMaterialSymbol} from './material-symbols';
 import {addSurface,button,rounded,text,wrap,type PanelSpace} from './wrist-panel';
+import {fadeStereo,stereoCardMaterial,stereoCardTexture,stereoPictures} from './xr-stereo-card';
 
 /** The loading card (specs/vr-home README section 6): 1.04 x 0.48 m, read from 1.5 m, its centre 10 degrees below the eyes. */
 export const LOADING_CARD={width:1.04,height:.48,distance:1.5,drop:.264,pixelsPerMetre:900,slowAfterMs:10000};
@@ -57,8 +58,15 @@ export class XRLoadingCard {
    rounded(ctx,W,H,34,sheen,'rgba(255,255,255,.36)');
   },undefined,true,space);
   // the scene's picture, at the left, fitted to its box when it arrives
-  const preview=imagePanel(state.cover||state.fallbackCover,previewWidth/ppm,previewHeight/ppm,()=>this.on&&this.sceneId===state.sceneId);
+  const preview=imagePanel(state.cover||state.fallbackCover,previewWidth/ppm,previewHeight/ppm,()=>this.on&&this.sceneId===state.sceneId&&!preview.userData.stereo);
   preview.position.set((pad+previewWidth/2-W/2)/ppm,(H/2-pad-previewHeight/2)/ppm,.03);preview.renderOrder=105;this.group.add(preview);
+  // The scene's stereo preview, when it has one and it arrives (README section 6): the same picture with depth, each eye its half.
+  if(state.stereo)void stereoPictures.get(state.stereo).then(image=>{
+   if(!image||!preview.parent||!this.on||this.sceneId!==state.sceneId)return;
+   const pair=stereoCardTexture(image,{w:previewWidth,h:previewHeight,imageH:previewHeight,radius:8},()=>{},()=>{}),flat=preview.material;
+   preview.userData.stereo=state.stereo;preview.geometry.dispose();preview.geometry=new THREE.PlaneGeometry(previewWidth/ppm,previewHeight/ppm);
+   (preview as THREE.Mesh).material=stereoCardMaterial(flat.map??new THREE.Texture(),pair.map,pair.width);flat.map=null;flat.dispose();
+  });
   // the text column: name, phase and percentage in one canvas, repainted when they change
   const top=pad,column={x:columnX,y:top,w:columnWidth,h:Math.round(.40*ppm)};
   this.face={...addSurface(this.group,column,(ctx,w,h)=>this.paint(ctx,w,h,barRight),undefined,false,space),w:column.w,h:column.h};
@@ -120,7 +128,7 @@ export class XRLoadingCard {
  }
 
  /** Called every frame: the slow-loading note comes up after ten seconds. */
- tick(now:number){if(this.slow&&!this.slow.visible&&now-this.shownAt>=LOADING_CARD.slowAfterMs)this.slow.visible=true;}
+ tick(now:number){if(this.slow&&!this.slow.visible&&now-this.shownAt>=LOADING_CARD.slowAfterMs)this.slow.visible=true;for(const child of this.group.children)if(child.userData.stereo)fadeStereo(child,now);}
 
  /** Tint the control the ray is on, as the home panel does. */
  highlight(object?:THREE.Object3D){

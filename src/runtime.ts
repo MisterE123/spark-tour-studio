@@ -37,7 +37,7 @@ import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
-import {ViewNavigation,listedViewpoints,scenePicture} from '../shared/viewpoints.mjs';
+import {ViewNavigation,listedViewpoints,scenePicture,sceneStereoPicture} from '../shared/viewpoints.mjs';
 import {depthRange,stereoBase,eyeShift,rayGrid,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
@@ -53,7 +53,7 @@ import {XrComfortShield} from './xr-comfort-shield';
 import {XRShell} from './xr-shell';
 import {XRHome,HOME_PANEL} from './xr-home';
 
-export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;phase:string;completed:number;total:number}
+export interface SceneLoadState {sceneId:string;name:string;cover:string;fallbackCover:string;/** the scene's stereo preview for the VR loading card (issue #21), when it has one */stereo?:string;phase:string;completed:number;total:number}
 export interface SceneRenderIssue {sceneId:string;message:string;unsupported:boolean}
 export interface XRSessionIssue {
  action:'enter'|'exit';
@@ -434,7 +434,7 @@ export class TourRuntime {
   const progress=(phase:string)=>{
    if(token!==this.generation||this.dead||phase===priorPhase&&completed===priorCompleted)return;
    priorPhase=phase;priorCompleted=completed;
-   this.setLoading({sceneId:id,name:s.name,cover:sceneCover,fallbackCover,phase,completed,total});
+   this.setLoading({sceneId:id,name:s.name,cover:sceneCover,fallbackCover,stereo:cover(sceneStereoPicture(s)),phase,completed,total});
   };
   const splatProgress=(fraction:number,stage:string)=>{
    if(stage==='downloading'){

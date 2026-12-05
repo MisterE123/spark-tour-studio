@@ -71,6 +71,14 @@ export interface SplatBackend {
  applySettings(settings:Partial<RadixRenderSettings>):void;
  hasPresented(asset:SplatAssetGroup):boolean;
  markRendered():void;
+ /**
+  * Called once if the graphics device is lost (WebGPU `device.lost`, WebGL `webglcontextlost`) while this backend is
+  * in use: the renderer cannot draw again and has to be replaced. Not called for a loss this backend caused by
+  * disposing itself, nor for an inspection pass (it shares the main backend's device).
+  */
+ onLost?:(message:string)=>void;
+ /** The device was lost (see onLost). */
+ readonly lost?:boolean;
  dispose():void;
 }
 export interface RadixBackendOptions {canvas?:HTMLCanvasElement;backend?:'auto'|'webgpu'|'webgpu-gl';xr?:boolean;multiview?:boolean;settings?:Partial<RadixRenderSettings>}

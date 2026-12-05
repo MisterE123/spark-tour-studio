@@ -137,6 +137,9 @@ function Viewer(){
  useEffect(()=>{if(!rt)return;rt.onWristHome=goHome;return()=>{rt.onWristHome=undefined;};},[rt,goHome]);
 useEffect(()=>{if(rt&&project)rt.setTour(project,hosting,base);},[rt,project,hosting,base]);
 useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setRequested(null);setStarted(true);setSettings(false);setGuide(false);rt.blocked=false;rt.audio.stop();rt.audio.setSuspended(false);rt.audio.unlock();void rt.load(project,hosting,base,sceneId||project.startScene);};return()=>{rt.onXRHomeEnter=undefined;};},[rt,project,hosting,base]);
+ // A runtime that replaced one whose graphics device was lost (ui.tsx Stage) reopens the visitor's scene where they
+ // were. Only such a runtime has a resumeSceneId. An open 3D object closes: its view belonged to the lost renderer.
+ useEffect(()=>{if(!rt?.resumeSceneId)return;setPage(value=>value?.objectSog!==undefined?null:value);if(started)void rt.resumeTour();},[rt]);
  const closeGuide=()=>{setGuide(false);setGuideSeen(true);try{localStorage.setItem(guideKey,'done');}catch{}};
  const openGuide=()=>{rt?.releasePointer();setSettings(false);setGuideStep(0);setGuide(true);};
  const openSettings=(opener:HTMLButtonElement)=>{rt?.releasePointer();settingsOpener.current=opener;setSettings(true);};
@@ -151,7 +154,7 @@ useEffect(()=>{if(!rt||!project)return;rt.onXRHomeEnter=(sceneId?:string)=>{setR
  };
  const toggleRow=()=>{if(!guide){setReel(false);setRowDown(!rowDown);}};
  const scenePicker=project&&current&&<ScenePicker project={project} scene={current} base={base} compact={compact} open={scenesOpen} onOpenChange={setScenesOpen} onScene={id=>{setRequested(null);void rt?.selectScene(id);}}/>;
- return <main ref={viewerRoot} onPointerDownCapture={event=>{if(event.target===rt?.renderer.domElement)lowerRow(event.pointerType);}} className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt}/>{started&&<SceneLoading runtime={rt}/>}
+ return <main ref={viewerRoot} onPointerDownCapture={event=>{if(event.target===rt?.renderer.domElement)lowerRow(event.pointerType);}} className={'viewer '+(compact?'viewer-compact ':'')+(mobile.enabled?'viewer-touch ':'')+(captured?'cursor-captured':'cursor-free')} style={glassVariables(project?.appearance) as React.CSSProperties}><Stage onReady={value=>{value?.setHomeVisible(!started);setRt(value);}} onError={setStartupError} retryKey={runtimeAttempt} recoveryOverlay={started}/>{started&&<SceneLoading runtime={rt}/>}
   {showWelcome?<section className="title-screen">
    <div className="title-art title-backdrop" role="img" aria-label="Tour cover" style={titleImage?{backgroundImage:'url('+new URL(titleImage,base).href+')'}:undefined}>{!titleImage&&<><div className="orb orb-one"/><div className="orb orb-two"/><div className="orbit"/></>}</div>
    <div className="title-copy">{project&&<TourIdentity project={project} base={base}/>}<h1>{project?.title||(emptyState?'A new perspective.':'')}</h1><p className="lead"><LinkedDescription text={project?.description||(emptyState?'Explore places as if you were there.':'')}/></p>

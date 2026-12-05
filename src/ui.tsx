@@ -1,6 +1,6 @@
 import {LoadingRing} from './loading-line';
 import React,{useState,useEffect,useRef} from 'react';import {createRoot} from 'react-dom/client';
-import type {TourRuntime} from './runtime';import {loadTourRuntime} from './runtime-loader';import type {Project,Hosting,TourScene,Mode,Page,Snapshot,Transform,Vec3} from './model';import {uid,emptyTransform} from './model';
+import type {TourRuntime,RendererRecovery} from './runtime';import {loadTourRuntime} from './runtime-loader';import type {Project,Hosting,TourScene,Mode,Page,Snapshot,Transform,Vec3} from './model';import {uid,emptyTransform} from './model';
 import {blankProject,newScene,validateProject,renderPage,ProjectSchema,HostingSchema} from '../shared/project.mjs';
 import {renderRichText,resolveRichReference,resolveContentResource,normalizeContentReference} from '../shared/rich-text.mjs';
 import {Icon,IconButton,type IconName} from './icons';
@@ -13,28 +13,60 @@ export function Button({children,onClick,primary=false,disabled=false,title}:Rea
 export function Field({label,children}:React.PropsWithChildren<{label:string}>){return <label className="field"><span>{label}</span>{React.Children.map(children,child=>{if(!React.isValidElement(child)||!['input','select','textarea'].includes(String(child.type)))return child;const control=child as React.ReactElement<{'aria-label'?:string}>;return React.cloneElement(control,{'aria-label':control.props['aria-label']||label});})}</label>;}
 export function Vector({label,value,onChange}: {label:string;value:Vec3;onChange:(v:Vec3)=>void}){return <Field label={label}><div className="vector">{value.map((n,i)=><label key={i}><small>{'XYZ'[i]}</small><input aria-label={`${label} ${'XYZ'[i]}`} type="number" step="0.1" value={n} onChange={e=>{const next=[...value] as Vec3;next[i]=Number(e.target.value);onChange(next);}}/></label>)}</div></Field>;}
 export function TransformForm({value,onChange}: {value:Transform;onChange:(v:Transform)=>void}){return <><Vector label="Position · meters" value={value.position} onChange={position=>onChange({...value,position})}/><Vector label="Rotation · degrees" value={value.rotation.map(x=>Math.round(x*180/Math.PI*100)/100) as Vec3} onChange={r=>onChange({...value,rotation:r.map(x=>x*Math.PI/180) as Vec3})}/><Field label="Uniform scale"><input type="number" min="0.0001" step="0.1" value={value.scale} onChange={e=>onChange({...value,scale:Math.max(.0001,Number(e.target.value))})}/></Field></>;}
-export function Stage({onReady,onError,retryKey=0}:{onReady:(r:TourRuntime|null)=>void;onError?:(message:string)=>void;retryKey?:number}){
+/**
+ * A lost graphics device (a driver reset, a GPU switch, a tab the browser reclaimed memory from) is never left as a dead
+ * page. The runtime that lost it is disposed with everything it held, and another one is started on the same bounded
+ * path as the first (WebGPU, else WebGL 2), then reopens the scene where the visitor was (TourRuntime.resumeFrom).
+ * Nothing restarts while the page is hidden. More than `recoveries` losses within `windowMs` show the error with
+ * "Retry 3D viewer" instead of trying again.
+ */
+export const DEVICE_LOSS_LIMIT={recoveries:2,windowMs:120_000};
+const LOSS_ERROR='The 3D view stopped: the graphics device was lost more than once.';
+export function Stage({onReady,onError,retryKey=0,recoveryOverlay=true}:{onReady:(r:TourRuntime|null)=>void;onError?:(message:string)=>void;retryKey?:number;/** Show the recovery sign and its error over the stage even with `onError` (default true). */recoveryOverlay?:boolean}){
  const host=useRef<HTMLDivElement>(null),callbacks=useRef({onReady,onError});callbacks.current={onReady,onError};
  const [error,setError]=useState(''),[preparing,setPreparing]=useState(true),[attempt,setAttempt]=useState(0);
+ // A lost device: where the visitor was, the times of recent losses, and the restart it asks for.
+ const resume=useRef<RendererRecovery|undefined>(undefined),losses=useRef<number[]>([]),[restoring,setRestoring]=useState(false),[recovery,setRecovery]=useState(0);
  useEffect(()=>{
-  const preparation=new AbortController();let canceled=false,started=false,runtime:TourRuntime|undefined,afterPaint:ReturnType<typeof setTimeout>|undefined;
+  const preparation=new AbortController();let canceled=false,started=false,runtime:TourRuntime|undefined,afterPaint:ReturnType<typeof setTimeout>|undefined,waitVisible:(()=>void)|undefined;
   setError('');setPreparing(true);callbacks.current.onError?.('');callbacks.current.onReady(null);
+  const lost=(dead:TourRuntime,state:RendererRecovery)=>{
+   if(canceled||runtime!==dead)return;
+   runtime=undefined;callbacks.current.onReady(null);
+   try{dead.dispose();}catch(error){console.warn('Releasing the lost renderer:',error);}
+   resume.current=state;setRestoring(true);
+   const now=Date.now();losses.current=[...losses.current.filter(time=>now-time<DEVICE_LOSS_LIMIT.windowMs),now];
+   if(losses.current.length>DEVICE_LOSS_LIMIT.recoveries){setError(LOSS_ERROR);setPreparing(false);callbacks.current.onError?.(LOSS_ERROR);return;}
+   setPreparing(true);
+   const restart=()=>{if(canceled||document.hidden)return;document.removeEventListener('visibilitychange',restart);waitVisible=undefined;setRecovery(value=>value+1);};
+   waitVisible=()=>document.removeEventListener('visibilitychange',restart);
+   document.addEventListener('visibilitychange',restart);restart();
+  };
   const warm=()=>{
    if(canceled||started)return;started=true;clearTimeout(fallback);
    void loadTourRuntime().then(async({TourRuntime})=>{
     if(canceled||!host.current)return;
-    const created=await TourRuntime.create(host.current,preparation.signal);if(canceled){created.dispose();return;}runtime=created;setPreparing(false);callbacks.current.onReady(runtime);
+    const created=await TourRuntime.create(host.current,preparation.signal);if(canceled){created.dispose();return;}runtime=created;
+    const state=resume.current;if(state){resume.current=undefined;created.resumeFrom(state);}
+    created.onRendererLost=next=>lost(created,next);
+    setPreparing(false);callbacks.current.onReady(runtime);
+    if(created.rendererLoss)lost(created,created.rendererLoss);
    }).catch(error=>{
     if(canceled)return;runtime?.dispose();runtime=undefined;callbacks.current.onReady(null);
+    if(resume.current)console.warn('The 3D viewer could not be restored:',error);
     const message=String(error);setError(message);setPreparing(false);callbacks.current.onError?.(message);
    });
   };
   // React's title/config effects run immediately. Yield a visible frame before
   // evaluating the renderer or allocating a GPU context; hidden windows still warm up.
   const frame=requestAnimationFrame(()=>{afterPaint=setTimeout(warm,0);}),fallback=setTimeout(warm,100);
-  return()=>{canceled=true;preparation.abort();cancelAnimationFrame(frame);clearTimeout(afterPaint);clearTimeout(fallback);runtime?.dispose();callbacks.current.onReady(null);};
- },[retryKey,attempt]);
- return <div className="stage" data-guide="scene" ref={host}>{!onError&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:<><LoadingRing/><span>Preparing 3D viewer…</span></>}</div>}</div>;
+  return()=>{canceled=true;waitVisible?.();preparation.abort();cancelAnimationFrame(frame);clearTimeout(afterPaint);clearTimeout(fallback);runtime?.dispose();callbacks.current.onReady(null);};
+ },[retryKey,attempt,recovery]);
+ // A retry the visitor asks for starts a fresh count of automatic recoveries.
+ useEffect(()=>{losses.current=[];},[retryKey,attempt]);
+ useEffect(()=>{if(!preparing&&!error)setRestoring(false);},[preparing,error]);
+ const shown=!onError||restoring&&recoveryOverlay;
+ return <div className="stage" data-guide="scene" ref={host}>{shown&&(error||preparing)&&<div className="stage-startup" role={error?'alert':'status'}>{error?<><span>{error===LOSS_ERROR?LOSS_ERROR:/webgl|graphics context/i.test(error)?'WebGL 2 could not start. Use a device and browser that support WebGL 2.':'The 3D viewer could not load.'}</span><Button onClick={()=>setAttempt(value=>value+1)}>Retry 3D viewer</Button></>:<><LoadingRing/><span>{restoring?'Restoring the 3D view…':'Preparing 3D viewer…'}</span></>}</div>}</div>;
 }
 function ControlHint({icon,title,keys,children}:{icon:IconName;title:string;keys?:string;children:React.ReactNode}){return <div className="control-hint"><Icon name={icon} size={22}/><div><strong>{title}</strong>{keys&&<kbd>{keys}</kbd>}<span>{children}</span></div></div>;}
 function MovementHints({mode}:{mode:'explore'|'fly'}){

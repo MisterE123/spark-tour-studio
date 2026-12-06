@@ -649,7 +649,7 @@ export function formatPublishSize(bytes: number): string {
 }
 
 
-// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.5: C5, K1 to K70),
+// Cloudflare's own wording (specs/publishing/cloudflare/README.md section 6.1 to 6.5: C5, K1 to K71),
 // kept apart from publishWording, which follows the main design's table. tests/cloudflare-wording.test.mjs
 // checks every entry against the README rows. The panel cuts its strings out of these entries
 // (src/cloudflare-panel-text.ts); it never writes a sentence of its own.
@@ -667,7 +667,7 @@ export const cloudflareWording = {
   "K9": "Connect",
   "K10": "No Cloudflare account yet? Create one free ↗, then come back. The token is kept on this computer only, locked to your Windows account. It is never saved in the project.",
   "K11": "Cloudflare did not accept that token. Check that you copied all of it, or create a new one.",
-  "K12": "This token is not allowed to {publish websites / use storage / see your account / add your own addresses}. Create a new one with the button above; the Cloudflare page has the right permissions chosen.",
+  "K12": "This token is not allowed to {publish websites / use storage / see your account}. Create a new one with the button above; the Cloudflare page has the right permissions chosen.",
   "K13": "Which Cloudflare account?",
   "K14": "Connected to Cloudflare account {account} · Use a different account",
   "K15": "{address} is free. Studio will create it. / {address} already holds this tour: \"{title}\", last published {date}. · Connect to that tour · or type a different name / That name is already used for something else in this Cloudflare account. Choose another name. / Use small letters, numbers and hyphens, 63 at most.",
@@ -725,6 +725,7 @@ export const cloudflareWording = {
   "K67": "{hostname} is still on the old site at {old address}. Studio could not move it to the new site. — Move it now",
   "K68": "The old site was removed. / Studio did not remove {old address}: it no longer carries this tour's marks. Remove it in Cloudflare if you no longer need it. / Studio could not remove the old site. It is still online at {old address}. — Try again",
   "K69": "The name change is not finished — Studio has not finished publishing the tour at {new address}. It is still online at {old address}. — Publish under the new name · Check again · Remove the unfinished site",
+  "K71": "This token is not allowed to add or remove this address. Cloudflare's own answer is under Technical details. If you change the token in Cloudflare or create a new one, connect again.",
   "K70": "{old address} stays online and is listed under Your tours on Cloudflare, where you can remove it."
 } as const;
 

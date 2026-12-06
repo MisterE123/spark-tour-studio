@@ -248,7 +248,7 @@ export type CloudflareOwnAddressResult =
   | {state: 'attached'; hostname: string; address: string; ready: boolean; notRemoved?: string}
   | {state: 'removed'; hostname: string; address: string}
   | {state: 'not-valid'}
-  | {state: 'in-use' | 'not-in-account' | 'not-allowed'; hostname: string; domain: string; technical?: string; lacks?: CloudflarePermission[]}
+  | {state: 'in-use' | 'not-in-account' | 'not-allowed'; hostname: string; domain: string; technical?: string}
   | {state: 'no-answer' | 'unexpected'; technical?: string}
   | {state: 'sign-in-needed'};
 export type CloudflareOldSiteResult =

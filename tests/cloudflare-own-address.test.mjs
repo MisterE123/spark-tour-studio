@@ -1,5 +1,5 @@
 // Plan CF12: an own address on a domain that is on Cloudflare. Attach, pending, ready; the two refusals;
-// a token without Workers Routes; change; remove; take down and put back online; delete. Stand-in only: no
+// a token Cloudflare refuses; change; remove; take down and put back online; delete. Stand-in only: no
 // test contacts Cloudflare. Hostnames are example.com-style only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,12 +60,10 @@ test('the typed address: a hostname, or nothing Studio can attach', () => {
   assert.equal(domainOf('example.com'), 'example.com');
 });
 
-test('the token link asks for Workers Routes too, and names it', () => {
+test('the token link asks for the three account permissions and no zone permission', () => {
   const keys = JSON.parse(new URL(links.tokenCreationLink()).searchParams.get('permissionGroupKeys'));
-  assert.deepEqual(keys.at(-1), { key: 'workers_routes', type: 'edit' });
-  const routes = links.PERMISSIONS.find((p) => p.id === 'workers_routes');
-  assert.equal(`${routes.label}: ${routes.role}`, 'Workers Routes: Edit');
-  assert.equal(routes.allows, 'add your own addresses');
+  assert.deepEqual(keys.map((k) => k.key), ['workers', 'workers_r2', 'account_settings']);
+  assert.ok(!links.PERMISSIONS.some((p) => p.id === 'workers_routes'));
 });
 
 test('attach, pending, ready: the own address becomes the link, read from what Cloudflare lists', async () => {
@@ -127,12 +125,21 @@ test('refusals: a domain not in the account (K26), an address already used (K27)
   assert.equal((await s.method.setOwnAddress({ root: s.t.root, address: 'https://tour.example.com/x' })).state, 'not-valid');
 });
 
-test('a token made by Studio 1.27.0 (no Workers Routes) is told so plainly; the tour is unchanged', async () => {
+test('a token made by Studio 1.27.0 attaches an own address (as on the owner\'s account, 5 December 2026)', async () => {
   const s = await setup({ permissions: OLD_TOKEN });
   await s.publish();
+  assert.equal((await s.method.setOwnAddress({ root: s.t.root, address: 'old-token.example.com' })).state, 'attached');
+  assert.equal((await s.method.removeOwnAddress({ root: s.t.root, address: 'old-token.example.com' })).state, 'removed');
+});
+
+test('Cloudflare refusing the token (403): said plainly, no permission named, Cloudflare\'s answer kept; the tour is unchanged', async () => {
+  const s = await setup();
+  await s.publish();
+  standIn.tokens.get(s.tok.value).refuseDomains = true;
   const out = await s.method.setOwnAddress({ root: s.t.root, address: 'tour.example.com' });
   assert.equal(out.state, 'not-allowed');
-  assert.deepEqual(out.lacks, [{ label: 'Workers Routes', role: 'Edit', allows: 'add your own addresses' }]);
+  assert.equal(out.lacks, undefined, 'no permission is named');
+  assert.match(out.technical, /403/);
   assert.ok(!JSON.stringify(out).includes(s.tok.value));
   assert.equal(s.domains().length, 0);
   assert.equal((await s.place()).ownAddress, '');
@@ -250,7 +257,7 @@ test('take down with a token that cannot detach changes nothing', async () => {
   const s = await setup();
   await s.publish();
   await s.method.setOwnAddress({ root: s.t.root, address: 'tour.example.com' });
-  standIn.tokens.get(s.tok.value).permissions.delete('workers_routes');
+  standIn.tokens.get(s.tok.value).refuseDomains = true;
   const inventory = createInventory({ connection: s.connection });
   await assert.rejects(inventory.act('harbour-tour', 'take-down'));
   assert.equal(standIn.accounts.get(s.acct.id).scripts.get('harbour-tour').subdomain.enabled, true, 'workers.dev still on');

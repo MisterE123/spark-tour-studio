@@ -252,7 +252,7 @@ Optional after decision 2: CF12b Pages host for a CNAME subdomain
 
 **If the release gate shows the token needs a zone permission to attach**, the token link gains it and K12 names it.
 
-**Status (5 December 2026, issue #51): built against the stand-in.** Cloudflare's Workers authorization page asks for Workers Routes Write on the zone, so the token link already gains it and K12 names it; a token made by 1.27.0 is told so in the dialog. Changing an own address, the listing from Cloudflare on every status check, take down and put back online, and the release-gate steps are in README section 16. Not tried on a real account.
+**Status (5 December 2026, issue #51): built against the stand-in; attach tried on the owner's account.** On 5 December 2026 (evening) the owner attached an own address on a zone active in his account with his existing token made by Studio 1.27.0 (the three account permissions, no zone permission): it succeeded, the address became ready and served the tour, and the dialog showed "Adding {hostname} in Cloudflare…". So the token link asks for no zone permission and K12 names none for own addresses; a 403 on attach or detach is said generically (K71) with Cloudflare's answer under Technical details. Not yet reported from a real account: Change…, Remove…, the refusals for a domain not in the account and an address in use, take down and put back online, and Change the name… end to end. Details in README section 16.
 
 ---
 

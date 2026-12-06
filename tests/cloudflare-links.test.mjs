@@ -11,7 +11,7 @@ const ACCOUNT = '0123456789abcdef0123456789abcdef'; // a fake account ID of the 
 
 test('the token link is the account template link with only documented parameters', () => {
   const link = links.tokenCreationLink();
-  const keys = [{ key: 'workers', type: 'admin' }, { key: 'workers_r2', type: 'edit' }, { key: 'account_settings', type: 'read' }, { key: 'workers_routes', type: 'edit' }];
+  const keys = [{ key: 'workers', type: 'admin' }, { key: 'workers_r2', type: 'edit' }, { key: 'account_settings', type: 'read' }];
   assert.equal(link, `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${encodeURIComponent(JSON.stringify(keys))}&name=3DGS%20Perspectives%20Studio`);
   const url = new URL(link);
   assert.equal(url.origin, 'https://dash.cloudflare.com');
@@ -26,8 +26,8 @@ test('the token link is the account template link with only documented parameter
   const trial = fs.readFileSync(new URL('../specs/publishing/cloudflare/trial.md', import.meta.url), 'utf8');
   assert.ok(trial.includes('%7B%22key%22%3A%22workers_r2%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D'));
   assert.ok(link.includes('%7B%22key%22%3A%22workers_r2%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D'));
-  // Since CF12 (own addresses): Workers Routes, last, so the trial's three stay as they were.
-  assert.ok(link.includes('%7B%22key%22%3A%22workers_routes%22%2C%22type%22%3A%22edit%22%7D%5D'));
+  // No zone permission: own addresses work with these three (owner's account, 5 December 2026).
+  assert.equal(link.includes('workers_routes'), false);
 });
 
 test('the token name can be chosen but stays one short line', () => {
@@ -48,7 +48,7 @@ test('the link carries every permission, so the instructions ask only for 7 days
   assert.deepEqual(links.tokenInstructions(), [
     'Under Token expiration, choose 7 days before you create the token.',
   ]);
-  assert.deepEqual(links.PERMISSIONS.map((p) => `${p.label}: ${p.role}`), ['Workers: Admin', 'Workers R2 Storage: Edit', 'Account Settings: Read', 'Workers Routes: Edit']);
+  assert.deepEqual(links.PERMISSIONS.map((p) => `${p.label}: ${p.role}`), ['Workers: Admin', 'Workers R2 Storage: Edit', 'Account Settings: Read']);
 });
 
 test('dashboard links: the generic form, and the account form once the ID is known', () => {

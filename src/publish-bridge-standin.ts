@@ -62,8 +62,8 @@ export interface PublishStandInOptions {
     /** Versions deleteEarlierVersions leaves as not Studio's. */
     deleteSkips?: string[];
     /** Own address (CF12): domains on Cloudflare in the account, hostnames used by something else, a token without
-     * Workers Routes, and how many status reads an attached address stays not ready (K25; default 0). */
-    own?: {zones?: string[]; inUse?: string[]; lacksRoutes?: boolean; pendingReads?: number; failRemove?: boolean;
+     * refusal from Cloudflare (403) for this token, and how many status reads an attached address stays not ready (K25; default 0). */
+    own?: {zones?: string[]; inUse?: string[]; refused?: boolean; pendingReads?: number; failRemove?: boolean;
       /** A new name: own addresses that do not move at first, an old site that no longer carries the marks, or no answer. */
       stuck?: string[]; oldRefused?: boolean; oldFails?: boolean;
       /** A noted, unfinished new name (statuses.cloudflare.renaming): whether Check again finds the new site showing the tour. */
@@ -430,7 +430,7 @@ export function createPublishStandIn(options: PublishStandInOptions = {}): Publi
       if (!hostname) return {state: 'not-valid' as const};
       const domain = hostname.split('.').length > 2 ? hostname.split('.').slice(1).join('.') : hostname;
       if (!(own.zones ?? ['example.com']).some(zone => hostname === zone || hostname.endsWith('.' + zone))) return {state: 'not-in-account' as const, hostname, domain};
-      if (own.lacksRoutes) return {state: 'not-allowed' as const, hostname, domain, lacks: [{label: 'Workers Routes', role: 'Edit', allows: 'add your own addresses'}]};
+      if (own.refused) return {state: 'not-allowed' as const, hostname, domain, technical: 'PUT /accounts/:account/workers/domains -> 403 [10000]: Authentication error'};
       if ((own.inUse ?? []).includes(hostname)) return {state: 'in-use' as const, hostname, domain};
       const before = entry.ownAddresses ?? [];
       entry.workersAddress = entry.workersAddress ?? entry.links.find(link => link.kind === 'web')?.address;

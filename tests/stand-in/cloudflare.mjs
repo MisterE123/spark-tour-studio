@@ -178,9 +178,7 @@ function parseRange(header, size) {
   return { start, end };
 }
 
-// workers_routes: Zone > Workers Routes > Edit. Cloudflare's Workers authorization page (read 5 December 2026) asks
-// for it, on the zone, to add or remove a Custom Domain; tokens made by Studio 1.27.0 do not have it.
-const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings', 'workers_routes'];
+const PERMISSIONS = ['workers_scripts', 'workers_r2', 'account_settings'];
 
 // ---------------------------------------------------------------------------
 
@@ -866,14 +864,15 @@ export async function startStandIn(options = {}) {
     }
     ok(ctx.res, list);
   });
-  // Adding or removing a Custom Domain needs Workers Routes on the zone as well as the Worker permission
-  // (Workers authorization page, 5 December 2026). The refusal's code and words are invented.
+  // A token may still be refused here (403), as the Workers authorization page says Cloudflare can for a token
+  // without Workers Routes on the zone; the owner's real account accepted the three permissions Studio asks for
+  // (5 December 2026). Off by default; a test sets token.refuseDomains, or uses switches.forbidden.
   // A domain attached to, or detached from, a Worker without Studio's tag is a foreign write too.
   const noteForeignDomain = (ctx, service) => {
     const s = ctx.account.scripts.get(service);
     if (!s || !s.tags.includes('3dgs-studio')) foreignWrites.push({ method: ctx.req.method, path: ctx.url.pathname, name: service });
   };
-  const routesAllowed = (ctx) => ctx.token.permissions.has('workers_routes');
+  const routesAllowed = (ctx) => !ctx.token.refuseDomains;
   on('PUT', /^\/accounts\/([^/]+)\/workers\/domains$/, 'workers_scripts', (ctx) => {
     const wanted = json(ctx);
     const hostname = String(wanted?.hostname || '').toLowerCase();

@@ -1095,15 +1095,15 @@ async function cloudflareChecks() {
     await button(page, 'Cancel').click();
     await page.waitForSelector('[data-cf-view=synced]');
     await page.close(); }
-  // A token made before own addresses (no Workers Routes): K12 names it, with the token page and Connect again.
-  { const page = await openCf(base({cloudflare: {connection: connected(), own: {lacksRoutes: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
+  // Cloudflare refuses the token (403): K71 names no permission; Cloudflare's answer under Technical details; token page and Connect again.
+  { const page = await openCf(base({cloudflare: {connection: connected(), own: {refused: true}}, statuses: {cloudflare: cfPublished('in-sync', {workersAddress: addr('harbour-tour')})}}));
     await page.waitForSelector('[data-cf-view=synced]');
     await details(page);
     await button(page, 'Use your own address…').click();
     await page.locator('[data-cf-view=own-address] input').fill('tour.example.com');
     await button(page, 'Use this address').click();
     await page.waitForSelector('[data-cf-answer=not-allowed]');
-    await check(page, 'cf-88-own-token-lacks', {view: 'own-address', has: ['This token is not allowed to add your own addresses. Create a new one with the button above; the Cloudflare page has the right permissions chosen.', 'Missing: Workers Routes: Edit', 'Open Cloudflare to create a token ↗', 'Connect again']});
+    await check(page, 'cf-88-own-token-lacks', {view: 'own-address', has: ["This token is not allowed to add or remove this address. Cloudflare's own answer is under Technical details. If you change the token in Cloudflare or create a new one, connect again.", 'Technical details', 'Open Cloudflare to create a token ↗', 'Connect again'], not: ['Workers Routes', 'Missing:']});
     await button(page, 'Open Cloudflare to create a token ↗').click();
     assert.ok((await calls(page)).includes('openCloudflareTokenPage'));
     await button(page, 'Connect again').click();

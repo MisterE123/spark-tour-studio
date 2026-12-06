@@ -246,7 +246,8 @@ export function CloudflareBody(props: CloudflareBodyProps) {
       : a.state === 'in-use' ? <p className="publish-problem-line" role="alert">{o.inUse(a.hostname)}</p>
         : a.state === 'not-in-account' ? <p className="publish-problem-line" role="alert">{o.notInAccount(a.domain)} <button className="publish-link" onClick={() => dashboard('add-domain')}>{o.notInAccountAdd}</button>{o.notInAccountOr}</p>
           : a.state === 'not-allowed' ? <div className="publish-note" data-cf-own-lacks=""><div className="publish-actions"><Button onClick={() => { void bridge.openCloudflareTokenPage?.('account'); }}>{o.openTokenPage}</Button></div>
-            <p className="publish-problem-line" role="alert">{cf.connect.lacks((a.lacks ?? []).map(p => p.allows))}</p>{a.lacks?.length ? <p className="publish-muted">{cf.connect.missing(a.lacks)}</p> : null}
+            <p className="publish-problem-line" role="alert">{o.notAllowed}</p>
+            {a.technical && <details className="publish-technical"><summary>{text.details.technical}</summary><pre>{a.technical}</pre></details>}
             <div className="publish-actions"><Button onClick={() => { close(); setView('connect'); }}>{o.connectAgain}</Button></div></div>
             : a.state === 'no-answer' ? <p className="publish-problem-line" role="alert">{cf.noAnswer.headline}. {cf.noAnswer.sentence}</p>
               : a.state === 'unexpected' ? <><p className="publish-problem-line" role="alert">{cf.unexpected.headline}. {cf.unexpected.sentence}</p>
@@ -275,6 +276,7 @@ export function CloudflareBody(props: CloudflareBodyProps) {
           const result = await bridge.removeCloudflareOwnAddress?.({address: hostname});
           if (result?.state === 'sign-in-needed') setView('connect');
           else if (result?.state === 'no-answer') setOwnNote(cf.noAnswer.headline + '. ' + cf.noAnswer.sentence);
+          else if (result?.state === 'not-allowed') setOwnNote(cf.ownAddress.notAllowed);
           else if (result?.state !== 'removed') setOwnNote(cf.unexpected.headline + '. ' + cf.unexpected.sentence);
         } catch { setOwnNote(cf.noAnswer.headline + '. ' + cf.noAnswer.sentence); }
         await load(); setOwnWait('');

@@ -26,8 +26,9 @@ const DASHBOARD = 'https://dash.cloudflare.com/';
 const DEFAULT_TOKEN_NAME = '3DGS Perspectives Studio';
 
 // The token's permissions (README 15 item 7 and trial-results.md): Workers with the role
-// Admin, Workers R2 Storage: Edit, Account Settings: Read; nothing legacy; and, since CF12,
-// Workers Routes: Edit on zones, for own addresses.
+// Admin, Workers R2 Storage: Edit, Account Settings: Read; nothing legacy. Own addresses (CF12) need
+// nothing more: on 5 December 2026 the owner attached one with a token made by Studio 1.27.0 (these three
+// account permissions, no zone permission), so Studio asks for no zone permission (README 16.2).
 //
 // The template keys `workers_r2` and `account_settings` are documented [S15] and the
 // trial's link applied them. The documented Workers key, `workers_scripts`, is the group
@@ -40,13 +41,6 @@ const PERMISSIONS = Object.freeze([
   Object.freeze({ id: 'workers', key: 'workers', type: 'admin', label: 'Workers', role: 'Admin', allows: 'publish websites' }),
   Object.freeze({ id: 'workers_r2', key: 'workers_r2', type: 'edit', label: 'Workers R2 Storage', role: 'Edit', allows: 'use storage' }),
   Object.freeze({ id: 'account_settings', key: 'account_settings', type: 'read', label: 'Account Settings', role: 'Read', allows: 'see your account' }),
-  // Own addresses (plan CF12). Attach Worker Domain's own reference names only Workers permissions, but Cloudflare's
-  // Workers authorization page (updated 25 November 2026, read 5 December 2026) says adding or removing a Custom
-  // Domain also needs Zone > Workers Routes > Write on the zone. Template key `workers_routes`, type `edit`, as
-  // Cloudflare's template documentation's "Workers full access" example has it [S15]. Tokens made by Studio
-  // 1.27.0 do not have it: the own-address dialog says so (K12) and offers this link. Not tried on a real
-  // account: the release gate (plan CF14) records how the account token form scopes it to zones.
-  Object.freeze({ id: 'workers_routes', key: 'workers_routes', type: 'edit', label: 'Workers Routes', role: 'Edit', allows: 'add your own addresses', level: 'zone' }),
 ]);
 
 const EXPIRY_INSTRUCTION = 'Under Token expiration, choose 7 days before you create the token.';

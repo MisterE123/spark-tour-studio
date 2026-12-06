@@ -22,7 +22,7 @@ const { createHashCache, cacheFile, assetHash } = require('../cloudflare/hash-ca
 const { stablePaths } = require('../cloudflare/scene-paths.cjs');
 const storageModule = require('../cloudflare/storage.cjs');
 const { createLeftovers } = require('../cloudflare/leftovers.cjs');
-const { dashboardLink, PERMISSIONS } = require('../cloudflare/links.cjs');
+const { dashboardLink } = require('../cloudflare/links.cjs');
 const { redact } = require('../cloudflare/redact.cjs');
 const { buildListing } = require('../publish-listing.cjs');
 const own = require('../cloudflare/own-address.cjs');
@@ -303,9 +303,9 @@ function cloudflareMethod(options = {}) {
   // The refusals as the dialog's states; a token that no longer works as sign-in-needed; anything else is thrown.
   function ownOutcome(error, hostname) {
     if (ownStates[error?.publishCode]) {
-      // K12 names what the token lacks: Workers Routes, which tokens made by Studio 1.27.0 do not have.
-      const lacks = error.publishCode === 'own-address-not-allowed' ? PERMISSIONS.filter((p) => p.id === 'workers_routes').map(({ label, role, allows }) => ({ label, role, allows })) : undefined;
-      return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(lacks ? { lacks } : {}), ...(error.technical ? { technical: redact(error.technical) } : {}) };
+      // A permission refusal names no permission (K71): Cloudflare's 403 does not say which one, and the real account
+      // attached with the three Studio asks for. Cloudflare's own answer goes to Technical details.
+      return { state: ownStates[error.publishCode], hostname, domain: own.domainOf(hostname), ...(error.technical ? { technical: redact(error.technical) } : {}) };
     }
     if (error?.publishCode === 'sign-in-needed') return { state: 'sign-in-needed' };
     // Any other answer (no answer, a refusal Studio does not recognise, the Worker's marks gone): said as such,
@@ -319,7 +319,7 @@ function cloudflareMethod(options = {}) {
    * Attaches the hostname the author typed to this tour's Worker. With `replace` (the own address the author is
    * changing from), that one is detached only after Cloudflare accepted the new one; if that second step fails the
    * new address stands and `notRemoved` names the old one (K58). The tour keeps working at its workers.dev address
-   * throughout. Refusals: not-valid, in-use (K27), not-in-account (K26), not-allowed (the token lacks Workers Routes,
+   * throughout. Refusals: not-valid, in-use (K27), not-in-account (K26), not-allowed (Cloudflare refused the token, K71;
    * K12), sign-in-needed.
    */
   async function setOwnAddress({ root, address, replace } = {}) {

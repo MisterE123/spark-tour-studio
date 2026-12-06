@@ -16,7 +16,7 @@ import type {AttachChoice,SceneReadinessLine,CloudflareBridge,PublishBridge,Publ
 type ActiveDestination=PublishDestinationId;
 type DesktopStatus=Omit<PublishStatus,'destinations'>&{checked?:boolean;checkFailed?:boolean;checkReason?:'no-record'|'no-live'};
 type DesktopResult={state:'in-sync'|'failed'|'stopped'|'problem'|'earlier-published'|'updated-elsewhere';verified?:boolean;remoteHead?:string;updatedAt?:string;problems?:DesktopProblem[];storage?:DesktopStorage;links?:PublishStatus['links'];webPage?:NonNullable<PublishStatus['webPage']>['state'];webAddress?:string;message?:string};
-type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'|'getCloudflareVersionShape'> & {
+type PublishDesktop=EditorBridge & Required<Pick<CloudflareBridge,'connectCloudflare'|'getCloudflareConnection'|'checkCloudflareConnection'|'acknowledgeCloudflareNotice'|'disconnectCloudflare'|'getCloudflareTokenHelp'|'openCloudflareTokenPage'|'getCloudflareDashboardLinks'|'openCloudflareDashboard'|'getCloudflareNotice'|'openLicence'|'checkPublishedAgain'|'listCloudflareTours'|'changeCloudflareTour'>> & Pick<CloudflareBridge,'checkCloudflareLeftovers'|'removeCloudflareLeftovers'|'dismissCloudflareLeftover'|'getCloudflareVersionShape'|'setCloudflareOwnAddress'|'removeCloudflareOwnAddress'|'changeCloudflareOldSite'> & {
   getPublishStatus(p:Project,h:Hosting,options:{online:boolean;destination?:ActiveDestination;afterPublish?:boolean}):Promise<DesktopStatus>;
   checkPublishSetup(input:{destination:ActiveDestination;setup:PublishSetupByDestination[ActiveDestination]}):Promise<DesktopCheck>;
   publishNow(p:Project,h:Hosting,input:Parameters<PublishBridge['publishNow']>[2]):Promise<DesktopResult>;
@@ -151,6 +151,10 @@ export function EditorPublishing({project,hosting,onClose,onStatus,onHosting,onL
     listCloudflareTours:()=>desktop.listCloudflareTours(),
     changeCloudflareTour:(name,how,options)=>desktop.changeCloudflareTour(name,how,options),
     ...(desktop.getCloudflareVersionShape?{getCloudflareVersionShape:()=>desktop.getCloudflareVersionShape!()}:{}),
+    // Own address and the old site after a new name (issue #51). Without these the panel never offers them.
+    ...(desktop.setCloudflareOwnAddress?{setCloudflareOwnAddress:(o:{address:string;replace?:string})=>desktop.setCloudflareOwnAddress!(o)}:{}),
+    ...(desktop.removeCloudflareOwnAddress?{removeCloudflareOwnAddress:(o:{address:string})=>desktop.removeCloudflareOwnAddress!(o)}:{}),
+    ...(desktop.changeCloudflareOldSite?{changeCloudflareOldSite:(how:'move'|'keep'|'remove')=>desktop.changeCloudflareOldSite!(how)}:{}),
     ...(desktop.checkCloudflareLeftovers?{checkCloudflareLeftovers:(o?:{name?:string})=>desktop.checkCloudflareLeftovers!(o),removeCloudflareLeftovers:(o?:{name?:string})=>desktop.removeCloudflareLeftovers!(o),dismissCloudflareLeftover:(n:string)=>desktop.dismissCloudflareLeftover!(n)}:{}),
     deleteEarlierVersions:async()=>{
       const name=current.current?destinations[current.current].name:'',say=(line:string)=>logTo.current?.(scrub(line));

@@ -1,3 +1,33 @@
+# 1.28.0
+
+Publishing to Cloudflare
+
+- Issue #51. **Use your own address…** (Publish → Details) puts a tour at an address on a domain that Cloudflare manages in your account, for example tour.example.com. The tour keeps working at its free address while Cloudflare sets the new one up. **Change…** and **Remove…** do what they say; removing leaves Cloudflare's certificate for you to delete. Taking a tour down, putting it back online and deleting it handle the own address too. Your existing token works: no new permission is needed.
+- Issue #51. **Change the name…** changes the name in the free address. Cloudflare cannot rename a site, so Studio publishes the tour again as a new site, moves your own address to it, and then asks whether to remove the old site or keep both. The old link stops working when the old site is removed, and files kept in Cloudflare's storage are sent again; the dialog says how much. A name change that did not finish is shown as unfinished, with the ways to finish or drop it.
+
+VR
+
+- Issue #50. Stereo preview pictures are captured with the visitor's eye distance at the scene's VR scale: a scene shown small now gets a card with depth, and a scene shown large gets less. Pictures already captured stay as they are; **Refresh starting screenshot** makes a correct one.
+
+Viewer
+
+- The viewer's start has one overall time limit. If its code never arrives, the visitor gets **Retry 3D viewer** after 45 seconds instead of "Preparing 3D viewer…" forever.
+
+Upgrading a tour:
+
+- Nothing to do. To move a tour to your own address, add the domain to Cloudflare first (its nameservers change at your registrar; check the existing records, including mail), then use **Use your own address…**.
+- For a scene whose VR scale is not 1, click **Refresh starting screenshot** to get the corrected stereo picture.
+
+Verification: Windows CI passes on the release code. The packaged editor was tested on Windows: the stereo depth at VR scales 1, 0.25 and 2.5 on a real scene; folder and GitHub publishing unchanged; the Cloudflare panel unchanged before connecting. On a real Cloudflare account the owner attached an own address to a published tour with a token made by 1.27.0 and opened the tour there.
+
+Known problems:
+
+- Tried only against a stand-in for Cloudflare, not a real account: **Change…** and **Remove…** of an own address, the messages for a domain that is not in the account or an address already in use, taking down and putting back a tour with an own address, and **Change the name…** from start to end.
+- The stereo fix was measured on Windows but has not been seen on a headset.
+- The old address does not forward to the new one after a name change.
+- The other known problems of 1.27.0 remain.
+
+
 # 1.27.0
 
 Publishing

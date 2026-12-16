@@ -139,6 +139,8 @@ class RadixAsset extends SplatAssetGroup {
   this.lod.baseDistance=this.ownSettings.lodBaseDistance/scale;this.lod.updateDistance=this.ownSettings.lodUpdateDistance/scale;
  }
  get collection(){return this.current;}
+ // The stream may include a distant environment in front of the leaf ranges.
+ foregroundObjects(){return this.current.objects.filter(entry=>entry.object!==this.stream?.environmentObject).map(entry=>entry.object);}
  get supportsStationaryDetail(){return this.stream!==undefined;}
  /** Its initial coarse coverage is resident: any collection composed from it from now on shows the whole asset at least coarsely. */
  get coverageReady(){return this.settled==='ready';}

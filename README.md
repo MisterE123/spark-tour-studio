@@ -67,6 +67,15 @@ Drag either panel divider to resize it; the dividers also accept arrow keys. Hid
 
 Undo/redo covers tour edits. Autosave recovery is offered when reopening a project. Original assets are not deleted when removing scenes. **Tools → Validate project** checks scene links and files; missing files are counted in one line with **Show in Assets**, which opens the Assets tab on its Missing list, where **Find file…** relinks each one. `.sources.json` records authoring-only external file locations; it is not exported.
 
+## Measure and scale a scene
+
+In the editor, choose the ruler or **Tools → Measure & Scale**. Click both ends of a known span, such as a roof ridge. Select **Point A** or **Point B** and drag the axis arrows or plane handles to adjust the endpoint freely, even in gaps between splats. Press Escape during a drag to undo that movement. Check both endpoints from another angle. The straight-line distance is an estimate from the reconstruction. A coarse surface pick is marked as approximate.
+
+- **Copy** copies the displayed length with units. **Use as reference** retains the unrounded length and source scene name until you replace or clear it, or quit Studio.
+- To match a second scene, switch scenes, open the ruler, and measure the same span. Choose **Set scene scale** to use the reference. You can also type or paste a distance such as `12.5 m`, `40 ft` or `8′ 6″`. The unit menu converts measurements and valid targets.
+- **Apply scale** changes only the foreground scene’s uniform scale. The editor camera follows to preserve framing. Undo and redo work in one step. Regenerate collision for the new transform before using Walk.
+- **Measure again** clears the points. **Done** closes the ruler. Only the applied scale is saved or exported.
+
 ## Collision generation
 
 Choose **Tools → Set up collision** to open the Collision tab. Collision uses one sparse voxel octree per scene. Studio builds it on the GPU (WebGPU) from the SOGS or SOG scene. Each generated scene saves `colliders/<id>/scene.voxel.json` and `colliders/<id>/scene.voxel.bin`. Keep the two files together.

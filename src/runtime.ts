@@ -264,7 +264,7 @@ export class TourRuntime {
   this.content.add(this.collisionSelection.group);this.collisionSelection.mountHandles(this.overlay);
   this.gizmo=new TransformControls(this.camera,this.renderer.domElement);this.scene.add(this.gizmo.getHelper());
   const hover=this.gizmo.pointerHover.bind(this.gizmo);this.gizmo.pointerHover=pointer=>{if(this.directWallAxis&&!this.gizmo.dragging){this.gizmo.axis=this.directWallAxis;this.gizmo.getHelper().updateMatrixWorld(true);}else hover(pointer);};this.gizmo.addEventListener('mouseDown',()=>{this.directWallAxis=undefined;});
-  this.gizmo.addEventListener('dragging-changed',e=>{this.blocked=!!e.value;if(e.value)this.gizmoDragged=true;});this.gizmo.addEventListener('mouseUp',()=>{if(this.selected?.userData.collisionVolume){const target=this.selected,volume=this.collisionSelection.patch(target);
+  this.gizmo.addEventListener('dragging-changed',e=>{this.blocked=!!e.value;if(e.value)this.gizmoDragged=true;});this.gizmo.addEventListener('mouseUp',()=>{if(this.rulerClick)return;if(this.selected?.userData.collisionVolume){const target=this.selected,volume=this.collisionSelection.patch(target);
    const before=target.userData.collisionVolume as CollisionVolume;
    if((['position','rotation','size'] as const).some(key=>volume[key].some((value,i)=>Math.abs(value-before[key][i])>1e-7)))this.onCollisionVolume(volume);
    if(target.userData.collisionFace)this.refreshCollisionSelection();
@@ -284,7 +284,7 @@ export class TourRuntime {
   // Pick a face before TransformControls handles the press, so its square node
   // can be dragged directly instead of requiring a separate arrow selection.
   const startWall=(e:PointerEvent)=>{
-   if(this.inspection.active||e.button!==0||!this.editing||!this.gizmo.enabled||!this.selectionRequest||this.pendingPick||this.viewPick||this.collisionPick||this.renderer.xr.isPresenting)return;
+   if(this.inspection.active||e.button!==0||!this.editing||this.rulerClick||!this.gizmo.enabled||!this.selectionRequest||this.pendingPick||this.viewPick||this.collisionPick||this.renderer.xr.isPresenting)return;
    this.scene.updateMatrixWorld(true);this.collisionSelection.syncHandles();
    const {pointer,width,height}=this.collisionPointer(e),handle=this.collisionSelection.pickHandle(this.camera,pointer,width,height);
    if(!handle)return;
@@ -471,7 +471,7 @@ export class TourRuntime {
   this.status=text;this.onStatus(text,error,notice);
   if(this.renderer.xr.isPresenting){if(error&&!this.renderIssue)this.menuOpen=true;this.refreshHud(error);}
  }
- private clearScene(){this.resetWristNavigation();this.stopObjectInspection();this.inspectionBackdrop.release();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.arrivalView=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
+ private clearScene(){if(this.rulerClick){this.selectRulerPoint();this.rulerClick=undefined;}this.resetWristNavigation();this.stopObjectInspection();this.inspectionBackdrop.release();this.currentPage=null;this.interruptFrameObservation();this.pendingPick=false;this.firstDisplay=undefined;this.sceneResourcesReady=false;this.renderIssue=null;this.releasePointer();this.keys.clear();this.collisionPick=undefined;this.cancelViewGeometryPick();this.collisionSelection.clear();this.setLoading(null);this.backgroundLayer.clear();this.navigator=undefined;this.thumbnailPending=undefined;this.arrivalView=undefined;this.viewGeometry.clear();this.crouched=false;this.jumpRequested=false;this.touchCrouch=false;this.touchLift=0;this.setTouch(0,0);this.pointerMove.set(0,0,0);this.flight=undefined;this.fadeUntil=0;this.audio.stop();this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.lastSafeHead=undefined;this.clearCollider();this.transformKey='';this.cancelTeleport();this.held.clear();this.currentViewpoint='';this.onViewpoint('');for(const c of [...this.viewMarkers.children])releaseUI(c);this.gizmo.detach();this.selected=undefined;if(this.mesh){this.mesh.removeFromParent();this.mesh.dispose();this.mesh=undefined;}for(const c of [...this.bubbles.children])release(c);}
  /** Prepare destination resources; ready also waits for its first rendered view. */
  async selectScene(id:string,viewpoint?:string,preservePrecision=false){
   this.pendingDestination={id,viewpoint};
@@ -1106,7 +1106,7 @@ export class TourRuntime {
  /** Show the whole loaded scene from the side its starting view faces by default, as a new scene's first view is chosen (issue #43). */
  frameScene(){const mesh=this.mesh;if(!mesh||!this.resourcesAvailable)return false;const box=mesh.framingBounds.isEmpty()?mesh.bounds:mesh.framingBounds;const view=box.isEmpty()?undefined:viewForBounds({min:box.min.toArray(),max:box.max.toArray()},{fov:this.camera.fov,aspect:this.camera.aspect});if(!view)return false;this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;this.routes.cancel();this.cancelTeleport();this.applyViewPose(view);this.lastSafeHead=undefined;this.currentViewpoint='';this.onViewpoint('');return true;}
  frameViewGeometry(){const view=this.viewGeometry.view;if(!view)return;this.stopFlight();this.navigator=undefined;this.thumbnailPending=undefined;const center=view.type==='orbit'&&view.orbit?view.orbit.center:view.type==='slider'&&view.slider?view.slider.origin:view.position;const size=view.orbit?.radius||Math.max(...view.slider?.bounds||[1,1]);const offset=new THREE.Vector3(.85,.6,1.5).multiplyScalar(size*1.5);if(view.type==='orbit')offset.applyQuaternion(this.orbitFrame());const target=this.content.localToWorld(new THREE.Vector3(...center)),position=this.content.localToWorld(new THREE.Vector3(...center).add(offset)),matrix=new THREE.Matrix4().lookAt(position,target,new THREE.Vector3(0,1,0)),e=new THREE.Euler().setFromRotationMatrix(matrix,'YXZ');this.rig.position.copy(position);this.rig.rotation.set(0,e.y,0);this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');this.currentViewpoint='';this.onViewpoint('');}
- showViewGeometry(view?:Viewpoint){const previous=this.viewGeometry.view?.id,selected=this.selected?.userData.geometryHandle;this.viewGeometry.rebuild(view,this.orbitFrame());this.viewGeometry.group.visible=!!view&&this.editing;if(!view){if(this.selected?.userData.geometryHandle){this.gizmo.detach();this.selected=undefined;}this.cancelViewGeometryPick();return;}if(!this.editing)return;if(previous!==view.id)this.geometryTool='translate';const handle=(previous===view.id&&selected?this.viewGeometry.handles().find(h=>h.name===selected):undefined)||this.viewGeometry.primary();if(handle)this.attachGizmo(handle,handle.name==='plane'||handle.name==='position'?this.geometryTool:'translate');}
+ showViewGeometry(view?:Viewpoint){if(this.rulerClick)return;const previous=this.viewGeometry.view?.id,selected=this.selected?.userData.geometryHandle;this.viewGeometry.rebuild(view,this.orbitFrame());this.viewGeometry.group.visible=!!view&&this.editing;if(!view){if(this.selected?.userData.geometryHandle){this.gizmo.detach();this.selected=undefined;}this.cancelViewGeometryPick();return;}if(!this.editing)return;if(previous!==view.id)this.geometryTool='translate';const handle=(previous===view.id&&selected?this.viewGeometry.handles().find(h=>h.name===selected):undefined)||this.viewGeometry.primary();if(handle)this.attachGizmo(handle,handle.name==='plane'||handle.name==='position'?this.geometryTool:'translate');}
  setGeometryTool(mode:'translate'|'rotate'){this.geometryTool=mode;const primary=this.viewGeometry.primary();if(primary)this.attachGizmo(primary,mode);}
  private turnXR(angle:number){this.navigator?.takeControl();const head=this.trackedHeadPosition();const offset=head.clone().sub(this.rig.position);const delta=offset.clone().sub(offset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),angle));this.rig.position.add(delta);this.rig.rotation.y+=angle;this.rig.updateMatrixWorld(true);/* Turning around the tracked head leaves the world-space feet unchanged. */}
  capture():Viewpoint{this.scene.updateMatrixWorld(true);const p=this.content.worldToLocal(this.camera.getWorldPosition(new THREE.Vector3()));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(this.camera.getWorldQuaternion(new THREE.Quaternion()));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');return {thumbnail:this.thumbnail(),id:crypto.randomUUID(),name:'New viewpoint',position:p.toArray() as Vec3,rotation:[e.x,e.y,e.z]};}
@@ -1157,6 +1157,35 @@ export class TourRuntime {
   }
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',STEREO_QUALITY));if(!blob)return undefined;
   return await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
+ }
+ // Editor tools own their transient objects. Never forward their drags to bubble authoring.
+ private rulerClick?:(event:PointerEvent)=>void;
+ get rulerSurface(){return this.mesh;}
+ beginRuler(click:(event:PointerEvent)=>void){
+  this.stopFlight();this.routes.cancel();this.pendingPick=false;
+  this.cancelViewGeometryPick();this.cancelCollisionShapePick();
+  this.clearCollisionSelection();this.showViewGeometry();this.selectHotspot('');
+  this.rulerClick=click;
+  return ()=>{
+   this.selectRulerPoint();
+   this.rulerClick=undefined;
+  };
+ }
+ selectRulerPoint(object?:THREE.Object3D){
+  if(!this.rulerClick)return;
+  if(this.gizmo.dragging){this.gizmo.reset();this.gizmo.dragging=false;}
+  if(object)this.attachGizmo(object,'translate');
+  else{this.gizmo.detach();this.selected=undefined;}
+ }
+ // Calibration keeps the live eye in local coordinates. Manual transforms
+ // continue to keep the eye in world coordinates.
+ followScale(sceneId:string,next:number){
+  if(!this.editing||this.active?.id!==sceneId||this.renderer.xr.isPresenting)return;
+  this.stopFlight();this.navigator=undefined;this.routes.cancel();this.haltWalker();
+  const eye=this.camera.getWorldPosition(new THREE.Vector3());
+  const origin=this.content.getWorldPosition(new THREE.Vector3());
+  this.rig.position.addScaledVector(eye.sub(origin),next/this.content.scale.x-1);
+  this.rig.updateMatrixWorld(true);this.syncWalker();
  }
  private attachGizmo(object:THREE.Object3D,mode:'translate'|'rotate'|'scale',axis?:number){this.selected=object;this.gizmo.setSpace(axis!==undefined||mode==='rotate'?'local':'world');this.gizmo.showX=axis===undefined||axis===0;this.gizmo.showY=axis===undefined||axis===1;this.gizmo.showZ=axis===undefined||axis===2;this.gizmo.setMode(mode);this.gizmo.attach(object);}
  pickViewGeometry(id:string){this.cancelCollisionShapePick();this.pendingPick=false;this.viewPick=id;this.gizmo.enabled=false;}
@@ -1228,7 +1257,7 @@ export class TourRuntime {
   else if(this.selected?.userData.collisionVolume){this.gizmo.detach();this.selected=undefined;}
  }
  pickNext(){this.cancelViewGeometryPick();this.cancelCollisionShapePick();this.pendingPick=true;this.gizmo.enabled=false;}
- selectHotspot(id:string){this.selected=this.bubbles.children.find(c=>c.userData.id===id);if(this.selected&&this.editing)this.attachGizmo(this.selected,'translate');else this.gizmo.detach();}
+ selectHotspot(id:string){if(this.rulerClick)return;this.selected=this.bubbles.children.find(c=>c.userData.id===id);if(this.selected&&this.editing)this.attachGizmo(this.selected,'translate');else this.gizmo.detach();}
  syncHotspots(){
   if(this.renderIssue)return;
   const existing=new Map(this.bubbles.children.map(object=>[object.userData.id,object]));
@@ -1305,7 +1334,7 @@ export class TourRuntime {
  }
  private highlight(object?:THREE.Object3D){this.xrHome.highlight(object);this.loadingCard.highlight(object);highlightWristDock(this.wristDock,object);for(const child of this.hud.children)if(child instanceof THREE.Mesh&&child.userData.action)(child.material as THREE.MeshBasicMaterial).color.set(child===object?(this.currentPage?'#e4e4e4':'#bfdaed'):'#ffffff');if(this.hovered!==object){this.hovered=object;this.renderer.domElement.style.cursor=object?'pointer':this.mode==='explore'?'crosshair':'grab';}for(const root of [...this.bubbles.children,...this.viewMarkers.children])for(const c of root.children)if(c.userData.caption)c.visible=root===object||(this.editing&&root===this.selected);}
  private activate(object:THREE.Object3D){if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();const data=object.userData;if(data.action){data.action();return;}if(data.viewpoint){this.jump(data.viewpoint);return;}const h=data.hotspot as Hotspot|undefined;if(!h)return;this.routes.cancel();if(this.editing){this.selectHotspot(h.id);this.onSelect(h.id);}else if(h.kind==='scene')void this.selectScene(h.target,h.viewpoint);else if(h.kind==='viewpoint')this.jump(h.target);else{const page=this.project?.pages.find(p=>p.id===h.target);if(page)this.openContent({...page,title:h.label});}}
- private click(e:PointerEvent){this.pointerRay(e);if(this.editing&&this.viewPick){const view=this.active?.viewpoints.find(v=>v.id===this.viewPick),hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;if(view&&hit){const point=this.content.worldToLocal(hit.point).toArray();this.onViewGeometry(view.id,moveViewGeometry(view,point) as Partial<Viewpoint>);this.cancelViewGeometryPick();this.onStatus('View geometry placed.');}return;}if(this.editing&&this.collisionPick){const pick=this.collisionPick;this.collisionPick=undefined;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;const distance=hit?this.ray.ray.origin.distanceTo(hit.point):3;this.onCollisionPlace(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront(),pick.type,pick.operation,distance);return;}if(this.editing&&this.selectionRequest&&!this.pendingPick&&!this.renderer.xr.isPresenting){
+ private click(e:PointerEvent){if(this.editing&&this.rulerClick){this.rulerClick(e);return;}this.pointerRay(e);if(this.editing&&this.viewPick){const view=this.active?.viewpoints.find(v=>v.id===this.viewPick),hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;if(view&&hit){const point=this.content.worldToLocal(hit.point).toArray();this.onViewGeometry(view.id,moveViewGeometry(view,point) as Partial<Viewpoint>);this.cancelViewGeometryPick();this.onStatus('View geometry placed.');}return;}if(this.editing&&this.collisionPick){const pick=this.collisionPick;this.collisionPick=undefined;this.gizmo.enabled=true;const hit=this.mesh?this.ray.intersectObject(this.mesh)[0]:undefined;const distance=hit?this.ray.ray.origin.distanceTo(hit.point):3;this.onCollisionPlace(hit?this.content.worldToLocal(hit.point).toArray() as Vec3:this.pointInFront(),pick.type,pick.operation,distance);return;}if(this.editing&&this.selectionRequest&&!this.pendingPick&&!this.renderer.xr.isPresenting){
    const {pointer,width,height}=this.collisionPointer(e),layer=this.collisionSelection;
    const handle=layer.pickHandle(this.camera,pointer,width,height);
    if(handle){this.onCollisionSelect(handle.userData.collisionVolume.id);return;}

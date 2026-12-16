@@ -1,3 +1,11 @@
+# 1.29.0
+
+Measure & Scale
+
+- Click two points in the editor to measure a distance. Drag the same arrows and plane handles used for bubbles to refine either end, including in empty space.
+- Copy measurements in metric or US units. Keep a reference from one scene and use it to scale another, or type a known length.
+- Review the proposed scale before applying. The view stays framed and you can undo the change in one step. Rebuild generated collision after changing the scale.
+
 # 1.28.0
 
 Publishing to Cloudflare

@@ -2,6 +2,8 @@
 // These vectors are part of the local application bundle; they never load a font or remote resource.
 import {bubbleIcons} from './bubble-icons';
 export const materialSymbols={
+  // Studio ruler, drawn on the same 960-unit grid.
+  ruler:'M80-680h800v400H80zM152-608v256h656v-256h-72v160h-56v-160h-70v96h-56v-96h-46v160h-56v-160h-46v96h-56v-96h-70v160h-56v-160z',
   arrow_upward:'M440-160v-487L216-423l-56-57 320-320 320 320-56 57-224-224v487h-80Z',
   arrow_downward:'M440-800v487L216-537l-56 57 320 320 320-320-56-57-224 224v-487h-80Z',
   chevron_left:'M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z',

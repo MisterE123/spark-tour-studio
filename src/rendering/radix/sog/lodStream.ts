@@ -337,6 +337,7 @@ export class SogLodStream {
     }
   }
 
+  get environmentObject(){return this.environment?.object;}
   get baseResidentCount() { return this.residentBaseFiles; }
   get baseReady() { return this.residentBaseFiles === this.base.size; }
   get baseFailed() {

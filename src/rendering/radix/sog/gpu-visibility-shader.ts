@@ -2,7 +2,10 @@
 // center, view depth, ellipse and alpha in one rgba32uint texel per splat.
 // These readers match encodeNdc/encodeDepth20/encodeAngle12/encodeLogScale
 // and the EWA draw in the vendored radix.module.js.
-export const visibilityShader = /* wgsl */ `
+// The ruler uses the same coverage math on one screen pixel over the full
+// foreground range. Keep the visibility pass's own grid, stride and ABI intact.
+export const visibilityShader = projectionShader(false);
+export function projectionShader(pick:boolean){return /* wgsl */ `
 struct Params {
   grid: vec2u,
   count: u32,
@@ -13,6 +16,7 @@ struct Params {
   falloff: f32,
   reliableThreshold: u32,
   footprint: u32,
+  ${pick?'first: u32, cursor: vec2f,':''}
 }
 struct Band { opacity: atomic<u32>, reliableOpacity: atomic<u32>, depth: atomic<u32>, frontDepth: atomic<u32> }
 
@@ -22,7 +26,7 @@ struct Band { opacity: atomic<u32>, reliableOpacity: atomic<u32>, depth: atomic<
 @group(0) @binding(3) var<storage, read_write> bands: array<Band>;
 @group(0) @binding(4) var<storage, read_write> tiles: array<u32>;
 
-const bandCount = 64u;
+const bandCount = ${pick?1024:64}u;
 const depthMask = 0xfffffu;
 const tauScale = 256.0;
 // T = exp(-tau). Require about 72% opacity for positive surface evidence.
@@ -53,7 +57,7 @@ fn accumulate(@builtin(global_invocation_id) gid: vec3u) {
   // A varied offset in each strided block avoids always taking the same
   // spatial subdivision in Morton-ordered files. Omitted splats add no alpha.
   let hash = ((gid.x ^ (gid.x >> 16u)) * 0x45d9f3bu) >> 16u;
-  let index = gid.x * params.stride + hash % params.stride;
+  let index = ${pick?'params.first + gid.x + gid.y * 65536u':'gid.x * params.stride + hash % params.stride'};
   if (index >= params.count) { return; }
 
   let eye = gid.z;
@@ -64,14 +68,17 @@ fn accumulate(@builtin(global_invocation_id) gid: vec3u) {
 
   let codes = vec2u((word.w >> 8u) & 4095u, word.w >> 20u);
   if (any(codes == vec2u(0u))) { return; }
-  let scales = exp(vec2f(codes - 1u) * (16.0 / 4094.0) - 4.0);
-  let center = (vec2f(vec2u(word.x & 65535u, word.x >> 16u)) * (2.0 / 65535.0) - 0.5) * vec2f(params.grid);
+  // Radix stores log2 radii. Match the actual footprint for a point query,
+  // leaving the pager's existing broad coverage heuristic unchanged.
+  let scales = ${pick?'exp2':'exp'}(vec2f(codes - 1u) * (16.0 / 4094.0) - 4.0);
+  let uvCenter = (vec2f(vec2u(word.x & 65535u, word.x >> 16u)) * (2.0 / 65535.0) - 0.5);
+  let center = ${pick?'(uvCenter - params.cursor) * params.renderSize + 0.5':'uvCenter * vec2f(params.grid)'};
   let opacity = f32(alphaCode) / 128.0;
   let over = opacity > 1.0;
   let alpha = select(opacity, min(opacity * 4.0 - 3.0, 5.0), over);
   let exponent = select(1.0, exp((alpha * alpha - 1.0) / 2.718281828459045), over);
   let bound = params.maxStdDev + select(0.0, (alpha - 1.0) * 0.7, over);
-  let pixelPerCell = params.renderSize / vec2f(params.grid);
+  let pixelPerCell = ${pick?'vec2f(1.0)':'params.renderSize / vec2f(params.grid)'};
   // Scales in the projected texture are bound radii, not one sigma.
   // Bound the set of lattice samples cheaply before decoding the angle.
   let radius = max(scales.x, scales.y) / pixelPerCell;
@@ -100,7 +107,7 @@ fn accumulate(@builtin(global_invocation_id) gid: vec3u) {
   let a = vec2f(c, s) * (bound / scales.x);
   let b = vec2f(s, -c) * (bound / scales.y);
   let corner = vec2f(dot(abs(a), pixelPerCell), dot(abs(b), pixelPerCell)) * 0.5;
-  let bin = depth >> 14u;
+  let bin = depth >> ${pick?10:14}u;
   let offset = eye * params.grid.x * params.grid.y;
   for (var y = lo.y; y <= hi.y; y++) {
     for (var x = lo.x; x <= hi.x; x++) {
@@ -164,4 +171,4 @@ fn resolve(@builtin(global_invocation_id) gid: vec3u) {
   }
   tiles[cell] = front | (reliable << 16u);
 }
-`;
+`;}

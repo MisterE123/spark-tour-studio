@@ -46,7 +46,9 @@ export function MeasureTool({dock,rt,scene,settings,calibrate,apply,close,collis
   ruler.current=tool;
   return ()=>{clearTimeout(timeout.current);tool.dispose();ruler.current=null;};
  },[rt]);
- React.useEffect(()=>{const id=requestAnimationFrame(()=>ruler.current?.refresh());return ()=>cancelAnimationFrame(id);},[scale]);
+ // Use the same scene scale as the inspector, without a deferred refresh
+ // that could cancel the first click while its depth query is in flight.
+ useLayoutEffect(()=>{ruler.current?.setScale(scale);},[rt,scale]);
  useLayoutEffect(()=>{
   const escape=(e:KeyboardEvent)=>{
    if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('[aria-modal="true"]'))return;

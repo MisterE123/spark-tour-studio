@@ -13,6 +13,7 @@ export class Ruler {
  private count=0;
  private selected=-1;
  private generation=0;
+ private scale=1;
  private pending=false;
  private request=0;
  private end:()=>void;
@@ -34,10 +35,11 @@ export class Ruler {
  private publish(){
   const [a,b]=this.points;
   this.notify({count:this.count,selected:this.selected,message:this.message,pending:this.pending,
-   approximate:this.coarse.some(Boolean),meters:this.count===2?distanceMeters(a.position.toArray(),b.position.toArray(),this.rt.content.scale.x):undefined});
+   approximate:this.coarse.some(Boolean),meters:this.count===2?distanceMeters(a.position.toArray(),b.position.toArray(),this.scale):undefined});
  }
- refresh(){
-  this.generation++;this.pending=false;this.publish();
+ setScale(scale:number){
+  if(this.scale===scale)return;
+  this.scale=scale;this.generation++;this.pending=false;this.publish();
  }
  select(index:number){
   if(index<0||index>=this.count||this.pending)return;
@@ -47,7 +49,7 @@ export class Ruler {
  }
  reset(){
   this.rt.selectRulerPoint();this.count=0;this.selected=-1;
-  this.coarse.fill(false);this.message='';this.refresh();
+  this.coarse.fill(false);this.message='';this.generation++;this.pending=false;this.publish();
  }
  cancelDrag(){
   if(!this.rt.gizmo.dragging)return false;

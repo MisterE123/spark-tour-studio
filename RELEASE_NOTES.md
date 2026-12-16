@@ -1,3 +1,8 @@
+# 1.29.1
+
+- The View inspector now uses calibrated meters for orbit radii, slider dimensions and positions, including new views and gizmo adjustments. Slider drag distances also follow the calibration.
+- Existing views keep their placement. If you entered an orbit radius in an earlier version on a scaled scene, reopen the view and enter your intended radius in meters once.
+
 # 1.29.0
 
 Measure & Scale

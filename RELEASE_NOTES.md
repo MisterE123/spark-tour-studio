@@ -1,3 +1,8 @@
+# 1.29.2
+
+- Unlisted views now act as arrival points in Preview and exported tours. A door or stair link keeps visitors in Walk or Free fly when available, even if they previously selected Viewpoints. Visitors can look around immediately.
+- Photospheres now turn around the world's vertical axis on rotated scans. Dragging sideways keeps the horizon level.
+
 # 1.29.1
 
 - The View inspector now uses calibrated meters for orbit radii, slider dimensions and positions, including new views and gizmo adjustments. Slider drag distances also follow the calibration.

@@ -37,11 +37,11 @@ import {xrMotion,stick,xrPinchTurn} from '../shared/xr-controls.mjs';
 import {badge,updateBadge,badgeVisibility,panel,imagePanel,releaseUI} from './spatial-ui';
 import {XRContent,XR_CONTENT_CARD} from './xr-content';
 import {TourAudio} from './tour-audio';
-import {ViewNavigation,defaultPlaneBounds,listedViewpoints,scenePicture,sceneStereoPicture} from '../shared/viewpoints.mjs';
+import {ViewNavigation,defaultPlaneBounds,scenePicture,sceneStereoPicture} from '../shared/viewpoints.mjs';
 import {depthRange,stereoBase,eyeShift,rayGrid,isOutdatedCapture,visitorMetre,STEREO_IPD,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
-import {modeName,orderedModes} from './tour-navigation';
+import {markerModes,modeName,orderedModes,returnView} from './tour-navigation';
 import {createWristPanel} from './wrist-panel';
 import {XRAttached,type XRHead} from './xr-attached';
 import {XRLoadingCard,LOADING_CARD} from './xr-loading-card';
@@ -274,7 +274,7 @@ export class TourRuntime {
   on(document,'visibilitychange',()=>{if(document.hidden)this.interruptFrameObservation();});
   const keyboardUI='input,textarea,select,[contenteditable],[role=menu],[aria-haspopup=menu],[role=tablist],[role=separator]';
   on(document,'focusin',((e:FocusEvent)=>{if((e.target as Element)?.closest(keyboardUI)){this.keys.clear();this.jumpRequested=false;}}) as EventListener);
-  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.preparingMode=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
+  on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.setPreparing();this.cancelCollisionShapePick();this.cancelViewGeometryPick();this.pendingPick=false;this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
   on(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.code);}) as EventListener);on(window,'blur',()=>{this.keys.clear();this.setTouch(0,0);this.touchLift=0;this.touchCrouch=false;this.jumpRequested=false;});
   let start={x:0,y:0},down=false,moved=false,dragDistance=0,dragButton=0,dragPointer=-1;
   const endDrag=()=>{down=false;dragPointer=-1;};on(window,'blur',()=>{endDrag();this.pointerMove.set(0,0,0);});on(window,'pointercancel',endDrag);
@@ -370,13 +370,16 @@ export class TourRuntime {
  async visit(destination:TourDestination){
   this.setHomeVisible(false);
   const scene=this.project?.scenes.find(s=>s.id===destination.sceneId);if(!scene)return false;
-  if(destination.kind==='viewpoint'&&!scene.viewpoints.some(v=>v.id===destination.id))return false;
+  const view=destination.kind==='viewpoint'?scene.viewpoints.find(v=>v.id===destination.id):undefined;
+  if(destination.kind==='viewpoint'&&!view)return false;
   if(destination.kind==='bubble'&&!scene.hotspots.some(h=>h.id===destination.id))return false;
   this.stopObjectInspection();this.currentPage=null;this.menuOpen=false;this.refreshHud();
   this.audio.unlock();if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();
-  if(this.active?.id!==scene.id||!this.resourcesAvailable){const loading=this.selectScene(scene.id,destination.kind==='viewpoint'?destination.id:undefined),generation=this.generation;await loading;if(this.dead||generation!==this.generation||!this.resourcesAvailable)return false;}
+  const opening=this.active?.id!==scene.id||!this.resourcesAvailable;
+  if(opening){const loading=this.selectScene(scene.id,destination.kind==='viewpoint'?destination.id:undefined),generation=this.generation;await loading;if(this.dead||generation!==this.generation||!this.resourcesAvailable)return false;}
   if(destination.kind==='scene')return true;
-  if(destination.kind==='viewpoint'){
+  if(view){
+   if(!this.editing&&view.listed===false)return opening||this.visitMarker(view);
    if(scene.modes.includes('jumps'))this.setMode('jumps');
    this.jump(destination.id,false);
    // A scene without Viewpoints still needs a valid body/camera placement.
@@ -412,7 +415,7 @@ export class TourRuntime {
   this.stopFlight();this.routes.cancel();this.cancelTeleport();this.pointerMove.set(0,0,0);this.navigator=undefined;this.thumbnailPending=undefined;this.uncrouch();
   if(feet)this.placeFeet(feet);else{this.rig.position.add(position.clone().sub(eye));this.syncWalker();}
   this.facePoint(target);
-  this.currentViewpoint='';this.onViewpoint('');this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=undefined;this.audio.setViewpoint(undefined,this.base);this.fadeUntil=performance.now()+220;this.adaptiveRelocated=true;
+  this.leaveViewpoint();this.fadeUntil=performance.now()+220;this.adaptiveRelocated=true;
   const object=this.bubbles.children.find(o=>o.userData.id===id);if(object)this.bubbleOcclusion.delete(object);
   // Directory visits to a link bubble take the visitor to that marker. Its
   // destination activates only when the visitor subsequently selects it.
@@ -477,7 +480,14 @@ export class TourRuntime {
   this.pendingDestination={id,viewpoint};
   if(this.resume&&this.resume.sceneId!==id)this.resume=undefined;
   const s=this.project?.scenes.find(x=>x.id===id);if(!s){this.report('Choose a scene to begin.',true);return;}
-  const resume=this.resume,wanted=resume?resume.mode:this.preferredMode,available=orderedModes(s.modes),mode=wanted&&available.includes(wanted)?wanted:available[0],token=++this.generation;this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
+  const resume=this.resume,wanted=resume?resume.mode:this.preferredMode;
+  const requested=s.viewpoints.find(view=>view.id===(viewpoint||s.entry));
+  const marker=!this.editing&&requested?.listed===false?requested:undefined;
+  // Decide before streaming so a marker waits for its collision and never
+  // announces a temporary switch to Viewpoints or activates a view override.
+  const available=marker?markerModes(s.modes,resume?.mode??this.mode,wanted):orderedModes(s.modes);
+  const mode=!marker&&wanted&&available.includes(wanted)?wanted:available[0],token=++this.generation;
+  this.clearScene();this.active=s;this.xrVisited=true;this.applyScenePerformance();this.mode=mode||'fly';this.onMode(this.mode);this.currentPage=null;this.report(`Loading ${s.name}…`);this.onScene(id);const total=2+(s.background?.type&&s.background.type!=='solid'?1:0)+(isVoxelCollision(s.collider)?1:0);
   const cover=(reference:string)=>{try{return reference?new URL(reference,this.base).href:'';}catch{return '';}};
   const fallbackCover=cover(this.project?.cover||''),sceneCover=cover(scenePicture(s))||fallbackCover;
   let completed=0,priorPhase='',priorCompleted=-1;
@@ -503,7 +513,9 @@ export class TourRuntime {
    const walkingDefaults=walkingSettings(this.project,s);this.setViewHeight(walkingDefaults.height);this.setStepHeight(walkingDefaults.stepHeight);
    // LoD selection starts at the authored camera, with the asset attached while
    // coarsest coverage streams. Resolve its policy before creating the pager.
-   this.jump(viewpoint||s.entry,false,true,true);this.thumbnailPending=undefined;
+   if(marker)this.moveCamera(marker,false,'');
+   else this.jump(viewpoint||s.entry,false,true,true);
+   this.thumbnailPending=undefined;
    const mesh=this.backend.createAsset(sceneUrl(s,this.hosting,this.base),{maxSh:this.performanceSettings.maxSh,prepareSurfacePicking:()=>this.shouldPrepareSurfacePicking(),onProgress:splatProgress,onError:error=>{if(token===this.generation&&!this.dead)this.onStatus('SOGS detail: '+error.message,true);}});this.mesh=mesh;this.content.add(mesh);
    // Fetch/decode an ordinary panorama while SOGS metadata is being read. Keep
    // splat backgrounds sequential so they do not compete with the destination
@@ -517,8 +529,14 @@ export class TourRuntime {
    if(s.background?.type&&s.background.type!=='solid')completed++;if(this.editing||this.mode!=='jumps')await this.loadCollision(progress);if(isVoxelCollision(s.collider))completed++;if(token!==this.generation||this.dead)return;progress('Opening scene…');
    this.rebuildHotspots();if(!this.editing)this.audio.setScene(s.audio,this.base);
    // Where the scene opens: where the author went while it was opening, else the requested view or the starting view.
-   const arrival=this.arrivalView&&s.viewpoints.some(view=>view.id===this.arrivalView)?this.arrivalView:viewpoint||s.entry;this.jump(arrival,false,true);this.report('');
-   if(mode==='jumps'){this.mode=mode;this.onMode(mode);this.refreshHud();}
+   const arrival=this.arrivalView&&s.viewpoints.some(view=>view.id===this.arrivalView)?this.arrivalView:viewpoint||s.entry;
+   if(!marker)this.jump(arrival,false,true);
+   this.report('');
+   if(marker){
+    // Opening a scene normally in Walk still respects its separate walking start.
+    const walkStart=!viewpoint?s.viewpoints.find(view=>view.id===s.walkStart):undefined;
+    if(!this.placeMarker(marker,available,walkStart))throw new Error('No enabled movement mode can reach this destination.');
+   }else if(mode==='jumps'){this.mode=mode;this.onMode(mode);this.refreshHud();}
    else if(mode){
     // Place the visitor even when the mode name is unchanged. Explicit scene-link
     // entry points ground locally; ordinary Walk arrivals use the walking start.
@@ -806,7 +824,7 @@ export class TourRuntime {
   const transform=JSON.stringify(scene.transform);
   if(transform!==this.transformKey){
    this.mesh?.invalidateTransform();apply(this.content,scene.transform);
-   if(this.navigator?.type==='orbit')this.navigator.orbitFrame.copy(this.orbitFrame());
+   if(this.navigator)this.navigator.orbitFrame.copy(this.orbitFrame());
    if(this.navigator?.type==='slider')this.navigator.scale=scene.transform.scale;
    for(const group of [this.bubbles,this.viewMarkers]){group.position.copy(this.content.position);group.quaternion.copy(this.content.quaternion);group.scale.copy(this.content.scale);}
    this.transformKey=transform;this.mesh?.invalidateTransform();
@@ -988,7 +1006,28 @@ export class TourRuntime {
  setEditing(editing:boolean){
   // Studio can return from Visitor preview to placement without reloading.
   this.authoringSurfacePicking=true;
-  if(this.editing===editing){this.audio.setSuspended(editing);return;}if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}this.stopFlight();if(!editing&&this.navigator){const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position)),rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03){this.navigator=undefined;this.currentViewpoint='';this.onViewpoint('');}}this.editing=editing;if(!editing&&this.active&&this.resourcesAvailable){this.audio.setScene(this.active.audio,this.base);this.audio.setViewpoint(this.active.viewpoints.find(view=>view.id===this.currentViewpoint)?.audio,this.base);}this.audio.setSuspended(editing);}
+  if(this.editing===editing){this.audio.setSuspended(editing);return;}
+  if(!editing){this.pendingPick=false;this.cancelCollisionShapePick();this.cancelViewGeometryPick();}
+  this.stopFlight();
+  if(!editing&&this.navigator){
+   const pose=this.navigator.pose(),point=this.content.localToWorld(new THREE.Vector3(...pose.position));
+   const rotation=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pose.rotation[0],pose.rotation[1],pose.rotation[2],'YXZ')));
+   if(point.distanceTo(this.camera.getWorldPosition(new THREE.Vector3()))>.03||rotation.angleTo(this.camera.getWorldQuaternion(new THREE.Quaternion()))>.03)this.leaveViewpoint();
+  }
+  this.editing=editing;
+  if(!editing&&this.active&&this.resourcesAvailable){
+   this.audio.setScene(this.active.audio,this.base);
+   const view=this.active.viewpoints.find(view=>view.id===this.currentViewpoint);
+   if(view?.listed===false){
+    // Preview a selected marker as a visitor would arrive. A camera moved
+    // away from its saved pose stays where the author left it.
+    const atMarker=!!this.navigator;
+    this.leaveViewpoint();
+    if(atMarker)this.jump(view.id,false);
+   }else this.audio.setViewpoint(view?.audio,this.base);
+  }
+  this.audio.setSuspended(editing);
+ }
  setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false,anyMode=false){
   if(!this.active||!anyMode&&!this.active.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation',modeName[mode]+' isn’t available in this scene.');return;}
   this.navigationFailure=false;
@@ -1029,7 +1068,10 @@ export class TourRuntime {
   }else{this.uncrouch();this.lastSafeHead=undefined;}
   if(!reset)this.preferredMode=mode;
   this.mode=mode;this.onMode(mode);this.report('');
-  if(mode==='jumps'){const remembered=this.lastViewpoints.get(this.active.id),target=this.active.viewpoints.find(p=>p.id===remembered)||this.active.viewpoints.find(p=>p.id===this.active!.entry)||this.active.viewpoints[0];if(target)this.jump(target.id);}
+  if(mode==='jumps'){
+   const target=returnView(this.active,this.lastViewpoints.get(this.active.id),this.editing);
+   if(target)this.jump(target.id);
+  }
   this.refreshHud();
  }
  /**
@@ -1080,22 +1122,137 @@ export class TourRuntime {
   const feet=this.walker.position,xr=this.renderer.xr.isPresenting,offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();
   this.rig.position.set(feet.x-(xr?offset.x:0),feet.y+(xr?0:this.walkEyeHeight),feet.z-(xr?offset.z:0));
  }
- jump(id:string,animate=true,coverageReady=false,silent=false){if(this.collisionMovementBlocked&&!coverageReady)return;if(this.voxels&&!this.editing&&this.resourcesAvailable&&this.mode!=='jumps'&&!coverageReady){this.jumpInMovement(id);return;}this.lastSafeHead=undefined;const saved=this.active?.viewpoints.find(x=>x.id===id);if(!saved)return;if(!coverageReady&&this.editing&&!this.sceneResourcesReady)this.arrivalView=id;this.navigator=(this.mode==='jumps'&&this.active?.modes.includes('jumps')||this.editing)?new ViewNavigation(saved,this.orbitFrame(),this.content.scale.x):undefined;if(this.renderer.xr.isPresenting)this.navigator?.takeControl();const pose=this.navigator?.pose()||saved;const p={...saved,...pose} as Viewpoint;this.thumbnailPending=this.editing?{id,after:performance.now()+1100}:undefined;this.uncrouch();this.routes.cancel();this.cancelTeleport();this.syncXRScale(id);const pt=this.content.localToWorld(v(p.position));const q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation,'YXZ')));const e=new THREE.Euler().setFromQuaternion(q,'YXZ');const xr=this.renderer.xr.isPresenting,offset=xr?this.trackedHeadPosition().sub(this.rig.position):new THREE.Vector3();const to=pt.clone();if(xr){
+ jump(id:string,animate=true,coverageReady=false,silent=false){
+  const saved=this.active?.viewpoints.find(x=>x.id===id);
+  if(!saved||this.collisionMovementBlocked&&!coverageReady)return;
+  if(!this.editing&&saved.listed===false){
+   this.modeTransition=this.visitMarker(saved).then(()=>{});
+   return;
+  }
+  if(!coverageReady&&this.preparingMode){++this.modeRequest;this.setPreparing();}
+  if(this.voxels&&!this.editing&&this.resourcesAvailable&&this.mode!=='jumps'&&!coverageReady){this.jumpInMovement(id);return;}
+  if(!coverageReady&&this.editing&&!this.sceneResourcesReady)this.arrivalView=id;
+  this.navigator=(this.mode==='jumps'&&this.active?.modes.includes('jumps')||this.editing)?new ViewNavigation(saved,this.orbitFrame(),this.content.scale.x):undefined;
+  if(this.renderer.xr.isPresenting)this.navigator?.takeControl();
+  const p={...saved,...this.navigator?.pose()} as Viewpoint;
+  this.thumbnailPending=this.editing?{id,after:performance.now()+1100}:undefined;
+  this.moveCamera(p,animate,id);
+  this.currentViewpoint=id;
+  if(this.thumbnailPending&&!this.flight&&!this.renderer.xr.isPresenting)this.thumbnailPending.pose=this.poseKey();
+  if(this.active)this.lastViewpoints.set(this.active.id,id);
+  this.onViewpoint(id);
+  if(this.descriptionLabel)releaseUI(this.descriptionLabel);
+  const text=p.extendedDescription?.enabled?'About this view · '+p.name:p.description;
+  this.descriptionLabel=text?panel(!p.extendedDescription?.enabled&&text.length>180?text.slice(0,160)+'… · Read more':text,1.8,.4):undefined;
+  if(this.descriptionLabel){
+   this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();
+   this.overlay.add(this.descriptionLabel);
+  }
+  if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);
+ }
+
+ /** Position the rig using the full scene transform, independently of whether
+  * the visitor is selecting a saved view or just using its coordinates. */
+ private moveCamera(p:Viewpoint,animate:boolean,viewId:string){
+  this.lastSafeHead=undefined;this.uncrouch();this.routes.cancel();this.cancelTeleport();this.syncXRScale(viewId);
+  const to=this.content.localToWorld(v(p.position));
+  const q=this.content.getWorldQuaternion(new THREE.Quaternion()).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation,'YXZ')));
+  const e=new THREE.Euler().setFromQuaternion(q,'YXZ'),xr=this.renderer.xr.isPresenting;
+  if(xr){
    if(this.xrLocalYaw===undefined)this.pendingXRHeading=e.y;
    this.xrArrivalOffset=this.xrLocalYaw??0;
    e.y-=this.xrArrivalOffset;
-   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;}animate=animate&&(!xr||this.xrFly);if(xr&&!animate)this.fadeUntil=performance.now()+220;this.adaptiveRelocated=true;const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);this.flight=animate?{duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x}:undefined;if(!animate){this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}this.syncWalker();}this.currentViewpoint=id;if(this.thumbnailPending&&!animate&&!xr)this.thumbnailPending.pose=this.poseKey();if(this.active)this.lastViewpoints.set(this.active.id,id);this.onViewpoint(id);this.descriptionLabel&&releaseUI(this.descriptionLabel);this.descriptionLabel=(p.description||p.extendedDescription?.enabled)?panel(p.extendedDescription?.enabled?'About this view · '+p.name:p.description!.length>180?p.description!.slice(0,160)+'… · Read more':p.description!,1.8,.4):undefined;if(this.descriptionLabel){this.descriptionLabel.renderOrder=110;this.descriptionLabel.userData.action=()=>this.openViewDetails();this.overlay.add(this.descriptionLabel);}if(!this.editing&&!silent)this.audio.setViewpoint(p.audio,this.base);}
+   const offset=this.trackedHeadPosition().sub(this.rig.position);
+   this.viewXROffset.copy(offset).applyQuaternion(this.rig.quaternion.clone().invert());this.viewXROffset.y=0;
+   const anchor=this.viewXROffset.clone().applyAxisAngle(new THREE.Vector3(0,1,0),e.y);
+   to.x-=anchor.x;to.z-=anchor.z;to.y-=this.xrEyeHeight;
+   animate=animate&&this.xrFly;
+   if(!animate)this.fadeUntil=performance.now()+220;
+  }
+  this.adaptiveRelocated=true;
+  const toYaw=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),e.y);
+  this.flight=animate?{
+   duration:THREE.MathUtils.clamp(this.rig.position.distanceTo(to)*100,850,2600),
+   from:this.rig.position.clone(),to,fromYaw:this.rig.quaternion.clone(),toYaw,pitch:this.camera.rotation.x,targetPitch:e.x
+  }:undefined;
+  if(!animate){
+   this.rig.position.copy(to);this.rig.quaternion.copy(toYaw);
+   if(!xr){this.camera.position.set(0,0,0);this.camera.rotation.set(e.x,0,0,'YXZ');}
+   this.syncWalker();
+  }
+ }
+
+ private leaveViewpoint(){
+  this.navigator=undefined;this.thumbnailPending=undefined;
+  this.currentViewpoint='';this.onViewpoint('');
+  if(this.descriptionLabel)releaseUI(this.descriptionLabel);
+  this.descriptionLabel=undefined;this.audio.setViewpoint(undefined,this.base);
+ }
+
+ /** A link within the current scene may arrive before the background collision download. */
+ private async visitMarker(view:Viewpoint){
+  const scene=this.active;if(!scene)return false;
+  const modes=markerModes(scene.modes,this.mode,this.preferredMode),request=++this.modeRequest;
+  if(modes[0]!=='jumps'&&!this.collisionSettled){
+   const loading=this.loadCollision();
+   if(!this.collisionSettled){
+    this.setPreparing(modes[0]);
+    await loading;
+    if(request!==this.modeRequest||this.dead)return false;
+   }
+  }
+  this.setPreparing();
+  if(this.editing)return false;
+  if(this.placeMarker(view,modes))return true;
+  this.report('No enabled movement mode can reach this destination.',true,'navigation','There’s no room to move here.');
+  return false;
+ }
+
+ /** Unlisted views supply only the initial pose. Do not snap to a distant walking
+  * start or remember the marker as the visitor's last selected viewpoint. */
+ private placeMarker(view:Viewpoint,modes:Mode[],walkStart?:Viewpoint){
+  this.syncXRScale('');
+  const eye=this.content.localToWorld(v(view.position));
+  for(const mode of modes){
+   const at=mode==='explore'&&walkStart?this.content.localToWorld(v(walkStart.position)):eye;
+   const position=this.movementPosition(mode,at);
+   if(!position)continue;
+   this.releasePointer();this.haltWalker();this.pointerMove.set(0,0,0);this.jumpRequested=false;
+   this.leaveViewpoint();
+   this.moveCamera(view,false,'');
+   this.placeInMode(mode,position);
+   this.mode=mode;this.navigationFailure=false;this.onMode(mode);this.report('');this.refreshHud();
+   return true;
+  }
+  this.syncXRScale();
+  return false;
+ }
+
+ /** Walk needs a floor. Free fly needs clearance. Fixed look needs only the authored eye. */
+ private movementPosition(mode:Mode,eye:THREE.Vector3){
+  if(mode==='jumps')return eye;
+  if(this.collisionState==='failed')return null;
+  if(mode==='explore')return this.standingPlace(eye);
+  return this.voxels?findClearSphere(this.voxels,eye.x,eye.y,eye.z,this.flyRadius):eye;
+ }
+ private placeInMode(mode:Mode,position:Point3){
+  if(mode==='explore')this.placeFeet(position);
+  else if(mode==='fly'){
+   const current=this.trackedHeadPosition();
+   this.rig.position.add(new THREE.Vector3(position.x-current.x,position.y-current.y,position.z-current.z));
+   this.syncWalker();
+  }
+ }
 
  /** Go to a viewpoint while walking or flying with collision: to the nearest place there that the mode allows. */
  private jumpInMovement(id:string){
   const saved=this.active?.viewpoints.find(view=>view.id===id),voxels=this.voxels;if(!saved||!voxels)return;
   const mode=this.mode;this.routes.cancel();this.stopFlight();
   const pose=new ViewNavigation(saved,this.orbitFrame(),this.content.scale.x).pose(),eye=this.content.localToWorld(new THREE.Vector3(...pose.position));
-  const feet=mode==='explore'?this.standingPlace(eye):null,destination=mode==='fly'?findClearSphere(voxels,eye.x,eye.y,eye.z,this.flyRadius):null;
-  if(!feet&&!destination)return;
+  const position=this.movementPosition(mode,eye);
+  if(!position)return;
   this.jump(id,false,true);
-  if(feet)this.placeFeet(feet);
-  else if(destination){const current=this.trackedHeadPosition();this.rig.position.add(new THREE.Vector3(destination.x-current.x,destination.y-current.y,destination.z-current.z));this.syncWalker();}
+  this.placeInMode(mode,position);
   this.fadeUntil=performance.now()+220;this.adaptiveRelocated=true;
  }
  private orbitFrame(){return this.content.getWorldQuaternion(new THREE.Quaternion()).invert();}
@@ -1772,6 +1929,11 @@ export class TourRuntime {
     const motion=xrMotion(activeSticks,this.mode,this.swapSticks);x+=motion.strafe;z+=motion.forward;y+=motion.lift;turn=motion.turn;
     if(this.snap){if(Math.abs(turn)>.6&&this.turnReady){this.turnXR(-Math.sign(turn)*Math.PI/6);this.turnReady=false;}if(Math.abs(turn)<.2)this.turnReady=true;}
     else{const rate=-turn*1.5;this.turnXR(rate*dt);if(measureComfortMotion)comfortAngularSpeed=Math.max(comfortAngularSpeed,Math.abs(rate));}
+   }
+   if(this.mode==='jumps'&&!this.editing&&!this.navigator&&!xr&&!this.flight&&(x||z||y)){
+    // A fixed arrival in a Viewpoints-only scene still allows keyboard look.
+    const look=lookRotation(this.rig.rotation.y,this.camera.rotation.x,-x*dt*180,-(z-y)*dt*180,false);
+    this.rig.rotation.y=look.yaw;this.camera.rotation.x=look.pitch;
    }
    if(this.mode==='jumps'&&!this.editing&&this.navigator){
     if(Math.abs(x)+Math.abs(z)+Math.abs(y)>.01){

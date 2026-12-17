@@ -110,7 +110,7 @@ Resolution order is tour defaults (selected preset or custom tour adjustments), 
 
 The View inspector also exposes **Viewpoint detail & distances**, inheriting the scene's effective defaults. Check only the controls the selected view needs to change, or choose **Use scene defaults for this viewpoint** to remove its policy. The viewpoint optionally stores the same sparse `performance: {radix: {...}}` structure, described by `viewpoint.schema.json`. It supports the same distance/detail policy fields and validation as scene overrides, with no copied defaults or per-view device budgets.
 
-Final precedence is tour defaults, temporary visitor adjustments, scene overrides, then the active viewpoint's overrides. An unlisted viewpoint can have its own policy too. Selecting another viewpoint or leaving the authored view resolves from the scene again; the previous view's values never become the next view's defaults. A one-sided viewpoint level endpoint constrains the inherited scene endpoint without changing the saved scene. All project persistence/export operations carry this optional viewpoint data unchanged.
+Final precedence is tour defaults, temporary visitor adjustments, scene overrides, then the active viewpoint's overrides. An unlisted viewpoint retains its settings in the editor. Visitors arriving at that position use the scene policy. Selecting another viewpoint or leaving the authored view resolves from the scene again. The previous view's values never become the next view's defaults. A one-sided viewpoint level endpoint constrains the inherited scene endpoint without changing the saved scene. All project persistence/export operations carry this optional viewpoint data unchanged.
 
 ### Editor frame history
 

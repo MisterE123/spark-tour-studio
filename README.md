@@ -299,7 +299,9 @@ Editor Preview/Edit keeps the camera pose. If the author has moved away from a v
 
 Changing scenes retains the current movement mode when it is enabled and usable in the destination. Otherwise it uses Viewpoints when enabled, then another usable mode. Walk arrivals use the designated walking start; a scene bubble with an explicit destination viewpoint instead finds standing clearance near that viewpoint. Failed loads and retries retain the selected mode. Scene changes retain the existing renderer and XR session.
 
-In Views, uncheck **Listed in visitor views** to hide a viewpoint from the visitor's numbered view strip and VR Views menu. Unlisted views remain editable, usable as scene/walking starts, and reachable through viewpoint or scene bubbles. All views in older projects remain listed. Project JSON stores the optional boolean `listed`; only `false` hides a view. Listing does not restrict access to a view or its content.
+In Views, uncheck **Listed in visitor views** to make an arrival point for a doorway, stair or other link. Use **Change scene** and select it as the destination viewpoint, or use **Go to viewpoint** within the scene. The saved position and direction place the visitor. Preview and exported tours skip the view's animation, camera constraints, description, audio and per-view overrides. The view stays editable in Studio and out of the visitor's view lists.
+
+At an unlisted destination the visitor keeps Walk or Free fly when possible. From Viewpoints, Studio tries Walk near the destination, then Free fly. If only Viewpoints is usable, visitors can look around from the arrival point. Switching back to Viewpoints recalls a listed view. Older projects without a `listed` field keep their views listed. Unlisting a view does not remove its data from the export.
 
 
 ## License and automatic builds

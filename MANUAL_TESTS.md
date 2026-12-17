@@ -217,6 +217,8 @@ Scene list and menus (T4, T5):
 
 ## Scene modes and unlisted entry points
 
+- In Viewpoints, follow a Change scene bubble to an unlisted door in a Walk scene. Return through a second door to an unlisted exit in the first scene. Check that both directions leave the visitor walking at the door, with immediate free look and no active viewpoint. Repeat in Free fly and with a Go to viewpoint bubble. Verify that switching back to Viewpoints brings back a listed view.
+- On a sideways scan, drag a listed photosphere horizontally. The camera should turn at constant pitch. Check an unlisted entry in a Viewpoints-only scene too. The visitor should be able to look around from the fixed position.
 - Select Free fly, Walk or Viewpoints; change scenes from the scene picker and scene bubbles. The destination retains that mode when enabled; unsupported or invalid Walk destinations fall back to an enabled usable mode. In Walk, ordinary scene arrivals use walking start; an explicit bubble destination grounds near that entry.
 - Uncheck Listed in visitor views on a scene entry. Save/reopen/export; verify it is absent from the browser view strip and Quest Views menu but scene entry and direct bubble links still reach it. Unlist every view and verify scene entry continues to work without visitor list buttons.
 - In Quest, switch scenes repeatedly and rapidly in each mode, retry a failed destination, and verify the XR session remains active and movement works in the new scene.

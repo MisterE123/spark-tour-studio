@@ -43,7 +43,7 @@ export async function measureDepth(backend:SplatBackend,asset:SplatAssetGroup,nd
  try{
   let pipeline=pipelines.get(device);
   if(!pipeline){
-   const module=device.createShaderModule({label:'Ruler surface',code:projectionShader(true)});
+   const module=device.createShaderModule({label:'Scene surface',code:projectionShader(true)});
    pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'accumulate'}});
    pipelines.set(device,pipeline);
   }
@@ -63,7 +63,7 @@ export async function measureDepth(backend:SplatBackend,asset:SplatAssetGroup,nd
   device.queue.submit([encoder.finish()]);
   scope=false;
   const failure=await device.popErrorScope();
-  if(failure){console.warn('Ruler depth unavailable',failure.message);pipelines.delete(device);return;}
+  if(failure){console.warn('Surface depth unavailable',failure.message);pipelines.delete(device);return;}
   await read.mapAsync(GPUMapMode.READ);
   const bins=new Uint32Array(read.getMappedRange());
   // Same 72% opacity threshold as the visibility pass, at finer depth resolution.

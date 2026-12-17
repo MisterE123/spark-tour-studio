@@ -2,7 +2,7 @@
 // center, view depth, ellipse and alpha in one rgba32uint texel per splat.
 // These readers match encodeNdc/encodeDepth20/encodeAngle12/encodeLogScale
 // and the EWA draw in the vendored radix.module.js.
-// The ruler uses the same coverage math on one screen pixel over the full
+// Editor picks use the same coverage math on one screen pixel over the full
 // foreground range. Keep the visibility pass's own grid, stride and ABI intact.
 export const visibilityShader = projectionShader(false);
 export function projectionShader(pick:boolean){return /* wgsl */ `

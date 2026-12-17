@@ -1,3 +1,8 @@
+# 1.29.3
+
+- **Place bubble on scene** now puts the bubble just in front of the first collision surface under the pointer. If the click misses collision, Studio uses the visible splats.
+- Clicking empty space places the bubble 0.5 m from the camera in the clicked direction. The status bar tells you when this happens. Press Esc before clicking to cancel placement.
+
 # 1.29.2
 
 - Unlisted views now act as arrival points in Preview and exported tours. A door or stair link keeps visitors in Walk or Free fly when available, even if they previously selected Viewpoints. Visitors can look around immediately.

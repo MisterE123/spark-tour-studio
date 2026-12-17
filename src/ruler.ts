@@ -1,6 +1,6 @@
-import {Object3D,Raycaster,Vector2,Vector3} from 'three';
+import {Object3D,Vector2,Vector3} from 'three';
 import type {TourRuntime} from './runtime';
-import {measureDepth} from './rendering/radix/measure-depth';
+import {pickSplat} from './surface-pick';
 import {distanceMeters} from '../shared/measurement.mjs';
 
 export type RulerState={count:number;selected:number;meters?:number;approximate:boolean;message:string;pending:boolean};
@@ -20,7 +20,6 @@ export class Ruler {
  private screen=[new Vector3(),new Vector3()];
  private lastPosition='';
  private message='';
- private ray=new Raycaster();
 
  constructor(private rt:TourRuntime,private overlay:HTMLDivElement,private notify:(s:RulerState)=>void){
   this.end=rt.beginRuler(this.click);
@@ -67,23 +66,18 @@ export class Ruler {
   }
   if(this.count===2)return;
   const ndc=new Vector2(2*x/rect.width-1,1-2*y/rect.height);
-  this.ray.setFromCamera(ndc,rt.camera);
-  const direction=rt.camera.getWorldDirection(new Vector3());
   const id=++this.generation;
   this.pending=true;this.message='';this.publish();
-  const depth=await measureDepth(rt.backend,surface,ndc).catch(()=>undefined);
+  const hit=await pickSplat(rt.backend,surface,rt.camera,ndc);
   if(id!==this.generation)return;
   if(surface!==rt.rulerSurface){this.reset();return;}
   this.pending=false;
-  // The ray and forward vector are both from the instant of the click.
-  const hit=depth===undefined?this.ray.intersectObject(surface,false)[0]?.point:
-    depth===null?undefined:this.ray.ray.at(depth/this.ray.ray.direction.dot(direction),new Vector3());
-  if(!hit||!hit.toArray().every(Number.isFinite)){
+  if(!hit){
    this.message='No surface here. Click nearby, then use the arrows to refine.';this.publish();return;
   }
   const index=this.count++;
-  this.points[index].position.copy(rt.content.worldToLocal(hit));
-  this.coarse[index]=depth===undefined;
+  this.points[index].position.copy(rt.content.worldToLocal(hit.point));
+  this.coarse[index]=hit.approximate;
   this.select(index);
  };
  private draw=()=>{

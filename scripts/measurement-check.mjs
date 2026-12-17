@@ -44,7 +44,7 @@ try{
  },folder);
  const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
- page.on('console',m=>{if(m.type()==='error'||m.text().includes('Ruler depth'))console.log(m.text().slice(0,500));});
+ page.on('console',m=>{if(m.type()==='error'||m.text().includes('Surface depth'))console.log(m.text().slice(0,500));});
  await page.waitForSelector('.studio');
  const url=new URL(page.url());url.searchParams.set('diagnostics','1');url.searchParams.set('radixBackend',api);
  await page.goto(url.href);await page.waitForSelector('.studio');
@@ -154,6 +154,9 @@ try{
  });
  for(const m of distances)assert.ok(Math.abs(m-1)<1e-7,String(distances));
  console.log('Orbit guide and camera in meters',distances);
+ // Jump schedules a thumbnail after the view settles. Let it finish before
+ // changing the view and saving, or it can dirty the fixture during export.
+ await page.waitForFunction(()=>!window.tourRuntime.thumbnailPending&&!window.tourRuntime.stereoPending);
  await type.selectOption('slider');
  await expect(page.getByLabel('Plane width · meters')).toHaveValue('4');
  await expect(page.getByLabel('Plane height · meters')).toHaveValue('2');

@@ -6,6 +6,7 @@ import test from 'node:test';
 import {build} from 'esbuild';
 import * as THREE from 'three';
 import {Splats} from '../src/rendering/radix/vendor/radix-core.module.js';
+import {voxelScene} from './voxel-fixture.mjs';
 
 const root=path.resolve('test-output');
 await mkdir(root,{recursive:true});
@@ -15,6 +16,7 @@ const outfile=path.join(output,'backend.mjs');
 await build({stdin:{resolveDir:process.cwd(),contents:`
  export {RadixBackend,RadixAsset} from './src/rendering/radix/index.ts';
  export {SurfaceProxy} from './src/rendering/radix/surface-proxy.ts';
+ export {pickBubble,pickSplat} from './src/surface-pick.ts';
  export {TourRuntime} from './src/runtime.ts';
 `},outfile,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'picking-fixture',setup(builder){
  builder.onLoad({filter:/[\\/]rendering[\\/]radix[\\/]index\.ts$/},async({path:source})=>({contents:(await readFile(source,'utf8'))+'\nexport {RadixAsset};\n',loader:'ts',resolveDir:path.dirname(source)}));
@@ -28,7 +30,62 @@ Object.defineProperty(globalThis,'ImageBitmap',{configurable:true,value:class Im
 let loaded;
 try{loaded=await import(pathToFileURL(outfile).href);}
 finally{if(bitmap)Object.defineProperty(globalThis,'ImageBitmap',bitmap);else delete globalThis.ImageBitmap;}
-const {RadixBackend,RadixAsset,SurfaceProxy,TourRuntime}=loaded;
+const {RadixBackend,RadixAsset,SurfaceProxy,TourRuntime,pickBubble,pickSplat}=loaded;
+
+test('bubble placement uses collision before splats and leaves near hits visible',async()=>{
+ const backend={renderer:{backend:{}}},camera=new THREE.PerspectiveCamera(65,1,.05,100);
+ const ndc=new THREE.Vector2(.4,.25),surface=new THREE.Group();
+ let reads=0;
+ surface.raycast=(_,hits)=>{reads++;hits.push({distance:1});};
+ const wall=z=>voxelScene({size:[4,4,4],origin:[-2,-2,-3],res:.05}).box(-2,-2,z-.1,2,2,z).build();
+ const hit=await pickBubble(backend,surface,camera,ndc,wall(-2));
+ assert.equal(hit.source,'collision');
+ assert.ok(hit.point.z>-2&&hit.point.z<-1.89);
+ assert.equal(reads,0);
+ const close=await pickBubble(backend,surface,camera,ndc,wall(-.1));
+ assert.ok(close.point.z>-.1&&close.point.z<-.05);
+ // A zero-length hit from inside solid offers no front face.
+ const inside=await pickBubble(backend,surface,camera,ndc,wall(.05));
+ assert.equal(inside.source,'approximate');
+ assert.ok(Math.abs(inside.point.length()-.9)<1e-6);
+ const measured=await pickSplat(backend,surface,camera,ndc);
+ assert.ok(Math.abs(measured.point.length()-1)<1e-6,'ruler stays on the surface');
+});
+
+test('a miss stays half a meter along the original off-center ray even if the camera moves',async()=>{
+ const camera=new THREE.PerspectiveCamera(65,1.6,.05,100);
+ camera.position.set(1,2,3);camera.rotation.y=.5;camera.updateMatrixWorld(true);
+ const ndc=new THREE.Vector2(-.8,.6),cast=new THREE.Raycaster();
+ cast.setFromCamera(ndc,camera);
+ const pending=pickBubble({renderer:{backend:{}}},new THREE.Group(),camera,ndc);
+ camera.position.set(-5,2,1);camera.rotation.y=1.5;camera.updateMatrixWorld(true);
+ const hit=await pending;
+ assert.equal(hit.source,'empty');
+ assert.ok(hit.point.distanceTo(cast.ray.at(.5,new THREE.Vector3()))<1e-8);
+});
+
+test('a pending bubble read cannot duplicate a click or finish after cancellation or a change of frame',async()=>{
+ const placed=[],reads=[];
+ const runtime=Object.assign(Object.create(TourRuntime.prototype),{
+  editing:true,mesh:{},content:new THREE.Group(),gizmo:{},renderer:{domElement:{style:{}}},
+  pointerNdc:()=>new THREE.Vector2(),onCollisionPickCancel(){},onViewPickCancel(){},onPick:point=>placed.push(point)
+ });
+ const arm=()=>runtime.pickNext(()=>new Promise(resolve=>reads.push(()=>resolve({point:new THREE.Vector3(1,2,3),source:'splats'}))));
+ arm();
+ const first=runtime.placeBubble({});
+ await runtime.placeBubble({});
+ assert.equal(reads.length,1);
+ runtime.cancelBubblePick();arm();
+ reads.shift()();await first;
+ assert.equal(runtime.gizmo.enabled,false,'the new tool is still armed');
+ const second=runtime.placeBubble({});
+ runtime.transformKey='rescaled';reads.shift()();await second;
+ assert.deepEqual(placed,[]);
+ assert.equal(runtime.gizmo.enabled,true);
+ arm();
+ const third=runtime.placeBubble({});reads.shift()();await third;
+ assert.deepEqual(placed,[[1,2,3]]);
+});
 
 test('first view accepts a completed empty CPU sort for the current collection',()=>{
  const renderer={backend:{gl:{getParameter:()=>4096,getExtension:()=>null}},info:{render:{drawCalls:0}},xr:{isPresenting:false},setPixelRatio(){},initTexture(){},setAnimationLoop(){},dispose(){},domElement:{remove(){}}};

@@ -125,7 +125,7 @@ Scene list and menus (T4, T5):
 - Create a project and import the known-working `.rad`. Verify orientation, scale, colors and detail while moving.
 - For chunked RAD, verify companion requests and missing-chunk Retry behavior. Test a monolithic file on a range-capable CDN.
 - Add two more scenes; switch rapidly and repeatedly. Inspect memory after stabilization and verify old scenes stop streaming.
-- Place a bubble on the scene, move it with the gizmo, save/reopen, and verify its location.
+- In a scaled, rotated scene, use **Place bubble on scene** off center. View it from the side and verify the bubble sits just in front of the nearest collision wall. Repeat outside collision coverage on a visible splat surface. An empty click should place it 0.5 m from the camera along the click direction. Check Escape, Undo, gizmo movement and save/reopen. Run `node scripts/bubble-placement-check.mjs` after the build for the placement checks.
 - Exercise a scene with large coordinates. Compare compact storage with Extended splat precision in performance settings; check whether coordinate banding disappears without moving the authored annotations.
 
 ## Quest 3 / 3S WebXR

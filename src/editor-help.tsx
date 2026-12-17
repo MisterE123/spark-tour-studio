@@ -10,6 +10,10 @@ export function EditorHelp({topic,onClose}:{topic:HelpTopic;onClose:()=>void}){
  return <div className="modal-shade"><section className={'dialog '+(topic==='distribution'?'distribution-guide':'')} role="dialog" aria-modal="true" aria-label={title}>
   <header><h2>{title}</h2><IconButton icon="close" label="Close help" onClick={onClose}/></header>
   {topic==='controls'?<><ControlsHelp/>
+   <InspectorSection title="Place a bubble" icon="add">
+    <p>Choose <strong>Place bubble on scene</strong> and click where you want the bubble. Studio places it just in front of the first collision surface under the pointer, or uses the visible splats if the click misses collision.</p>
+    <p>In empty space, the bubble appears 0.5 m from the camera under the pointer. Drag the gizmo to adjust it. Press Esc before placing to cancel.</p>
+   </InspectorSection>
    <InspectorSection title="Measure & Scale" icon="ruler">
     <p>Choose the ruler, then click two surfaces. Select A or B and drag an arrow or plane to move the point freely. Change your viewing angle to check its depth. Escape cancels a drag.</p>
     <p>Copy puts the displayed length and units on the clipboard. Use as reference keeps the full length while you switch scenes. Measure the same span, choose Set scene scale, and apply the reference or enter a known length. Rebuild collision after changing scale.</p>

@@ -10,6 +10,12 @@ export function EditorHelp({topic,onClose}:{topic:HelpTopic;onClose:()=>void}){
  return <div className="modal-shade"><section className={'dialog '+(topic==='distribution'?'distribution-guide':'')} role="dialog" aria-modal="true" aria-label={title}>
   <header><h2>{title}</h2><IconButton icon="close" label="Close help" onClick={onClose}/></header>
   {topic==='controls'?<><ControlsHelp/>
+   <InspectorSection title="Editor shortcuts" icon="open_with" defaultOpen>
+    <p>Drag the compass or middle mouse to orbit. Click an axis to align the camera, then click again to reverse. Shift + middle mouse pans, Ctrl + middle mouse zooms. You can also drag the hand or magnifier. Frame a selection to center it before orbiting.</p>
+    <p>Drag a number sideways to adjust it. Shift makes smaller adjustments, Ctrl makes larger ones. Click to type. Esc cancels a number drag. The camera and number controls keep moving across screen edges.</p>
+    <p>Alt + Left and Right revisit panels. In Views, use Tour order and drag a row or press Alt + Up or Down. Move a view to the top to choose a new starting view.</p>
+    <p>Move a collision box with its center arrows. Drag the white dots to resize individual faces. Toggle the eye beside Move and Rotate to hide those dots.</p>
+   </InspectorSection>
    <InspectorSection title="Place a bubble" icon="add">
     <p>Choose <strong>Place bubble on scene</strong> and click where you want the bubble. Studio places it just in front of the first collision surface under the pointer, or uses the visible splats if the click misses collision.</p>
     <p>In empty space, the bubble appears 0.5 m from the camera under the pointer. Drag the gizmo to adjust it. Press Esc before placing to cancel.</p>

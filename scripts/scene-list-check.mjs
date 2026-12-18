@@ -112,7 +112,9 @@ try{
  assert.equal(await page.getByLabel('Splat source / URL',{exact:true}).count(),0);
  await expect(inspector.locator('.scene-files-line')).toHaveText('s3.sog · Single-file SOG · 348 MB'+assetText.inspector.where.project);
  await expect(inspector.getByRole('button',{name:t.replaceFiles,exact:true})).toBeVisible();
- await expect(inspector.getByText(t.inspectorNote,{exact:true})).toBeVisible();
+ await inspector.getByRole('button',{name:'Scene properties help',exact:true}).hover();
+ await expect(page.getByRole('tooltip')).toHaveText(t.inspectorNote);
+ await page.mouse.move(1,1);
  await page.screenshot({path:path.join(out,'scenes.png')});
 
  // The menu: right-click lists exactly S7's items with their shortcuts; Show in folder reveals the scene's file.
@@ -225,7 +227,8 @@ try{
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Tour settings',exact:true}).first().click();
  assert.equal(await page.getByLabel('Starting scene',{exact:true}).count(),0,'no Starting scene field');
- await expect(page.getByText(t.startNote,{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Tour settings help',exact:true}).click();
+ await expect(page.getByRole('tooltip')).toContainText(t.startNote);
  await page.screenshot({path:path.join(out,'tour-settings.png')});
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await expect(page.locator('.modal-shade')).toHaveCount(0);

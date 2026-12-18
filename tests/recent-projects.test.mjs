@@ -69,7 +69,9 @@ test('the desktop list lives in the given user data folder, one entry per real f
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'recent-projects-')),userData=path.join(root,'profile');
  try{
   const project=async name=>{const dir=path.join(root,name);await fs.mkdir(path.join(dir,'config'),{recursive:true});await fs.writeFile(path.join(dir,'config','tour.json'),'{}');return dir;};
-  const a=await project('a'),b=await project('b'),link=path.join(root,'link-to-a');await fs.symlink(a,link);
+  const a=await project('a'),b=await project('b'),link=path.join(root,'link-to-a');
+  // Windows directory junctions resolve through realpath without Developer Mode.
+  await fs.symlink(a,link,process.platform==='win32'?'junction':'dir');
   let time=0;const atomicJson=async(file,data)=>{await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,JSON.stringify(data));};
   const recent=recentProjects({userData,atomicJson,platform:process.platform,now:()=>++time});
   assert.equal(recent.file,path.join(userData,'recent-projects.json'));

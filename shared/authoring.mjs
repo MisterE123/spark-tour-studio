@@ -206,7 +206,7 @@ export function duplicateBubble(project,sceneId,id,newId){
 }
 export function duplicateViewpoint(project,sceneId,id,newId){
  const scene=project.scenes.find(s=>s.id===sceneId),source=scene?.viewpoints.find(v=>v.id===id);if(!source)return;
- const copy={...structuredClone(source),id:newId,name:source.name+' copy'};scene.viewpoints.push(copy);return copy;
+ const copy={...structuredClone(source),id:newId,name:source.name+' copy'};delete copy.creationOrder;scene.viewpoints.push(copy);return copy;
 }
 export function duplicateScene(project,id,newId,makeId){
  const source=project.scenes.find(s=>s.id===id);if(!source)return;

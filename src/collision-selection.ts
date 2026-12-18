@@ -256,6 +256,7 @@ export class CollisionSelectionLayer {
  private areaLevel:number|null=null;
  private hoverId='';
  private hoverHandle?:THREE.Object3D;
+ boxHandles=true;
  private lastHandlePlacement?:{scene:TourScene;volume:CollisionVolume;level:number|null;focus:THREE.Vector3};
  private areaCollider=false;
  private areaDirty=true;
@@ -323,22 +324,24 @@ export class CollisionSelectionLayer {
   const centre=volume?this.group.localToWorld(new THREE.Vector3(...volume.position)):undefined;
   const width=volume?(volume.type==='ball'?2*volume.size[0]:Math.max(...volume.size))*scale:0;
   const distance=centre?centre.distanceTo(eye):0;
-  const show=dragging||!scene||width/Math.max(.001,distance*angular)>=180;
+  const box=volume?.type==='box';
+  // The whole-volume transform lives on the shape. Face controls remain
+  // independent, even when the author hides them to reach a translation axis.
+  const show=(!box||this.boxHandles)&&(dragging||!scene||width/Math.max(.001,distance*angular)>=(box?72:180));
   const handles=this.faces.children;
-  if(!dragging&&volume&&scene&&show){
+  // Only the ball has a free radial handle. A box always uses its six face centres.
+  if(!dragging&&volume?.type==='ball'&&scene&&show){
    const level=this.areaLevel,travel=level!=null&&direction.y < -1e-6?(level-eye.y)/direction.y:Infinity;
    const focus=travel>=0&&travel<=2000?eye.clone().addScaledVector(direction,travel):new THREE.Vector3(eye.x,level??eye.y,eye.z);
    const previous=this.lastHandlePlacement;
    if(!previous||previous.scene!==scene||previous.volume!==volume||previous.level!==level||!previous.focus.equals(focus)){
     this.lastHandlePlacement={scene,volume,level,focus};
     const placements=handlePlacement(volume,scene.transform,level,focus) as Placement[];
-    for(let i=0;i<handles.length;i++){
-     const node=handles[i],placement=placements[i];if(!placement)continue;
-     node.position.copy(this.group.worldToLocal(placement.position.clone()));
-     if(node.userData.collisionFace.ball){
-      const radial=node.position.clone().sub(new THREE.Vector3(...volume.position)).normalize();
-      node.quaternion.setFromUnitVectors(AXIS_X,radial);
-     }else node.quaternion.setFromEuler(new THREE.Euler(...volume.rotation,'YXZ'));
+    const node=handles[0];
+    if(node&&placements[0]){
+     node.position.copy(this.group.worldToLocal(placements[0].position.clone()));
+     const radial=node.position.clone().sub(new THREE.Vector3(...volume.position)).normalize();
+     node.quaternion.setFromUnitVectors(AXIS_X,radial);
     }
     this.faces.updateMatrixWorld(true);
    }
@@ -350,6 +353,12 @@ export class CollisionSelectionLayer {
    const node=handles[i],depth=depths[i],disc=node.children[0];
    node.visible=show&&depth>camera.near;
    if(!node.visible)continue;
+   // In an axis-on view two faces can coincide exactly with the MOVE
+   // gizmo. Keep the centre free, without sliding either handle along a face.
+   if(node.visible&&box&&centre&&!dragging){
+    const p=node.getWorldPosition(new THREE.Vector3()).project(camera),c=centre.clone().project(camera);
+    if(Math.hypot((p.x-c.x)*camera.aspect,p.y-c.y)*height/2<15)node.visible=false;
+   }
    const pixels=THREE.MathUtils.clamp(18*nearest/depth,12,22)*(node===this.hoverHandle?1.3:1);
    node.userData.pickRadius=Math.max(14,pixels/2);
    disc.scale.setScalar(pixels*angular*depth/Math.max(.0001,scale));
@@ -384,6 +393,18 @@ export class CollisionSelectionLayer {
  preview(object:THREE.Object3D,updateTint=true){
   const patch=this.patch(object);
   if(object.userData.collisionFace){const shape=this.shapes.children.find(o=>o.name===patch.id);if(shape)this.pose(shape,patch);}
+  // Track translation, rotation and the five other faces during a wall
+  // resize, even between the throttled selection-tint updates.
+  for(const handle of this.faces.children){
+   if(handle===object||handle.userData.collisionVolume.id!==patch.id)continue;
+   const face=handle.userData.collisionFace as Face;
+   if(face.ball){
+    handle.position.copy(AXIS_X).applyQuaternion(handle.quaternion).multiplyScalar(patch.size[0]).add(object.position);
+   }else{
+    handle.position.fromArray(boxWallPosition(patch,face.axis,face.sign));
+    handle.quaternion.setFromEuler(new THREE.Euler(...patch.rotation,'YXZ'));
+   }
+  }
   if(updateTint){this.areaVolumes=this.volumes.map(v=>v.id===patch.id?patch:v);this.areaDirty=true;this.tint(this.areaVolumes);}
  }
  patch(object:THREE.Object3D):CollisionVolume{const volume=object.userData.collisionVolume as CollisionVolume;if(object.userData.collisionFace){const {axis,sign,ball}=object.userData.collisionFace as Face;return (ball?resizeBall(volume,object.position.toArray(),AXIS_X.clone().applyQuaternion(object.quaternion).toArray()):resizeBoxWall(volume,axis,sign,object.position.toArray())) as CollisionVolume;}const euler=new THREE.Euler().setFromQuaternion(object.quaternion,'YXZ'),scale=object.scale.toArray(),radius=scale.reduce((value,next)=>Math.abs(next-volume.size[0])>Math.abs(value-volume.size[0])?next:value,scale[0]);return {...volume,position:object.position.toArray() as [number,number,number],rotation:[euler.x,euler.y,euler.z],size:(volume.type==='ball'?Array(3).fill(Math.max(.005,radius)):scale.map(value=>Math.max(.005,value))) as [number,number,number]};}

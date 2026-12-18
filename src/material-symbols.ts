@@ -2,6 +2,10 @@
 // These vectors are part of the local application bundle; they never load a font or remote resource.
 import {bubbleIcons} from './bubble-icons';
 export const materialSymbols={
+  // Studio controls on the same grid as the bundled outlined symbols.
+  zoom_in:'M400-860a300 300 0 1 0 0 600 300 300 0 1 0 0-600Zm0 72a228 228 0 1 1 0 456 228 228 0 1 1 0-456Zm-35 90v102h-102v70h102v102h70v-102h102v-70H435v-102ZM580-320l53-53 253 253-53 53Z',
+  pan_tool:'M228-413v-318a88 88 0 0 1 112-84 94 94 0 0 1 175-2 91 91 0 0 1 120 85 90 90 0 0 1 117 86v334Q752-56 501-56q-123 0-186-83L83-426q-26-35 4-60 61-52 141 16Zm65 113-95-99-21-12 187 230q46 60 137 60 186 0 186-191v-334a23 23 0 0 0-46 0v247h-67v-333a25 25 0 0 0-50 0v307h-67v-361a28 28 0 0 0-56 0v361h-67v-306a20 20 0 0 0-41 0Z',
+  drag_indicator:'M345-815a55 55 0 1 0 1 0ZM615-815a55 55 0 1 0 1 0ZM345-535a55 55 0 1 0 1 0ZM615-535a55 55 0 1 0 1 0ZM345-255a55 55 0 1 0 1 0ZM615-255a55 55 0 1 0 1 0Z',
   // Studio ruler, drawn on the same 960-unit grid.
   ruler:'M80-680h800v400H80zM152-608v256h656v-256h-72v160h-56v-160h-70v96h-56v-96h-46v160h-56v-160h-46v96h-56v-96h-70v160h-56v-160z',
   arrow_upward:'M440-160v-487L216-423l-56-57 320-320 320 320-56 57-224-224v487h-80Z',

@@ -1,3 +1,4 @@
+import {orderedViews} from './view-order.mjs';
 import {z} from 'zod';
 import * as THREE from 'three';
 import {isCapturedPreview,isOutdatedCapture} from './stereo-preview.mjs';
@@ -21,11 +22,11 @@ export function defaultViewControls(view,type,scale=1){
 }
 export function sceneThumbnail(scene){return scene.thumbnailMode==='custom'||(!scene.thumbnailMode&&scene.thumbnail)?scene.thumbnail:scene.viewpoints.find(v=>v.id===scene.entry)?.thumbnail||'';}
 // Unlisted views remain valid entry points and link targets. Older tours list every view.
-/** @template {{listed?:boolean}} T
+/** @template {{listed?:boolean,id?:string}} T
  * @param {{viewpoints:T[]}|null|undefined} scene
  * @returns {T[]}
  */
-export function listedViewpoints(scene){return scene?.viewpoints.filter(view=>view.listed!==false)||[];}
+export function listedViewpoints(scene){return scene?orderedViews(scene).filter(view=>view.listed!==false):[];}
 /**
  * The one picture visitors see for a scene (issue #44): the welcome page's scene list, the Scenes panel,
  * the VR home and wrist cards, the loading cover and the shared image all use it.

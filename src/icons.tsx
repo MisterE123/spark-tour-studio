@@ -69,6 +69,6 @@ export function InspectorAction({caption,className='',...props}:Omit<IconButtonP
  return <IconButton {...props} hint={props.title||props.hint} className={'inspector-action '+className}><span>{caption||props.label}</span></IconButton>;
 }
 
-export function InspectorSection({title,icon,defaultOpen=false,children,className=''}:React.PropsWithChildren<{title:string;icon?:IconName;defaultOpen?:boolean;className?:string}>){
- return <details className={`inspector-section ${className}`} open={defaultOpen||undefined}><summary>{icon&&<Icon name={icon}/>}<span>{title}</span></summary><div className="inspector-section-body">{children}</div></details>;
+export function InspectorSection({title,icon,section,defaultOpen=false,children,className=''}:React.PropsWithChildren<{title:string;icon?:IconName;section?:string;defaultOpen?:boolean;className?:string}>){
+ return <details data-section={section} className={`inspector-section ${className}`} open={defaultOpen||undefined}><summary>{icon&&<Icon name={icon}/>}<span>{title}</span></summary><div className="inspector-section-body">{children}</div></details>;
 }

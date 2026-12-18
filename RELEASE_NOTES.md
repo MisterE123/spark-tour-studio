@@ -1,3 +1,12 @@
+# 1.30.0
+
+- **Arrange views** in the Views browser using Tour order. Drag a row or use Alt + Up or Down. The starting view stays pinned. Drop another view on it to choose Starting view, Second view or Cancel. This keeps the walking start, links and visibility of each view intact.
+- **Compact inspectors and settings** keep the existing Scene, Collision, View, Bubble and Asset panels. Hover or focus an icon for an explanation. Select a question mark to keep its hint open. Each view’s detail distance shows where its value comes from, with shortcuts to Scene and Performance.
+- **Back and Forward** retrace editor selections, including jumps from bubbles to their destinations and from scene settings to walking starts. Use the arrows or Alt + Left and Right. This history is separate from Undo and Redo.
+- **Camera controls** let you drag the compass to orbit, click an axis to align, or drag the pan and zoom tools. Middle drag orbits, Shift + middle drag pans and Ctrl + middle drag zooms. Camera and numeric drags continue across screen edges when pointer lock is available.
+- **Drag numeric fields** horizontally to adjust values. Hold Shift for fine steps or Ctrl for larger ones. Click to type, press Escape to cancel a drag, or undo a project edit in one step.
+- **Collision boxes** keep their resize handles at the centers of the faces as the camera moves. Use Move to translate the whole box, Rotate to turn it and the eye to hide or show the face handles. Dragging a face keeps the opposite wall fixed.
+
 # 1.29.3
 
 - **Place bubble on scene** now puts the bubble just in front of the first collision surface under the pointer. If the click misses collision, Studio uses the visible splats.

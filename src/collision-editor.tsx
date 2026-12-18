@@ -1,3 +1,4 @@
+import {Jump} from './workspace-history';
 import React,{memo,useEffect,useReducer,useRef,useState,useSyncExternalStore} from 'react';
 import {Vector3} from 'three';
 import type {CollisionAuthoring,CollisionDetail,CollisionOptions,CollisionVolume,Project,TourScene,Vec3} from './model';
@@ -9,7 +10,7 @@ import {automaticVoxelSize,selectionWorldBounds,viewpointSeed,voxelCapsule,voxel
 import {TourRuntime} from './runtime';
 import {CollisionJob} from './collision-job';
 import {Button,Field,Vector} from './ui';
-import {Icon} from './icons';
+import {Icon,InspectorAction,InspectorHelp} from './icons';
 import {CollisionPlan} from './collision-plan';
 import './collision-editor.css';
 
@@ -69,6 +70,7 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
  const authoring=CollisionAuthoringSchema.parse(scene.collisionAuthoring||{}) as CollisionAuthoring;
  // A project saved with the whole scene as one box shows that box as its one walkable-area shape.
  const volumes:CollisionVolume[]=authoring.scope==='entire'?(authoring.bounds?[authoring.bounds]:[]):authoring.volumes;
+ const [faces,setFaces]=useState(true);
  const [selected,setSelected]=useState(()=>volumes.some(volume=>volume.id===initialSelection)?initialSelection:volumes[0]?.id||''),[tool,setTool]=useState<Tool>('translate'),[placing,setPlacing]=useState<{type:'box'|'ball';operation:Operation}|null>(null),[walking,setWalking]=useState(false),[canStand,setCanStand]=useState<boolean|undefined>(undefined);
  const state=useSyncExternalStore(job.subscribe,job.getSnapshot),working=state.working,mine=state.sceneId===scene.id,runningHere=working&&mine;
  const collision=useRuntimeCollision(runtime);
@@ -115,6 +117,11 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
   };
   return()=>{runtime.onCollisionSelect=()=>{};runtime.onCollisionVolume=()=>{};runtime.onCollisionPlace=()=>{};runtime.onCollisionPickCancel=()=>{};};
  },[runtime]);
+ useEffect(()=>{
+  if(!runtime)return;
+  runtime.collisionSelection.boxHandles=faces;
+  return ()=>{runtime.collisionSelection.boxHandles=true;};
+ },[runtime,faces]);
  // The scene shows the area, with handles on the selected shape.
  useEffect(()=>{runtime?.setCollisionSelection(scene.id,locked?[]:volumes,locked?'':selected,volume?.type==='ball'?'translate':tool);},[runtime,scene.id,JSON.stringify(volumes),selected,tool,locked]);
  useEffect(()=>{if(!volumes.some(v=>v.id===selected))setSelected(volumes[0]?.id||'');},[JSON.stringify(volumes),selected]);
@@ -203,8 +210,12 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
    {volume&&<div className="shape-edit">
     <div className="cap">{sw(volume.operation,volume.type)}{shapeName(volume,scale)}</div>
     <div className="segmented" role="group" aria-label="Use this shape as"><button type="button" aria-pressed={volume.operation==='add'} onClick={()=>patch({operation:'add'})}>{sw('add',volume.type)}Walkable area</button><button type="button" aria-pressed={volume.operation==='remove'} onClick={()=>patch({operation:'remove'})}>{sw('remove',volume.type)}Left out</button></div>
-    {volume.type==='box'&&<div className="segmented" role="group" aria-label="Handles in the scene"><button type="button" aria-pressed={tool==='translate'} onClick={()=>setTool('translate')}><Glyph name="move"/>Move</button><button type="button" aria-pressed={tool==='rotate'} onClick={()=>setTool('rotate')}><Glyph name="rotate"/>Rotate</button></div>}
-    <p className="muted">{hint}</p>
+    <div className="shape-tools">{volume.type==='box'?<><div className="segmented" role="group" aria-label="Handles in the scene"><button type="button" aria-pressed={tool==='translate'} onClick={()=>setTool('translate')}><Glyph name="move"/>Move</button><button type="button" aria-pressed={tool==='rotate'} onClick={()=>setTool('rotate')}><Glyph name="rotate"/>Rotate</button></div>
+     <InspectorAction icon={faces?'visibility':'visibility_off'} label="Show face handles" caption="Faces" aria-pressed={faces}
+      hint={faces?'Hide the six resize handles to reach the center gizmo.':'Show resize handles at the center of each face.'} onClick={()=>setFaces(v=>!v)}/>
+    </>:<span>Move & resize</span>}
+     <InspectorHelp label="Shape controls help" hint={volume.type==='box'&&!faces?'Drag the center arrows to move the entire box or choose Rotate to turn it. Show face handles to resize individual walls.':hint}/>
+    </div>
     <details open={numbersOpen} onToggle={e=>setNumbersOpen((e.currentTarget as HTMLDetailsElement).open)}><summary>Exact numbers</summary>
      <Vector label="Position" value={volume.position} onChange={position=>patch({position})}/>
      {volume.type==='box'&&<Vector label="Rotation · degrees" value={volume.rotation.map(x=>Number((x*180/Math.PI).toFixed(4))) as Vec3} onChange={rotation=>patch({rotation:rotation.map(x=>x*Math.PI/180) as Vec3})}/>}
@@ -231,7 +242,10 @@ export function CollisionEditor({scene,runtime,navigation,disabled,noProject,imp
    <Field label={`Opacity threshold · ${Math.round(authoring.options.opacityCutoff*100)}%`} help="Sets how opaque splats must be to block movement. Lower this if visitors pass through thin surfaces."><input aria-label="Collision opacity threshold" type="range" min="0.01" max="0.95" step="0.01" value={authoring.options.opacityCutoff} onChange={e=>optionValue({opacityCutoff:Number(e.target.value)})}/></Field>
   </details></fieldset>
 
-  <div className="step"><i>3</i><h3>Check</h3></div>
+  <div className="inspector-row"><div className="step"><i>3</i><h3>Check</h3></div><div className="actions">
+   <Jump icon="directions_walk" label="Edit walking start" caption="Start" to={{tab:'views',id:scene.walkStart}}/>
+   <Jump icon="settings" label="Scene walking settings" caption="Walk settings" to={{tab:'scene',section:'navigation'}}/>
+  </div></div>
   {status.state==='none'||status.state==='loading'||status.state==='running'||status.state==='running-other'?<p className="muted">After generating, look at the collision here and try walking.</p>:null}
   {['stale','old','failed'].includes(status.state)&&<p className="muted">Nothing to check until collision is generated again.</p>}
   {status.state==='changed'||status.state==='changed-settings'?<p className="muted">These show the earlier collision.</p>:null}

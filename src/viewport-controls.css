@@ -1,0 +1,27 @@
+.viewport-controls{
+ position:absolute;z-index:2;top:121px;right:calc(var(--inspector-width) + 12px);
+ display:flex;flex-direction:column;align-items:flex-end;gap:6px;
+}
+.viewport-controls :is(.orbit-dial,.icon-button){pointer-events:auto;touch-action:none;user-select:none}
+.viewport-controls .icon-button{border-radius:50%;background:var(--glass-strong);backdrop-filter:var(--blur);margin-right:4px;cursor:grab}
+.viewport-controls .icon-button:hover{background:#354e5edb}
+.orbit-dial{width:92px;height:92px;position:relative;isolation:isolate}
+.orbit-dial button{position:absolute;padding:0;cursor:grab;border-radius:50%}
+.orbit-dial .orbit-disc{inset:0;background:rgba(11,23,31,.42);border:1px solid #ffffff35;backdrop-filter:blur(5px)}
+.orbit-dial:hover .orbit-disc{background:rgba(11,23,31,.65)}
+.orbit-dial svg{position:absolute;inset:0;pointer-events:none;filter:drop-shadow(0 1px 2px #0008)}
+.orbit-dial .axis-0{--axis:#ff8585;color:var(--axis)}
+.orbit-dial .axis-1{--axis:#96ea90;color:var(--axis)}
+.orbit-dial .axis-2{--axis:#85baff;color:var(--axis)}
+.orbit-dial .axis-end{
+ width:20px;height:20px;transform:translate(-50%,-50%);font-size:11px;font-weight:700;
+ color:#101c21;background:var(--axis);border:1px solid #111d2680;text-shadow:none;box-shadow:0 1px 4px #0005
+}
+.orbit-dial .opposite{width:16px;height:16px;color:var(--axis);border:2px solid var(--axis);background:#15262ded}
+.orbit-dial .axis-end:is(:hover,:focus-visible){outline:2px solid white;outline-offset:1px;opacity:1!important;z-index:205!important}
+.studio input:is([type=number],[data-distance-unit]):enabled:not([readonly]){cursor:ew-resize;touch-action:pan-y}
+.studio input[data-dragging]{outline:2px solid #93e9f4;user-select:none;caret-color:transparent}
+.drag-cursor{pointer-events:none;position:fixed;z-index:2147483647;transform:translate(-50%,-50%);border:2px solid #fff;background:#13232abb;box-shadow:0 0 0 1px #14212c,0 1px 5px #0008;border-radius:50%;width:13px;height:13px}
+.drag-cursor.numeric{width:31px;height:20px;border-radius:12px;display:grid;place-content:center}
+.drag-cursor.numeric::after{content:'↔';color:#fff;font:600 17px/1 'Segoe UI',sans-serif}
+@media(max-height:480px){.viewport-controls{flex-direction:row-reverse;align-items:center}}

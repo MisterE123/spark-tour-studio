@@ -4,7 +4,7 @@ import {STUDIO_CREDIT,brandingUrlIssue} from '../shared/branding.mjs';
 import {Field} from './ui';
 import {AssetField} from './asset-field';
 import {assetText} from './asset-text';
-import {InspectorSection} from './icons';
+import {InspectorSection,InspectorHelp} from './icons';
 
 function BrandUrlField({label,value,placeholder,onChange}:{label:string;value:string;placeholder:string;onChange:(value:string)=>void}){
  const id=useId(),[blurred,setBlurred]=useState(false),issue=blurred?brandingUrlIssue(value):'';
@@ -13,16 +13,15 @@ function BrandUrlField({label,value,placeholder,onChange}:{label:string;value:st
 
 export function BrandEditor({project,base,disabled,change}:{project:Project;base:string;disabled?:boolean;change:(fn:(project:Project)=>void)=>void}){
  const brand=project.branding||{},set=(patch:Partial<TourBranding>)=>change(project=>{project.branding={...project.branding,...patch};});
- return <InspectorSection title="Tour branding" icon="photo" defaultOpen>
-  <p className="muted">Your identity in the exported tour. These settings keep the tour’s title and description separate.</p>
-  <Field label="Brand name"><input value={brand.name||''} placeholder="Author or organization" onChange={event=>set({name:event.target.value})}/></Field>
-  <BrandUrlField label="Brand website" value={brand.website||''} placeholder="example.com or https://…" onChange={website=>set({website})}/>
+ return <InspectorSection section="branding" title="Tour branding" icon="photo" defaultOpen>
+  <div className="settings-pair"><Field label="Brand name" help="Your organization in the exported tour. The tour keeps its own title and description."><input value={brand.name||''} placeholder="Author or organization" onChange={event=>set({name:event.target.value})}/></Field>
+  <BrandUrlField label="Brand website" value={brand.website||''} placeholder="example.com or https://…" onChange={website=>set({website})}/></div>
   <AssetField label={assetText.field.labels.logo} groups={['images']} place="branding:logo" web disabled={disabled} value={brand.logo||''} onChange={logo=>set({logo})}/>
   <AssetField label={assetText.field.labels.favicon} groups={['images']} place="branding:favicon" web disabled={disabled} value={brand.favicon||''} onChange={favicon=>set({favicon})}/>
-  <p className="muted">PNG, SVG or ICO. The browser icon appears on the tour’s tab.</p>
+  <small className="muted">Browser tab icon · PNG, SVG or ICO</small>
   <Field label="Footer text"><textarea value={brand.footer||''} placeholder="Copyright, credits or a short note" onChange={event=>set({footer:event.target.value})}/></Field>
-  <label className="check"><input aria-label="Show studio credit" type="checkbox" checked={brand.showStudioCredit!==false} onChange={event=>set({showStudioCredit:event.target.checked})}/>Show “{STUDIO_CREDIT}” link</label>
-  <p className="muted">Please keep this small credit to help others find the studio. You can turn it off.</p>
+  <div className="inspector-row"><label className="check"><input aria-label="Show studio credit" type="checkbox" checked={brand.showStudioCredit!==false} onChange={event=>set({showStudioCredit:event.target.checked})}/>Show “{STUDIO_CREDIT}” link</label>
+   <InspectorHelp label="Studio credit help" hint="This optional credit helps others find the studio."/></div>
   <InspectorSection title="Browser & link previews" icon="ios_share">
    <Field label="Browser tab title"><input value={brand.tabTitle||''} placeholder={project.title} onChange={event=>set({tabTitle:event.target.value})}/></Field>
    <Field label="Search description"><textarea value={brand.metaDescription||''} placeholder={project.description} onChange={event=>set({metaDescription:event.target.value})}/></Field>

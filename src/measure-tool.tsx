@@ -97,7 +97,7 @@ export function MeasureTool({dock,rt,scene,settings,calibrate,apply,close,collis
     <IconButton icon="close" label="Clear reference" onClick={()=>{if(target===reference.meters)fill();setReference(undefined);}}/>
    </div>}
    {inForm?<form onSubmit={e=>{e.preventDefault();submit();}}>
-    <label>Target distance ({units[unit]})<input autoFocus aria-label="Target distance" autoComplete="off"
+    <label>Target distance ({units[unit]})<input autoFocus aria-label="Target distance" data-distance-unit={unit} data-measured={meters} autoComplete="off"
      placeholder={unit==='ft-in'?'12′ 6″':'Enter or paste a length'} value={input}
      onFocus={e=>e.target.select()} onChange={e=>{setInput(e.target.value);setTarget(parseLength(e.target.value,unit)??null);}}/></label>
     {input&&!target&&<p role="alert">Enter a positive length, such as 12 m or 8′ 6″.</p>}

@@ -1,0 +1,75 @@
+/* Keep Studio's glass, type scale and separate inspectors. Only tighten the
+   common authoring panels, leaving tour settings and modal forms alone. */
+.inspector-body:is([data-panel="scene"],[data-panel="views"],[data-panel="bubble"]){
+ padding-block:12px;
+ & .field{margin:10px 0}
+ & .field>span{margin-bottom:5px}
+ & .check{margin:6px 0;min-height:24px;gap:6px}
+ & details{margin-block:9px}
+ & details[open]>summary{margin-bottom:7px}
+ & .inspector-section{padding-block:7px}
+ & .inspector-section>summary{padding:3px 0}
+ & .inspector-section-body{padding-block-start:0}
+ & .inspector-section-body>.field:first-child{margin-top:5px}
+ & .inspector-section-body>:last-child{margin-bottom:3px}
+ & .inspector-section-body>.explained-field:last-child .field{margin-bottom:4px}
+ & .viewpoint-detail{padding-top:0}
+ & h2{margin-block:7px 12px}
+}
+.inspector-row,.inspector-modes{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+ gap:5px 8px;font-size:12px;
+}
+.inspector .inspector-row :is(h3,.eyebrow,.check),.inspector .inspector-modes .check{margin:0}
+.inspector .inspector-row .actions{gap:5px}
+.inspector .inspector-modes{margin-bottom:9px}
+.inspector .inspector-modes .check{gap:4px}
+.inspector-modes input{margin-inline:0}
+.inspector .view-visibility{margin-block:7px}
+.inspector-row+.inspector-row{margin-top:7px}
+.inspector .inspector-action{min-width:34px;min-height:34px;padding:6px;position:relative}
+.inspector .inspector-action>span{display:none}
+.inspector .inspector-action[aria-pressed="true"]{
+ background:rgba(255,255,255,.22);border-color:#ffffff80;opacity:1;color:white;
+}
+.view-visibility .inspector-action[aria-pressed="true"]::after{
+ content:"";position:absolute;right:3px;bottom:4px;
+ width:3px;height:6px;transform:rotate(45deg);
+ border:solid currentColor;border-width:0 2px 2px 0;
+}
+.inspector .inspector-help{
+ min-width:24px;min-height:24px;padding:3px;border:0;
+ background:transparent;box-shadow:none;color:var(--muted);
+}
+.inspector-help .material-icon{width:16px;height:16px}
+.inspector .inspector-help:is(:hover,:focus-visible,[aria-describedby]){background:#ffffff20;color:white}
+.inspector :is(.inspector-help,.inspector-action):focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.inspector .explained-field{position:relative}
+.inspector .explained-field .field>span{padding-right:28px;min-height:18px;line-height:18px}
+.explained-field>.inspector-help{position:absolute;right:0;top:-3px}
+.walk-setting{
+ display:grid;grid-template-columns:minmax(0,1fr) auto auto;
+ margin-block:10px;align-items:center;gap:4px 8px;font-size:11px;color:var(--muted);
+}
+.walk-setting>input{grid-column:1/-1;color:white}
+.inspector .walk-setting .check{margin:0;font-size:11px;gap:4px}
+.inspector .view-order{gap:5px}
+.inspector .view-order>button:last-child{margin-inline-start:auto}
+@media (hover:none){
+ .inspector .inspector-action>span{display:inline}
+ .inspector .inspector-action{min-height:40px;padding-inline:10px}
+ .inspector .inspector-help{min-width:32px;min-height:32px}
+ .inspector .explained-field .field>span{padding-right:36px;line-height:26px}
+}
+/* The inspector resizes independently of the Studio window. Keep every tab
+   and the close control reachable down to its 240 px minimum width. */
+.studio .inspector{container:studio-inspector / inline-size}
+@container studio-inspector (max-width:315px){
+ .inspector .inspector-tabs{padding-inline:2px}
+ .inspector .inspector-tabs button{flex:1 0 auto;padding-inline:3px}
+ .inspector .inspector-tabs .icon-button{flex:none;min-width:28px;padding-inline:2px}
+ .inspector .inspector-body{padding-inline:10px}
+ .inspector .inspector-section{padding-inline:8px}
+ .inspector .walk-setting{column-gap:4px}
+ .inspector .inspector-modes{column-gap:6px}
+}

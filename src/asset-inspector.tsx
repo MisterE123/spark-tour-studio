@@ -4,7 +4,7 @@
 // (Replace scene files…, Find scene files…, Go to scene); Rename and Delete are off, with their reasons.
 import {LoadingRing} from './loading-line';
 import React from 'react';
-import {Icon} from './icons';
+import {Icon,InspectorAction} from './icons';
 import type {Project} from './model';
 import {assetText,formatSize} from './asset-text';
 import {AssetGlyph,glyphFor} from './asset-icons';
@@ -62,8 +62,8 @@ export function AssetInspector({item,project,base,publishTo,locked,busy,actions,
   <hr className="asset-rule"/>
   <div className="actions asset-actions">
    {item.group!=='old'&&<button type="button" disabled={locked||busy} onClick={()=>actions.replace(item)}><Icon name="refresh" size={16}/>{t.buttons.replace}</button>}
-   <button type="button" disabled={locked} onClick={()=>actions.rename(item)}><Icon name="edit" size={16}/>{t.buttons.rename}</button>
-   <button type="button" disabled={item.web||item.missing||busy} title={item.web?assetText.menu.reasons.web:item.missing?cantFind:undefined} onClick={()=>actions.reveal(item)}><Icon name="folder_open" size={16}/>{t.buttons.reveal}</button>
+   <InspectorAction icon="edit" label={t.buttons.rename} disabled={locked} onClick={()=>actions.rename(item)}/>
+   <InspectorAction icon="folder_open" label={t.buttons.reveal} disabled={item.web||item.missing||busy} title={item.web?assetText.menu.reasons.web:item.missing?cantFind:undefined} onClick={()=>actions.reveal(item)}/>
    {n?<button type="button" className="danger" disabled={locked} onClick={()=>actions.remove(item)}><Icon name="delete" size={16}/>{t.buttons.remove}</button>
     :<button type="button" className="danger" disabled={locked||busy||item.undoKeep||item.web} title={item.undoKeep?assetText.menu.reasons.undo:undefined} aria-description={item.undoKeep?assetText.menu.reasons.undo:undefined} onClick={()=>actions.del(item)}><Icon name="delete" size={16}/>{t.buttons.delete}</button>}
   </div>
@@ -90,9 +90,9 @@ function SceneFilesInspector({item,project,publishTo,busy,actions,base,where,not
   <hr className="asset-rule"/>
   <div className="actions asset-actions">
    <button type="button" disabled={actions.replaceSceneOff(item)} title={actions.replacingScene(item)?assetText.scenes.reasons.replacing:undefined} onClick={()=>actions.replaceScene(item)}><Icon name="refresh" size={16}/>{assetText.scenes.replaceFiles}</button>
-   <button type="button" disabled={item.web||item.missing||busy} title={item.web?assetText.menu.reasons.web:item.missing?cantFind:undefined} onClick={()=>actions.reveal(item)}><Icon name="folder_open" size={16}/>{t.buttons.reveal}</button>
+   <InspectorAction icon="folder_open" label={t.buttons.reveal} disabled={item.web||item.missing||busy} title={item.web?assetText.menu.reasons.web:item.missing?cantFind:undefined} onClick={()=>actions.reveal(item)}/>
    <button type="button" onClick={()=>actions.goToScene(item)}><Icon name="chevron_right" size={16}/>{assetText.sceneFiles.goTo}</button>
-   <button type="button" disabled title={r.rename} aria-description={r.rename}><Icon name="edit" size={16}/>{t.buttons.rename}</button>
+   <InspectorAction icon="edit" label={t.buttons.rename} disabled title={r.rename} aria-description={r.rename}/>
    <button type="button" className="danger" disabled title={r.delete} aria-description={r.delete}><Icon name="delete" size={16}/>{t.buttons.delete}</button>
   </div>
   <p className="muted asset-scene-note">{r.delete}</p>

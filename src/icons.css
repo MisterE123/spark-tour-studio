@@ -14,3 +14,7 @@ button .material-icon,a .material-icon{margin-inline-end:.4em}
 .settings-group .mode-tabs{flex-wrap:wrap;position:static;margin:0 0 .6rem}
 .control-tooltip{position:fixed;z-index:1000;pointer-events:none;max-width:220px;padding:7px 10px;border:1px solid #ffffff40;border-radius:8px;background:rgba(24,24,24,.88);backdrop-filter:blur(12px);color:#f5f5f5;font-size:11px;line-height:1.4;box-shadow:0 4px 18px #0003;animation:show-control-tooltip .12s .25s both}
 @keyframes show-control-tooltip{from{opacity:0}to{opacity:1}}
+
+.control-tooltip.inspector-tip{width:max-content;max-width:min(260px,calc(100vw - 16px));font-size:12px;line-height:1.45;background:#142129f5;border-color:#ffffff50;overflow-wrap:anywhere}
+.inspector-tip strong{display:block;margin-bottom:2px}
+.control-tooltip.pinned{animation:none}

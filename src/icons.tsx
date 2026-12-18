@@ -1,4 +1,4 @@
-import React,{useState,useId} from 'react';
+import React,{useState,useId,useEffect} from 'react';
 import {createPortal} from 'react-dom';
 import {materialSymbols,type IconName} from './material-symbols';
 import './icons.css';
@@ -13,13 +13,60 @@ export function Icon({name,size=20,className='',...props}:{name:IconName;size?:n
 /** Tooltips go into the element shown full screen, if any: outside it nothing is drawn. */
 function tooltipHost(){const element=document.fullscreenElement;return element instanceof HTMLElement&&!element.matches('iframe,video,canvas')?element:document.body;}
 
-export function IconButton({icon,label,children,className='',...props}:{icon:IconName;label:string}&React.ComponentPropsWithRef<'button'>){
- const id=useId(),[tooltip,setTooltip]=useState<{left:number;top:number;above:boolean}|null>(null);
- const show=(button:HTMLButtonElement)=>{const rect=button.getBoundingClientRect(),above=rect.bottom+45>innerHeight;setTooltip({left:Math.max(115,Math.min(innerWidth-115,rect.left+rect.width/2)),top:above?rect.top-7:rect.bottom+7,above});};
- return <><button {...props} type={props.type||'button'} title={tooltip?undefined:label} aria-label={label} aria-describedby={tooltip?id:undefined} className={`icon-button ${children?'icon-with-label':''} ${className}`}
-  onPointerEnter={event=>{props.onPointerEnter?.(event);if(event.pointerType==='mouse')show(event.currentTarget);}} onPointerLeave={event=>{props.onPointerLeave?.(event);setTooltip(null);}}
-  onFocus={event=>{props.onFocus?.(event);if(event.currentTarget.matches(':focus-visible'))show(event.currentTarget);}} onBlur={event=>{props.onBlur?.(event);setTooltip(null);}}
-  onClick={event=>{setTooltip(null);props.onClick?.(event);}}><Icon name={icon}/>{children}</button>{tooltip&&createPortal(<span role="tooltip" id={id} className="control-tooltip" style={{left:tooltip.left,top:tooltip.top,transform:tooltip.above?'translate(-50%,-100%)':'translateX(-50%)'}}>{label}</span>,tooltipHost())}</>;
+type IconButtonProps={icon:IconName;label:string;hint?:string;help?:boolean}&React.ComponentPropsWithRef<'button'>
+export function IconButton({icon,label,hint,help=false,children,className='',...props}:IconButtonProps){
+ const id=useId();
+ const [tooltip,setTooltip]=useState<{left:number;top:number;above:boolean;pinned:boolean}|null>(null);
+ const show=(button:HTMLButtonElement,pinned=false)=>{
+  const rect=button.getBoundingClientRect(),above=hint?rect.top>150:rect.bottom+45>innerHeight;
+  const margin=Math.min(innerWidth/2,hint?139:115);
+  setTooltip({left:Math.max(margin,Math.min(innerWidth-margin,rect.left+rect.width/2)),top:above?rect.top-7:rect.bottom+7,above,pinned});
+ };
+ const hide=()=>setTooltip(null);
+ useEffect(()=>{
+  if(!tooltip)return;
+  const dismiss=(e:KeyboardEvent)=>{if(e.key==='Escape'){if(tooltip.pinned){e.preventDefault();e.stopPropagation();}hide();}};
+  window.addEventListener('keydown',dismiss,true);
+  window.addEventListener('scroll',hide,true);
+  window.addEventListener('resize',hide);
+  window.addEventListener('blur',hide);
+  return ()=>{
+   window.removeEventListener('keydown',dismiss,true);
+   window.removeEventListener('scroll',hide,true);
+   window.removeEventListener('resize',hide);
+   window.removeEventListener('blur',hide);
+  };
+ },[tooltip]);
+ const info=hint;
+ return <>
+  <button {...props} type={props.type||'button'} title={tooltip?undefined:props.title||(hint?undefined:label)} aria-label={label}
+   aria-description={props['aria-description']||(!tooltip?info:undefined)}
+   aria-describedby={tooltip?id:props['aria-describedby']} className={`icon-button ${children?'icon-with-label':''} ${className}`}
+   onPointerEnter={event=>{props.onPointerEnter?.(event);if(event.pointerType==='mouse'&&!document.querySelector('.control-tooltip.pinned'))show(event.currentTarget);}}
+   onPointerLeave={event=>{props.onPointerLeave?.(event);if(!tooltip?.pinned)hide();}}
+   onFocus={event=>{props.onFocus?.(event);if(event.currentTarget.matches(':focus-visible'))show(event.currentTarget);}}
+   onBlur={event=>{props.onBlur?.(event);hide();}}
+   onClick={event=>{
+    if(help&&!tooltip?.pinned){event.currentTarget.focus({preventScroll:true});show(event.currentTarget,true);}
+    else hide();
+    props.onClick?.(event);
+   }}><Icon name={icon}/>{children}</button>
+  {tooltip&&createPortal(
+   <span role="tooltip" id={id} className={'control-tooltip'+(info?' inspector-tip':'')+(tooltip.pinned?' pinned':'')}
+    style={{left:tooltip.left,top:tooltip.top,transform:tooltip.above?'translate(-50%,-100%)':'translateX(-50%)'}}>
+    {info?<>{!help&&<strong>{label}</strong>}{info}</>:label}
+   </span>,tooltipHost())}
+ </>;
+}
+
+/** '?' explains an adjacent setting without changing it. Tap or click to keep the hint open. */
+export function InspectorHelp({label,hint}:{label:string;hint:string}){
+ return <IconButton icon="help" className="inspector-help" label={label} hint={hint} help/>;
+}
+
+/** The short caption is always present on devices with no hover input. */
+export function InspectorAction({caption,className='',...props}:Omit<IconButtonProps,'children'|'help'>&{caption?:string}){
+ return <IconButton {...props} hint={props.title||props.hint} className={'inspector-action '+className}><span>{caption||props.label}</span></IconButton>;
 }
 
 export function InspectorSection({title,icon,defaultOpen=false,children,className=''}:React.PropsWithChildren<{title:string;icon?:IconName;defaultOpen?:boolean;className?:string}>){

@@ -12,7 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+  # A requested retry of an older build must not cancel a newer push or be
+  # cancelled by it. Ordinary pushes still supersede one another on the ref.
+  group: build-${{ github.workflow }}-${{ github.ref }}-${{ github.run_attempt > 1 && github.run_id || 'latest' }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:

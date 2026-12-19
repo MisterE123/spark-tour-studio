@@ -33,6 +33,12 @@ runs:
     - name: Create, reopen and export single-file scenes and object bubbles in packaged Studio
       shell: pwsh
       run: node scripts/single-sog-editor-check.mjs
+    - name: Check bubble tint, glow and project colors in packaged Studio and its exported tour
+      env:
+        SPARK_PACKAGED: '1'
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/bubble-style-check.mjs
     - name: Inspect a standalone object in the exported viewer on WebGPU and WebGL2
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

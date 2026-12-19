@@ -107,8 +107,8 @@ export class XRHome {
   if(!project){this.clear();this.key='';this.scenesKey='';return false;}
   const scenes=JSON.stringify([project.scenes.map(scene=>[scene.id,scene.name]),project.startScene,context.left,context.visited]);
   if(scenes!==this.scenesKey){this.scenesKey=scenes;this.page=pageOf(project.scenes.map(scene=>scene.id),context.left,project.startScene);}
-  const brand=resolveBranding(project),glassShade=project.appearance?.glassShade;
-  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),project.scenes.map(scene=>sceneStereoPicture(scene)),scenes,this.page]);
+  const brand=resolveBranding(project),glassShade=project.appearance?.glassShade,glassTint=project.appearance?.glassTint;
+  const key=JSON.stringify([brand.name,brand.footer,brand.showStudioCredit,project.title,project.description,glassShade,glassTint,context.diagnostics,context.base,project.cover,project.scenes.map(scene=>scenePicture(scene)),project.scenes.map(scene=>sceneStereoPicture(scene)),scenes,this.page]);
   // A new showing: the panel was hidden (the visitor left the home, or a session began) since it was last shown.
   const again=this.shownSince&&!this.group.visible;if(again)this.shownSince=false;
   if(key===this.key&&this.group.children.length){if(again)this.retryStereo();return true;}
@@ -122,7 +122,7 @@ export class XRHome {
   this.layoutDescription(project.description||'');
   const brand=resolveBranding(project),credit=creditLine(brand),model=this.build_model();
   this.shown={brand:brand.name,title:project.title||'',description:project.description||'',footer:credit.footer,studio:credit.studio,heading:model.headingText,pager:model.pagerText,descriptionLines:this.desc.lines,descriptionScrolls:this.desc.scrolls,descriptionScroll:this.scrollNow,descriptionVisible:this.desc.scrolls?DESCRIPTION_MAX_LINES:this.desc.lines.length,descriptionSize:XRHome.px(20),descriptionWidth:this.desc.width};
-  this.build({brand:brand.name,title:project.title||'',description:project.description||'',glassShade:project.appearance?.glassShade,diagnostics:this.context.diagnostics,credit,studioCredit:'made with 3DGS Perspectives Studio'});
+  this.build({brand:brand.name,title:project.title||'',description:project.description||'',glassShade:project.appearance?.glassShade,glassTint:project.appearance?.glassTint,diagnostics:this.context.diagnostics,credit,studioCredit:'made with 3DGS Perspectives Studio'});
  }
 
  private clear(){this.hover=undefined;this.edge.visible=false;this.edge.removeFromParent();for(const child of [...this.group.children])releaseUI(child);}
@@ -135,7 +135,7 @@ export class XRHome {
   return tourThumbnailUrl(reference,this.context.base);
  }
 
- private build(content:{brand:string;title:string;description:string;glassShade?:number;diagnostics:boolean;credit:{footer:string;studio:boolean};studioCredit:string}){
+ private build(content:{brand:string;title:string;description:string;glassShade?:number;glassTint?:string;diagnostics:boolean;credit:{footer:string;studio:boolean};studioCredit:string}){
   const ppm=HOME_PANEL.pixelsPerMetre,px=(metres:number)=>Math.round(metres*ppm);
   const model=this.build_model(),P=XRHome.px;
   const W=px(HOME_PANEL.width),H=px(model.height),pad=px(HOME_PANEL.padding);
@@ -146,7 +146,7 @@ export class XRHome {
   const pagerRight=pad+(model.pager?pagerButton.w*2+px(.16):0);
   addSurface(this.group,{x:0,y:0,w:W,h:H},ctx=>{
    rounded(ctx,W,H,34,'rgba(0,0,0,.66)');
-   rounded(ctx,W,H,34,glassVariables({glassShade:content.glassShade})['--glass-strong']);
+   rounded(ctx,W,H,34,glassVariables(content)['--glass-strong']);
    const sheen=ctx.createLinearGradient(0,0,W,H);
    sheen.addColorStop(0,'rgba(255,255,255,.09)');sheen.addColorStop(1,'rgba(255,255,255,.012)');
    rounded(ctx,W,H,34,sheen,'rgba(255,255,255,.36)');

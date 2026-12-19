@@ -1,6 +1,8 @@
 import React,{useId,useState} from 'react';
 import type {Project,TourBranding} from './model';
 import {STUDIO_CREDIT,brandingUrlIssue} from '../shared/branding.mjs';
+import {rememberColor} from '../shared/project-colors.mjs';
+import {ProjectColor} from './project-color';
 import {Field} from './ui';
 import {AssetField} from './asset-field';
 import {assetText} from './asset-text';
@@ -29,7 +31,9 @@ export function BrandEditor({project,base,disabled,change}:{project:Project;base
    <p className="muted">Used when sharing a link. Leave empty to use the tour cover.</p>
    <BrandUrlField label="Public tour URL" value={brand.publicUrl||''} placeholder="your-site.example/tour/" onChange={publicUrl=>set({publicUrl})}/>
    <label className="check"><input aria-label="Use custom browser theme color" type="checkbox" checked={!!brand.themeColor} onChange={event=>{if(event.target.checked)set({themeColor:'#252a2d'});else change(project=>{const next={...project.branding};delete next.themeColor;project.branding=next;});}}/>Use custom browser theme color</label>
-   {brand.themeColor&&<Field label="Browser theme color"><input type="color" value={brand.themeColor} onChange={event=>set({themeColor:event.target.value})}/></Field>}
+   {brand.themeColor&&<ProjectColor project={project} label="Browser theme color" value={brand.themeColor} onChange={themeColor=>change(p=>{
+    p.branding={...p.branding,themeColor};rememberColor(p,themeColor);
+   })}/>}
   </InspectorSection>
  </InspectorSection>;
 }

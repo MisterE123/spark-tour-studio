@@ -13,6 +13,7 @@ interface WristDockModel {
  sceneName:string;
  open:boolean;
  glassShade?:number;
+ glassTint?:string;
  status?:string;
 }
 
@@ -66,7 +67,7 @@ export function createWristDock(group:THREE.Group,model:WristDockModel){
   ctx.save();
   ctx.translate(x,y);
   rounded(ctx,w,h,21,'rgba(0,0,0,.73)');
-  rounded(ctx,w,h,21,glassVariables({glassShade})['--glass-strong']);
+  rounded(ctx,w,h,21,glassVariables({glassShade,glassTint:model.glassTint})['--glass-strong']);
   const sheen=ctx.createLinearGradient(0,0,w,h);
   sheen.addColorStop(0,'rgba(255,255,255,.11)');
   sheen.addColorStop(1,'rgba(255,255,255,.022)');

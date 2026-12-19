@@ -109,10 +109,30 @@ try{
    await page.evaluate(()=>window.tourRuntime.setMode('jumps'));await page.evaluate(()=>window.tourRuntime.jump('side',false));
    await page.waitForFunction(()=>window.tourRuntime.mode==='jumps'&&window.tourRuntime.currentViewpoint==='side');
    await page.evaluate(()=>{window.hiddenPage=true;Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.hiddenPage});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.hiddenPage?'hidden':'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+   const original=await page.evaluateHandle(()=>window.tourRuntime);
    how=await page.evaluate(loseDevice,-1);
+   // GPUDevice.lost and webglcontextlost are asynchronous. Start the full
+   // no-restart interval only once the lost canvas and its runtime are gone.
+   // Use timer polling because a hidden tab can suspend animation frames.
+   const hiddenState=()=>page.evaluate(old=>({
+    hidden:document.hidden,dead:old.dead,reported:!!old.rendererLoss,
+    restarted:!!window.tourRuntime&&window.tourRuntime!==old,
+    canvases:document.querySelectorAll('.stage canvas').length,
+    sign:document.querySelector('.stage-startup')?.textContent||''
+   }),original);
+   try{
+    await page.waitForFunction(old=>
+     (window.tourRuntime&&window.tourRuntime!==old)||
+     (old.dead&&!document.querySelector('.stage canvas')&&document.querySelector('.stage-startup')?.textContent.includes('Restoring the 3D view')),
+     original,{timeout:RECOVER_MS,polling:100});
+   }catch{
+    assert.fail(`${got}: hidden renderer failed to shut down in ${RECOVER_MS/1000} s. Page: ${JSON.stringify(await hiddenState())}\nConsole:\n${logs.slice(-15).join('\n')}`);
+   }
+   assert.equal((await hiddenState()).restarted,false,'no replacement before hidden cleanup');
    await page.waitForTimeout(3000);
-   const hidden=await page.evaluate(()=>({runtime:!!window.tourRuntime&&!window.tourRuntime.lostMark,canvases:document.querySelectorAll('.stage canvas').length,sign:document.querySelector('.stage-startup')?.textContent||''}));
-   assert.ok(!hidden.runtime,'no renderer is started while the page is hidden');
+   const hidden=await hiddenState();await original.dispose();
+   assert.ok(hidden.hidden&&hidden.reported&&hidden.dead,'the original renderer reported the loss and was disposed while hidden');
+   assert.ok(!hidden.restarted,'no renderer is started while the page is hidden');
    assert.equal(hidden.canvases,0,'the lost renderer is released while the page is hidden');
    assert.match(hidden.sign,/Restoring the 3D view/,'the loading sign says what is happening');
    t=Date.now();await page.evaluate(()=>{window.hiddenPage=false;document.dispatchEvent(new Event('visibilitychange'));});

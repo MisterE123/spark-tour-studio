@@ -1,7 +1,8 @@
 import {z} from 'zod';
+import {BubbleStyleSchema} from './appearance.mjs';
 const fadeDistance=z.number().finite().min(1).max(1000000).nullable();
-export const BubbleSettingsSchema=z.object({translucency:z.number().finite().min(0).max(1).optional(),size:z.number().finite().min(.5).max(3).optional(),distanceFade:z.number().finite().min(0).max(1).optional(),fadeDistance:fadeDistance.optional(),occlusion:z.boolean().optional()});
-export const SceneBubbleSettingsSchema=z.object({translucency:z.number().finite().min(0).max(1).optional(),sizeMultiplier:z.number().finite().min(.05).max(20).optional(),fadeDistance:fadeDistance.optional(),fadeDistanceMultiplier:z.number().finite().min(.01).max(10000).optional(),occlusion:z.boolean().optional()});
+export const BubbleSettingsSchema=BubbleStyleSchema.extend({translucency:z.number().finite().min(0).max(1).optional(),size:z.number().finite().min(.5).max(3).optional(),distanceFade:z.number().finite().min(0).max(1).optional(),fadeDistance:fadeDistance.optional(),occlusion:z.boolean().optional()});
+export const SceneBubbleSettingsSchema=BubbleStyleSchema.extend({translucency:z.number().finite().min(0).max(1).optional(),sizeMultiplier:z.number().finite().min(.05).max(20).optional(),fadeDistance:fadeDistance.optional(),fadeDistanceMultiplier:z.number().finite().min(.01).max(10000).optional(),occlusion:z.boolean().optional()});
 export const bubbleDefaults={translucency:.84,size:1,distanceFade:0,occlusion:true};
 const clamp=value=>Math.max(0,Math.min(1,value));
 // The strength slider controls how close a bubble disappears, in world meters.

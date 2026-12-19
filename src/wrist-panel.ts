@@ -25,6 +25,7 @@ export type WristPanelModel = {
  title:string;
  subtitle?:string;
  glassShade?:number;
+ glassTint?:string;
  close:()=>void;
  back?:()=>void;
  toolbar?:WristControl[];
@@ -247,7 +248,7 @@ export function createWristPanel(hud:THREE.Group,model:WristPanelModel){
  const {title,subtitle,toolbar,modes,rows,gallery,message,pagination,back,close,footer}=model;
  addSurface(hud,{x:0,y:0,w:width,h:height},ctx=>{
   rounded(ctx,width,height,30,'rgba(0,0,0,.66)');
-  rounded(ctx,width,height,30,glassVariables({glassShade:model.glassShade})['--glass-strong']);
+  rounded(ctx,width,height,30,glassVariables(model)['--glass-strong']);
   const sheen=ctx.createLinearGradient(0,0,width,height);
   sheen.addColorStop(0,'rgba(255,255,255,.09)');
   sheen.addColorStop(1,'rgba(255,255,255,.012)');

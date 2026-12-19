@@ -7,6 +7,7 @@ import {richTextPlainText} from '../shared/rich-text.mjs';
 import {moveViewGeometry,viewFromCamera} from '../shared/view-authoring.mjs';
 import {viewForBounds} from '../shared/scene-view.mjs';
 import {keyboardMotion,isJumpKey,lookRotation} from '../shared/navigation-input.mjs';
+import {resolveBubbleStyle} from '../shared/appearance.mjs';
 import {bubbleAppearance,resolveBubbleSettings,bubbleLabel,bubbleType,bubbleOcclusionLimit,pathYaw} from '../shared/bubbles.mjs';
 import {BackgroundLayer,displayColor} from './background';
 import {ObjectInspectionPass} from './object-inspection-pass';
@@ -153,6 +154,7 @@ export class TourRuntime {
  get currentViewpoint(){return this.selectedViewpoint;}
  set currentViewpoint(id:string){if(id===this.selectedViewpoint)return;this.selectedViewpoint=id;this.applyScenePerformance();}
  showViewpoints=false;swapSticks=false;xrFly=false;onViewpoint=(id:string)=>{};
+ private readonly reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
  private bubbleOcclusion=new WeakMap<THREE.Object3D,{at:number;eye:THREE.Vector3;point:THREE.Vector3;hidden:boolean;blockedCount:number}>();private occlusionCursor=0;
  private preferredMode?:Mode;
  private movementMode:Mode='jumps';
@@ -1543,11 +1545,13 @@ export class TourRuntime {
  selectHotspot(id:string){if(this.rulerClick)return;this.selected=this.bubbles.children.find(c=>c.userData.id===id);if(this.selected&&this.editing)this.attachGizmo(this.selected,'translate');else this.gizmo.detach();}
  syncHotspots(){
   if(this.renderIssue)return;
+  const settings=resolveBubbleSettings(this.project,this.active);
   const existing=new Map(this.bubbles.children.map(object=>[object.userData.id,object]));
   for(const hotspot of this.active?.hotspots||[]){
-   const appearance=bubbleAppearance(resolveBubbleSettings(this.project,this.active),hotspot.size),symbol=bubbleType(hotspot,this.project)==='object'?'view_in_ar':hotspot.kind==='page'?'info':hotspot.kind,title=bubbleLabel(hotspot,this.project,this.active);
+   const style=resolveBubbleStyle(this.project,this.active,hotspot),appearance=bubbleAppearance(settings,hotspot.size);
+   const symbol=bubbleType(hotspot,this.project)==='object'?'view_in_ar':hotspot.kind==='page'?'info':hotspot.kind,title=bubbleLabel(hotspot,this.project,this.active);
    let object=existing.get(hotspot.id) as THREE.Mesh|undefined;
-   if(object)updateBadge(object,symbol,title,appearance.glassOpacity);else{object=badge(symbol,title,false,'content',appearance.glassOpacity);this.bubbles.add(object);}
+   if(object)updateBadge(object,symbol,title,appearance.glassOpacity,style);else{object=badge(symbol,title,false,'content',appearance.glassOpacity,style);this.bubbles.add(object);}
    object.position.fromArray(hotspot.position);object.userData.id=hotspot.id;object.userData.hotspot=hotspot;existing.delete(hotspot.id);
   }
   for(const object of existing.values()){if(this.selected===object){this.gizmo.detach();this.selected=undefined;}if(this.hovered===object)this.hovered=undefined;releaseUI(object);}
@@ -1575,7 +1579,7 @@ export class TourRuntime {
   const appearance=bubbleAppearance(settings,object.userData.hotspot?.size,distance,reveal);
   const occlusion=settings.occlusion&&this.occlusionCollision?this.bubbleOcclusion.get(object):undefined;
   if(!reveal&&occlusion?.hidden&&occlusion.point.distanceToSquared(position)<.0001&&occlusion.eye.distanceToSquared(cameraPosition)<.25){appearance.visibility=0;appearance.interactive=false;}
-  badgeVisibility(object,appearance.visibility);return {appearance,distance};
+  badgeVisibility(object,appearance.visibility,this.last,this.reducedMotion?.matches);return {appearance,distance};
  }
  private checkBubbleOcclusion(point:THREE.Vector3,eye:THREE.Vector3,collision=this.voxels){
   if(!collision||!this.occlusionRayBlocked(point,eye,collision))return false;
@@ -1908,9 +1912,9 @@ export class TourRuntime {
   this.readingShade.visible=this.hud.visible&&!!this.currentPage&&!this.loading;
   this.positionHud(reposition);
   if(!this.hud.visible){this.positionWristDock();return;}
-  const glass=`rgba(0,0,0,${Math.max(.66,Math.min(.92,(this.project?.appearance?.glassShade??.26)+.3))})`;
+
   if(this.currentPage&&!this.loading){
-   this.xrContent.render(this.hud,this.currentPage,this.base,()=>this.refreshHud(),{close:()=>this.closeContent(),menu:()=>this.toggleMenu(),openScene:link=>this.followSceneLink(link)},this.project?.appearance?.glassShade,this.inspection.active?{controls:this.objectInspection,status:this.getObjectInspectionStatus(),retry:()=>this.retryObjectInspection()}:undefined);
+   this.xrContent.render(this.hud,this.currentPage,this.base,()=>this.refreshHud(),{close:()=>this.closeContent(),menu:()=>this.toggleMenu(),openScene:link=>this.followSceneLink(link)},this.project?.appearance?.glassShade,this.inspection.active?{controls:this.objectInspection,status:this.getObjectInspectionStatus(),retry:()=>this.retryObjectInspection()}:undefined,this.project?.appearance?.glassTint);
    this.positionWristDock();return;
   }
    this.showWristNavigation();this.positionWristDock();

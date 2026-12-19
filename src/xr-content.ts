@@ -92,7 +92,7 @@ function truncateLine(context:CanvasRenderingContext2D,value:string,width:number
  return result.trimEnd()+'…';
 }
 
-function backing(glassShade:number|undefined,extension:number){
+function backing(glassShade:number|undefined,extension:number,glassTint?:string){
  const {width}=XR_CONTENT_CARD,height=XR_CONTENT_CARD.height+extension;
  const canvas=canvasFor(width,height,Math.min(450,936/height)),context=canvas.getContext('2d')!;
  const gradient=context.createLinearGradient(0,0,canvas.width,canvas.height);
@@ -106,7 +106,7 @@ function backing(glassShade:number|undefined,extension:number){
  // keeps the unblurred scene from competing with the reader text.
  context.fillStyle='rgba(0,0,0,.18)';
  context.fill();
- context.fillStyle=glassVariables({glassShade})['--glass-strong'];
+ context.fillStyle=glassVariables({glassShade,glassTint})['--glass-strong'];
  context.fill();
  context.fillStyle=gradient;
  context.fill();
@@ -158,7 +158,7 @@ export class XRContent {
   this.scrollControls=[];
  }
 
- render(hud:THREE.Group,page:Page,base:string,refresh:()=>void,actions:CardActions,glassShade?:number,object?:ObjectControls){
+ render(hud:THREE.Group,page:Page,base:string,refresh:()=>void,actions:CardActions,glassShade?:number,object?:ObjectControls,glassTint?:string){
   if(this.page!==page){this.reset();this.page=page;}
   this.hud=hud;
   this.items=[];
@@ -231,7 +231,7 @@ export class XRContent {
    return resize;
   };
 
-  hud.add(backing(glassShade,(this.focusedPortrait?portraitExtension:0)+(object?objectControlsExtension:0)));
+  hud.add(backing(glassShade,(this.focusedPortrait?portraitExtension:0)+(object?objectControlsExtension:0),glassTint));
   const title=label(focused?'Photograph':page.title.replace(/\s+/g,' '),1.62,.23,{font:38});
   title.position.set(-.13,.76,imageDepth);
   hud.add(title);

@@ -1,3 +1,9 @@
+# 1.30.2
+
+- **Bubble tint and pulse glow** follow the tour glass, tour bubble defaults, scene overrides and individual bubble settings. Set each independently. Choose the glow color, strength and cycle in seconds. Visitors who prefer reduced motion see a steady halo.
+- **Project colors** keeps your last 12 distinct choices alongside other colors in use. Reuse a color from the tour glass, bubbles, scene background or browser branding. The color history stays in the project.
+- The hidden-tab recovery check waits for the graphics device to report its loss before timing the pause. It still verifies cleanup and the return to the same viewpoint.
+
 # 1.30.1
 
 - **Views and Scenes now share the same drag controls.** Both lists show a lifted card and a white insertion line, scroll near the edges and support touch and keyboard reordering. Press Escape to cancel. Dropping a view onto the starting view still offers Starting view, Second view or Cancel.

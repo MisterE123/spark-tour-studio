@@ -1,6 +1,7 @@
 const fs=require('node:fs/promises'),path=require('node:path');
 const {normalizeBrandingWebUrl}=require('../shared/branding-url.mjs');
 const {linkifyDescription}=require('../shared/description-links.mjs');
+const {glassVariables}=require('../shared/appearance.mjs');
 const studioCreditUrl='https://studio.chesapeakeperspectives.com/';
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const text=value=>typeof value==='string'?value.trim():'';
@@ -15,7 +16,7 @@ function tourBranding(project={}){const b=project.branding&&typeof project.brand
 function visibleBranding(project={}){const b=project.branding&&typeof project.branding==='object'?project.branding:{};return {
  name:text(b.name),website:normalizeBrandingWebUrl(b.website),logo:safeUrl(b.logo),footer:typeof b.footer==='string'?b.footer:'',showStudioCredit:b.showStudioCredit!==false
 };}
-function glassVars(appearance){const shade=Number.isFinite(appearance?.glassShade)?Math.min(1,Math.max(0,appearance.glassShade)):.26,alpha=value=>Math.round(value*1000)/1000;return `--glass:rgba(0,0,0,${alpha(shade*.46)});--glass-strong:rgba(0,0,0,${alpha(shade)});--panel:rgba(0,0,0,${alpha(shade*.92)})`;}
+function glassVars(appearance){return Object.entries(glassVariables(appearance)).map(([key,value])=>key+':'+value).join(';');}
 // `startPicture`: the starting scene's picture from shared/viewpoints.mjs scenePicture (issue #44), so the welcome
 // shell shows what the viewer's welcome shows. Without it (older callers), the same rule is followed here.
 function coverUrl(project,startPicture){const direct=safeUrl(project?.cover);if(direct)return direct;if(typeof startPicture==='string')return safeUrl(startPicture);const scenes=Array.isArray(project?.scenes)?project.scenes:[];const start=scenes.find(s=>s.id===project.startScene)||scenes[0];if(!start)return '';const custom=start.thumbnailMode==='custom'||(!start.thumbnailMode&&start.thumbnail);const views=Array.isArray(start.viewpoints)?start.viewpoints:[];const thumb=(custom&&start.thumbnail)||views.find(v=>v.id===start.entry)?.thumbnail||views.find(v=>v.listed!==false&&v.thumbnail)?.thumbnail||'';return safeUrl(thumb);}

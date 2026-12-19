@@ -108,7 +108,7 @@ See [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login).
 
 New visitors see an optional guided introduction on the title screen. They can skip it, dismiss contextual movement hints, or reopen the tutorial and pictogram controls through Help. Guidance adapts to Viewpoints, Free fly, Walk and touch controls; ordinary exploration does not require completing a tutorial. The viewer remembers its introduction preference locally for each tour.
 
-Tour settings include **Glass shade**, saved as optional `appearance.glassShade` (0–1). It adjusts neutral glass darkness in the editor, exported viewer and XR panels while preserving background bleed-through. Bubble translucency remains a separate setting.
+In **Tour settings → Interface glass**, use **Glass tint** to color the editor, exported viewer and XR panels. **Glass shade** controls darkness independently. Reset the tint to return to neutral glass. **Bubble pulse** sets the initial glow for bubbles only. Bubble translucency remains a separate setting.
 
 ## Navigation
 
@@ -315,6 +315,12 @@ To run the full branch workflow and upload the candidate ZIP without publishing 
 The executables are unsigned. Test the candidate on a physical Quest and the target laptop before publishing. Keep build outputs, credentials, local tour data and caches out of Git.
 
 ## Bubble appearance and mouse capture
+
+Tint and pulse each follow the most specific setting. Start in **Tour settings → Interface glass**. Override either setting in **Tour settings → Bubble defaults**, **Scene → Bubble overrides**, or **Bubble → Appearance & position**. For example, give a scene blue bubbles and turn on a gold glow for just the exit. Select **Use scene** to restore the inherited tint. For glow, choose the inherited option to follow future changes or **Off** to keep this bubble still.
+
+Choose **On** to adjust glow color, strength and seconds per cycle. **Auto** follows the bubble tint and uses white for very dark glass. Visitors who prefer reduced motion see a steady halo. The glow fades with the bubble and leaves its click area unchanged.
+
+Choose a swatch or type a three- or six-digit hex color and press Enter. **Project colors** shows the last 12 distinct choices and other colors in use across bubbles, glass, backgrounds and browser branding. The recent list stays in the working project.
 
 Tour settings include Bubble translucency (0% opaque to 100% clear), Global bubble size (0.5–3× the default footprint), and Bubble fade distance in meters. Disable Fade distant bubbles to keep them visible at any distance. Each scene can inherit these defaults or override them. Settings apply to content, scene-link and viewpoint-link bubbles in desktop, mobile and WebXR viewing.
 

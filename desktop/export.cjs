@@ -46,6 +46,7 @@ async function exportTour({project,hosting,projectRoot,sources,destination,dist,
  const requested=path.resolve(destination);if(contained(projectRoot,requested))throw Error('Choose an export folder outside the working project.');await fs.mkdir(requested,{recursive:true});const output=publishTextures?await fs.realpath(requested):requested;if(publishTextures&&contained(await fs.realpath(projectRoot),output))throw Error('Choose an export folder outside the working project.');if((await fs.readdir(output)).length)throw Error('Choose an empty export folder.');
  const p=structuredClone(project),h=structuredClone(hosting);await fs.writeFile(path.join(output,'EXPORT_INCOMPLETE.txt'),'Export is in progress. Do not distribute this folder.');
  const {publicationPages,generatedContentId}=await import('../shared/authoring.mjs');p.pages=publicationPages(p);
+ delete p.recentColors; // Color history belongs only to the working project.
  let counter=0;const copied=new Map(),localImportFolders=new Set();
  const copyCompanion=async(from,to,extension)=>{signal?.throwIfAborted();if(publishTextures?.retained.has(to))return;if(publishTextures&&extension.test(to)&&!await exists(to)){const bytes=await publishTextures.retain(from,to);if(Number.isSafeInteger(bytes)&&bytes>0){await fs.mkdir(path.dirname(to),{recursive:true});publishTextures.retained.set(to,bytes);return;}}await copyFile(from,to,place);};
  const remoteFolder=async()=>{

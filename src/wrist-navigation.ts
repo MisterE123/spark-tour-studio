@@ -41,7 +41,7 @@ export class WristNavigation {
    this.tab=tab;this.settingsGroup='';this.advancedSettings=false;this.page=0;this.leaving=undefined;actions.refresh();
   };
   const prompt=(home:boolean)=>{this.leaving=home?'home':'exit';actions.refresh();};
-  const model:WristPanelModel={title:sections[this.tab].label,subtitle:active?.name||rt.project?.title,close:actions.close,glassShade:rt.project?.appearance?.glassShade};
+  const model:WristPanelModel={title:sections[this.tab].label,subtitle:active?.name||rt.project?.title,close:actions.close,glassShade:rt.project?.appearance?.glassShade,glassTint:rt.project?.appearance?.glassTint};
   if(this.leaving){
    const home=this.leaving==='home';
    const stay=()=>{this.leaving=undefined;actions.refresh();};

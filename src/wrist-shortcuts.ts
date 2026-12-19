@@ -33,7 +33,7 @@ export class WristShortcuts {
    for(const child of [...this.group.children])releaseUI(child);
    const advance=(delta:number)=>{this.page+=delta;paint();};
    this.height=createWristDock(this.group,{
-    sceneName:scene?.name||'Tour',open,status,glassShade:rt.project?.appearance?.glassShade,
+    sceneName:scene?.name||'Tour',open,status,glassShade:rt.project?.appearance?.glassShade,glassTint:rt.project?.appearance?.glassTint,
     menu:actions.menu,
     modes:orderedModes(scene?.modes).map(mode=>({label:modeName[mode],icon:modeIcon[mode],active:mode===rt.mode,action:locked||mode==='explore'&&!scene?.collider?undefined:()=>actions.mode(mode)})),
     views:views.slice(this.page*2,this.page*2+2).map(v=>({label:v.name,icon:'photo',thumbnail:tourThumbnailUrl(v.thumbnail||'',rt.base),stereo:viewStereoPictureUrl(scene,v,rt.base)||undefined,active:v.id===view,action:locked?undefined:()=>actions.view(v.id)})),

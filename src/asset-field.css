@@ -16,7 +16,7 @@ button.asset-field-name:hover:not(:disabled){text-decoration:underline;backgroun
 button.asset-field-name:disabled{opacity:1;cursor:default}
 .asset-field-box.empty .asset-field-name{color:var(--muted)}
 .asset-field-box small{display:block;font-size:9.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.asset-chooser{position:fixed;left:0;top:0;visibility:hidden;z-index:210;width:300px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:6px;border:1px solid #ffffff50;border-radius:12px;background:rgba(30,30,30,.94);backdrop-filter:var(--blur);box-shadow:0 12px 40px #0006}
+.asset-chooser{position:fixed;left:0;top:0;visibility:hidden;z-index:210;width:300px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:6px;border:1px solid #ffffff50;border-radius:12px;background:var(--glass-strong);backdrop-filter:var(--overlay-filter);box-shadow:0 12px 40px #0006}
 .asset-chooser .browser-search{margin:2px 2px 6px}
 .asset-options{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:2px}
 .asset-option{display:flex;justify-content:flex-start;align-items:center;gap:9px;text-align:left;width:100%;padding:6px;border:0;background:none;box-shadow:none;border-radius:8px}

@@ -7,6 +7,7 @@
 import {problemText} from './problem-text';
 import React,{createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {overlayHost} from './overlay-host';
 import {Icon} from './icons';
 import type {AssetAddKind} from './model';
 import {assetText} from './asset-text';
@@ -161,5 +162,5 @@ function AssetChooser({anchor,groups,kind,current,web,onConvert,label,onClose,on
      <input type="url" autoFocus aria-label={assetText.field.webAddress} placeholder="https://" value={address} aria-invalid={address&&!ok?true:undefined} onChange={e=>setAddress(e.target.value)}/>
      <button type="submit" className="icon-button" aria-label={assetText.field.webAddress} title={assetText.field.webAddress} disabled={!ok}><Icon name="check_circle" size={18}/></button>
     </form>)}
- </div>,document.body);
+ </div>,overlayHost());
 }

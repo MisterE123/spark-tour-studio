@@ -5,9 +5,12 @@
 .workspace-toolbar{container:studio-toolbar / inline-size}
 @container studio-toolbar (max-width:435px){.workspace-state{display:none}}
 @container studio-toolbar (max-width:325px){.workspace-toolbar .actions{gap:3px}.workspace-toolbar .icon-button{min-width:27px}}
-.inspector .inspector-tabs{position:sticky;top:0;z-index:4;background:linear-gradient(#101a22eb,#101a22eb),var(--panel);backdrop-filter:var(--blur)}
-.studio aside.inspector{scroll-padding-top:50px}
-.inspector details[data-section]{scroll-margin-top:5px}
+/* The panel paints one glass surface. Only its body scrolls, so a clear
+   header never has moving text or a scrollbar underneath it. */
+.studio aside.inspector,.studio .tour-settings-dialog{display:flex;flex-direction:column;overflow:clip}
+.inspector .inspector-tabs{flex:none}
+.inspector-body,.tour-settings-body{min-height:0;overflow:auto;scroll-padding-block:8px;overscroll-behavior:contain}
+.inspector-body{flex:1}
 .inspector .detail-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(66px,31%) auto 24px;gap:5px;align-items:center;font-size:12px}
 .inspector .detail-line .check{margin:0}
 .inspector .detail-line input[type=number]{padding:7px 5px}
@@ -18,8 +21,9 @@
 .inspector .shape-tools>.segmented{flex-wrap:nowrap}
 .inspector .viewpoint-link-editor{flex-wrap:wrap}
 .inspector .viewpoint-link-editor .field{min-width:0}
-.studio .tour-settings-dialog{width:min(680px,95vw);padding:0 20px 18px;scroll-padding-top:65px}
-.tour-settings-dialog>header{position:sticky;top:0;padding:10px 0;margin:0 0 12px;z-index:5;align-items:center;gap:7px;flex-wrap:wrap;background:linear-gradient(#15222af2,#15222ad9);box-shadow:-20px 0 #15222ae6,20px 0 #15222ae6;backdrop-filter:var(--blur);border-bottom:1px solid var(--border)}
+.studio .tour-settings-dialog{width:min(680px,95vw);padding:0}
+.studio .tour-settings-dialog>header{flex:none;align-items:center;gap:7px;flex-wrap:wrap;padding:10px 20px;margin:0;border-bottom:1px solid var(--border)}
+.tour-settings-body{padding:12px 20px 18px}
 .tour-settings-dialog>header .icon-button,.settings-tabs button{min-height:32px;padding:5px 7px}
 .tour-settings-dialog .inspector-row h2{font-size:18px;margin:0}
 .tour-settings-dialog .inspector-section{padding-block:8px;margin:10px 0}
@@ -45,17 +49,13 @@
 .settings-jumps{margin-left:auto}
 .settings-jumps .inspector-action>span{display:none}
 .view-sort-hint{font-size:11px;line-height:1.4;color:var(--muted)}
-.object-list .object-row>.view-grip{display:grid;place-items:center;flex:0 0 14px;color:var(--muted)}
-.object-list .object-row>.view-grip:empty{display:none}
-.object-list .view-grip .material-icon{margin:0}
+.object-row>.view-grip{display:grid;place-items:center;flex:0 0 14px;color:var(--muted)}
+.object-row>.view-grip:empty{display:none}
+.object-row .view-grip .material-icon{margin:0}
 .object-row .start-tag{border:1px solid #ffffffb0;border-radius:8px;padding:1px 4px;margin-right:4px;font-size:8px}
-.object-row[draggable=true]{cursor:grab}
-.object-row[data-drop]{position:relative}
-.object-row[data-drop]::before{content:'';position:absolute;inset-inline:0;height:3px;border-radius:4px;background:#9bedf8;box-shadow:0 0 0 1px #152f3b}
-.object-row[data-drop=before]::before{top:-3px}
-.object-row[data-drop=after]::before{bottom:-3px}
-.studio dialog.first-view-dialog{margin:auto;width:min(435px,94vw);color:inherit;background-color:#142029}
-.first-view-dialog::backdrop{background:#02090e66;backdrop-filter:blur(3px)}
+.view-list{position:relative;user-select:none}
+.view-list .movable{cursor:grab;touch-action:pan-y}
+.studio dialog.first-view-dialog{margin:auto;width:min(435px,94vw);color:inherit}
 .first-view-dialog h2{overflow-wrap:anywhere;font-size:19px;margin-bottom:10px}
 .first-view-dialog p{line-height:1.55;margin-bottom:18px}
 .first-view-dialog .actions{justify-content:flex-end}

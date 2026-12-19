@@ -8,8 +8,8 @@
 .asset-chips button.active{background:rgba(255,255,255,.22);border-color:#ffffff90}
 .asset-list{user-select:none;gap:3px}
 .asset-list .list-empty{font-size:12px;color:var(--muted);line-height:1.6;padding:6px 4px;margin:0}
-.asset-group-head{position:sticky;top:-2px;z-index:2;display:flex;justify-content:flex-start;align-items:center;width:100%;flex:none;gap:6px;padding:7px 4px 5px;border:0;border-radius:6px;box-shadow:none;background:rgba(14,22,28,.88);font-size:9px;letter-spacing:1.4px;font-weight:600;color:var(--muted);text-transform:uppercase;text-shadow:none}
-.asset-group-head:hover{background:rgba(30,38,44,.92)}
+.asset-group-head{position:sticky;top:-2px;z-index:2;display:flex;justify-content:flex-start;align-items:center;width:100%;flex:none;gap:6px;padding:7px 4px 5px;border:0;border-radius:6px;box-shadow:none;background:var(--glass-strong);backdrop-filter:var(--overlay-filter);font-size:9px;letter-spacing:1.4px;font-weight:600;color:var(--muted);text-transform:uppercase;text-shadow:none}
+.asset-group-head:hover{background:linear-gradient(#ffffff18,#ffffff18),var(--glass-strong)}
 .asset-group-head .count{margin-left:auto;letter-spacing:0;font-weight:400}
 .asset-group-head .material-icon{transition:transform .15s}
 .asset-group-head[aria-expanded=false] .material-icon{transform:rotate(-90deg)}
@@ -86,4 +86,3 @@
 .asset-facts dd .asset-address{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}
 /* A scene file's detail says kind, size and scene: it wraps instead of cutting the scene's name. */
 .asset-row.scene-file small.line2>span:last-child{white-space:normal;overflow:visible}
-

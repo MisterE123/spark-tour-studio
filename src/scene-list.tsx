@@ -3,7 +3,7 @@
 // menu of src/row-menu.tsx, rename in place, F2, Delete and Ctrl+D. The editor does every tour change, each one
 // undoable step, through `SceneActions`; this file holds only the list's own state (focus, rename, drag).
 import {LoadingRing} from './loading-line';
-import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {AssetFact,Hosting,Project,TourScene} from './model';
 import {sceneThumbnail} from '../shared/viewpoints.mjs';
 import {sceneFiles} from '../shared/assets.mjs';
@@ -12,12 +12,10 @@ import {sceneFileName as assetFileName} from './asset-inventory';
 import {Icon} from './icons';
 import {RowMoreButton,rowRoleProps,useRowMenu,type RowMenuEntry} from './row-menu';
 import {assetText} from './asset-text';
+import {useRowReorder} from './use-row-reorder';
 import './scene-list.css';
 
 const text=assetText.scenes;
-/** README 5.2: a press becomes a drag after this many pixels; on touch only after a hold, so a swipe still scrolls. */
-const DRAG_SLOP=4,TOUCH_HOLD_MS=300,EDGE=28;
-
 /** A scene's own files (README 4.2): the splat reference, whether it is on the web, and what the disk says. */
 export interface SceneFileState {ref:string;web:boolean;fact?:AssetFact}
 /** Scene id → its splat; `refresh` reads the disk again (after Find scene files…); `reading` until the first answer for the open project. */
@@ -73,8 +71,6 @@ export function focusSceneRow(id:string){
 }
 
 type Rename={id:string;value:string;error:string};
-type Drag={id:string;name:string;from:number;pointerId:number;x:number;y:number;offset:number;started:boolean;armed:boolean;timer:number;
- to:number;ghost?:HTMLElement;line?:HTMLElement;scroll:number;frame:number;lastY:number};
 
 export function SceneList({project,base,rows,filtered,selected,readOnly,files,replacing,replaceDisabled,actions,emptyText}:{
  project:Project;base:string;rows:SceneRowData[];filtered:boolean;selected:string;readOnly:boolean;
@@ -87,37 +83,15 @@ export function SceneList({project,base,rows,filtered,selected,readOnly,files,re
 }){
  const list=useRef<HTMLDivElement>(null);
  const [renaming,setRenaming]=useState<Rename|null>(null);
- const [announcement,setAnnouncement]=useState('');
- const [dragging,setDragging]=useState('');
- const focusAfter=useRef('');
- const drag=useRef<Drag|null>(null);
- const suppressClick=useRef(false);
- const impl=useRef({onMove:(_:PointerEvent)=>{},onUp:(_:PointerEvent)=>{},onCancel:(_:PointerEvent)=>{},onKey:(_:KeyboardEvent)=>{}});
- const listeners=useRef({move:(e:PointerEvent)=>impl.current.onMove(e),up:(e:PointerEvent)=>impl.current.onUp(e),cancel:(e:PointerEvent)=>impl.current.onCancel(e),key:(e:KeyboardEvent)=>impl.current.onKey(e)});
  const total=project.scenes.length;
  const actionsRef=useRef(actions);actionsRef.current=actions;
- const rowsRef=useRef(rows);rowsRef.current=rows;
- const canDrag=!readOnly&&!filtered&&!renaming;
- const announce=useCallback((message:string)=>{setAnnouncement('');requestAnimationFrame(()=>setAnnouncement(message));},[]);
-
- // Focus stays on a row the list moved, renamed or selected from the keyboard (React moves the node, which blurs it).
- useLayoutEffect(()=>{
-  const id=focusAfter.current;if(!id)return;
-  const row=list.current?.querySelector<HTMLElement>(`[data-scene-id="${CSS.escape(id)}"]`);
-  if(row){focusAfter.current='';row.focus({preventScroll:true});row.scrollIntoView({block:'nearest'});}
+ const {dragging,beginDrag,listEvents,orderKey,moveBy,focusRow,announcement}=useRowReorder({
+  list,items:project.scenes,kind:'scene',move:actions.move,enabled:!filtered&&!renaming,readOnly
  });
  // A scene selected elsewhere (the canvas, a jump) is scrolled into view; not one chosen in the list, whose open menu
  // would close on the scroll.
  useEffect(()=>{if(!list.current?.contains(document.activeElement))list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});},[selected]);
 
- const focusRow=(id:string)=>{focusAfter.current=id;};
- const moveBy=(id:string,by:number)=>{
-  const from=project.scenes.findIndex(scene=>scene.id===id),to=from+by;
-  if(readOnly||from<0||to<0||to>=total)return;
-  actionsRef.current.move(id,to);
-  announce(text.announceMove(project.scenes[from].name,to+1,total));
-  focusRow(id);
- };
  const startRename=(id:string,value?:string)=>{
   const scene=project.scenes.find(s=>s.id===id);if(readOnly)return;
   setRenaming({id,value:value??scene?.name??'',error:''});
@@ -139,105 +113,13 @@ export function SceneList({project,base,rows,filtered,selected,readOnly,files,re
   if(copy){const name=project.scenes.find(s=>s.id===id)?.name||'';setRenaming({id:copy,value:text.copyName(name),error:''});}
  };
 
- // ---- Drag (pointer events; README 5.2) ----
- const dropTarget=(y:number,d:Drag)=>{
-  const others=[...list.current?.querySelectorAll<HTMLElement>('[data-scene-id]')??[]].filter(row=>row.dataset.sceneId!==d.id);
-  let to=0;for(const row of others){const box=row.getBoundingClientRect();if(y>box.top+box.height/2)to++;}
-  return {to,others};
- };
- const placeLine=(d:Drag,others:HTMLElement[])=>{
-  const box=list.current!.getBoundingClientRect();
-  if(!d.line){d.line=document.createElement('div');d.line.className='scene-drop-line';d.line.setAttribute('aria-hidden','true');document.body.append(d.line);}
-  let y:number;
-  if(!others.length)y=box.top+4;
-  else if(d.to<others.length)y=others[d.to].getBoundingClientRect().top-3;
-  else y=others[others.length-1].getBoundingClientRect().bottom+1;
-  y=Math.max(box.top,Math.min(box.bottom-2,y));
-  Object.assign(d.line.style,{top:`${y}px`,left:`${box.left+4}px`,width:`${box.width-8}px`});
- };
- const track=(d:Drag,y:number)=>{
-  d.lastY=y;
-  if(d.ghost)d.ghost.style.top=`${y-d.offset}px`;
-  const {to,others}=dropTarget(y,d);
-  if(to!==d.to){d.to=to;announce(text.drag.over(d.name,to+1));}
-  placeLine(d,others);
- };
- const autoscroll=(d:Drag)=>{
-  cancelAnimationFrame(d.frame);
-  if(!d.scroll)return;
-  const step=()=>{const el=list.current;if(!el||drag.current!==d||!d.scroll)return;el.scrollTop+=d.scroll;track(d,d.lastY);d.frame=requestAnimationFrame(step);};
-  d.frame=requestAnimationFrame(step);
- };
- const endDrag=(d:Drag)=>{
-  window.clearTimeout(d.timer);cancelAnimationFrame(d.frame);d.ghost?.remove();d.line?.remove();
-  drag.current=null;setDragging('');
-  const l=listeners.current;window.removeEventListener('pointermove',l.move);window.removeEventListener('pointerup',l.up);window.removeEventListener('pointercancel',l.cancel);window.removeEventListener('keydown',l.key,true);
- };
- const cancel=(d:Drag)=>{
-  const started=d.started;endDrag(d);
-  if(started){announce(text.drag.cancelled(d.name,d.from+1));focusRow(d.id);}
- };
- function onMove(e:PointerEvent){
-  const d=drag.current;if(!d||e.pointerId!==d.pointerId)return;
-  if(!d.started){
-   if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<DRAG_SLOP)return;
-   if(!d.armed){endDrag(d);return;}// a touch that moved before the hold: the list scrolls instead
-   const row=list.current?.querySelector<HTMLElement>(`[data-scene-id="${CSS.escape(d.id)}"]`);if(!row){endDrag(d);return;}
-   d.started=true;setDragging(d.id);
-   const box=row.getBoundingClientRect(),ghost=row.cloneNode(true) as HTMLElement;
-   ghost.className=row.className+' scene-drag-ghost';
-   for(const attribute of ['role','aria-selected','aria-label','tabindex','data-scene-id','id','title'])ghost.removeAttribute(attribute);
-   ghost.setAttribute('aria-hidden','true');ghost.querySelector('.row-more')?.remove();
-   Object.assign(ghost.style,{width:`${box.width}px`,left:`${box.left+6}px`,top:`${box.top}px`});
-   document.body.append(ghost);d.ghost=ghost;d.offset=d.y-box.top;
-   announce(text.drag.picked(d.name,d.from+1,total));
-  }
-  e.preventDefault();
-  track(d,e.clientY);
-  const box=list.current!.getBoundingClientRect();
-  const scroll=e.clientY<box.top+EDGE?-8:e.clientY>box.bottom-EDGE?8:0;
-  if(scroll!==d.scroll){d.scroll=scroll;autoscroll(d);}
- }
- function onUp(e:PointerEvent){
-  const d=drag.current;if(!d||e.pointerId!==d.pointerId)return;
-  if(!d.started){endDrag(d);return;}
-  const box=list.current?.getBoundingClientRect(),inside=!!box&&e.clientX>box.left-40&&e.clientX<box.right+40&&e.clientY>box.top-40&&e.clientY<box.bottom+40;
-  suppressClick.current=true;window.setTimeout(()=>{suppressClick.current=false;},0);
-  if(!inside){cancel(d);return;}
-  endDrag(d);
-  // The selection stays: selecting would load the scene and its status would hide S10.
-  if(d.to!==d.from)actionsRef.current.move(d.id,d.to);
-  announce(text.drag.dropped(d.name,d.to+1,total));
-  focusRow(d.id);
- }
- function onCancel(e:PointerEvent){const d=drag.current;if(d&&e.pointerId===d.pointerId)cancel(d);}
- function onKey(e:KeyboardEvent){const d=drag.current;if(d&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel(d);}}
- // Window listeners that stay the same function while a drag lasts and call this render's handlers.
- impl.current={onMove,onUp,onCancel,onKey};
- const beginDrag=(e:React.PointerEvent<HTMLElement>,scene:TourScene,index:number)=>{
-  if(!canDrag||e.button!==0||drag.current||(e.target as HTMLElement).closest('.row-more,input'))return;
-  const touch=e.pointerType==='touch';
-  const d:Drag={id:scene.id,name:scene.name,from:index,pointerId:e.pointerId,x:e.clientX,y:e.clientY,offset:0,started:false,armed:!touch,timer:0,to:index,scroll:0,frame:0,lastY:e.clientY};
-  if(touch)d.timer=window.setTimeout(()=>{d.armed=true;},TOUCH_HOLD_MS);
-  drag.current=d;
-  const l=listeners.current;window.addEventListener('pointermove',l.move);window.addEventListener('pointerup',l.up);window.addEventListener('pointercancel',l.cancel);window.addEventListener('keydown',l.key,true);
- };
- // A held touch that starts to move drags instead of scrolling: the first touchmove is cancelled.
- useEffect(()=>{
-  const el=list.current;if(!el)return;
-  const hold=(e:TouchEvent)=>{if(drag.current?.armed&&e.cancelable)e.preventDefault();};
-  el.addEventListener('touchmove',hold,{passive:false});
-  return ()=>el.removeEventListener('touchmove',hold);
- },[]);
- useEffect(()=>()=>{const d=drag.current;if(d)endDrag(d);},[]);// eslint-disable-line react-hooks/exhaustive-deps
-
  const visibleIds=rows.map(row=>row.item.id);
  const focusable=visibleIds.includes(selected)?selected:visibleIds[0];
  const keyDown=(e:React.KeyboardEvent<HTMLElement>,scene:TourScene,index:number)=>{
   if((e.target as HTMLElement).closest('input,.row-more'))return;
   const key=e.key,at=visibleIds.indexOf(scene.id);
   const go=(i:number)=>{const id=visibleIds[Math.max(0,Math.min(visibleIds.length-1,i))];if(!id)return;e.preventDefault();focusRow(id);if(id!==selected)actionsRef.current.select(id);else list.current?.querySelector<HTMLElement>(`[data-scene-id="${CSS.escape(id)}"]`)?.focus();};
-  if(e.altKey&&(key==='ArrowUp'||key==='ArrowDown')){e.preventDefault();e.stopPropagation();moveBy(scene.id,key==='ArrowUp'?-1:1);return;}
+  if(orderKey(e,scene.id))return;
   if(e.altKey||e.metaKey)return;
   if((e.ctrlKey)&&key.toLowerCase()==='d'){e.preventDefault();e.stopPropagation();duplicate(scene.id);return;}
   if(e.ctrlKey)return;
@@ -252,7 +134,7 @@ export function SceneList({project,base,rows,filtered,selected,readOnly,files,re
  };
 
  return <div ref={list} className={'object-list scene-list'+(filtered?' filtered':'')+(readOnly?' locked':'')+(dragging?' dragging':'')} role="listbox" aria-label="Scenes"
-  onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();}}}>
+  {...listEvents}>
   {rows.map(({item:scene,index})=><SceneRow key={scene.id} scene={scene} index={index} total={total} base={base}
    selected={scene.id===selected} focusable={scene.id===focusable} start={scene.id===project.startScene} filtered={filtered} readOnly={readOnly}
    file={files[scene.id]} replacing={scene.id in replacing?replacing[scene.id]:undefined} replaceDisabled={replaceDisabled}

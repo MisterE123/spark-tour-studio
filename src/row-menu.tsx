@@ -4,6 +4,7 @@
 // portal, placed at the pointer or under the button and kept inside the window. The items are the caller's.
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {overlayHost} from './overlay-host';
 import {Icon} from './icons';
 import {MenuItem,arrowFocus,type MenuAction} from './editor-menus';
 import './row-menu.css';
@@ -40,7 +41,7 @@ export interface RowMenu{
  close:(returnFocus?:boolean)=>void;
  /** Props for `RowMoreButton` (given through its `menu` prop). */
  toggleFrom:(button:HTMLElement)=>void;
- /** Render it anywhere (a portal to `document.body`); null while closed. */
+ /** Render it anywhere (a portal outside the list); null while closed. */
  popup:React.ReactNode;
 }
 
@@ -179,7 +180,7 @@ export function useRowMenu(items:RowMenuEntry[]|(()=>RowMenuEntry[]),{label,onOp
    {entries.map((entry,i)=>isSeparator(entry)
     ?<div key={i} className="row-menu-separator" role="separator"/>
     :<MenuItem key={i} action={menuAction(entry)} close={done}/>)}
-  </div>,document.body);
+  </div>,overlayHost());
  }
  return {open:!!state,rowProps,handleKey,openAt,openUnder,close,toggleFrom,popup};
 }

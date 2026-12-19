@@ -526,7 +526,11 @@ function Editor(){useNumberDrag();const mobile=useMobileControls(),panels=useEdi
     <Jump icon="directions_walk" label="Movement defaults" caption="Movement" to={{tab:'tour',section:'movement'}}/>
     <Jump icon="photo" label="Tour branding" caption="Brand" to={{tab:'tour',section:'branding'}}/>
     <Jump icon="chat_info" label="Bubble defaults" caption="Bubbles" to={{tab:'tour',section:'bubbles'}}/>
-   </div>}<IconButton icon="close" label="Close settings" onClick={closeUtility}/></header>{tab==='imports'?inspectorContent:<fieldset className="authoring-fields" disabled={busy}>{inspectorContent}</fieldset>}</section></div>}
+   </div>}<IconButton icon="close" label="Close settings" onClick={closeUtility}/></header>
+   <div className="tour-settings-body">
+    {tab==='imports'?inspectorContent:<fieldset className="authoring-fields" disabled={busy}>{inspectorContent}</fieldset>}
+   </div>
+  </section></div>}
  {candidate&&<ConfirmFirstView name={candidate.name} decide={slot=>{setPromote('');if(slot!==null)orderView(candidate.id,slot,true);}}/>}
  {preferences&&<div className="modal-shade"><section className="dialog" role="dialog" aria-modal="true" aria-label="Editor preferences"><header><h2>Editor preferences</h2><IconButton icon="close" label="Close preferences" onClick={()=>setPreferences(false)}/></header><p className="muted">These choices stay on this computer.</p><h3>Panels</h3><label className="check"><input type="checkbox" checked={panels.layout.browser} onChange={()=>panels.toggle('browser')}/>Show browser</label><label className="check"><input type="checkbox" checked={panels.layout.inspector} onChange={()=>panels.toggle('inspector')}/>Show inspector</label><Button onClick={panels.reset}>Reset panel layout</Button><h3>Preview controls</h3><MobileControlSetting value={mobile.choice} onChange={mobile.setChoice}/></section></div>}
  {statusHistory&&<StatusLogDialog history={statusHistory} onClose={()=>setStatusHistory(null)}/>}

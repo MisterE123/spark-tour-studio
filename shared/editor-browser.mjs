@@ -12,3 +12,18 @@ export function editorLayout(value={},width=1280){
  const maxRight=Math.max(240,Math.min(580,width-left-320));
  return {left,right:Math.min(maxRight,Math.max(240,Number(value.right)||340)),browser:value.browser!==false,inspector:value.inspector!==false};
 }
+
+// Bounds exclude the row being dragged, so the slot is the final array index.
+// A centered drop moves past the target in the direction of travel. A pinned
+// first row is one large target because its dialog also offers second place.
+export function rowInsertionIndex(others,y,from,pinned=false){
+ for(const [i,{top,height}] of others.entries()){
+  if(pinned&&i===0){
+   if(y<=top+height)return 0;
+  }else{
+   const middle=top+height/2;
+   if(i<from?y<=Math.ceil(middle):y<Math.floor(middle))return i;
+  }
+ }
+ return others.length;
+}

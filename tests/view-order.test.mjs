@@ -1,8 +1,9 @@
+import {rowInsertionIndex} from '../shared/editor-browser.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankProject,newScene,ProjectSchema} from '../shared/project.mjs';
 import {duplicateViewpoint} from '../shared/authoring.mjs';
-import {createdViews,orderedViews,placeView,viewDropIndex} from '../shared/view-order.mjs';
+import {createdViews,orderedViews,placeView} from '../shared/view-order.mjs';
 import {listedViewpoints} from '../shared/viewpoints.mjs';
 import {tourDirectory} from '../shared/tour-directory.mjs';
 
@@ -47,12 +48,14 @@ test('the start is pinned and dropping anywhere on its row requests promotion',(
  const scene=fixture(),original=structuredClone(scene);
  for(const [id,index] of [['start',1],['unknown',0],['garden',-1],['garden',4]])placeView(scene,id,index);
  assert.deepEqual(scene,original);
- assert.equal(viewDropIndex(3,0,false),0);
- assert.equal(viewDropIndex(3,0,true),0);
- assert.equal(viewDropIndex(1,3,true),3);
- assert.equal(viewDropIndex(1,3,false),2);
- assert.equal(viewDropIndex(3,1,false),1);
- assert.equal(viewDropIndex(3,1,true),2);
+ const others=[0,60,120].map(top=>({top,height:50}));
+ assert.equal(rowInsertionIndex(others,5,3,true),0);
+ assert.equal(rowInsertionIndex(others,48,3,true),0);
+ assert.equal(rowInsertionIndex(others,48,3,false),1);
+ assert.equal(rowInsertionIndex(others,145,1,true),3);
+ assert.equal(rowInsertionIndex(others,130,1,true),2);
+ assert.equal(rowInsertionIndex(others,85,3,true),1);
+ assert.equal(rowInsertionIndex(others,100,3,true),2);
  placeView(scene,'door',3);
  assert.deepEqual(ids(scene.viewpoints),['start','garden','roof','door']);
 });

@@ -14,7 +14,10 @@ export function Jump({to,label,icon,caption,hint}:{to:Destination;label:string;i
  if(!go)return null;
  return <InspectorAction icon={icon} label={label} caption={caption} hint={hint} onClick={()=>go(to)}/>;
 }
-function panel(){return document.querySelector<HTMLElement>('.tour-settings-dialog,aside.inspector:has(.inspector-body:not(:empty))');}
+function panel(){
+ return document.querySelector<HTMLElement>('.tour-settings-body')??
+  document.querySelector<HTMLElement>('aside.inspector > .inspector-body:not(:empty)');
+}
 function list(){return document.querySelector<HTMLElement>('.scene-sidebar .object-list,.scene-sidebar .asset-list');}
 const settings=(tab:string)=>tab==='tour'||tab==='performance';
 const same=(a:Location,b:Location)=>a.tab===b.tab&&a.sceneId===b.sceneId&&a.id===b.id;
@@ -29,7 +32,7 @@ function sections(root:HTMLElement,fn:(key:string,d:HTMLDetailsElement)=>void){
 }
 function remember(visit?:Visit){
  const root=panel();
- if(!visit||!root||settings(visit.tab)!==root.classList.contains('tour-settings-dialog'))return;
+ if(!visit||!root||settings(visit.tab)!==root.classList.contains('tour-settings-body'))return;
  visit.top=root.scrollTop;visit.listTop=list()?.scrollTop;
  const state=new Map<string,boolean>();
  sections(root,(k,d)=>state.set(k,d.open));visit.sections=state;

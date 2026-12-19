@@ -1,15 +1,9 @@
-.modal-shade.object-inspection-shade {
- background: #0b0e14ba;
-}
-
 .content-modal.object-inspection-dialog {
  display: grid;
  grid-template: 'header header' auto 'object story' minmax(0, 1fr) / minmax(0, 1.6fr) minmax(0, 1fr);
  width: min(1100px, 100%);
  height: min(690px, calc(100dvh - 40px));
  max-height: none;
- background: #202730;
- backdrop-filter: none;
 }
 
 .content-modal.object-inspection-only {

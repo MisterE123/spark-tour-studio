@@ -1,6 +1,7 @@
-import React,{useState,useId,useEffect} from 'react';
+import React,{useState,useId,useEffect,useCallback} from 'react';
 import {createPortal} from 'react-dom';
 import {materialSymbols,type IconName} from './material-symbols';
+import {overlayHost} from './overlay-host';
 import './icons.css';
 
 export type {IconName} from './material-symbols';
@@ -10,19 +11,26 @@ export function Icon({name,size=20,className='',...props}:{name:IconName;size?:n
  return <svg {...props} className={`material-icon ${className}`} width={size} height={size} viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true" focusable="false"><path d={materialSymbols[name]}/></svg>;
 }
 
-/** Tooltips go into the element shown full screen, if any: outside it nothing is drawn. */
-function tooltipHost(){const element=document.fullscreenElement;return element instanceof HTMLElement&&!element.matches('iframe,video,canvas')?element:document.body;}
+// A disabled control exposed by a closing dialog may receive pointerenter
+// but no pointerleave. Never let a stale tooltip cover the next hint.
+let dismissTooltip:(()=>void)|undefined;
 
 type IconButtonProps={icon:IconName;label:string;hint?:string;help?:boolean}&React.ComponentPropsWithRef<'button'>
 export function IconButton({icon,label,hint,help=false,children,className='',...props}:IconButtonProps){
  const id=useId();
  const [tooltip,setTooltip]=useState<{left:number;top:number;above:boolean;pinned:boolean}|null>(null);
+ const hide=useCallback(()=>{
+  if(dismissTooltip===hide)dismissTooltip=undefined;
+  setTooltip(null);
+ },[]);
  const show=(button:HTMLButtonElement,pinned=false)=>{
+  if(dismissTooltip!==hide)dismissTooltip?.();
+  dismissTooltip=hide;
   const rect=button.getBoundingClientRect(),above=hint?rect.top>150:rect.bottom+45>innerHeight;
   const margin=Math.min(innerWidth/2,hint?139:115);
   setTooltip({left:Math.max(margin,Math.min(innerWidth-margin,rect.left+rect.width/2)),top:above?rect.top-7:rect.bottom+7,above,pinned});
  };
- const hide=()=>setTooltip(null);
+ useEffect(()=>()=>{if(dismissTooltip===hide)dismissTooltip=undefined;},[hide]);
  useEffect(()=>{
   if(!tooltip)return;
   const dismiss=(e:KeyboardEvent)=>{if(e.key==='Escape'){if(tooltip.pinned){e.preventDefault();e.stopPropagation();}hide();}};
@@ -36,7 +44,7 @@ export function IconButton({icon,label,hint,help=false,children,className='',...
    window.removeEventListener('resize',hide);
    window.removeEventListener('blur',hide);
   };
- },[tooltip]);
+ },[tooltip,hide]);
  const info=hint;
  return <>
   <button {...props} type={props.type||'button'} title={tooltip?undefined:props.title||(hint?undefined:label)} aria-label={label}
@@ -55,7 +63,7 @@ export function IconButton({icon,label,hint,help=false,children,className='',...
    <span role="tooltip" id={id} className={'control-tooltip'+(info?' inspector-tip':'')+(tooltip.pinned?' pinned':'')}
     style={{left:tooltip.left,top:tooltip.top,transform:tooltip.above?'translate(-50%,-100%)':'translateX(-50%)'}}>
     {info?<>{!help&&<strong>{label}</strong>}{info}</>:label}
-   </span>,tooltipHost())}
+   </span>,overlayHost())}
  </>;
 }
 

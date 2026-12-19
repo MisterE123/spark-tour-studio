@@ -28,10 +28,3 @@ export function placeView(scene,id,index){
  scene.viewpoints=views;
  scene.entry=views[0].id;
 }
-
-export function viewDropIndex(from,row,after){
- // The full pinned row is a drop target. The dialog offers second place too.
- if(row===0)return 0;
- const slot=row+(after?1:0);
- return from<slot?slot-1:slot;
-}

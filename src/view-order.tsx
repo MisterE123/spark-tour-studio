@@ -1,7 +1,5 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useRef} from 'react';
 import {Icon} from './icons';
-import {viewDropIndex} from '../shared/view-order.mjs';
-import type {TourScene} from './model';
 
 export type OrderView=(id:string,index:number)=>void;
 
@@ -22,49 +20,4 @@ export function ConfirmFirstView({name,decide}:{name:string;decide:(slot:0|1|nul
    <button onClick={()=>decide(null)}>Cancel</button>
   </div>
  </dialog>;
-}
-
-export function useViewOrder(scene:TourScene|undefined,enabled:boolean,order:OrderView){
- const from=useRef<number>(-1);
- const [slot,setSlot]=useState(-1);
- const clear=()=>{from.current=-1;setSlot(-1);};
- const drop=(event:React.DragEvent,index:number)=>{
-  const box=event.currentTarget.getBoundingClientRect();
-  // At the middle of the next row, move past it in the direction of travel.
-  const fraction=(event.clientY-box.top)/box.height;
-  return viewDropIndex(from.current,index,fraction>(from.current<index ? .45 : .55));
- };
- return (id:string,index:number)=>{
-  if(!scene||!enabled)return {};
-  const movable=index>0;
-  return {
-   draggable:movable,'data-view-id':id,
-   'data-drop':slot===index&&slot<from.current?'before':slot===index&&slot>from.current?'after':undefined,
-   title:movable?'Drag to reorder · Alt + ↑ or ↓':'Starting view · Drag another view above this one to change the start.',
-   onDragStart(event:React.DragEvent){
-    if(!movable){event.preventDefault();return;}
-    from.current=index;
-    event.dataTransfer.setData('application/x-studio-view',id);
-    event.dataTransfer.effectAllowed='move';
-   },
-   onDragOver(event:React.DragEvent){
-    if(from.current<1)return;
-    event.preventDefault();event.dataTransfer.dropEffect='move';
-    setSlot(drop(event,index));
-   },
-   onDrop(event:React.DragEvent){
-    if(from.current<1)return;
-    event.preventDefault();
-    const target=drop(event,index),source=event.dataTransfer.getData('application/x-studio-view');
-    if(target!==from.current&&source)order(source,target);
-    clear();
-   },
-   onDragEnd:clear,
-   onKeyDown(event:React.KeyboardEvent){
-    if(!movable||!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
-    event.preventDefault();event.stopPropagation();
-    order(id,index+(event.key==='ArrowUp'?-1:1));
-   }
-  };
- };
 }

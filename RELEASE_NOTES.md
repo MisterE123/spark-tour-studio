@@ -1,3 +1,9 @@
+# 1.30.1
+
+- **Views and Scenes now share the same drag controls.** Both lists show a lifted card and a white insertion line, scroll near the edges and support touch and keyboard reordering. Press Escape to cancel. Dropping a view onto the starting view still offers Starting view, Second view or Cancel.
+- **Glass styling** now follows the tour’s shade across the inspector and settings headers, the starting-view confirmation, menus, hints and camera controls. The headers stay in place while the content below them scrolls. Back and Forward restore your scroll position.
+- Opening a new hint clears any tooltip left behind when a dialog closes.
+
 # 1.30.0
 
 - **Arrange views** in the Views browser using Tour order. Drag a row or use Alt + Up or Down. The starting view stays pinned. Drop another view on it to choose Starting view, Second view or Cancel. This keeps the walking start, links and visibility of each view intact.

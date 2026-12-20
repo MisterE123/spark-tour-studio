@@ -44,6 +44,8 @@ import {ViewNavigation,defaultPlaneBounds,scenePicture,sceneStereoPicture} from 
 import {depthRange,stereoBase,eyeShift,rayGrid,isOutdatedCapture,visitorMetre,STEREO_IPD,STEREO_SIZE,STEREO_QUALITY} from '../shared/stereo-preview.mjs';
 import {ViewGeometry} from './view-geometry';
 import {WalkRoute} from './walk-route';
+import {CollisionHint,type ManualMotion} from './collision-hint';
+import {CollisionHintMesh} from './collision-hint-mesh';
 import {markerModes,modeName,orderedModes,returnView} from './tour-navigation';
 import {createWristPanel} from './wrist-panel';
 import {XRAttached,type XRHead} from './xr-attached';
@@ -132,6 +134,8 @@ export class TourRuntime {
  readonly overlay=new THREE.Scene();readonly viewMarkers=new THREE.Group();readonly routes=new WalkRoute(this.overlay);readonly renderer:SplatBackend['renderer'];readonly scene=new THREE.Scene();readonly camera=new THREE.PerspectiveCamera(65,1,.05,20000);readonly rig=new THREE.Group();readonly content=new THREE.Group();readonly bubbles=new THREE.Group();readonly hud=new THREE.Group();readonly gizmo:TransformControls;
  performanceTransition:Promise<void>=Promise.resolve();
  onPointerCapture=(captured:boolean)=>{};
+ private readonly collisionHint=new CollisionHint();
+ private hintMesh?:CollisionHintMesh;
  get pointerCaptured(){return document.pointerLockElement===this.renderer.domElement&&!editorDragOwns(this.renderer.domElement);}
  async capturePointer(){
   if(this.editing||this.blocked||this.renderer.xr.isPresenting||this.mode==='jumps'||!this.ready||this.collisionMovementBlocked)return false;
@@ -300,7 +304,7 @@ export class TourRuntime {
   on(window,'keydown',((e:KeyboardEvent)=>{this.audio.unlock();if(this.inspection.active||this.blocked||e.defaultPrevented||(e.target as HTMLElement)?.closest(keyboardUI)||e.code==='Space'&&(e.target as HTMLElement)?.closest('button'))return;if(!e.repeat&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyQ','KeyE','Space'].includes(e.code))this.navigator?.takeControl();if(isJumpKey(e.code)&&!e.repeat)this.requestJump();this.keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'){++this.modeRequest;this.setPreparing();this.cancelCollisionShapePick();this.cancelViewGeometryPick();if(this.pendingPick)this.onStatus('Bubble placement canceled.');this.cancelBubblePick();this.gizmo.enabled=true;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();this.stopFlight();this.keys.clear();this.routes.cancel();this.currentPage=null;this.menuOpen=false;this.refreshHud();}}) as EventListener);
   on(window,'keyup',((e:KeyboardEvent)=>{this.keys.delete(e.code);}) as EventListener);on(window,'blur',()=>{this.keys.clear();this.setTouch(0,0);this.touchLift=0;this.touchCrouch=false;this.jumpRequested=false;});
   let start={x:0,y:0},down=false,moved=false,dragDistance=0,dragButton=0,dragPointer=-1;
-  const endDrag=()=>{down=false;dragPointer=-1;};on(window,'blur',()=>{endDrag();this.pointerMove.set(0,0,0);});on(window,'pointercancel',endDrag);
+  const endDrag=()=>{down=false;dragPointer=-1;};on(window,'blur',()=>{endDrag();this.pointerMove.set(0,0,0);this.clearCollisionHint();});on(window,'pointercancel',endDrag);
   on(this.renderer.domElement,'contextmenu',e=>e.preventDefault());
   const reticle=document.createElement('div');reticle.style.cssText='position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid white;border-radius:50%;background:#0005;pointer-events:none;transform:translate(-50%,-50%);z-index:25;display:none';this.host.append(reticle);this.renderer.domElement.dataset.pointerMode='free';on(document,'pointerlockchange',()=>{const captured=this.pointerCaptured;reticle.style.display=captured?'block':'none';this.renderer.domElement.dataset.pointerMode=captured?'captured':'free';this.keys.clear();this.pointerMove.set(0,0,0);endDrag();this.onPointerCapture(captured);});this.cleanup.push(()=>reticle.remove());
 
@@ -739,6 +743,7 @@ export class TourRuntime {
   });
  }
  private openContent(page:Page){
+  this.clearCollisionHint();
   if(page.objectSog!==undefined)this.inspectContent(page);else this.stopObjectInspection();
   this.currentPage=page;
   if(!this.renderer.xr.isPresenting){this.onPage(page);return;}
@@ -758,6 +763,7 @@ export class TourRuntime {
   * above one it falls to it, and where it does not fit it walks level until it does.
   */
  private syncWalker(){
+  this.clearCollisionHint();
   if(this.renderer.xr.isPresenting){const head=this.trackedHeadPosition();this.walker.teleport(head.x,this.rig.position.y,head.z);}
   else{const eye=this.camera.getWorldPosition(new THREE.Vector3());this.walker.teleport(eye.x,eye.y-this.walkEyeHeight,eye.z);}
   this.walkNudge.set(0,0);
@@ -779,6 +785,7 @@ export class TourRuntime {
  /** Put a collision into use, or take the one in use away. Everything that queries collision reads `voxels`. */
  private useCollision(collision?:VoxelCollision){
   if(collision===this.voxels)return;
+  this.clearCollisionHint();
   this.voxels=collision;this.walker.collision=collision||null;this.flyer.collision=collision||null;
   this.routes.cancel();this.cancelTeleport();this.clearBubbleOcclusion();this.lastSafeHead=undefined;
   this.collisionView.setCollision(collision);
@@ -923,6 +930,7 @@ export class TourRuntime {
  private adaptiveDesktop=false;
  private desktopSustainedBudget?:number;
  private interruptFrameObservation(){
+  this.clearCollisionHint();
   this.lastDesktopDraw=undefined;
   this.adaptiveRefresh.interrupt();
   this.framePerformance.pause();
@@ -1057,6 +1065,7 @@ export class TourRuntime {
   this.audio.setSuspended(editing);
  }
  setMode(mode:Mode,reset=false,walkingStart=reset,prepared=false,anyMode=false){
+  this.clearCollisionHint();
   if(!this.active||!anyMode&&!this.active.modes.includes(mode)){this.report('This navigation mode is disabled for this scene.',true,'navigation',modeName[mode]+' isn’t available in this scene.');return;}
   this.navigationFailure=false;
   // Collision is usually here already: it is fetched with a scene that opens in Walk or Free fly, and
@@ -1218,6 +1227,7 @@ export class TourRuntime {
  private stopFlight(){if(!this.flight)return;this.flight=undefined;this.navigator=undefined;this.thumbnailPending=undefined;this.syncWalker();}
  /** Stand the visitor at a place: the feet there, the eye above them (or, in a headset, the head over them). */
  private placeFeet(point:Point3){
+  this.clearCollisionHint();
   this.stopFlight();this.navigator=undefined;this.lastSafeHead=undefined;
   this.walker.teleport(point.x,point.y,point.z);this.walkNudge.set(0,0);
   // where the walker stands after freeing itself of anything it clipped
@@ -2018,6 +2028,16 @@ export class TourRuntime {
   // Retain a real physical crossing until the visitor retreats.
   if(!blocked)this.lastSafeHead=rig.worldToLocal(position.clone());return blocked?.95:0;
  }
+ private clearCollisionHint(){
+  this.collisionHint.reset();
+  if(this.hintMesh)this.hintMesh.visible=false;
+ }
+ private updateCollisionHint(time:number,motion:ManualMotion|undefined,head:THREE.Vector3){
+  const show=this.collisionHint.update(time,motion,this.voxels,this.mesh,this.loadedInfo?.studio?.options?.sceneType==='open');
+  if(!show||!this.voxels){if(this.hintMesh)this.hintMesh.visible=false;return;}
+  if(!this.hintMesh){this.hintMesh=new CollisionHintMesh();this.overlay.add(this.hintMesh);}
+  this.hintMesh.show(this.collisionHint,this.voxels,head,this.mode==='explore');
+ }
  private frame(time:number,xrFrame?:XRFrame){
   // Three's animation-loop bootstrap has no timestamp. Wait for its first
   // actual frame rather than poisoning timing after entering/leaving XR.
@@ -2061,6 +2081,7 @@ export class TourRuntime {
   const activeSticks=xr&&!suspended?this.activeXRSticks():[];
   this.syncXRScale();this.rig.updateMatrixWorld(true);if(xr){this.renderer.xr.updateCamera(this.camera);const views=this.renderer.xr.getCamera();if(views.isArrayCamera)rigidXRViews(views);}const cam=this.camera;
   const measureComfortMotion=xr&&this.xrComfortShield&&dt>0;
+  let hintMotion:ManualMotion|undefined;
   let x=this.touch.x,z=this.touch.y,y=this.touchLift,turn=0,comfortSpeed=0,comfortAngularSpeed=0;
   if(!suspended&&!this.blocked&&!this.firstDisplay&&!this.loading&&!this.preparingMode&&!this.collisionMovementBlocked&&!this.gizmo.dragging&&!(xr&&this.menuOpen)&&!(xr&&this.atXRHome)){
    const keyboard=keyboardMotion(this.keys,this.mode);x+=keyboard.x;z+=keyboard.z;y+=keyboard.lift;
@@ -2118,6 +2139,10 @@ export class TourRuntime {
       if(flyer.collision!==voxels)flyer.collision=voxels;
       flyer.radius=this.flyRadius;flyer.teleport(eye.x,eye.y,eye.z);
       const reached=flyer.move(move.x,move.y,move.z);
+      if(!flyer.held&&direction.lengthSq()>0){
+       const push=new THREE.Vector3().copy(reached).sub(eye).sub(move);
+       hintMotion={direction,push,position:reached,radius:flyer.radius};
+      }
       this.rig.position.x+=reached.x-eye.x;this.rig.position.y+=reached.y-eye.y;this.rig.position.z+=reached.z-eye.z;
      }else this.rig.position.add(move);
     }else{
@@ -2132,6 +2157,13 @@ export class TourRuntime {
      const fromX=walker.position.x,fromY=walker.position.y,fromZ=walker.position.z;
      walker.update(dt,{moveX:wantX,moveZ:wantZ,jump:this.jumpRequested});this.jumpRequested=false;
      const feet=walker.position,stepX=feet.x-fromX,stepZ=feet.z-fromZ;
+     // Only held keys or a deflected stick count. Coasting, wheel nudges
+     // and automatic routes can still move the walker after input stops.
+     const contact=walker.wallContact;
+     if(!this.editing&&!routeVelocity&&walker.grounded&&!walker.held&&direction.lengthSq()>0&&(contact.nx||contact.nz)){
+      const push=new THREE.Vector3(contact.nx,0,contact.nz);
+      hintMotion={direction,push,position:contact,radius:walker.options.radius,height:walker.options.height};
+     }
      this.rig.position.x+=stepX;this.rig.position.z+=stepZ;
      // On the desktop the eye rides the walker, whose spring already evens out steps and rough
      // floor. In a headset the rig's floor follows the feet and the head is where it is tracked.
@@ -2185,6 +2217,8 @@ export class TourRuntime {
   else this.comfortShield.update(comfortSpeed,comfortAngularSpeed,dt);
   if(this.readingShade.visible){this.readingShade.position.copy(this.fade.position);this.readingShade.quaternion.copy(cameraRotation);this.readingShade.scale.setScalar(this.xrUnit);}
   this.collisionView.update(cameraPosition);this.routes.update(time);
+  const hideHint=opacity>0||this.currentPage||this.teleportController||!xr&&document.hidden;
+  this.updateCollisionHint(time,hideHint?undefined:hintMotion,cameraPosition);
   const canRefine=!this.editing&&this.mesh&&this.canObserveScene(suspended)
    &&!this.blocked&&!this.flight&&!this.preparingMode&&!this.menuOpen&&!this.currentPage&&!this.teleportController&&opacity===0
    ?this.mesh:undefined;

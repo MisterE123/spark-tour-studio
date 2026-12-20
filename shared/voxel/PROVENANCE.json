@@ -35,7 +35,7 @@
             "no camera, input or engine types; the position is the feet",
             "a wanted velocity in place of per-frame input deltas",
             "a step's motion is divided so that fast motion cannot pass through thin geometry",
-            "a wall removes the velocity that runs into it",
+            "a wall removes the velocity that runs into it and reports contact for visitor feedback",
             "the ground probe starts higher, ignores geometry above the capsule's bottom and ground more than the hover height below the highest ground",
             "sizes are options and can change while walking",
             "no search for a floor on entry (floor.mjs standable does that)"

@@ -16,6 +16,7 @@ export class SurfaceProxy {
  private readonly values:number[] = [];
  private readonly bounds = new THREE.Box3();
  private busy = false;
+ private incomplete = false;
  private dead = false;
  private readonly localRay = new THREE.Ray();
  private readonly inverse = new THREE.Matrix4();
@@ -74,10 +75,33 @@ export class SurfaceProxy {
    if(this.dead)return;
    this.pending.delete(key);
    if(++work.failedReads<MAX_READ_ATTEMPTS)this.pending.set(key,work);
+   else this.incomplete=true;
   }).finally(()=>{
    release();this.busy=false;
    if(this.count>=this.maxPoints){this.pending.clear();this.sources.clear();}
   });
+ }
+
+ /** Check a patch of the contact plane, not the camera ray. A sparse sample
+  * can easily miss a single ray, and the visitor can be backing into a wall.
+  * Reuse the picking samples without requesting more data or GPU readbacks. */
+ hasWallSplats(object:THREE.Object3D,center:THREE.Vector3,normal:THREE.Vector3,halfHeight:number,tolerance:number){
+  if(this.dead||this.busy||this.pending.size||this.incomplete||!this.count)return undefined;
+  object.updateWorldMatrix(true,false);
+  const matrix=object.matrixWorld,scale=matrix.getMaxScaleOnAxis(),point=this.worldPoint,v=this.values;
+  for(let i=0;i<v.length;i+=11){
+   if(v[i+10]<.08)continue;
+   point.set(v[i],v[i+1],v[i+2]).applyMatrix4(matrix).sub(center);
+   // Allow for the footprint of coarse splats, but do not let a large
+   // ground splat count as a wall at chest height.
+   const pad=Math.min(.18,scale*Math.max(v[i+3],v[i+4],v[i+5])*.5);
+   if(halfHeight&&Math.abs(point.y)>halfHeight+pad)continue;
+   const depth=point.dot(normal);
+   if(Math.abs(depth)>tolerance+pad)continue;
+   if(halfHeight)point.y=0;
+   if(point.lengthSq()-depth*depth<=(.55+pad)**2)return true;
+  }
+  return false;
  }
 
  intersect(raycaster:THREE.Raycaster,object:THREE.Object3D,intersects:THREE.Intersection[]){

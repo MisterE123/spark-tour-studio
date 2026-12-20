@@ -6,7 +6,7 @@ import {sRGBTransferOETF,vec4} from 'three/tsl';
 import {selectionTextureData} from '../../../shared/collision-selection.mjs';
 import {radixSourceIssue} from '../../../shared/radix-source.mjs';
 import {radixRenderSettings} from '../../../shared/radix-performance.mjs';
-import {SplatAssetGroup,type SplatAssetMetadata,type SplatAssetOptions,type SplatAssetStats,type SplatBackend,type SplatBackendStats,type RadixBackendOptions,type RadixRenderSettings} from '../backend';
+import {SplatAssetGroup,type SplatAssetMetadata,type SplatAssetOptions,type SplatAssetStats,type SplatBackend,type SplatBackendStats,type RadixBackendOptions,type RadixRenderSettings,type WallEvidence} from '../backend';
 import {createRenderer,getGpuCaps,SplatCollection,WorkerPool,type AnySplatObject} from './vendor/radix.module.js';
 import {SplatRenderer} from './cpu-order-renderer.js';
 import {openSogInput} from './sog/sog';
@@ -165,6 +165,14 @@ class RadixAsset extends SplatAssetGroup {
  }
  uploadAfterRender(){return this.stream?.uploadAfterRender()??false;}
  override raycast(raycaster:THREE.Raycaster,intersects:THREE.Intersection[]){this.proxy?.intersect(raycaster,this,intersects);}
+ override wallEvidence(center:THREE.Vector3,normal:THREE.Vector3,halfHeight:number,tolerance:number):WallEvidence|undefined{
+  if(!this.proxy||!this.metadata||this.settled!=='ready')return;
+  const hit=this.proxy.hasWallSplats(this,center,normal,halfHeight,tolerance);
+  if(hit===undefined)return;
+  if(hit)return 'visible';
+  // A few windows in a spatially sorted file may miss an entire building.
+  return this.metadata.levels>1||this.proxy.count<this.metadata.splatCount?'sparse':'clear';
+ }
  retry(){
   if(this.dead)return;
   this.stats.error='';this.stats.failed=0;

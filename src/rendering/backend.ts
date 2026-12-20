@@ -30,6 +30,8 @@ export interface SplatAssetOptions {
  prepareSurfacePicking?:()=>boolean;
  onProgress?:(fraction:number,stage:string)=>void;onError?:(error:Error)=>void;
 }
+export type WallEvidence='visible'|'clear'|'sparse';
+
 /** A renderer-independent authored transform and bounded surface-picking target. */
 export abstract class SplatAssetGroup extends THREE.Group {
  abstract readonly initialized:Promise<SplatAssetMetadata>;
@@ -41,6 +43,8 @@ export abstract class SplatAssetGroup extends THREE.Group {
  abstract set maxSh(value:number);
  abstract setMaxSh(degree:number):void;
  abstract invalidateTransform():void;
+ /** Coarse foreground evidence near a collision face, in world metres. Unknown while sampling. */
+ wallEvidence?(center:THREE.Vector3,normal:THREE.Vector3,halfHeight:number,tolerance:number):WallEvidence|undefined;
  /** Give the line to something the visitor is waiting for: while held, detail downloads in progress are dropped and none start. The view keeps what it has. */
  holdDetailLoads(_hold:boolean):void{}
  abstract setSelection(volumes:unknown[]):void;

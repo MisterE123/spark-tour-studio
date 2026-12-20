@@ -6,7 +6,8 @@
 // out, and the position is the feet, not the eye); the caller gives a wanted
 // velocity in place of per-frame input deltas; a step's motion is divided so
 // that a fast walker cannot pass through a thin wall; a wall takes away the
-// velocity that runs into it; the ground probe ignores a ray that meets ground
+// velocity that runs into it and reports contact for visitor feedback;
+// the ground probe ignores a ray that meets ground
 // above the capsule's bottom and one that looks past the edge of the ground
 // to a lower level; sizes are options and can change while walking. The MIT
 // notice that covers upstream's code is in
@@ -103,6 +104,9 @@ export class VoxelWalker {
         this._prev = { x: 0, y: 0, z: 0 };
         /** @private */
         this._velocity = { x: 0, y: 0, z: 0 };
+        /** Feet and opposing push at a wall in the last step.
+         * A display frame can interpolate between steps without running one. */
+        this.wallContact = { x: 0, y: 0, z: 0, nx: 0, nz: 0 };
         /** @private Interpolated outputs, refreshed by update and teleport. */
         this._position = { x: 0, y: 0, z: 0 };
         /** @private */
@@ -299,6 +303,7 @@ export class VoxelWalker {
      * @private
      */
     _step(dt, moveX, moveZ, jump) {
+        this.wallContact.nx = this.wallContact.nz = 0;
         const o = this._options;
         const pos = this._pos;
         const vel = this._velocity;
@@ -421,6 +426,12 @@ export class VoxelWalker {
         if (wallSq > 1e-12) {
             const into = (vel.x * push.x + vel.z * push.z) / wallSq;
             if (into < 0) {
+                const contact = this.wallContact;
+                contact.x = pos.x;
+                contact.y = pos.y;
+                contact.z = pos.z;
+                contact.nx += push.x;
+                contact.nz += push.z;
                 vel.x -= into * push.x;
                 vel.z -= into * push.z;
             }
@@ -563,6 +574,7 @@ export class VoxelWalker {
      * @private
      */
     _engageOrHold() {
+        this.wallContact.nx = this.wallContact.nz = 0;
         if (this._collision && this._canEngage()) {
             this._heldFloorY = null;
             this._grounded = false;

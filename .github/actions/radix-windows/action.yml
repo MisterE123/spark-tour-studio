@@ -215,6 +215,11 @@ runs:
         SPARK_TEST_BROWSER_CHANNEL: chromium
       shell: pwsh
       run: node scripts/voxel-walk-check.mjs
+    - name: Check invisible wall hints with held keys, touch and headset sticks
+      env:
+        SPARK_TEST_BROWSER_CHANNEL: chromium
+      shell: pwsh
+      run: node scripts/collision-hint-check.mjs
     - name: Check Free fly, mode switches, bubbles, the collision display and stale, old and broken colliders
       env:
         SPARK_TEST_BROWSER_CHANNEL: chromium

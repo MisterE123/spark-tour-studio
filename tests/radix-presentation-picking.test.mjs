@@ -280,6 +280,32 @@ test('picker includes rotated anisotropic edges and new streamed samples in loca
  assert.equal(hit(10,.7),undefined);
 });
 
+test('collision hints look for nearby splats at body height in world metres, independent of the viewing ray',async()=>{
+ const proxy=new SurfaceProxy(),parent=new THREE.Group(),asset=new THREE.Group();
+ parent.position.set(7,0,1);parent.rotation.y=Math.PI/2;parent.scale.setScalar(2);
+ parent.add(asset);
+ const normal=new THREE.Vector3(1,0,0);
+ const evidence=(x,y,z)=>proxy.hasWallSplats(asset,new THREE.Vector3(x,y,z),normal,.65,.25);
+ const sample=(key,center)=>new Promise(resolve=>{
+  const data=packedSplat(center,{x:.05,y:.05,z:.05},{x:0,y:0,z:0,w:1});
+  proxy.enqueue({key,arrays:{count:1,read:async()=>data},retain:()=>resolve});
+  proxy.update();
+ });
+ assert.equal(evidence(7,1.1,1),undefined);
+ await sample('ground',{x:0,y:0,z:0});
+ assert.equal(evidence(7,1.1,1),false);
+ const pending=sample('wall',{x:.2,y:.8,z:0});
+ assert.equal(evidence(7,1.1,1),undefined);
+ await pending;
+ assert.equal(evidence(7,1.1,1),true,'near the face even though off the centre ray');
+ assert.equal(evidence(8,1.1,1),false,'a wall behind the actual obstruction');
+ assert.equal(evidence(7,1.1,2),false,'a wall to the side');
+ parent.position.x++;
+ assert.equal(evidence(8,1.1,1),true);
+ proxy.dispose();
+ assert.equal(evidence(8,1.1,1),undefined);
+});
+
 test('disposal during a pending pick read releases its source without new samples',async()=>{
  const proxy=new SurfaceProxy(),kept=[];
  let provide;

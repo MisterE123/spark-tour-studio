@@ -1,6 +1,6 @@
 {
   "name": "spark-tour-studio",
-  "version": "1.30.2",
+  "version": "1.30.3",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",

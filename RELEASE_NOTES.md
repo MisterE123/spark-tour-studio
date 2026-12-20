@@ -1,3 +1,8 @@
+# 1.30.3
+
+- **Invisible wall hints** help visitors see why they have stopped in Walk or Free fly. A translucent honeycomb fades in across the collision surface while you hold a movement key or push a stick into a hidden barrier. It follows corners and clears as soon as you release or move away.
+- Preview and new exports include the hint. Export an existing tour again to update its viewer. The same collision files still work.
+
 # 1.30.2
 
 - **Bubble tint and pulse glow** follow the tour glass, tour bubble defaults, scene overrides and individual bubble settings. Set each independently. Choose the glow color, strength and cycle in seconds. Visitors who prefer reduced motion see a steady halo.
